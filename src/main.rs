@@ -1,5 +1,6 @@
 mod agent;
 mod cluster;
+mod dependency;
 mod deployed;
 mod deps;
 mod enrich;
@@ -132,6 +133,7 @@ fn check_source(ctx: &Context, report: &mut Report) {
     let mut malware = Report::new();
     let mut trivy = Report::new();
     let hosted = matches!(ctx.cli.command, Mode::Run(_));
+    let mut labels = deps::Relationships::new();
     std::thread::scope(|scope| {
         scope.spawn(|| check(&malware::Malware, ctx, &mut malware));
         scope.spawn(|| {
@@ -141,15 +143,23 @@ fn check_source(ctx: &Context, report: &mut Report) {
             check(&agent::Agent, ctx, &mut code);
         });
         // Trivy commands share a cache; never contend for its database lock.
-        check(&deps::Dependencies, ctx, report);
+        match deps::source(ctx, Some(&mut report.findings)) {
+            Ok(relationships) => labels = relationships,
+            Err(_) => {
+                eprintln!("dependencies and licenses: incomplete");
+                report
+                    .failed_scopes
+                    .extend([ctx.scope("deps"), ctx.scope("license")]);
+            }
+        }
         check(&iac::Iac, ctx, &mut trivy);
         if hosted {
-            check(&sbom::Inventory, ctx, &mut trivy);
+            check(&sbom::Inventory(Some(&labels)), ctx, &mut trivy);
         }
     });
     // A local output directory may be inside the tree still being scanned.
     if !hosted {
-        check(&sbom::Inventory, ctx, &mut trivy);
+        check(&sbom::Inventory(Some(&labels)), ctx, &mut trivy);
     }
     for batch in [code, malware, trivy] {
         report.findings.extend(batch.findings);
@@ -285,8 +295,8 @@ fn main() -> Result<ExitCode> {
             &[]
         }
         Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
-        Mode::Sbom { .. } => &[&sbom::Inventory],
-        Mode::Image { .. } => &[&sbom::Inventory, &recheck],
+        Mode::Sbom { .. } => &[&sbom::Inventory(None)],
+        Mode::Image { .. } => &[&sbom::Inventory(None), &recheck],
         Mode::Cluster { .. } => &[&cluster::Cluster],
         Mode::Psa {
             ref level, minor, ..
@@ -307,10 +317,13 @@ fn main() -> Result<ExitCode> {
         dir.close()?;
     }
     if inventory {
-        check(&eol::Lifecycle, &ctx, &mut report);
+        sbom::analyze(&ctx, &mut report, 0);
     }
     if cli.enrich {
         enrich::apply(&ctx, &mut report);
+    }
+    for finding in &mut report.findings {
+        finding.remediate();
     }
     report.write(&cli.out)?;
     eprintln!(

@@ -1,10 +1,10 @@
-use crate::{Analysis, Context, Finding, Severity, report::required, tool};
-use anyhow::{Context as _, Result, ensure};
+use crate::{Context, Finding, Severity, report::required, tool};
+use anyhow::{Result, ensure};
 use serde::Deserialize;
 use serde_json::Value;
-use std::process::Command;
+use std::{collections::BTreeMap, process::Command};
 
-pub struct Dependencies;
+pub type Relationships = BTreeMap<String, Vec<(String, String)>>;
 
 pub fn trivy(ctx: &Context, mode: &str) -> Command {
     let mut cmd = tool::binary("trivy");
@@ -29,19 +29,62 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
     cmd
 }
 
-pub fn scan(ctx: &Context, mode: &str, path: &str, kind: &str) -> Result<Vec<Finding>> {
+fn scan(ctx: &Context, mode: &str, path: &str, scanners: &str) -> Result<TrivyReport> {
     let mut cmd = trivy(ctx, mode);
     cmd.args([
         "--scanners",
-        "vuln,license",
+        scanners,
         "--format",
         "json",
-        "--list-all-pkgs=false",
+        if mode == "fs" {
+            "--list-all-pkgs=true"
+        } else {
+            "--list-all-pkgs=false"
+        },
     ]);
     if ctx.cli.ignore_unfixed {
         cmd.arg("--ignore-unfixed");
     }
-    parse(ctx, tool::json(cmd.arg(path), ctx.cli.timeout, &[0])?, kind)
+    tool::json(cmd.arg(path), ctx.cli.timeout, &[0])
+}
+
+pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
+    parse(ctx, scan(ctx, "sbom", path, "vuln,license")?, kind)
+}
+
+pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Relationships> {
+    let scanners = if findings.is_some() {
+        "vuln,license"
+    } else {
+        "license"
+    };
+    let mut report = scan(ctx, "fs", &ctx.input, scanners)?;
+    ensure!(report.schema_version == 2, "unsupported Trivy report");
+    let mut labels = Relationships::new();
+    for row in report.results.iter_mut().flatten() {
+        let Some(file) = ctx.file(&row.target) else {
+            continue;
+        };
+        let Some(packages) = row.packages.take() else {
+            continue;
+        };
+        let mut rows = Vec::new();
+        for package in packages {
+            if let (Some(id), Some(relation)) = (package.id, package.relationship)
+                && !id.is_empty()
+                && matches!(relation.as_str(), "direct" | "indirect" | "root")
+            {
+                rows.push((relation, id));
+            }
+        }
+        if !rows.is_empty() {
+            labels.entry(file).or_default().extend(rows);
+        }
+    }
+    if let Some(findings) = findings {
+        findings.extend(parse(ctx, report, "deps")?);
+    }
+    Ok(labels)
 }
 
 pub fn list<'a>(v: &'a Value, key: &str) -> Result<&'a [Value]> {
@@ -68,8 +111,17 @@ pub struct TrivyReport {
 #[serde(rename_all = "PascalCase")]
 struct Row {
     target: String,
+    packages: Option<Vec<Package>>,
     vulnerabilities: Option<Vec<Vulnerability>>,
     licenses: Option<Vec<Value>>,
+}
+
+#[derive(Deserialize)]
+struct Package {
+    #[serde(rename = "ID")]
+    id: Option<String>,
+    #[serde(rename = "Relationship")]
+    relationship: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -115,6 +167,7 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
             findings.push(
                 Finding {
                     scope: ctx.scope(kind),
+                    dependency: Some(Default::default()),
                     tool: "trivy".into(),
                     title: format!("{id} in {package} {version}"),
                     severity: Severity::parse(&vuln.severity),
@@ -139,6 +192,7 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
             findings.push(
                 Finding {
                     scope: ctx.scope("license"),
+                    dependency: Some(Default::default()),
                     tool: "trivy".into(),
                     rule_id: format!("license/{name}"),
                     title: format!("{pkg}: {name}"),
@@ -156,19 +210,6 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
         }
     }
     Ok(findings)
-}
-
-impl Analysis for Dependencies {
-    fn name(&self) -> &'static str {
-        "dependencies and licenses"
-    }
-    fn prefixes(&self) -> &'static [&'static str] {
-        &["deps", "license"]
-    }
-    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        findings.extend(scan(ctx, "fs", &ctx.input, "deps").context("filesystem scan")?);
-        Ok(())
-    }
 }
 
 #[test]

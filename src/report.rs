@@ -40,6 +40,9 @@ pub struct Finding {
     pub title: String,
     pub severity: Severity,
     pub detail: String,
+    pub remediation: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dependency: Option<crate::dependency::Dependency>,
     pub tool: String,
     pub rule_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,16 +79,71 @@ impl Finding {
         self
     }
 
+    fn package_guidance(&self, image: bool) -> String {
+        use crate::dependency::Kind;
+        let mut advice = match &self.dependency {
+            Some(dep) if dep.kind == Kind::Transitive => match dep.path.first() {
+                Some(parent) => format!("Update {parent} or its constraints. Check other dependency paths too."),
+                None => "Check which direct dependencies pull in this package and update their constraints.".into(),
+            },
+            Some(dep) if dep.kind == Kind::Direct =>
+                "Update the manifest and refresh the lockfile.".into(),
+            _ if image => "Update the layer or base image supplying this package.".into(),
+            _ => "Trace this package to its manifest and update the dependency that supplies it.".into(),
+        };
+        match self.fixed_version.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(fixes) => advice.push_str(&format!(
+                " Reported fixes for this advisory: {fixes}. Check compatibility."
+            )),
+            None => advice.push_str(
+                " No fixed version was reported. Check upstream mitigations or replace the package."
+            ),
+        }
+        advice.push_str(if image {
+            " Rebuild and rescan before redeploying."
+        } else {
+            " Test and rescan."
+        });
+        advice
+    }
+
+    pub fn remediate(&mut self) {
+        let scope = self.scope.split(':').next().unwrap_or_default();
+        self.remediation = match scope {
+            "deps" | "image" => self.package_guidance(scope == "image"),
+            "malware" => "Remove the package and review the dependency chain. If it ran, isolate affected builds and rotate exposed credentials before rebuilding from trusted inputs.".into(),
+            "license" => "Check licence compatibility and include required notices before distribution.".into(),
+            "eol" => "Move to a supported release, test the migration and rescan the rebuilt artifact.".into(),
+            "web" => match self.rule_id.as_str() {
+                "10020-1" => "Set a Content-Security-Policy frame-ancestors directive and verify legitimate embeds.".into(),
+                "10038-1" => "Define a Content Security Policy, test it in report-only mode and enforce it after review.".into(),
+                _ => format!("Review the ZAP guidance at {} and repeat the passive check after the change.", self.detail),
+            },
+            "iac" | "k8s" | "rbac" if self.detail == self.rule_id =>
+                "Review the Trivy check for this resource, update the configuration and rescan.".into(),
+            _ => self.detail.clone(),
+        };
+    }
+
     fn sarif(&self) -> Value {
         let level = match self.severity {
             Severity::Unknown | Severity::Low => "note",
             Severity::Medium => "warning",
             _ => "error",
         };
+        let mut message = format!("{}: {}", self.title, self.detail);
+        if self.remediation != self.detail && !self.remediation.is_empty() {
+            message.push(' ');
+            message.push_str(&self.remediation);
+        }
         let mut result = json!({"ruleId":format!("{}/{}",self.tool,self.rule_id),"level":level,
-          "message":{"text":format!("{}: {}", self.title,self.detail)},
+          "message":{"text":message},
           "partialFingerprints":{"wipSec/v1":self.fingerprint},
-          "properties":{"scope":self.scope,"severity":self.severity,"epss":self.epss,"kev":self.kev}});
+          "properties":{"scope":self.scope,"severity":self.severity,"epss":self.epss,"kev":self.kev,
+                        "remediation":self.remediation}});
+        if let Some(dep) = &self.dependency {
+            result["properties"]["dependency"] = json!(dep);
+        }
         if let Some(path) = &self.file {
             use std::fmt::Write;
             let mut uri = String::with_capacity(path.len());

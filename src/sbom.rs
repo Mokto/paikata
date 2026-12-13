@@ -1,9 +1,12 @@
-use crate::{Analysis, Context, Finding, Mode, deps, report::write_json, tool};
+use crate::{
+    Analysis, Context, Finding, Mode, Report, check, dependency, deps, eol, report::write_json,
+    tool,
+};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path};
 
-pub struct Inventory;
+pub struct Inventory<'a>(pub Option<&'a deps::Relationships>);
 pub enum Recheck {
     Source,
     Image,
@@ -48,7 +51,16 @@ fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-impl Analysis for Inventory {
+pub fn analyze(ctx: &Context, report: &mut Report, start: usize) {
+    let Ok(bom) = read(ctx) else {
+        report.failed_scopes.push(ctx.scope("eol"));
+        return;
+    };
+    dependency::apply(&bom, &mut report.findings[start..]);
+    check(&eol::Lifecycle(&bom), ctx, report);
+}
+
+impl Analysis for Inventory<'_> {
     fn name(&self) -> &'static str {
         "CycloneDX inventory"
     }
@@ -68,9 +80,24 @@ impl Analysis for Inventory {
         } else if mode == "image" && ctx.cli.offline {
             cmd.args(["--image-src", "docker"]);
         }
-        let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
+        let mut v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
         validate(&v)?;
+        let mut complete = true;
+        if let Some(labels) = self.0 {
+            dependency::store(&mut v, labels);
+        } else if mode == "fs"
+            && v["components"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|c| c["type"] == "application"))
+        {
+            // CycloneDX omits Trivy's relationship labels. A licence-only pass needs no advisory DB.
+            match deps::source(ctx, None) {
+                Ok(labels) => dependency::store(&mut v, &labels),
+                Err(_) => complete = false,
+            }
+        }
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
+        ensure!(complete, "incomplete dependency metadata");
         Ok(())
     }
 }
@@ -87,9 +114,8 @@ impl Analysis for Recheck {
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let path = path(ctx).canonicalize()?;
-        findings.extend(deps::scan(
+        findings.extend(deps::recheck(
             ctx,
-            "sbom",
             path.to_str().context("invalid path")?,
             self.prefixes()[0],
         )?);

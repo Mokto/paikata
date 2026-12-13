@@ -142,8 +142,10 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   `--archive` reads an image tar instead of contacting a registry.
 - `sbom` on a directory generates an inventory. On a CycloneDX JSON file it
   rechecks packages, licences and lifecycle **without source or image access**.
-  Keep Trivy's package URLs, properties and dependency edges intact. Pass the
-  same `--target` as the original scan for comparable fingerprints.
+  Keep package URLs, component properties and dependency edges intact. Pass the
+  same `--target` as the original scan for comparable fingerprints. Directory
+  inventories with application components use an extra licence-only Trivy
+  pass to recover relationship labels without an advisory database.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. Kubeconfigs can invoke credential helpers.
@@ -253,7 +255,7 @@ web, PSA, deployed and inventory rechecks do not create an inventory.
 ```
 
 Each finding has a SHA-256 `fingerprint`, `scope` (`kind:target`), `title`,
-`severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `tool` and
+`severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
 `ids` (advisories and aliases), `file`, one-based `line`, `epss` (probability)
 and `kev` (boolean). Split scope on the first colon only. The default target
@@ -286,6 +288,50 @@ not depend on which scanner finishes first. Budget memory for the concurrent
 processes, especially when OSV loads a large ecosystem database. No supported
 package sources is a successful empty OSV result; extraction failures still
 mark the malware scope incomplete.
+
+### Dependency paths and remediation
+
+Package advisories, malicious packages and licences have a `dependency` object.
+For example, the nested lockfile in the Docker test produces fields like:
+
+```json
+{
+  "file": "nested/package-lock.json",
+  "package": "lodash",
+  "installed_version": "4.17.10",
+  "dependency": {
+    "kind": "transitive",
+    "path": ["@fixture/parent@1.0.0", "lodash@4.17.10"]
+  }
+}
+```
+
+- `direct` means the application depends on the package itself.
+- `transitive` means another dependency brings it in. The path shows **one**
+  shortest recorded route, starting at a direct dependency. Other paths may
+  need updates too. An explicit direct relationship takes precedence.
+- `unknown` means evidence was missing or ambiguous. For example, an OS
+  package inventory isn't a list of application dependencies. A licence
+  finding without a version needs a unique match in that manifest.
+- The path is omitted if the chain can't be established or exceeds 64
+  packages. A package can be explicitly indirect without a recorded parent.
+  Dependency paths describe inventory relationships, not runtime reachability.
+
+`scan` and `run` reuse Trivy's package relationships and CycloneDX graph.
+Paikata saves direct, indirect and root package IDs as
+`paikata:dependency:*` properties on the corresponding application component.
+This keeps different lockfiles separate during source-free rechecks.
+Without those labels, the scanner can follow explicit CycloneDX application
+edges and structured npm/pnpm graphs but doesn't treat flat Trivy package
+lists as proof of direct dependencies.
+
+Every finding includes remediation guidance. For package advisories it
+uses the reported fixes for **that advisory**, not a guaranteed safe version
+across all advisories or release branches. If none are reported it says so.
+For transitive packages, start with the first dependency in the path. Review
+changes, test and rescan; the scanner doesn't install or update packages.
+SARIF includes the guidance and dependency object in result properties.
+Neither changes the finding fingerprint, severity or exit threshold.
 
 ## Checks and third-party software
 
@@ -439,6 +485,8 @@ They require neither real cluster credentials nor registry access.
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional
 test key. Copy it to a temporary full git checkout for history coverage.
-`fixtures/malware/` contains only lockfile metadata: **do not install it**.
+`fixtures/malware/` and `fixtures/transitive/` contain only synthetic lockfile
+metadata: **do not install it**. The Docker suite checks that the same package
+can be direct in one lockfile and transitive in another, including on recheck.
 `fixtures/image/` is a synthetic scratch image, `fixtures/cluster/` serves a
 loopback mock Kubernetes API, and `fixtures/web/` is a static test site.

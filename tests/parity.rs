@@ -38,6 +38,9 @@ fn findings(dir: &Path, failed: &[&str]) -> Vec<Value> {
         );
         assert_eq!(result["properties"]["scope"], row["scope"]);
         assert_eq!(result["properties"]["severity"], row["severity"]);
+        assert!(row["remediation"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(result["properties"]["remediation"], row["remediation"]);
+        assert_eq!(result["properties"]["dependency"], row["dependency"]);
         assert_eq!(
             result["ruleId"],
             format!(
@@ -201,6 +204,12 @@ fn recorded_findings_survive_job_boundaries() {
     fs::create_dir_all(root.join("checkout/.git")).unwrap();
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
+    let lodash = scan.iter().find(|f| f["scope"] == "deps:fixture").unwrap();
+    assert_eq!(
+        lodash["dependency"],
+        json!({"kind":"direct","path":["lodash@4.17.10"]})
+    );
+    assert!(lodash["remediation"].as_str().unwrap().contains("4.17.12"));
     let hosted = replay(
         root,
         "hosted",

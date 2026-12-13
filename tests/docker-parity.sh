@@ -10,6 +10,8 @@ docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
 cd "$(mktemp -d)"
 cp -R /fixtures/repo checkout
 cp /fixtures/malware/package-lock.json checkout/
+mkdir checkout/nested
+cp /fixtures/transitive/package-lock.json checkout/nested/
 git -C checkout init -q --template=
 git -C checkout add .
 git -C checkout -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
@@ -18,12 +20,14 @@ git -C checkout bundle create ../source.bundle HEAD
 
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
 wip-sec scan checkout --target fixture --out local
+wip-sec sbom checkout --offline --target fixture --out inventory
 rm -rf checkout
 python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
 rm source.bundle
 wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
+wip-sec sbom inventory/sbom.cdx.json --target fixture --offline --out standalone
 
 python3 - <<'PY'
 import json
@@ -73,8 +77,19 @@ for line in Path("/tests/findings.txt").read_text().splitlines():
 missing = expected - {(r["scope"], r["rule_id"]) for r in local.values()}
 assert not missing, ("missing fixture checks", missing)
 compare(local, results("hosted"), "scan -> run")
+for manifest, dependency in {
+    "package-lock.json": {"kind": "direct", "path": ["lodash@4.17.10"]},
+    "nested/package-lock.json": {"kind": "transitive", "path": ["@fixture/parent@1.0.0", "lodash@4.17.10"]},
+}.items():
+    rows = [r for r in local.values() if r.get("file") == manifest and r.get("package") == "lodash"]
+    assert rows and all(r["dependency"] == dependency for r in rows), manifest
+    if manifest.startswith("nested/"):
+        assert any("@fixture/parent@1.0.0" in r["remediation"] for r in rows)
+assert any(r["scope"] == "malware:fixture" and r["dependency"]["kind"] == "direct" for r in local.values())
 packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "license:fixture", "eol:fixture"}}
 compare(packages, results("recheck"), "run -> sbom")
+assert not results("inventory")
+compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
 python3 /tests/coverage.py
 python3 /tests/kubernetes.py
