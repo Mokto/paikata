@@ -101,25 +101,32 @@ impl Analysis for Lifecycle {
     fn prefixes(&self) -> &'static [&'static str] {
         &["eol"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
-        let mut findings = Vec::new();
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        let mut complete = true;
         for (product, cycles) in runtimes(&sbom::read(ctx)?) {
             ensure!(!ctx.cli.offline, "no lifecycle feed offline");
-            let data = tool::fetch(
+            let Ok(data) = tool::fetch(
                 &format!("https://endoflife.date/api/v1/products/{product}/"),
                 ctx.cli.timeout,
-            )?;
+            ) else {
+                complete = false;
+                continue;
+            };
             for cycle in cycles {
-                findings.extend(evaluate(
+                match evaluate(
                     ctx,
                     product,
                     &cycle,
                     &data,
                     OffsetDateTime::now_utc().date(),
-                )?);
+                ) {
+                    Ok(result) => findings.extend(result),
+                    Err(_) => complete = false,
+                }
             }
         }
-        Ok(findings)
+        ensure!(complete, "incomplete lifecycle data");
+        Ok(())
     }
 }
 

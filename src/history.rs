@@ -10,13 +10,12 @@ impl Analysis for History {
     fn prefixes(&self) -> &'static [&'static str] {
         &["history"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let git = Path::new(&ctx.input).join(".git");
-        ensure!(
-            git.exists() && !git.join("shallow").exists(),
-            "full checkout required"
-        );
-        secrets::scan(ctx, "git", "history")
+        ensure!(git.exists(), "full checkout required");
+        findings.extend(secrets::scan(ctx, "git", "history")?);
+        ensure!(!git.join("shallow").exists(), "shallow history");
+        Ok(())
     }
 }
 

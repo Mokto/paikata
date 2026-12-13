@@ -28,6 +28,9 @@ struct Cli {
     command: Mode,
     #[arg(long, global = true, default_value = "wip-sec-results")]
     out: PathBuf,
+    /// Stable project, image or cluster identifier for scopes and rechecks.
+    #[arg(long, global = true)]
+    target: Option<String>,
     #[arg(long, global = true, default_value_t = 600)]
     timeout: u64,
     #[arg(long, global = true, ignore_case = true)]
@@ -42,25 +45,23 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Mode {
-    Scan {
-        path: PathBuf,
-    },
+    /// Check a source checkout and generate a CycloneDX SBOM.
+    Scan { path: PathBuf },
+    /// Inventory a container reference or local image archive and check its SBOM.
     Image {
         reference: String,
         #[arg(long)]
         archive: bool,
     },
+    /// Check a cluster with an explicit read-only kubeconfig.
     Cluster {
         #[arg(long, env = "KUBECONFIG")]
         kubeconfig: PathBuf,
     },
-    Web {
-        url: String,
-    },
+    /// Run a passive baseline against an authorized HTTP(S) origin.
+    Web { url: String },
     /// Generate from a directory or recheck an existing CycloneDX file.
-    Sbom {
-        path: PathBuf,
-    },
+    Sbom { path: PathBuf },
 }
 
 struct Context<'a> {
@@ -93,18 +94,15 @@ impl Context<'_> {
 trait Analysis {
     fn name(&self) -> &'static str;
     fn prefixes(&self) -> &'static [&'static str];
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>>;
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()>;
 }
 
 fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
-    match analysis.run(ctx) {
-        Ok(items) => report.findings.extend(items),
-        Err(_) => {
-            eprintln!("{}: incomplete", analysis.name());
-            report
-                .failed_scopes
-                .extend(analysis.prefixes().iter().map(|p| ctx.scope(p)));
-        }
+    if analysis.run(ctx, &mut report.findings).is_err() {
+        eprintln!("{}: incomplete", analysis.name());
+        report
+            .failed_scopes
+            .extend(analysis.prefixes().iter().map(|p| ctx.scope(p)));
     }
 }
 
@@ -157,6 +155,11 @@ fn main() -> Result<ExitCode> {
             ensure!(
                 !reference.is_empty()
                     && !reference.starts_with('-')
+                    && reference.split_once('@').is_none_or(|(_, digest)| {
+                        digest.strip_prefix("sha256:").is_some_and(|s| {
+                            s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    })
                     && reference
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"./:@_-".contains(&b)),
@@ -169,11 +172,20 @@ fn main() -> Result<ExitCode> {
             (origin.clone(), origin)
         }
     };
+    if let Some(name) = &cli.target {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b)),
+            "invalid target identifier"
+        );
+    }
     fs::create_dir_all(&cli.out)?;
     let ctx = Context {
         cli: &cli,
         input,
-        target,
+        target: cli.target.clone().unwrap_or(target),
     };
     let mut report = Report::new();
     if matches!(
@@ -186,6 +198,13 @@ fn main() -> Result<ExitCode> {
             fs::remove_file(path)?;
         }
     }
+    let recheck = if sbom::existing(&ctx) {
+        sbom::Recheck::from_bom(
+            &sbom::read(&ctx).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?,
+        )
+    } else {
+        sbom::Recheck::Image
+    };
     let checks: &[&dyn Analysis] = match cli.command {
         Mode::Scan { .. } => &[
             &deps::Dependencies,
@@ -196,9 +215,9 @@ fn main() -> Result<ExitCode> {
             &iac::Iac,
             &sbom::Inventory,
         ],
-        Mode::Sbom { .. } if sbom::existing(&ctx) => &[&sbom::Recheck],
+        Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
         Mode::Sbom { .. } => &[&sbom::Inventory],
-        Mode::Image { .. } => &[&sbom::Inventory, &sbom::Recheck],
+        Mode::Image { .. } => &[&sbom::Inventory, &recheck],
         Mode::Cluster { .. } => &[&cluster::Cluster],
         Mode::Web { .. } => &[&web::Passive],
     };

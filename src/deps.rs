@@ -122,8 +122,9 @@ impl Analysis for Dependencies {
     fn prefixes(&self) -> &'static [&'static str] {
         &["deps", "license"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
-        scan(ctx, "fs", &ctx.input, "deps").context("filesystem scan")
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        findings.extend(scan(ctx, "fs", &ctx.input, "deps").context("filesystem scan")?);
+        Ok(())
     }
 }
 

@@ -11,7 +11,7 @@ impl Analysis for Sast {
     fn prefixes(&self) -> &'static [&'static str] {
         &["sast"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let rules = tempfile::Builder::new().suffix(".yaml").tempfile()?;
         std::fs::write(rules.path(), include_bytes!("../rules.yaml"))?;
         let mut cmd = tool::binary("opengrep");
@@ -27,15 +27,17 @@ impl Analysis for Sast {
                 "--json",
                 &ctx.input,
             ]);
-        parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)
+        let data = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+        findings.extend(parse(ctx, &data)?);
+        ensure!(
+            data["errors"].as_array().is_some_and(Vec::is_empty),
+            "partial analysis"
+        );
+        Ok(())
     }
 }
 
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
-    ensure!(
-        v["errors"].as_array().is_some_and(Vec::is_empty),
-        "partial analysis"
-    );
     let mut ordinals = std::collections::BTreeMap::new();
     v["results"]
         .as_array()

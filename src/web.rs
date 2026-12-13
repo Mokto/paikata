@@ -33,7 +33,7 @@ impl Analysis for Passive {
     fn prefixes(&self) -> &'static [&'static str] {
         &["web"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let dir = tempfile::tempdir()?;
         let root = dir.path();
         let plan = json!({
@@ -64,10 +64,11 @@ impl Analysis for Passive {
             .arg("-autorun")
             .arg(file);
         tool::run(&mut cmd, ctx.cli.timeout, &[0])?;
-        parse(
+        findings.extend(parse(
             ctx,
             &serde_json::from_slice(&fs::read(root.join("report.json"))?)?,
-        )
+        )?);
+        Ok(())
     }
 }
 

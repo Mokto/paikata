@@ -15,10 +15,11 @@ impl Analysis for Iac {
     fn prefixes(&self) -> &'static [&'static str] {
         &["iac"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let mut cmd = trivy(ctx, "config");
         cmd.args(["--format", "json", "--skip-check-update", &ctx.input]);
-        parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)
+        findings.extend(parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)?);
+        Ok(())
     }
 }
 

@@ -4,7 +4,19 @@ use serde_json::Value;
 use std::{fs, path::Path};
 
 pub struct Inventory;
-pub struct Recheck;
+pub enum Recheck {
+    Source,
+    Image,
+}
+impl Recheck {
+    pub fn from_bom(bom: &Value) -> Self {
+        if bom["metadata"]["component"]["type"] == "container" {
+            Self::Image
+        } else {
+            Self::Source
+        }
+    }
+}
 
 pub fn existing(ctx: &Context) -> bool {
     matches!(ctx.cli.command, Mode::Sbom { .. }) && Path::new(&ctx.input).is_file()
@@ -36,7 +48,7 @@ impl Analysis for Inventory {
     fn prefixes(&self) -> &'static [&'static str] {
         &["sbom"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
         let mode = if matches!(ctx.cli.command, Mode::Image { .. }) {
             "image"
         } else {
@@ -52,7 +64,7 @@ impl Analysis for Inventory {
         let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
         validate(&v)?;
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
-        Ok(vec![])
+        Ok(())
     }
 }
 
@@ -61,15 +73,24 @@ impl Analysis for Recheck {
         "inventory vulnerabilities and licenses"
     }
     fn prefixes(&self) -> &'static [&'static str] {
-        &["image", "license"]
+        match self {
+            Self::Image => &["image", "license"],
+            Self::Source => &["deps", "license"],
+        }
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let path = if existing(ctx) {
             Path::new(&ctx.input).to_owned()
         } else {
             ctx.cli.out.join("sbom.cdx.json").canonicalize()?
         };
-        deps::scan(ctx, "sbom", path.to_str().context("invalid path")?, "image")
+        findings.extend(deps::scan(
+            ctx,
+            "sbom",
+            path.to_str().context("invalid path")?,
+            self.prefixes()[0],
+        )?);
+        Ok(())
     }
 }
 
@@ -77,6 +98,12 @@ impl Analysis for Recheck {
 fn trivy_rechecks_synthetic_inventory() {
     let v = serde_json::from_str(include_str!("../fixtures/json/image.cdx.json")).unwrap();
     validate(&v).unwrap();
+    assert_eq!(Recheck::from_bom(&v).prefixes(), ["image", "license"]);
+    assert_eq!(
+        Recheck::from_bom(&serde_json::json!({"metadata":{"component":{"type":"application"}}}))
+            .prefixes(),
+        ["deps", "license"]
+    );
     let r = serde_json::from_str(include_str!("../fixtures/json/recheck.json")).unwrap();
     let f = deps::parse(&crate::fixture(), &r, "image").unwrap();
     assert_eq!(f[0].package.as_deref(), Some("python3.7"));

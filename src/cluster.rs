@@ -10,7 +10,7 @@ impl Analysis for Cluster {
     fn prefixes(&self) -> &'static [&'static str] {
         &["k8s", "rbac"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let mut cmd = trivy(ctx, "k8s");
         cmd.args([
             "--kubeconfig",
@@ -25,7 +25,8 @@ impl Analysis for Cluster {
             "--format",
             "json",
         ]);
-        parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)
+        findings.extend(parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)?);
+        Ok(())
     }
 }
 

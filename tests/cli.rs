@@ -1,0 +1,63 @@
+use serde_json::Value;
+use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+
+#[test]
+fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
+    let dir = tempfile::tempdir().unwrap();
+    let stub = dir.path().join("opengrep");
+    let mut partial: Value =
+        serde_json::from_str(include_str!("../fixtures/json/sast.json")).unwrap();
+    partial["errors"] = serde_json::json!([{"message":"SENSITIVE"}]);
+    fs::write(
+        &stub,
+        format!("#!/bin/sh\necho SENSITIVE >&2\nprintf '%s' '{partial}'\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    cmd.env_clear()
+        .env("OPENGREP_BIN", &stub)
+        .env("PATH", dir.path())
+        .args([
+            "scan",
+            "fixtures/repo",
+            "--offline",
+            "--target",
+            "test",
+            "--out",
+        ])
+        .arg(dir.path());
+    let output = cmd.output().unwrap();
+    assert!(output.status.success());
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("SENSITIVE"));
+    let data = fs::read_to_string(dir.path().join("findings.json")).unwrap();
+    assert!(!data.contains("SENSITIVE"));
+    let report: Value = serde_json::from_str(&data).unwrap();
+    assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        report["failed_scopes"],
+        serde_json::json!([
+            "deps:test",
+            "license:test",
+            "secrets:test",
+            "history:test",
+            "sast:test",
+            "malware:test",
+            "iac:test",
+            "sbom:test",
+            "eol:test"
+        ])
+    );
+    let sarif: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("findings.sarif")).unwrap()).unwrap();
+    assert_eq!(sarif["version"], "2.1.0");
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        cmd.args(["--fail-on", "HIGH"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(1)
+    );
+}

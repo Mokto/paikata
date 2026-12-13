@@ -67,8 +67,9 @@ impl Analysis for Tree {
     fn prefixes(&self) -> &'static [&'static str] {
         &["secrets"]
     }
-    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
-        scan(ctx, "dir", "secrets")
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        findings.extend(scan(ctx, "dir", "secrets")?);
+        Ok(())
     }
 }
 
