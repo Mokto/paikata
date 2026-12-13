@@ -30,7 +30,13 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
 
 pub fn scan(ctx: &Context, mode: &str, path: &str, kind: &str) -> Result<Vec<Finding>> {
     let mut cmd = trivy(ctx, mode);
-    cmd.args(["--scanners", "vuln,license", "--format", "json"]);
+    cmd.args([
+        "--scanners",
+        "vuln,license",
+        "--format",
+        "json",
+        "--list-all-pkgs=false",
+    ]);
     if ctx.cli.ignore_unfixed {
         cmd.arg("--ignore-unfixed");
     }

@@ -24,6 +24,8 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
     let mut output = tempfile::tempfile()?;
     let mut child = cmd.process_group(0).stdout(output.try_clone()?).spawn()?;
     let start = Instant::now();
+    let timeout = Duration::from_secs(seconds);
+    let mut delay = Duration::from_millis(1);
     loop {
         if let Some(status) = child.try_wait()? {
             ensure!(
@@ -33,7 +35,8 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
             output.rewind()?;
             return Ok(output);
         }
-        if start.elapsed() >= Duration::from_secs(seconds) {
+        let remaining = timeout.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
             // Kill the wrapper and its descendants (notably Java and git) before reaping the leader.
             unsafe {
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
@@ -41,7 +44,8 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
             child.wait()?;
             bail!("scanner timed out")
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(delay.min(remaining));
+        delay = (delay * 2).min(Duration::from_millis(50));
     }
 }
 

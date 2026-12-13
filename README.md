@@ -190,6 +190,13 @@ The threshold never filters reports. `--timeout` is per subprocess in seconds
 into Trivy's fix-only vulnerability results. There is no platform policy or
 severity filter.
 
+Source jobs run up to three scanners at a time: OSV, the code checks, and
+Trivy. Trivy commands run one at a time within a job. Report ordering does
+not depend on which scanner finishes first. Budget memory for the concurrent
+processes, especially when OSV loads a large ecosystem database. No supported
+package sources is a successful empty OSV result; extraction failures still
+mark the malware scope incomplete.
+
 ## Checks and third-party software
 
 Scanners run as separate executables. The Dockerfile pins the official

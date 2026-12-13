@@ -109,6 +109,27 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     }
 }
 
+fn check_source(ctx: &Context, report: &mut Report) {
+    let mut code = Report::new();
+    let mut malware = Report::new();
+    let mut iac = Report::new();
+    std::thread::scope(|scope| {
+        scope.spawn(|| check(&malware::Malware, ctx, &mut malware));
+        scope.spawn(|| {
+            check(&secrets::Tree, ctx, &mut code);
+            check(&history::History, ctx, &mut code);
+            check(&sast::Sast, ctx, &mut code);
+        });
+        // Trivy commands share a cache; never contend for its database lock.
+        check(&deps::Dependencies, ctx, report);
+        check(&iac::Iac, ctx, &mut iac);
+    });
+    for batch in [code, malware, iac] {
+        report.findings.extend(batch.findings);
+        report.failed_scopes.extend(batch.failed_scopes);
+    }
+}
+
 #[cfg(test)]
 fn fixture() -> Context<'static> {
     Context {
@@ -221,15 +242,10 @@ fn main() -> Result<ExitCode> {
         sbom::Recheck::Image
     };
     let checks: &[&dyn Analysis] = match cli.command {
-        Mode::Run(_) | Mode::Scan { .. } => &[
-            &deps::Dependencies,
-            &secrets::Tree,
-            &history::History,
-            &sast::Sast,
-            &malware::Malware,
-            &iac::Iac,
-            &sbom::Inventory,
-        ],
+        Mode::Run(_) | Mode::Scan { .. } => {
+            check_source(&ctx, &mut report);
+            &[&sbom::Inventory]
+        }
         Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
         Mode::Sbom { .. } => &[&sbom::Inventory],
         Mode::Image { .. } => &[&sbom::Inventory, &recheck],

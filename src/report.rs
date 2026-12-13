@@ -2,7 +2,10 @@ use anyhow::{Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::path::Path;
+use std::{
+    io::{BufWriter, Write},
+    path::Path,
+};
 
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, clap::ValueEnum,
@@ -119,9 +122,10 @@ impl Report {
     }
     pub fn write(&self, out: &Path) -> Result<()> {
         let results: Vec<_> = self.findings.iter().map(Finding::sarif).collect();
-        let sarif = json!({"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0",
+        let mut sarif = json!({"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0",
             "runs":[{"tool":{"driver":{"name":"wip-sec","version":env!("CARGO_PKG_VERSION")}},
-            "results":results,"properties":{"failed_scopes":self.failed_scopes}}]});
+            "properties":{"failed_scopes":self.failed_scopes}}]});
+        sarif["runs"][0]["results"] = Value::Array(results);
         write_json(&out.join("findings.sarif"), &sarif)?;
         write_json(&out.join("findings.json"), self)
     }
@@ -129,7 +133,11 @@ impl Report {
 
 pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
-    serde_json::to_writer_pretty(&mut tmp, value)?;
+    {
+        let mut writer = BufWriter::new(&mut tmp);
+        serde_json::to_writer_pretty(&mut writer, value)?;
+        writer.flush()?;
+    }
     tmp.persist(path)?;
     Ok(())
 }
