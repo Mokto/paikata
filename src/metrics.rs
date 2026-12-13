@@ -1,0 +1,259 @@
+use crate::{Cli, Mode, Report, Severity};
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::BTreeMap,
+    io::Write,
+    path::Path,
+    time::{Duration, Instant},
+};
+
+#[derive(Default, Serialize, Deserialize)]
+pub struct Stats {
+    stages: BTreeMap<String, Duration>,
+    findings: BTreeMap<String, BTreeMap<Severity, u64>>,
+    incomplete: BTreeMap<String, u64>,
+    components: Option<u64>,
+}
+
+fn scope(raw: &str) -> &str {
+    match raw.split_once(':').map(|(name, _)| name) {
+        Some(
+            name @ ("deps" | "license" | "malware" | "image" | "sbom" | "eol" | "remediation"
+            | "iac" | "sast" | "secrets" | "history" | "agent" | "k8s" | "rbac"
+            | "deployed" | "web" | "epss" | "kev"),
+        ) => name,
+        Some(name) if name.starts_with("psa-") => "psa",
+        _ => "other",
+    }
+}
+
+impl Cli {
+    pub fn timed<T>(&self, stage: &'static str, run: impl FnOnce() -> T) -> T {
+        if !self.metrics {
+            return run();
+        }
+        let start = Instant::now();
+        let value = run();
+        let elapsed = start.elapsed();
+        let mut stats = self.stats.lock().unwrap();
+        *stats.stages.entry(stage.into()).or_default() += elapsed;
+        value
+    }
+
+    pub fn components(&self, inventory: &serde_json::Value) {
+        if self.metrics {
+            let count = inventory["components"].as_array().map_or(0, Vec::len);
+            *self.stats.lock().unwrap().components.get_or_insert(0) += count as u64;
+        }
+    }
+
+    pub fn publish_metrics(&self, report: &Report, elapsed: Duration) -> Result<()> {
+        let operation = match &self.command {
+            Mode::Run(_) => "run",
+            Mode::Scan { .. } => "scan",
+            Mode::Sbom { .. } => "sbom",
+            Mode::Image { .. } => "image",
+            Mode::Cluster { .. } => "cluster",
+            Mode::Web { .. } => "web",
+            Mode::Deployed { .. } => "deployed",
+            Mode::Psa { .. } => "psa",
+            Mode::Worker(_) => unreachable!(),
+        };
+        let mut stats = self.stats.lock().unwrap();
+        for f in &report.findings {
+            let counts = stats.findings.entry(scope(&f.scope).into()).or_default();
+            *counts.entry(f.severity).or_default() += 1;
+        }
+        for failed in &report.failed_scopes {
+            *stats.incomplete.entry(scope(failed).into()).or_default() += 1;
+        }
+        let status = if report.failed_scopes.is_empty() {
+            "complete"
+        } else {
+            "partial"
+        };
+        write(&self.out.join("metrics.prom"), |file| {
+            metric(
+                file,
+                "paikata_job_info",
+                "gauge",
+                "Reported scan operation and coverage outcome.",
+            )?;
+            writeln!(
+                file,
+                "paikata_job_info{{operation=\"{operation}\",status=\"{status}\"}} 1"
+            )?;
+            metric(
+                file,
+                "paikata_job_duration_seconds",
+                "gauge",
+                "Elapsed scan time including report writes.",
+            )?;
+            writeln!(
+                file,
+                "paikata_job_duration_seconds {}",
+                elapsed.as_secs_f64()
+            )?;
+            metric(
+                file,
+                "paikata_job_report_findings",
+                "gauge",
+                "Number of findings in the report, including partial results.",
+            )?;
+            writeln!(
+                file,
+                "paikata_job_report_findings {}",
+                report.findings.len()
+            )?;
+            stats.render(file, false)
+        })
+    }
+}
+
+fn write(path: &Path, render: impl FnOnce(&mut Vec<u8>) -> std::io::Result<()>) -> Result<()> {
+    let mut data = Vec::new();
+    render(&mut data)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+    tmp.write_all(&data)?;
+    tmp.persist(path)?;
+    Ok(())
+}
+
+fn metric(file: &mut impl Write, name: &str, kind: &str, help: &str) -> std::io::Result<()> {
+    writeln!(file, "# HELP {name} {help}\n# TYPE {name} {kind}")
+}
+
+impl Stats {
+    fn render(&self, file: &mut impl Write, worker: bool) -> std::io::Result<()> {
+        let (prefix, suffix, kind) = if worker {
+            ("paikata_worker", "_total", "counter")
+        } else {
+            ("paikata_job", "", "gauge")
+        };
+        let name = format!("{prefix}_stage_duration_seconds{suffix}");
+        metric(
+            file,
+            &name,
+            kind,
+            "Elapsed time by stage. Concurrent stages overlap.",
+        )?;
+        for (stage, elapsed) in &self.stages {
+            writeln!(
+                file,
+                "{name}{{stage=\"{stage}\"}} {}",
+                elapsed.as_secs_f64()
+            )?;
+        }
+        let name = format!("{prefix}_findings{suffix}");
+        metric(
+            file,
+            &name,
+            kind,
+            "Reported finding occurrences by scope and severity.",
+        )?;
+        for (scope, counts) in &self.findings {
+            for (severity, count) in counts {
+                let severity = format!("{severity:?}").to_ascii_lowercase();
+                writeln!(
+                    file,
+                    "{name}{{scope=\"{scope}\",severity=\"{severity}\"}} {count}"
+                )?;
+            }
+        }
+        let name = format!("{prefix}_incomplete_scopes{suffix}");
+        metric(
+            file,
+            &name,
+            kind,
+            "Incomplete scope occurrences by check family.",
+        )?;
+        for (scope, count) in &self.incomplete {
+            writeln!(file, "{name}{{scope=\"{scope}\"}} {count}")?;
+        }
+        if let Some(count) = self.components {
+            let name = format!("{prefix}_sbom_components{suffix}");
+            metric(
+                file,
+                &name,
+                kind,
+                "Top-level CycloneDX component entries processed.",
+            )?;
+            writeln!(file, "{name} {count}")?;
+        }
+        Ok(())
+    }
+}
+
+const LIMITS: [f64; 12] = [0.1, 0.25, 0.5, 1., 2.5, 5., 10., 30., 60., 120., 300., 600.];
+
+#[derive(Default)]
+pub struct Worker {
+    jobs: BTreeMap<&'static str, u64>,
+    elapsed: Duration,
+    buckets: [u64; LIMITS.len()],
+    stats: Stats,
+}
+
+impl Worker {
+    pub fn add(&mut self, job: Stats) {
+        for (stage, time) in job.stages {
+            *self.stats.stages.entry(stage).or_default() += time;
+        }
+        for (scope, counts) in job.findings {
+            let total = self.stats.findings.entry(scope).or_default();
+            for (severity, n) in counts {
+                *total.entry(severity).or_default() += n;
+            }
+        }
+        for (scope, n) in job.incomplete {
+            *self.stats.incomplete.entry(scope).or_default() += n;
+        }
+        if let Some(count) = job.components {
+            *self.stats.components.get_or_insert(0) += count;
+        }
+    }
+
+    pub fn observe(&mut self, status: &'static str, elapsed: Duration) {
+        *self.jobs.entry(status).or_default() += 1;
+        self.elapsed += elapsed;
+        for (limit, bucket) in LIMITS.iter().zip(&mut self.buckets) {
+            if elapsed.as_secs_f64() <= *limit {
+                *bucket += 1;
+            }
+        }
+    }
+
+    pub fn publish(&self, out: &Path) -> Result<()> {
+        write(&out.join("worker.prom"), |file| {
+            metric(
+                file,
+                "paikata_worker_jobs_total",
+                "counter",
+                "Worker requests by outcome, including rejected requests.",
+            )?;
+            for status in ["complete", "partial", "failed"] {
+                writeln!(
+                    file,
+                    "paikata_worker_jobs_total{{status=\"{status}\"}} {}",
+                    self.jobs.get(status).unwrap_or(&0)
+                )?;
+            }
+            let name = "paikata_worker_job_duration_seconds";
+            metric(
+                file,
+                name,
+                "histogram",
+                "Wall time per worker request, excluding queue and worker startup.",
+            )?;
+            let count = self.jobs.values().sum::<u64>();
+            for (limit, n) in LIMITS.iter().zip(self.buckets) {
+                writeln!(file, "{name}_bucket{{le=\"{limit}\"}} {n}")?;
+            }
+            writeln!(file, "{name}_bucket{{le=\"+Inf\"}} {count}")?;
+            writeln!(file, "{name}_sum {}", self.elapsed.as_secs_f64())?;
+            writeln!(file, "{name}_count {count}")?;
+            self.stats.render(file, true)
+        })
+    }
+}

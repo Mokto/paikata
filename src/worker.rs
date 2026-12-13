@@ -1,7 +1,7 @@
 #[cfg(target_os = "linux")]
 mod sandbox;
 
-use crate::{Cli, Context, runner};
+use crate::{Cli, Context, metrics, runner};
 use anyhow::{Context as _, Result, ensure};
 use clap::Args;
 use serde::Deserialize;
@@ -15,7 +15,7 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode, Stdio},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Args)]
@@ -38,6 +38,14 @@ struct Request {
     id: String,
     repository: String,
     commit: String,
+}
+
+#[derive(serde::Serialize, Deserialize)]
+pub struct Completion {
+    pub partial: bool,
+    pub restart: bool,
+    pub metrics: Option<metrics::Stats>,
+    pub metrics_error: bool,
 }
 
 struct Trivy {
@@ -150,6 +158,7 @@ impl Worker {
         req: &Request,
         bundle: &Path,
         dest: &Path,
+        totals: &mut metrics::Worker,
     ) -> Result<(&'static str, bool)> {
         if !req
             .repository
@@ -193,17 +202,26 @@ impl Worker {
         if cli.ignore_unfixed {
             cmd.arg("--ignore-unfixed");
         }
+        if cli.metrics {
+            cmd.arg("--metrics");
+        }
         let result = cmd.output().context("worker subprocess failed")?;
         work.close()?;
-        match (result.status.success(), result.stdout.as_slice()) {
-            (true, b"complete\n") => Ok(("complete", false)),
-            (true, b"partial\n") => Ok(("partial", false)),
-            (true, b"iac-error\n") => Ok(("partial", true)),
-            _ => {
-                fs::remove_dir_all(dest)?;
-                Ok(("failed", true))
-            }
+        if !result.status.success() {
+            fs::remove_dir_all(dest)?;
+            return Ok(("failed", true));
         }
+        let done: Completion = serde_json::from_slice(&result.stdout)?;
+        if done.metrics_error {
+            eprintln!("could not write job metrics");
+        }
+        if let Some(stats) = done.metrics {
+            totals.add(stats);
+        }
+        Ok((
+            if done.partial { "partial" } else { "complete" },
+            done.restart,
+        ))
     }
 
     pub fn serve(&self, cli: &Cli) -> Result<ExitCode> {
@@ -224,6 +242,10 @@ impl Worker {
         );
         let start = || Trivy::start(cli.timeout, &bundles, &out);
         let mut engine = start()?;
+        let mut totals = metrics::Worker::default();
+        if cli.metrics {
+            totals.publish(&out)?;
+        }
         let mut input = io::stdin().lock();
         let mut output = io::stdout().lock();
         writeln!(output, "{{\"ready\":true}}")?;
@@ -233,6 +255,7 @@ impl Worker {
                 break;
             }
             let bytes = line(&mut input, 4096)?;
+            let start_job = Instant::now();
             let request = serde_json::from_slice::<Request>(&bytes).ok().filter(|r| {
                 (1..=96).contains(&r.id.len())
                     && r.id
@@ -241,10 +264,16 @@ impl Worker {
             });
             let (status, restart) = if let Some(req) = &request {
                 let bundle = bundles.join(format!("{}.bundle", req.id));
-                self.run(cli, &engine, req, &bundle, &out.join(&req.id))?
+                self.run(cli, &engine, req, &bundle, &out.join(&req.id), &mut totals)?
             } else {
                 ("failed", false)
             };
+            if cli.metrics {
+                totals.observe(status, start_job.elapsed());
+                if totals.publish(&out).is_err() {
+                    eprintln!("could not update worker metrics");
+                }
+            }
             writeln!(
                 output,
                 "{}",

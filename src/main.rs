@@ -7,6 +7,7 @@ mod enrich;
 mod eol;
 mod history;
 mod iac;
+mod metrics;
 mod osv;
 mod psa;
 mod report;
@@ -46,6 +47,11 @@ struct Cli {
     ignore_unfixed: bool,
     #[arg(long, global = true)]
     offline: bool,
+    /// Write Prometheus job metrics and, in worker mode, cumulative counters.
+    #[arg(long, global = true)]
+    metrics: bool,
+    #[arg(skip)]
+    stats: std::sync::Mutex<metrics::Stats>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,
 }
@@ -130,7 +136,13 @@ trait Analysis {
 }
 
 fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
-    if analysis.run(ctx, &mut report.findings).is_err() {
+    if ctx
+        .cli
+        .timed(analysis.prefixes()[0], || {
+            analysis.run(ctx, &mut report.findings)
+        })
+        .is_err()
+    {
         eprintln!("{}: incomplete", analysis.name());
         report
             .failed_scopes
@@ -144,14 +156,16 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let (findings, failures, bom) = std::thread::scope(|scope| {
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
         let config = scope.spawn(|| check(&iac::Iac, ctx, &mut iac));
-        let packages = scope.spawn(|| osv::source(ctx));
+        let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
         let source = scope.spawn(|| {
             check(&secrets::Tree, ctx, &mut code);
             check(&history::History, ctx, &mut code);
             check(&sast::Sast, ctx, &mut code);
             check(&agent::Agent, ctx, &mut code);
         });
-        let inventory = deps::source(ctx, Some(&mut report.findings))
+        let inventory = ctx
+            .cli
+            .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
             .inspect_err(|_| {
                 eprintln!("dependencies and licenses: incomplete");
                 report
@@ -206,6 +220,7 @@ fn fixture() -> Context<'static> {
 
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
+    let started = std::time::Instant::now();
     if let Some(name) = &cli.target {
         ensure!(
             !name.is_empty()
@@ -220,7 +235,7 @@ fn main() -> Result<ExitCode> {
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
         Mode::Run(job) => {
-            let dir = job.checkout(&cli)?;
+            let dir = cli.timed("checkout", || job.checkout(&cli))?;
             let input = dir
                 .path()
                 .to_str()
@@ -329,28 +344,30 @@ fn main() -> Result<ExitCode> {
         Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
         Mode::Psa {
             ref level, minor, ..
-        } => psa::check(&ctx, level, minor, &mut report),
-        Mode::Deployed { ref sboms, .. } => deployed::recheck(&ctx, sboms, &mut report)?,
+        } => cli.timed("psa", || psa::check(&ctx, level, minor, &mut report)),
+        Mode::Deployed { ref sboms, .. } => {
+            cli.timed("deployed", || deployed::recheck(&ctx, sboms, &mut report))?
+        }
         Mode::Web { .. } => check(&web::Passive, &ctx, &mut report),
     }
     if cli.enrich {
-        enrich::apply(&ctx, &mut report);
+        cli.timed("enrichment", || enrich::apply(&ctx, &mut report));
     }
     for finding in &mut report.findings {
         finding.remediate();
     }
-    report.write(&cli.out)?;
+    cli.timed("report", || report.write(&cli.out))?;
+    let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
     if matches!(&cli.command, Mode::Run(job) if job.warm_config) {
-        println!(
-            "{}",
-            if report.failed_scopes.is_empty() {
-                "complete"
-            } else if report.failed_scopes.contains(&ctx.scope("iac")) {
-                "iac-error"
-            } else {
-                "partial"
-            }
-        );
+        let done = worker::Completion {
+            partial: !report.failed_scopes.is_empty(),
+            restart: report.failed_scopes.contains(&ctx.scope("iac")),
+            metrics: cli.metrics.then(|| cli.stats.into_inner().unwrap()),
+            metrics_error,
+        };
+        serde_json::to_writer(std::io::stdout(), &done)?;
+    } else if metrics_error {
+        eprintln!("could not write job metrics");
     }
     eprintln!(
         "{} findings, {} incomplete scopes",

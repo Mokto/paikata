@@ -68,23 +68,36 @@ pub fn packages(
         (read_file(&path(ctx)).ok(), Recheck::Image)
     };
     let verified = if let Some(scan) = source {
-        let scan = osv::lookup(ctx, Some(scan), inventory.as_mut());
+        let scan = ctx.cli.timed("osv_inventory", || {
+            osv::lookup(ctx, Some(scan), inventory.as_mut())
+        });
         osv::merge(ctx, report, start, "deps", true, scan)
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
         let scan = std::thread::scope(|scope| {
             scope.spawn(|| check(&recheck, ctx, report));
-            osv::lookup(ctx, None, inventory.as_mut())
+            ctx.cli.timed("osv_inventory", || {
+                osv::lookup(ctx, None, inventory.as_mut())
+            })
         });
         osv::merge(ctx, report, start, recheck.prefixes()[0], false, scan)
     } else {
         osv::Matches::new()
     };
-    if crate::upgrade::apply(ctx, &mut report.findings[start..], verified).is_err() {
+    if ctx
+        .cli
+        .timed("remediation", || {
+            crate::upgrade::apply(ctx, &mut report.findings[start..], verified)
+        })
+        .is_err()
+    {
         eprintln!("dependency upgrade verification: incomplete");
         report.failed_scopes.push(ctx.scope("remediation"));
     }
     if let Some(bom) = &inventory {
-        dependency::apply(bom, &mut report.findings[start..]);
+        ctx.cli.components(bom);
+        ctx.cli.timed("dependency_paths", || {
+            dependency::apply(bom, &mut report.findings[start..])
+        });
     }
     Ok(inventory)
 }

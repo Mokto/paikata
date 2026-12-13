@@ -76,6 +76,7 @@ echo '{"results":[],"errors":[]}'
         output.status.success()
     };
     assert!(run(&[]));
+    assert!(!out.join("metrics.prom").exists());
     let fetch_args = || fs::read_to_string(root.path().join("git.args")).unwrap();
     let fetch = fetch_args();
     assert!(fetch.contains(&format!("https://github.com/acme/demo.git {SHA}")));
@@ -97,11 +98,22 @@ echo '{"results":[],"errors":[]}'
     for host in ["acme.ghe.com", "git.acme.internal"] {
         let custom_ca = host.ends_with(".internal");
         let upper = host.to_ascii_uppercase();
-        let mut args = vec!["--github-host", &upper];
+        let mut args = vec!["--github-host", &upper, "--metrics"];
         if custom_ca {
             args.extend(["--github-ca-cert", "ca.pem"]);
         }
         assert!(run(&args));
+        let metrics = fs::read_to_string(out.join("metrics.prom")).unwrap();
+        for secret in ["SENTINEL", "acme", SHA, host, root.path().to_str().unwrap()] {
+            assert!(!metrics.contains(secret));
+        }
+        assert!(metrics.contains(r#"paikata_job_info{operation="run",status="partial"} 1"#));
+        assert!(metrics.contains(r#"paikata_job_incomplete_scopes{scope="deps"} 1"#));
+        for stage in ["checkout", "sast", "deps", "osv_source", "report"] {
+            assert!(metrics.contains(&format!(
+                "paikata_job_stage_duration_seconds{{stage=\"{stage}\"}} "
+            )));
+        }
         let fetch = fetch_args();
         assert!(fetch.contains(&format!("https://{host}/acme/demo.git {SHA}")));
         assert!(fetch.contains(&format!(

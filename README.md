@@ -124,6 +124,51 @@ a cross-tenant security boundary. Keep each worker and its volumes dedicated
 to a single trust domain. For mutually untrusted jobs use disposable `run`
 containers instead.
 
+### Prometheus metrics
+
+Add `--metrics` to any scan command or to the worker at startup:
+
+```sh
+wip-sec scan ./checkout --offline --out reports/job-42 --metrics
+wip-sec worker acme --bundles /bundles --out /reports --metrics
+```
+
+Metrics use Prometheus textfile format. No HTTP port, network access or push
+gateway is needed. Files are replaced atomically. Use a fresh output directory
+for each job and a separate output root per worker process.
+
+- **Job:** `<out>/metrics.prom` (worker: `<out>/<id>/metrics.prom`) contains
+  `paikata_job_info{operation,status}`, `paikata_job_duration_seconds`,
+  `paikata_job_stage_duration_seconds{stage}`, `paikata_job_report_findings`,
+  `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`
+  and, when an inventory was processed, `paikata_job_sbom_components`.
+  These gauges describe one report. A severity gate can fail a complete
+  scan. A partial scan still counts its findings. A rejected or failed job
+  without a report has no snapshot.
+- **Worker:** `<out>/worker.prom` starts with zero jobs and updates after
+  each request. It exposes `paikata_worker_jobs_total{status}` (complete,
+  partial or failed, including rejected requests), a
+  `paikata_worker_job_duration_seconds` histogram, and cumulative
+  `paikata_worker_stage_duration_seconds_total{stage}`,
+  `paikata_worker_findings_total{scope,severity}`,
+  `paikata_worker_incomplete_scopes_total{scope}` and
+  `paikata_worker_sbom_components_total`. Counters reset on worker restart.
+  Counts are observations, not unique vulnerabilities or packages.
+
+Point a node_exporter textfile collector at the worker output root **without
+recursing into job directories**. Give the collector read access to the
+worker file only, not the reports. For one-shot jobs, collect the snapshot
+as a job artifact; do not combine multiple snapshots into one scrape target.
+IDs, repositories, paths, commits and advisory names are not labels.
+Stage times include overlapping work; don't sum them to estimate job latency.
+Worker duration excludes queue time and initial policy compilation.
+
+```promql
+sum by (status) (rate(paikata_worker_jobs_total[5m]))
+histogram_quantile(0.95, sum by (le) (rate(paikata_worker_job_duration_seconds_bucket[5m])))
+sum by (scope, severity) (increase(paikata_worker_findings_total[1h]))
+```
+
 ### Offline worker snapshots
 
 The Docker image builds its OSV scanner from two pinned, **unreleased**
