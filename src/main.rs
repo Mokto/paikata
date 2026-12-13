@@ -1,5 +1,6 @@
 mod deps;
 mod history;
+mod iac;
 mod malware;
 mod report;
 mod sast;
@@ -161,6 +162,7 @@ fn main() -> Result<ExitCode> {
             &history::History,
             &sast::Sast,
             &malware::Malware,
+            &iac::Iac,
         ],
         Mode::Sbom { .. } => &[],
         Mode::Image { .. } => &[],
