@@ -1,9 +1,22 @@
 """Repack a complete, idle OSV cache for read-only offline workers."""
 
 import argparse
+import json
+import struct
+from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_STORED, ZipFile, ZipInfo
+
+
+def keys(data):
+    for affected in json.loads(data).get("affected", []):
+        name = affected.get("package", {}).get("name", "")
+        if not name or not name.isascii():
+            yield bytes(8)
+        else:
+            normalized = name.lower().encode().translate(None, b"-_.")
+            yield sha256(normalized).digest()[:8]
 
 
 def prepare(source, destination):
@@ -20,9 +33,19 @@ def prepare(source, destination):
                 entries = src.infolist()
                 if not any(item.filename.endswith(".json") for item in entries):
                     raise ValueError(f"No advisories in {directory.name}")
+                rows = []
                 for item in entries:
-                    out.writestr(ZipInfo(item.filename), src.read(item), compress_type=ZIP_STORED)
+                    data = src.read(item)
+                    out.writestr(ZipInfo(item.filename), data, compress_type=ZIP_STORED)
+                    if item.filename.endswith(".json"):
+                        offset = out.fp.tell() - len(data)
+                        record = struct.pack("<QI", offset, len(data)) + sha256(data).digest()[:12]
+                        rows.extend(key + record for key in set(keys(data)))
+                index = b"".join(sorted(rows))
+                target.with_suffix(".idx").write_bytes(index)
+                out.comment = b"paikata-v1:" + sha256(index).hexdigest().encode()
             print(f"{directory.name}: {len(entries)} entries", flush=True)
+        (Path(tmp) / "osv-scalibr" / "paikata-v1").touch()
         Path(tmp).rename(destination)
 
 

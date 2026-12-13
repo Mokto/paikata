@@ -107,7 +107,7 @@ struct Checked {
 fn inventory(requested: &BTreeSet<Release>) -> Result<tempfile::NamedTempFile> {
     let components: Vec<_> = requested.iter().map(Release::component).collect();
     let inventory = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
-    serde_json::to_writer(
+    tool::write_input(
         &inventory,
         &json!({
             "bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":components
@@ -196,17 +196,6 @@ pub fn apply(ctx: &Context, rows: &mut [Finding]) -> Result<()> {
             })
             .cloned()
             .collect();
-        let mut results = if trivy.is_empty() {
-            BTreeMap::new()
-        } else {
-            verify(ctx, &trivy)?
-        };
-        if !osv_findings
-            && results.len() == batch.len()
-            && results.values().all(|v| !v.ids.is_empty())
-        {
-            return Ok(results);
-        }
         let keys: BTreeMap<_, _> = batch
             .iter()
             .map(|k| {
@@ -215,7 +204,22 @@ pub fn apply(ctx: &Context, rows: &mut [Finding]) -> Result<()> {
                 Ok((k, pkg))
             })
             .collect::<Result<_>>()?;
-        let verified = crate::osv::verify(ctx, &keys.values().cloned().collect())?;
+        let check_osv = || crate::osv::verify(ctx, &keys.values().cloned().collect());
+        let (mut results, verified) = if trivy.is_empty() {
+            (BTreeMap::new(), check_osv()?)
+        } else if osv_findings || trivy.len() != batch.len() {
+            let (results, verified) = std::thread::scope(|scope| {
+                let queued = scope.spawn(check_osv);
+                (verify(ctx, &trivy), queued.join().unwrap())
+            });
+            (results?, verified?)
+        } else {
+            let results = verify(ctx, &trivy)?;
+            if results.len() == batch.len() && results.values().all(|v| !v.ids.is_empty()) {
+                return Ok(results);
+            }
+            (results, check_osv()?)
+        };
         for (release, pkg) in keys {
             let entry = results.entry(release.clone()).or_default();
             for alert in verified.get(&pkg).context("missing OSV coordinate")? {

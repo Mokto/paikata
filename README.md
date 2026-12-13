@@ -90,8 +90,24 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   wip-sec:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
 ```
 
-The Python helper copies every ZIP entry without compression, trading disk
-space for less CPU per job. It publishes only after all archives are written.
+The Python helper retains every ZIP entry without compression and writes
+a package-name index beside each archive. It publishes the snapshot only
+after all ecosystems are ready. **Rebuild older snapshots once to enable
+indexed lookups.** No new flags are required.
+
+With `--offline`, Rust selects candidate records into a private temporary
+ZIP for each lookup. OSV-Scanner still evaluates versions and aliases. The
+index intentionally overmatches names; records keep their archive order.
+A missing or mismatched index falls back to the full database. A checksum
+failure on a selected record marks the lookup incomplete. The hashes check
+consistency, not authenticity.
+
+For source scans, OSV first extracts the package inventory. If every entry
+is a public npm registry release without a commit, Paikata checks each
+coordinate once and maps results back to every manifest. Otherwise it keeps
+OSV's native source matching and checks that the package inventory agrees
+between passes. No customer data is cached across jobs.
+
 Use the same UID to prepare and read the snapshot. Refresh the original cache,
 not the snapshot; point new jobs at the new snapshot and retire old snapshots
 after their jobs finish. Never share writable caches or store source or reports
@@ -335,8 +351,9 @@ records its ecosystem, name, version and relative path in a
 consumers may not read these properties. No advisory verdicts are cached.
 Warm the OSV snapshots for **all represented ecosystems**, including for
 offline image and SBOM jobs. Missing data can leave `deps` or `image`
-incomplete alongside valid findings. Rechecks now load OSV data in addition
-to Trivy and may take longer, particularly for large npm snapshots.
+incomplete alongside valid findings. Inventory rechecks run OSV and Trivy
+concurrently. Use [indexed offline snapshots](#offline-worker-snapshots)
+to avoid repeated full archive reads, particularly for npm.
 
 ### Dependency paths and remediation
 
@@ -542,6 +559,18 @@ For Trivy the benchmark checks only the named rule for each pair: a minimal
 Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
 The summary reports scan time and case counts, not real-world precision or
 recall. The generated examples are never built or executed.
+
+### Offline performance
+
+Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
+with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
+cache and an indexed npm snapshot. Add `--baseline /path/to/old-wip-sec`
+to compare two binaries with the same scanners and data. The benchmark
+checks byte-identical JSON and SARIF across repetitions and builds, times
+a synthetic monorepo (`--manifests 250`), its saved inventory and an
+inventory with 5,000 distinct package names. Peak RSS is the largest
+individual process, not concurrent memory usage. Timings exclude cache
+preparation, worker startup and cloning.
 
 ### External accuracy scorecards
 

@@ -1,0 +1,140 @@
+use super::Package;
+use anyhow::{Result, ensure};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::{self, File},
+    io::{BufWriter, Read, Seek, SeekFrom, Write},
+    path::{Path, PathBuf},
+};
+use zip::{ZipWriter, write::SimpleFileOptions};
+
+pub const CACHE: &str = "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY";
+
+pub fn root() -> Option<PathBuf> {
+    let dir = PathBuf::from(std::env::var_os(CACHE)?).join("osv-scalibr");
+    dir.join("paikata-v1").is_file().then_some(dir)
+}
+
+pub fn select<'a>(
+    root: &Path,
+    packages: impl Iterator<Item = &'a Package>,
+) -> Result<Option<tempfile::TempDir>> {
+    let mut keys = BTreeMap::<_, BTreeSet<[u8; 8]>>::new();
+    for pkg in packages {
+        if !pkg.valid() || pkg.kind().is_none() {
+            return Ok(None);
+        }
+        let names = keys.entry(&pkg.ecosystem).or_default();
+        names.insert(key(&pkg.name));
+        if pkg.ecosystem == "Go" && pkg.name == "go" {
+            names.insert(key("stdlib"));
+        }
+    }
+    let dir = tempfile::tempdir()?;
+    for (eco, mut names) in keys {
+        names.insert([0; 8]);
+        let out = dir.path().join("osv-scalibr").join(eco);
+        fs::create_dir_all(&out)?;
+        if !subset(&root.join(eco), &out, names)? {
+            return Ok(None);
+        }
+    }
+    Ok(Some(dir))
+}
+
+// Broader than OSV's name equivalence: collisions only add candidates to the real matcher.
+fn key(name: &str) -> [u8; 8] {
+    let normalized = name.to_ascii_lowercase().replace(['-', '_', '.'], "");
+    Sha256::digest(normalized)[..8].try_into().unwrap()
+}
+
+fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
+    let Ok(index) = fs::read(src.join("all.idx")) else {
+        return Ok(false);
+    };
+    let (rows, tail) = index.as_chunks::<32>();
+    let mut archive = File::open(src.join("all.zip"))?;
+    let comment = format!("paikata-v1:{:x}", Sha256::digest(&index));
+    let mut actual = vec![0; comment.len()];
+    if !tail.is_empty()
+        || archive
+            .seek(SeekFrom::End(-(comment.len() as i64)))
+            .is_err()
+        || archive.read_exact(&mut actual).is_err()
+        || actual != comment.as_bytes()
+    {
+        return Ok(false);
+    }
+
+    // prepare-osv-cache.py stores the name hash, byte offset, length and payload hash.
+    let mut selected = BTreeMap::new();
+    for name in names {
+        let start = rows.partition_point(|r| r[..8] < name[..]);
+        for row in rows[start..].iter().take_while(|r| r[..8] == name) {
+            let offset = u64::from_le_bytes(row[8..16].try_into().unwrap());
+            selected.insert(offset, row);
+        }
+    }
+    let file = File::create(dest.join("all.zip"))?;
+    let mut out = ZipWriter::new_stream(BufWriter::new(file));
+    let mut data = Vec::new();
+    for (offset, row) in selected {
+        let length = u32::from_le_bytes(row[16..20].try_into().unwrap());
+        archive.seek(SeekFrom::Start(offset))?;
+        data.resize(length as usize, 0);
+        archive.read_exact(&mut data)?;
+        ensure!(
+            Sha256::digest(&data)[..12] == row[20..],
+            "damaged OSV entry"
+        );
+        out.start_file(format!("{offset}.json"), SimpleFileOptions::default())?;
+        out.write_all(&data)?;
+    }
+    out.finish()?.flush()?;
+    Ok(true)
+}
+
+#[test]
+fn shared_entries_are_selected_once_in_archive_order_and_verified() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("crates.io");
+    fs::create_dir(&src).unwrap();
+    let mut index = Vec::new();
+    let mut data = Vec::new();
+    for (names, payload) in [
+        (&["some_crate", "other"][..], "first"),
+        (&["unused"], "second"),
+        (&["other"], "third"),
+    ] {
+        for name in names {
+            let mut row = key(name).to_vec();
+            row.extend((data.len() as u64).to_le_bytes());
+            row.extend((payload.len() as u32).to_le_bytes());
+            row.extend(&Sha256::digest(payload)[..12]);
+            index.push(row);
+        }
+        data.extend_from_slice(payload.as_bytes());
+    }
+    index.sort();
+    let index = index.concat();
+    data.extend(format!("paikata-v1:{:x}", Sha256::digest(&index)).as_bytes());
+    fs::write(src.join("all.idx"), index).unwrap();
+    fs::write(src.join("all.zip"), &data).unwrap();
+    let packages =
+        ["Some-Crate", "other"].map(|name| Package::new("cargo", name, "1.0.0").unwrap());
+    let selected = select(dir.path(), packages.iter()).unwrap().unwrap();
+    let mut zip = zip::ZipArchive::new(
+        File::open(selected.path().join("osv-scalibr/crates.io/all.zip")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(zip.len(), 2);
+    let mut text = String::new();
+    for i in 0..zip.len() {
+        zip.by_index(i).unwrap().read_to_string(&mut text).unwrap();
+    }
+    assert_eq!(text, "firstthird");
+    data[0] ^= 1;
+    fs::write(src.join("all.zip"), data).unwrap();
+    assert!(select(dir.path(), packages.iter()).is_err());
+}

@@ -134,6 +134,9 @@ with tempfile.TemporaryDirectory() as working:
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
     local = run("scan", repo, root / "local")
+    if full := os.environ.get("FULL_OSV_CACHE"):
+        baseline = run("scan", repo, root / "full", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=full)
+        assert baseline == local, "Indexed and full OSV findings differ"
     run("sbom", repo, root / "inventory", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=str(root / "empty"))
     shutil.rmtree(repo)
     for source in ("local", "inventory"):

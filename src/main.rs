@@ -284,43 +284,23 @@ fn main() -> Result<ExitCode> {
             fs::remove_file(path)?;
         }
     }
-    let recheck = if sbom::existing(&ctx) {
-        sbom::Recheck::from_bom(
-            &sbom::read(&ctx).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?,
-        )
-    } else {
-        sbom::Recheck::Image
-    };
     let mut source = None;
-    let checks: &[&dyn Analysis] = match cli.command {
-        Mode::Run(_) | Mode::Scan { .. } => {
-            source = Some(check_source(&ctx, &mut report));
-            &[]
-        }
-        Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
-        Mode::Sbom { .. } => &[&sbom::Inventory(None)],
-        Mode::Image { .. } => &[&sbom::Inventory(None), &recheck],
-        Mode::Cluster { .. } => &[&cluster::Cluster],
+    match cli.command {
+        Mode::Run(_) | Mode::Scan { .. } => source = Some(check_source(&ctx, &mut report)),
+        Mode::Sbom { .. } if sbom::existing(&ctx) => (),
+        Mode::Sbom { .. } | Mode::Image { .. } => check(&sbom::Inventory(None), &ctx, &mut report),
+        Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
         Mode::Psa {
             ref level, minor, ..
-        } => {
-            psa::check(&ctx, level, minor, &mut report);
-            &[]
-        }
-        Mode::Deployed { ref sboms, .. } => {
-            deployed::recheck(&ctx, sboms, &mut report)?;
-            &[]
-        }
-        Mode::Web { .. } => &[&web::Passive],
-    };
-    for analysis in checks {
-        check(*analysis, &ctx, &mut report)
+        } => psa::check(&ctx, level, minor, &mut report),
+        Mode::Deployed { ref sboms, .. } => deployed::recheck(&ctx, sboms, &mut report)?,
+        Mode::Web { .. } => check(&web::Passive, &ctx, &mut report),
     }
     if let Some(dir) = checkout {
         dir.close()?;
     }
     if inventory {
-        sbom::analyze(&ctx, &mut report, 0, source);
+        sbom::analyze(&ctx, &mut report, 0, source)?;
     }
     if cli.enrich {
         enrich::apply(&ctx, &mut report);

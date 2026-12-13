@@ -1,3 +1,5 @@
+mod index;
+
 use crate::{
     Context, Finding, Report, Severity,
     deps::list,
@@ -95,8 +97,15 @@ struct Source {
     packages: Vec<Entry>,
 }
 #[derive(Deserialize)]
+struct Extracted {
+    #[serde(flatten)]
+    key: Package,
+    purl: Option<String>,
+    commit: Option<String>,
+}
+#[derive(Deserialize)]
 struct Entry {
-    package: Package,
+    package: Extracted,
     #[serde(default)]
     groups: Vec<Group>,
     #[serde(default)]
@@ -127,6 +136,8 @@ pub struct Scan {
     files: BTreeMap<Package, BTreeSet<String>>,
     alerts: BTreeMap<Package, Vec<Alert>>,
     incomplete: bool,
+    failed_scopes: Vec<String>,
+    needs_source: bool,
 }
 pub struct Alert {
     pub ids: Vec<String>,
@@ -178,10 +189,10 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
             severity = severity.max(Severity::parse(&v.database_specific["severity"]));
             ids.push(id);
             for affected in &v.affected {
-                if affected["package"]["ecosystem"] != entry.package.ecosystem
+                if affected["package"]["ecosystem"] != entry.package.key.ecosystem
                     || affected["package"]["name"]
                         .as_str()
-                        .is_none_or(|name| !name.eq_ignore_ascii_case(&entry.package.name))
+                        .is_none_or(|name| !name.eq_ignore_ascii_case(&entry.package.key.name))
                 {
                     continue;
                 }
@@ -216,8 +227,17 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
     Ok(out)
 }
 
-fn run(ctx: &Context, packages: Option<&BTreeSet<Package>>, inventory_only: bool) -> Result<Scan> {
+enum Input<'a> {
+    Inventory,
+    Source,
+    Packages(&'a BTreeSet<Package>),
+}
+
+fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> Result<Scan> {
     let mut cmd = tool::binary("osv-scanner");
+    if let Ok(Some(cache)) = &view {
+        cmd.env(index::CACHE, cache.path());
+    }
     cmd.args([
         "scan",
         "source",
@@ -232,18 +252,18 @@ fn run(ctx: &Context, packages: Option<&BTreeSet<Package>>, inventory_only: bool
         "--format",
         "json",
     ]);
-    if inventory_only {
+    if matches!(input, Input::Inventory) {
         cmd.args(["--x-disable-plugins", "vulnmatch/osvlocal"]);
     } else if !ctx.cli.offline {
         cmd.arg("--download-offline-databases");
     }
-    let input;
-    if let Some(keys) = packages {
-        input = tempfile::NamedTempFile::new()?;
+    let file;
+    if let Input::Packages(keys) = input {
+        file = tempfile::NamedTempFile::new()?;
         let packages: Vec<_> = keys.iter().map(|p| json!({"package":p})).collect();
-        serde_json::to_writer(&input, &json!({"results":[{"packages":packages}]}))?;
+        tool::write_input(&file, &json!({"results":[{"packages":packages}]}))?;
         cmd.arg("-L")
-            .arg(format!("osv-scanner:{}", input.path().display()));
+            .arg(format!("osv-scanner:{}", file.path().display()));
     } else {
         cmd.args([
             "--recursive",
@@ -258,11 +278,11 @@ fn run(ctx: &Context, packages: Option<&BTreeSet<Package>>, inventory_only: bool
     cmd.stderr(errors.try_clone()?);
     let (output, status) = tool::json_status::<Output>(&mut cmd, ctx.cli.timeout, &[0, 1, 127])?;
     let mut scan = Scan {
-        incomplete: status == 127 || errors.metadata()?.len() != 0,
+        incomplete: view.is_err() || status == 127 || errors.metadata()?.len() != 0,
         ..Default::default()
     };
     for row in output.results {
-        let file = if packages.is_none() {
+        let file = if !matches!(input, Input::Packages(_)) {
             Some(
                 ctx.file(required(&row.source, "path")?)
                     .context("invalid OSV path")?,
@@ -271,7 +291,18 @@ fn run(ctx: &Context, packages: Option<&BTreeSet<Package>>, inventory_only: bool
             None
         };
         for entry in row.packages {
-            let key = entry.package.clone().normalize();
+            let key = entry.package.key.clone().normalize();
+            if matches!(input, Input::Inventory)
+                && (key.ecosystem != "npm"
+                    || entry.package.commit.is_some()
+                    || !entry
+                        .package
+                        .purl
+                        .as_deref()
+                        .is_some_and(|p| p.ends_with("?source=PUBLIC_REGISTRY")))
+            {
+                scan.needs_source = true;
+            }
             if !key.valid() || key.kind().is_none() {
                 scan.incomplete = true;
                 continue;
@@ -292,21 +323,56 @@ fn run(ctx: &Context, packages: Option<&BTreeSet<Package>>, inventory_only: bool
             }
         }
     }
-    if let Some(keys) = packages {
+    if let Input::Packages(keys) = input {
         scan.incomplete |= keys.iter().any(|k| !scan.alerts.contains_key(k));
     }
     Ok(scan)
 }
 
+fn packages(ctx: &Context, keys: &BTreeSet<Package>) -> Result<Scan> {
+    let view = if ctx.cli.offline
+        && let Some(root) = index::root()
+    {
+        index::select(&root, keys.iter())
+    } else {
+        Ok(None)
+    };
+    run(ctx, Input::Packages(keys), view)
+}
+
+fn scan_source(ctx: &Context) -> Result<Scan> {
+    if ctx.cli.offline
+        && let Some(root) = index::root()
+        && let Ok(inventory) = run(ctx, Input::Inventory, Ok(None))
+        && !inventory.incomplete
+    {
+        if inventory.files.is_empty() {
+            return Ok(inventory);
+        }
+        // Only public npm coordinates are independent of workspace and commit metadata here.
+        if !inventory.needs_source {
+            let keys = inventory.files.keys().cloned().collect();
+            let mut matched = packages(ctx, &keys)?;
+            matched.files = inventory.files;
+            return Ok(matched);
+        }
+        let view = index::select(&root, inventory.files.keys());
+        let mut matched = run(ctx, Input::Source, view)?;
+        matched.incomplete |= matched.files != inventory.files;
+        return Ok(matched);
+    }
+    run(ctx, Input::Source, Ok(None))
+}
+
 pub fn source(ctx: &Context) -> Scan {
-    run(ctx, None, false).unwrap_or_else(|_| Scan {
+    scan_source(ctx).unwrap_or_else(|_| Scan {
         incomplete: true,
         ..Default::default()
     })
 }
 
 pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<BTreeMap<Package, Vec<Alert>>> {
-    let scan = run(ctx, Some(keys), false)?;
+    let scan = packages(ctx, keys)?;
     ensure!(!scan.incomplete, "incomplete OSV lookup");
     Ok(scan.alerts)
 }
@@ -443,25 +509,18 @@ fn supplement(
 }
 
 pub fn inventory(ctx: &Context, bom: &mut Value) -> Result<()> {
-    let mut scan = run(ctx, None, true)?;
+    let mut scan = run(ctx, Input::Inventory, Ok(None))?;
     let files = catalog(ctx, bom, &mut scan.incomplete)?;
     supplement(bom, &scan, &files)?;
     ensure!(!scan.incomplete, "incomplete OSV inventory");
     Ok(())
 }
 
-pub fn apply(
-    ctx: &Context,
-    report: &mut Report,
-    start: usize,
-    source: Option<Scan>,
-    bom: Option<&mut Value>,
-    kind: &str,
-) {
+pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> Scan {
     let native = source.is_some();
     let mut scan = source.unwrap_or_default();
     if native && scan.incomplete {
-        report.failed_scopes.push(ctx.scope("malware"));
+        scan.failed_scopes.push(ctx.scope("malware"));
     }
     if let Some(bom) = bom {
         if let Ok(files) = catalog(ctx, bom, &mut scan.incomplete) {
@@ -475,7 +534,7 @@ pub fn apply(
                     })
                     .is_err()
             {
-                report.failed_scopes.push(ctx.scope("sbom"));
+                scan.failed_scopes.push(ctx.scope("sbom"));
             }
             for (pkg, paths) in files {
                 scan.files.entry(pkg).or_default().extend(paths);
@@ -491,7 +550,7 @@ pub fn apply(
         .cloned()
         .collect();
     if !missing.is_empty() {
-        match run(ctx, Some(&missing), false) {
+        match packages(ctx, &missing) {
             Ok(extra) => {
                 scan.incomplete |= extra.incomplete;
                 scan.alerts.extend(extra.alerts);
@@ -499,21 +558,23 @@ pub fn apply(
             Err(_) => scan.incomplete = true,
         }
     }
-    if scan.incomplete && !report.failed_scopes.contains(&ctx.scope(kind)) {
-        eprintln!("OSV package coverage: incomplete");
-        report.failed_scopes.push(ctx.scope(kind));
-    }
-    merge(ctx, &mut report.findings, start, kind, native, scan);
+    scan
 }
 
-fn merge(
+pub fn merge(
     ctx: &Context,
-    rows: &mut Vec<Finding>,
+    report: &mut Report,
     start: usize,
     kind: &str,
     native: bool,
     scan: Scan,
 ) {
+    report.failed_scopes.extend(scan.failed_scopes);
+    if scan.incomplete && !report.failed_scopes.contains(&ctx.scope(kind)) {
+        eprintln!("OSV package coverage: incomplete");
+        report.failed_scopes.push(ctx.scope(kind));
+    }
+    let rows = &mut report.findings;
     let mut index = BTreeMap::<_, BTreeMap<Option<String>, Vec<usize>>>::new();
     for (i, f) in rows.iter().enumerate().skip(start) {
         if let (Some(eco), Some(name), Some(version)) =
@@ -636,7 +697,7 @@ mod tests {
     fn aliases_preserve_identity_and_never_cross_manifests_or_ecosystems() {
         let ctx = crate::fixture();
         let data = serde_json::from_str(include_str!("../fixtures/json/deps.json")).unwrap();
-        let mut rows = crate::deps::parse(&ctx, data, "deps").unwrap();
+        let rows = crate::deps::parse(&ctx, data, "deps").unwrap();
         let before = rows[0].fingerprint.clone();
         let mut scan = Scan::default();
         for kind in ["npm", "cargo"] {
@@ -654,7 +715,10 @@ mod tests {
                 }],
             );
         }
-        merge(&ctx, &mut rows, 0, "deps", true, scan);
+        let mut report = Report::new();
+        report.findings = rows;
+        merge(&ctx, &mut report, 0, "deps", true, scan);
+        let rows = report.findings;
         assert_eq!(rows.len(), 5);
         assert_eq!(rows[0].fingerprint, before);
         assert!(rows[0].ids.contains(&"GHSA-test".to_string()));

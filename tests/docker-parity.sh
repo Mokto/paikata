@@ -27,7 +27,18 @@ python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
 rm source.bundle
-wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
+printf '%s\n' '#!/bin/sh' 'set -eu' \
+    'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
+    'exec osv-scanner "$@"' > check-subset
+chmod +x check-subset
+OSV_SCANNER_BIN="$PWD/check-subset" wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
+mkdir -p stale/osv-scalibr/npm
+touch stale/osv-scalibr/paikata-v1
+ln -s "$PWD/offline/osv-scalibr/npm/all.zip" stale/osv-scalibr/npm/all.zip
+printf 'stale' > stale/osv-scalibr/npm/all.idx
+OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/stale" wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out fallback
+cmp recheck/findings.json fallback/findings.json
+cmp recheck/findings.sarif fallback/findings.sarif
 wip-sec sbom inventory/sbom.cdx.json --target fixture --offline --out standalone
 
 python3 - <<'PY'
@@ -94,7 +105,7 @@ compare(packages, results("recheck"), "run -> sbom")
 assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
-python3 /tests/ecosystems.py --offline
+FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
 python3 - <<'PY'

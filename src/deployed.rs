@@ -1,4 +1,4 @@
-use crate::{Context, Report, check, sbom};
+use crate::{Context, Report, sbom};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{
@@ -174,8 +174,7 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
             input: input.into(),
         };
         let start = report.findings.len();
-        check(&sbom::Recheck::Image, &image, report);
-        sbom::analyze(&image, report, start, None);
+        sbom::analyze(&image, report, start, None)?;
     }
     if !complete {
         report.failed_scopes.push(ctx.scope("deployed"));

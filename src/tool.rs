@@ -2,7 +2,7 @@ use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 use std::{
     env,
-    io::{BufReader, Seek},
+    io::{BufReader, BufWriter, Read, Seek, Write},
     os::unix::process::CommandExt,
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -75,6 +75,13 @@ fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std::fs
     }
 }
 
+pub fn write_input(file: impl Write, data: &Value) -> Result<()> {
+    let mut writer = BufWriter::new(file);
+    serde_json::to_writer(&mut writer, data)?;
+    writer.flush()?;
+    Ok(())
+}
+
 pub fn json<T: serde::de::DeserializeOwned>(
     cmd: &mut Command,
     seconds: u64,
@@ -89,8 +96,16 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
     codes: &[i32],
 ) -> Result<(T, i32)> {
     let dir = tempfile::tempdir()?;
-    let (output, code) = run_status(cmd.current_dir(dir.path()), seconds, codes)?;
-    Ok((serde_json::from_reader(BufReader::new(output))?, code))
+    let (mut output, code) = run_status(cmd.current_dir(dir.path()), seconds, codes)?;
+    let len = output.metadata()?.len();
+    let value = if len <= 16 * 1024 * 1024 {
+        let mut bytes = Vec::with_capacity(len as usize);
+        output.read_to_end(&mut bytes)?;
+        serde_json::from_slice(&bytes)?
+    } else {
+        serde_json::from_reader(BufReader::new(output))?
+    };
+    Ok((value, code))
 }
 
 pub fn fetch(url: &str, seconds: u64) -> Result<Value> {

@@ -1,18 +1,18 @@
 use crate::{
-    Analysis, Context, Finding, Mode, Report, check, dependency, deps, eol, report::write_json,
-    tool,
+    Analysis, Context, Finding, Mode, Report, check, dependency, deps, eol, osv,
+    report::write_json, tool,
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path};
 
 pub struct Inventory<'a>(pub Option<&'a deps::Relationships>);
-pub enum Recheck {
+enum Recheck {
     Source,
     Image,
 }
 impl Recheck {
-    pub fn from_bom(bom: &Value) -> Self {
+    fn from_bom(bom: &Value) -> Self {
         if bom["metadata"]["component"]["type"] == "container" {
             Self::Image
         } else {
@@ -33,10 +33,6 @@ fn path(ctx: &Context) -> std::path::PathBuf {
     }
 }
 
-pub fn read(ctx: &Context) -> Result<Value> {
-    read_file(&path(ctx))
-}
-
 pub fn read_file(path: &Path) -> Result<Value> {
     let v: Value = serde_json::from_slice(&fs::read(path)?)?;
     validate(&v)?;
@@ -51,22 +47,29 @@ fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn analyze(ctx: &Context, report: &mut Report, start: usize, source: Option<crate::osv::Scan>) {
-    let mut inventory = read(ctx).ok();
-    if source.is_some()
-        || existing(ctx)
-        || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. })
-    {
-        let kind = if source.is_some()
-            || inventory
-                .as_ref()
-                .is_some_and(|bom| matches!(Recheck::from_bom(bom), Recheck::Source))
-        {
-            "deps"
-        } else {
-            "image"
-        };
-        crate::osv::apply(ctx, report, start, source, inventory.as_mut(), kind);
+pub fn analyze(
+    ctx: &Context,
+    report: &mut Report,
+    start: usize,
+    source: Option<osv::Scan>,
+) -> Result<()> {
+    let saved = existing(ctx);
+    let (mut inventory, recheck) = if saved {
+        let bom = read_file(&path(ctx)).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?;
+        let recheck = Recheck::from_bom(&bom);
+        (Some(bom), recheck)
+    } else {
+        (read_file(&path(ctx)).ok(), Recheck::Image)
+    };
+    if let Some(scan) = source {
+        let scan = osv::lookup(ctx, Some(scan), inventory.as_mut());
+        osv::merge(ctx, report, start, "deps", true, scan);
+    } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
+        let scan = std::thread::scope(|scope| {
+            scope.spawn(|| check(&recheck, ctx, report));
+            osv::lookup(ctx, None, inventory.as_mut())
+        });
+        osv::merge(ctx, report, start, recheck.prefixes()[0], false, scan);
     }
     if crate::upgrade::apply(ctx, &mut report.findings[start..]).is_err() {
         eprintln!("dependency upgrade verification: incomplete");
@@ -74,10 +77,11 @@ pub fn analyze(ctx: &Context, report: &mut Report, start: usize, source: Option<
     }
     let Some(bom) = inventory else {
         report.failed_scopes.push(ctx.scope("eol"));
-        return;
+        return Ok(());
     };
     dependency::apply(&bom, &mut report.findings[start..]);
     check(&eol::Lifecycle(&bom), ctx, report);
+    Ok(())
 }
 
 impl Analysis for Inventory<'_> {
