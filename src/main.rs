@@ -1,4 +1,5 @@
 mod deps;
+mod eol;
 mod history;
 mod iac;
 mod malware;
@@ -197,6 +198,12 @@ fn main() -> Result<ExitCode> {
     };
     for analysis in checks {
         check(*analysis, &ctx, &mut report)
+    }
+    if matches!(
+        cli.command,
+        Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
+    ) {
+        check(&eol::Lifecycle, &ctx, &mut report);
     }
     report.write(&cli.out)?;
     eprintln!(

@@ -1,0 +1,27 @@
+{
+  "result": {
+    "releases": [
+      {
+        "name": "3.7",
+        "codename": null,
+        "label": "3.7",
+        "releaseDate": "2018-06-27",
+        "isLts": false,
+        "ltsFrom": null,
+        "isEoas": true,
+        "eoasFrom": "2020-06-27",
+        "isEol": true,
+        "eolFrom": "2023-06-27",
+        "isMaintained": false,
+        "latest": {
+          "name": "3.7.17",
+          "date": "2023-06-05",
+          "link": "https://www.python.org/downloads/release/python-3717/"
+        },
+        "custom": {
+          "pep": "PEP-0537"
+        }
+      }
+    ]
+  }
+}

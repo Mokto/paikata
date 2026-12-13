@@ -46,6 +46,21 @@ pub fn json(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<Value> {
     Ok(serde_json::from_reader(BufReader::new(output))?)
 }
 
+pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
+    json(
+        binary("curl").args([
+            "-qfsS",
+            "--proto",
+            "=https",
+            "--max-filesize",
+            "16777216",
+            url,
+        ]),
+        seconds.min(45),
+        &[0],
+    )
+}
+
 #[test]
 fn rejects_timeout_and_bad_status() {
     assert!(run(Command::new("sleep").arg("3"), 0, &[0]).is_err());

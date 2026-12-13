@@ -1,0 +1,142 @@
+use crate::{Analysis, Context, Finding, Severity, sbom, tool};
+use anyhow::{Context as _, Result, ensure};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use time::{Date, OffsetDateTime, macros::format_description};
+
+pub struct Lifecycle;
+
+fn runtimes(bom: &Value) -> BTreeMap<&'static str, BTreeSet<String>> {
+    let mut products = BTreeMap::new();
+    for c in bom["components"].as_array().into_iter().flatten() {
+        let name = c["name"].as_str().unwrap_or_default();
+        let version = c["version"]
+            .as_str()
+            .unwrap_or_default()
+            .trim_start_matches('v');
+        let (product, parts) = match name {
+            "debian" => ("debian", 1),
+            "ubuntu" => ("ubuntu", 2),
+            "alpine" => ("alpine", 2),
+            "node" | "nodejs" => ("nodejs", 1),
+            "go" | "golang" => ("go", 2),
+            "ruby" => ("ruby", 2),
+            "php" => ("php", 2),
+            "python" | "python3" => ("python", 2),
+            s if s
+                .strip_prefix("python3.")
+                .is_some_and(|x| x.parse::<u8>().is_ok()) =>
+            {
+                ("python", 2)
+            }
+            _ => continue,
+        };
+        let cycle = version
+            .split(['-', '+', '~'])
+            .next()
+            .unwrap()
+            .split('.')
+            .take(parts)
+            .collect::<Vec<_>>();
+        if cycle.len() == parts && cycle.iter().all(|n| n.parse::<u16>().is_ok()) {
+            products
+                .entry(product)
+                .or_insert_with(BTreeSet::new)
+                .insert(cycle.join("."));
+        }
+    }
+    products
+}
+
+fn evaluate(
+    ctx: &Context,
+    product: &str,
+    cycle: &str,
+    data: &Value,
+    today: Date,
+) -> Result<Option<Finding>> {
+    let release = data["result"]["releases"]
+        .as_array()
+        .context("missing releases")?
+        .iter()
+        .find(|r| r["name"] == cycle)
+        .context("unrecognized cycle")?;
+    let (severity, detail) = if let Some(date) = release["eolFrom"].as_str() {
+        let end = Date::parse(date, format_description!("[year]-[month]-[day]"))?;
+        let severity = match (end - today).whole_days() {
+            ..=0 => Severity::High,
+            1..=30 => Severity::Medium,
+            31..=90 => Severity::Low,
+            _ => return Ok(None),
+        };
+        (severity, format!("End of life: {date}"))
+    } else if release["isEol"]
+        .as_bool()
+        .context("missing lifecycle status")?
+    {
+        (Severity::High, "Support has ended.".to_owned())
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(
+        Finding {
+            scope: ctx.scope("eol"),
+            tool: "endoflife.date".into(),
+            rule_id: "end-of-life".into(),
+            title: format!("{product} {cycle} support lifecycle"),
+            severity,
+            detail,
+            package: Some(product.into()),
+            installed_version: Some(cycle.into()),
+            ..Default::default()
+        }
+        .identify(cycle),
+    ))
+}
+
+impl Analysis for Lifecycle {
+    fn name(&self) -> &'static str {
+        "end of life"
+    }
+    fn prefixes(&self) -> &'static [&'static str] {
+        &["eol"]
+    }
+    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+        let mut findings = Vec::new();
+        for (product, cycles) in runtimes(&sbom::read(ctx)?) {
+            ensure!(!ctx.cli.offline, "no lifecycle feed offline");
+            let data = tool::fetch(
+                &format!("https://endoflife.date/api/v1/products/{product}/"),
+                ctx.cli.timeout,
+            )?;
+            for cycle in cycles {
+                findings.extend(evaluate(
+                    ctx,
+                    product,
+                    &cycle,
+                    &data,
+                    OffsetDateTime::now_utc().date(),
+                )?);
+            }
+        }
+        Ok(findings)
+    }
+}
+
+#[test]
+fn detects_image_os_and_runtime_and_escalates() {
+    use time::macros::date;
+    let bom = serde_json::from_str(include_str!("../fixtures/json/image.cdx.json")).unwrap();
+    let products = runtimes(&bom);
+    assert!(products["debian"].contains("10") && products["python"].contains("3.7"));
+    let data = serde_json::from_str(include_str!("../fixtures/json/eol.json")).unwrap();
+    let severity = |today| {
+        evaluate(&crate::fixture(), "python", "3.7", &data, today)
+            .unwrap()
+            .map(|f| f.severity)
+    };
+    assert_eq!(severity(date!(2023 - 01 - 01)), None);
+    assert_eq!(severity(date!(2023 - 05 - 01)), Some(Severity::Low));
+    assert_eq!(severity(date!(2023 - 06 - 01)), Some(Severity::Medium));
+    assert_eq!(severity(date!(2023 - 06 - 27)), Some(Severity::High));
+}
