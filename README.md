@@ -239,9 +239,9 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | --- | --- | --- |
 | deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
-| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | Original MIT rules in `rules.yaml` for Actions shell/script interpolation, Python and Go TLS checks, and dynamic JS/TS functions. A small starter set, not comprehensive language coverage. |
+| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
 | malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
-| iac | Trivy config | Dockerfiles, Terraform, Helm and Kubernetes manifests. |
+| iac | Trivy config | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Trivy k8s | Workload configuration and RBAC. |
@@ -252,6 +252,28 @@ The upstream [Opengrep rules licence](https://github.com/opengrep/opengrep-rules
 includes a Commons Clause restriction. No upstream rule pack is bundled or
 downloaded. This project's code and original rules are [MIT](LICENSE).
 External tools and data retain their own licences.
+
+### Static policy coverage
+
+Both `scan` and `run` apply [rules.yaml](rules.yaml) in the existing Opengrep
+pass. These findings use the `sast` scope, including the `terraform-*` rules.
+Trivy checks infrastructure separately under `iac`.
+
+| Source | Checks |
+| --- | --- |
+| GitHub Actions | Event interpolation in shell and script steps, write-all permissions, explicit checkout credential persistence |
+| Python | Requests, HTTPX, urllib3 and SSL verification; Django and Flask cookie settings; Django production debug mode |
+| JavaScript and TypeScript | Dynamic function construction and Node.js certificate verification |
+| Go, Rust, Ruby and PHP | TLS peer and hostname verification settings; Rails production HTTPS |
+| C# and Java | .NET secure cookie policy and HTTPS metadata; Android WebView debugging and mixed content |
+| AWS Terraform | RDS final snapshots, DynamoDB deletion protection, force removal of S3 buckets and ECR repositories |
+| Azure Terraform | Blob versioning, registry admin accounts and SQL encryption |
+| Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE and projects |
+
+These are targeted patterns, not comprehensive language analysis. They flag
+explicit settings for review, not missing defaults or effective cloud state.
+For example, disabling deletion protection can be deliberate for temporary
+resources. No cloud account credentials or Terraform execution are needed.
 
 ## Network and attribution
 
@@ -304,6 +326,16 @@ snapshot and runs a hosted bundle scan and a source-free SBOM recheck offline.
 It requires the known source rules but allows new advisories from the feeds.
 Only dependencies, licences and lifecycle checks can be reproduced from a
 source SBOM. The fixture packages are never installed.
+
+The same script runs [the static policy benchmark](tests/coverage.py) through
+the offline CLI and compares the full findings across a local checkout and a
+hosted Git bundle. Each original rule needs a matching example and a contrasting
+control. The test checks paths, multiplicity, severity and line availability, plus
+context controls such as development settings and unrelated workflow actions.
+For Trivy the benchmark checks only the named rule for each pair: a minimal
+Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
+The summary reports scan time and case counts, not real-world precision or
+recall. The generated examples are never built or executed.
 
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional

@@ -5,6 +5,7 @@ image=$(docker build -q .)
 docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests/findings.txt:/baseline:ro" \
     -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
+    -v "$PWD/tests/coverage.py:/coverage.py:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" \
     --entrypoint sh "$image" -es <<'SH'
 cd "$(mktemp -d)"
 cp -R /fixtures/repo checkout
@@ -75,4 +76,5 @@ compare(local, results("hosted"), "scan -> run")
 packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "license:fixture", "eol:fixture"}}
 compare(packages, results("recheck"), "run -> sbom")
 PY
+python3 /coverage.py
 SH
