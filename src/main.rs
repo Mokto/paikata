@@ -4,6 +4,7 @@ mod iac;
 mod malware;
 mod report;
 mod sast;
+mod sbom;
 mod secrets;
 mod tool;
 
@@ -42,6 +43,8 @@ enum Mode {
     },
     Image {
         reference: String,
+        #[arg(long)]
+        archive: bool,
     },
     Cluster {
         #[arg(long, env = "KUBECONFIG")]
@@ -135,7 +138,18 @@ fn main() -> Result<ExitCode> {
                 target,
             )
         }
-        Mode::Image { reference } => {
+        Mode::Image {
+            reference,
+            archive: true,
+        } => {
+            let path = Path::new(reference).canonicalize()?;
+            ensure!(path.is_file(), "expected an image archive");
+            (
+                path.to_string_lossy().into_owned(),
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+            )
+        }
+        Mode::Image { reference, .. } => {
             ensure!(
                 !reference.is_empty()
                     && !reference.starts_with('-')
@@ -155,6 +169,16 @@ fn main() -> Result<ExitCode> {
         target,
     };
     let mut report = Report::new();
+    if matches!(
+        cli.command,
+        Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
+    ) && !sbom::existing(&ctx)
+    {
+        let path = cli.out.join("sbom.cdx.json");
+        if path.try_exists()? {
+            fs::remove_file(path)?;
+        }
+    }
     let checks: &[&dyn Analysis] = match cli.command {
         Mode::Scan { .. } => &[
             &deps::Dependencies,
@@ -163,9 +187,11 @@ fn main() -> Result<ExitCode> {
             &sast::Sast,
             &malware::Malware,
             &iac::Iac,
+            &sbom::Inventory,
         ],
-        Mode::Sbom { .. } => &[],
-        Mode::Image { .. } => &[],
+        Mode::Sbom { .. } if sbom::existing(&ctx) => &[&sbom::Recheck],
+        Mode::Sbom { .. } => &[&sbom::Inventory],
+        Mode::Image { .. } => &[&sbom::Inventory, &sbom::Recheck],
         Mode::Cluster { .. } => &[],
         Mode::Web { .. } => &[],
     };

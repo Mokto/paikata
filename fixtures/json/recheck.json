@@ -1,0 +1,19 @@
+{
+  "SchemaVersion": 2,
+  "Results": [
+    {
+      "Target": "/data/image.cdx.json (debian 10.13)",
+      "Class": "os-pkgs",
+      "Type": "debian",
+      "Vulnerabilities": [
+        {
+          "VulnerabilityID": "CVE-2019-10160",
+          "PkgName": "python3.7",
+          "InstalledVersion": "3.7.3-2",
+          "Severity": "CRITICAL",
+          "Title": "python: regression of CVE-2019-9636 due to functional fix to allow port numbers in netloc"
+        }
+      ]
+    }
+  ]
+}

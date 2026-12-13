@@ -1,0 +1,84 @@
+use crate::{Analysis, Context, Finding, Mode, deps, report::write_json, tool};
+use anyhow::{Context as _, Result, ensure};
+use serde_json::Value;
+use std::{fs, path::Path};
+
+pub struct Inventory;
+pub struct Recheck;
+
+pub fn existing(ctx: &Context) -> bool {
+    matches!(ctx.cli.command, Mode::Sbom { .. }) && Path::new(&ctx.input).is_file()
+}
+
+pub fn read(ctx: &Context) -> Result<Value> {
+    let path = if existing(ctx) {
+        Path::new(&ctx.input).to_owned()
+    } else {
+        ctx.cli.out.join("sbom.cdx.json")
+    };
+    let v: Value = serde_json::from_slice(&fs::read(path)?)?;
+    validate(&v)?;
+    Ok(v)
+}
+
+fn validate(v: &Value) -> Result<()> {
+    ensure!(
+        v["bomFormat"] == "CycloneDX" && v["specVersion"].is_string() && v["components"].is_array(),
+        "invalid inventory"
+    );
+    Ok(())
+}
+
+impl Analysis for Inventory {
+    fn name(&self) -> &'static str {
+        "CycloneDX inventory"
+    }
+    fn prefixes(&self) -> &'static [&'static str] {
+        &["sbom"]
+    }
+    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+        let mode = if matches!(ctx.cli.command, Mode::Image { .. }) {
+            "image"
+        } else {
+            "fs"
+        };
+        let mut cmd = deps::trivy(ctx, mode);
+        cmd.args(["--format", "cyclonedx"]);
+        if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+            cmd.arg("--input");
+        } else if mode == "image" && ctx.cli.offline {
+            cmd.args(["--image-src", "docker"]);
+        }
+        let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
+        validate(&v)?;
+        write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
+        Ok(vec![])
+    }
+}
+
+impl Analysis for Recheck {
+    fn name(&self) -> &'static str {
+        "inventory vulnerabilities and licenses"
+    }
+    fn prefixes(&self) -> &'static [&'static str] {
+        &["image", "license"]
+    }
+    fn run(&self, ctx: &Context) -> Result<Vec<Finding>> {
+        let path = if existing(ctx) {
+            Path::new(&ctx.input).to_owned()
+        } else {
+            ctx.cli.out.join("sbom.cdx.json").canonicalize()?
+        };
+        deps::scan(ctx, "sbom", path.to_str().context("invalid path")?, "image")
+    }
+}
+
+#[test]
+fn trivy_rechecks_synthetic_inventory() {
+    let v = serde_json::from_str(include_str!("../fixtures/json/image.cdx.json")).unwrap();
+    validate(&v).unwrap();
+    let r = serde_json::from_str(include_str!("../fixtures/json/recheck.json")).unwrap();
+    let f = deps::parse(&crate::fixture(), &r, "image").unwrap();
+    assert_eq!(f[0].package.as_deref(), Some("python3.7"));
+    assert_eq!(f[0].ids, ["CVE-2019-10160"]);
+}

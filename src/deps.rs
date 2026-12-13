@@ -14,8 +14,11 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
         "--ignorefile",
         "/dev/null",
     ]);
-    if mode == "fs" || mode == "image" {
-        cmd.args(["--offline-scan", "--include-dev-deps"]);
+    if matches!(mode, "fs" | "image" | "sbom") {
+        cmd.arg("--offline-scan");
+    }
+    if mode == "fs" {
+        cmd.arg("--include-dev-deps");
     }
     if ctx.cli.offline {
         cmd.env("TRIVY_SKIP_DB_UPDATE", "true")
@@ -51,7 +54,7 @@ pub fn results(v: &Value) -> Result<&[Value]> {
     list(v, "Results")
 }
 
-fn parse(ctx: &Context, v: &Value, kind: &str) -> Result<Vec<Finding>> {
+pub fn parse(ctx: &Context, v: &Value, kind: &str) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
     for row in results(v)? {
         let target = required(row, "Target")?;

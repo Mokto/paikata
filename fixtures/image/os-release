@@ -1,0 +1,4 @@
+NAME="Debian GNU/Linux"
+VERSION_ID="10"
+ID=debian
+PRETTY_NAME="Debian GNU/Linux 10 (buster)"

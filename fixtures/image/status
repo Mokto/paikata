@@ -1,0 +1,7 @@
+Package: python3.7
+Status: install ok installed
+Architecture: arm64
+Version: 3.7.3-2
+Source: python3.7
+Description: synthetic fixture
+

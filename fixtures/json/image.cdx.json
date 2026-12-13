@@ -1,0 +1,136 @@
+{
+  "$schema": "http://cyclonedx.org/schema/bom-1.7.schema.json",
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "serialNumber": "urn:uuid:6c19d21a-1949-453a-89e8-c144c00e2c8a",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-13T10:58:52+00:00",
+    "tools": {
+      "components": [
+        {
+          "type": "application",
+          "manufacturer": {
+            "name": "Aqua Security Software Ltd."
+          },
+          "group": "aquasecurity",
+          "name": "trivy",
+          "version": "0.74.0"
+        }
+      ]
+    },
+    "component": {
+      "bom-ref": "a4af5eb7-3a42-4cd3-bcdb-ac5eb6083127",
+      "type": "container",
+      "name": "/data/fixture.tar",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:03bdfba7ea8cd48b949fd5502f3d50e572e4a092673be9a46f67d2b404dab5ef"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:be07ef59b3596ca339049e555d358bb1ac515270e37ce667f1313c288ecdc2a4"
+        },
+        {
+          "name": "aquasecurity:trivy:DiffID",
+          "value": "sha256:bfc1b15929a14b5b6afe85c44864f94d72f1544a4d29a2a2d248b95aa584defd"
+        },
+        {
+          "name": "aquasecurity:trivy:ImageID",
+          "value": "sha256:0018bb3be3b80f29fceeafa5d957ad703160b482af0c1d868aad8ca5e2ed44d7"
+        },
+        {
+          "name": "aquasecurity:trivy:Reference",
+          "value": "wip-sec-fixture:latest"
+        },
+        {
+          "name": "aquasecurity:trivy:RepoTag",
+          "value": "wip-sec-fixture:latest"
+        },
+        {
+          "name": "aquasecurity:trivy:SchemaVersion",
+          "value": "2"
+        },
+        {
+          "name": "aquasecurity:trivy:Size",
+          "value": "8704"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "7029801b-5681-48e6-a110-cdf4f2faaa18",
+      "type": "operating-system",
+      "name": "debian",
+      "version": "10.13",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "os-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "debian"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:deb/debian/python3.7@3.7.3-2?arch=arm64&distro=debian-10.13",
+      "type": "library",
+      "name": "python3.7",
+      "version": "3.7.3-2",
+      "purl": "pkg:deb/debian/python3.7@3.7.3-2?arch=arm64&distro=debian-10.13",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:LayerDiffID",
+          "value": "sha256:be07ef59b3596ca339049e555d358bb1ac515270e37ce667f1313c288ecdc2a4"
+        },
+        {
+          "name": "aquasecurity:trivy:LayerDigest",
+          "value": "sha256:0917622fed9bc2e0a51b06d22659e9b5a919d2863a00475712e81228394f8b30"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "python3.7@3.7.3-2"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "debian"
+        },
+        {
+          "name": "aquasecurity:trivy:SrcName",
+          "value": "python3.7"
+        },
+        {
+          "name": "aquasecurity:trivy:SrcRelease",
+          "value": "2"
+        },
+        {
+          "name": "aquasecurity:trivy:SrcVersion",
+          "value": "3.7.3"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "7029801b-5681-48e6-a110-cdf4f2faaa18",
+      "dependsOn": [
+        "pkg:deb/debian/python3.7@3.7.3-2?arch=arm64&distro=debian-10.13"
+      ]
+    },
+    {
+      "ref": "a4af5eb7-3a42-4cd3-bcdb-ac5eb6083127",
+      "dependsOn": [
+        "7029801b-5681-48e6-a110-cdf4f2faaa18"
+      ]
+    },
+    {
+      "ref": "pkg:deb/debian/python3.7@3.7.3-2?arch=arm64&distro=debian-10.13",
+      "dependsOn": []
+    }
+  ],
+  "vulnerabilities": []
+}
