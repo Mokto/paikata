@@ -112,7 +112,8 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
 fn check_source(ctx: &Context, report: &mut Report) {
     let mut code = Report::new();
     let mut malware = Report::new();
-    let mut iac = Report::new();
+    let mut trivy = Report::new();
+    let hosted = matches!(ctx.cli.command, Mode::Run(_));
     std::thread::scope(|scope| {
         scope.spawn(|| check(&malware::Malware, ctx, &mut malware));
         scope.spawn(|| {
@@ -122,9 +123,16 @@ fn check_source(ctx: &Context, report: &mut Report) {
         });
         // Trivy commands share a cache; never contend for its database lock.
         check(&deps::Dependencies, ctx, report);
-        check(&iac::Iac, ctx, &mut iac);
+        check(&iac::Iac, ctx, &mut trivy);
+        if hosted {
+            check(&sbom::Inventory, ctx, &mut trivy);
+        }
     });
-    for batch in [code, malware, iac] {
+    // A local output directory may be inside the tree still being scanned.
+    if !hosted {
+        check(&sbom::Inventory, ctx, &mut trivy);
+    }
+    for batch in [code, malware, trivy] {
         report.findings.extend(batch.findings);
         report.failed_scopes.extend(batch.failed_scopes);
     }
@@ -244,7 +252,7 @@ fn main() -> Result<ExitCode> {
     let checks: &[&dyn Analysis] = match cli.command {
         Mode::Run(_) | Mode::Scan { .. } => {
             check_source(&ctx, &mut report);
-            &[&sbom::Inventory]
+            &[]
         }
         Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
         Mode::Sbom { .. } => &[&sbom::Inventory],

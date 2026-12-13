@@ -1,5 +1,5 @@
 use anyhow::{Result, ensure};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -86,15 +86,15 @@ impl Finding {
           "partialFingerprints":{"wipSec/v1":self.fingerprint},
           "properties":{"scope":self.scope,"severity":self.severity,"epss":self.epss,"kev":self.kev}});
         if let Some(path) = &self.file {
-            let uri: String = path
-                .bytes()
-                .map(|b| match b {
-                    b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'/' | b'~' => {
-                        (b as char).to_string()
-                    }
-                    _ => format!("%{b:02X}"),
-                })
-                .collect();
+            use std::fmt::Write;
+            let mut uri = String::with_capacity(path.len());
+            for b in path.bytes() {
+                if b.is_ascii_alphanumeric() || b"-._/~".contains(&b) {
+                    uri.push(char::from(b));
+                } else {
+                    write!(uri, "%{b:02X}").unwrap();
+                }
+            }
             result["locations"] = json!([{"physicalLocation":{"artifactLocation":{"uri":uri},
                 "region":{"startLine":self.line.unwrap_or(1).max(1)}}}]);
         }
@@ -111,6 +111,26 @@ pub struct Report {
     pub failed_scopes: Vec<String>,
 }
 
+#[derive(Serialize)]
+struct Sarif<'a> {
+    #[serde(rename = "$schema")]
+    schema: &'static str,
+    version: &'static str,
+    runs: [Run<'a>; 1],
+}
+
+#[derive(Serialize)]
+struct Run<'a> {
+    tool: Value,
+    properties: Value,
+    #[serde(serialize_with = "sarif_results")]
+    results: &'a [Finding],
+}
+
+fn sarif_results<S: Serializer>(rows: &[Finding], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(rows.iter().map(Finding::sarif))
+}
+
 impl Report {
     pub fn new() -> Self {
         Self {
@@ -121,11 +141,15 @@ impl Report {
         }
     }
     pub fn write(&self, out: &Path) -> Result<()> {
-        let results: Vec<_> = self.findings.iter().map(Finding::sarif).collect();
-        let mut sarif = json!({"$schema":"https://json.schemastore.org/sarif-2.1.0.json","version":"2.1.0",
-            "runs":[{"tool":{"driver":{"name":"wip-sec","version":env!("CARGO_PKG_VERSION")}},
-            "properties":{"failed_scopes":self.failed_scopes}}]});
-        sarif["runs"][0]["results"] = Value::Array(results);
+        let sarif = Sarif {
+            schema: "https://json.schemastore.org/sarif-2.1.0.json",
+            version: "2.1.0",
+            runs: [Run {
+                tool: json!({"driver":{"name":"wip-sec","version":env!("CARGO_PKG_VERSION")}}),
+                properties: json!({"failed_scopes":self.failed_scopes}),
+                results: &self.findings,
+            }],
+        };
         write_json(&out.join("findings.sarif"), &sarif)?;
         write_json(&out.join("findings.json"), self)
     }
@@ -154,7 +178,7 @@ fn identity_does_not_depend_on_line_or_wording() {
         Finding {
             scope: "sast:repo".into(),
             rule_id: "abc".into(),
-            file: Some("a #.rs".into()),
+            file: Some("src/é #.rs".into()),
             line: Some(n),
             title: n.to_string(),
             ..Default::default()
@@ -164,6 +188,6 @@ fn identity_does_not_depend_on_line_or_wording() {
     assert_eq!(make(1).fingerprint, make(10).fingerprint);
     assert_eq!(
         make(1).sarif()["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
-        "a%20%23.rs"
+        "src/%C3%A9%20%23.rs"
     );
 }

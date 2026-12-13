@@ -105,7 +105,7 @@ fn trivy_rechecks_synthetic_inventory() {
         ["deps", "license"]
     );
     let r = serde_json::from_str(include_str!("../fixtures/json/recheck.json")).unwrap();
-    let f = deps::parse(&crate::fixture(), &r, "image").unwrap();
+    let f = deps::parse(&crate::fixture(), r, "image").unwrap();
     assert_eq!(f[0].package.as_deref(), Some("python3.7"));
     assert_eq!(f[0].ids, ["CVE-2019-10160"]);
 }

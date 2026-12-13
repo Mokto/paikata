@@ -1,5 +1,6 @@
 use crate::{Analysis, Context, Finding, Severity, report::required, tool};
 use anyhow::{Context as _, Result, ensure};
+use serde::Deserialize;
 use serde_json::Value;
 use std::process::Command;
 
@@ -40,11 +41,7 @@ pub fn scan(ctx: &Context, mode: &str, path: &str, kind: &str) -> Result<Vec<Fin
     if ctx.cli.ignore_unfixed {
         cmd.arg("--ignore-unfixed");
     }
-    parse(
-        ctx,
-        &tool::json(cmd.arg(path), ctx.cli.timeout, &[0])?,
-        kind,
-    )
+    parse(ctx, tool::json(cmd.arg(path), ctx.cli.timeout, &[0])?, kind)
 }
 
 pub fn list<'a>(v: &'a Value, key: &str) -> Result<&'a [Value]> {
@@ -60,43 +57,83 @@ pub fn results(v: &Value) -> Result<&[Value]> {
     list(v, "Results")
 }
 
-pub fn parse(ctx: &Context, v: &Value, kind: &str) -> Result<Vec<Finding>> {
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TrivyReport {
+    schema_version: u8,
+    results: Option<Vec<Row>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Row {
+    target: String,
+    vulnerabilities: Option<Vec<Vulnerability>>,
+    licenses: Option<Vec<Value>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Vulnerability {
+    #[serde(rename = "VulnerabilityID")]
+    id: String,
+    #[serde(rename = "VendorIDs")]
+    vendor_ids: Option<Vec<Value>>,
+    pkg_name: String,
+    pkg_path: Option<String>,
+    installed_version: String,
+    fixed_version: Option<String>,
+    title: Option<String>,
+    #[serde(default)]
+    severity: Value,
+}
+
+pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Finding>> {
+    ensure!(report.schema_version == 2, "unsupported Trivy report");
     let mut findings = Vec::new();
-    for row in results(v)? {
-        let target = required(row, "Target")?;
+    for row in report.results.unwrap_or_default() {
+        let target = row.target.as_str();
+        ensure!(!target.is_empty(), "missing target");
         let file = ctx.file(target);
-        for vuln in list(row, "Vulnerabilities")? {
-            let id = required(vuln, "VulnerabilityID")?;
-            let package = required(vuln, "PkgName")?;
-            let version = required(vuln, "InstalledVersion")?;
-            let mut ids = vec![id.to_string()];
+        for vuln in row.vulnerabilities.unwrap_or_default() {
+            let id = vuln.id;
+            let package = vuln.pkg_name;
+            let version = vuln.installed_version;
+            ensure!(
+                !id.is_empty() && !package.is_empty() && !version.is_empty(),
+                "missing vulnerability field"
+            );
+            let mut ids = vec![id.clone()];
             ids.extend(
-                list(vuln, "VendorIDs")?
+                vuln.vendor_ids
+                    .unwrap_or_default()
                     .iter()
                     .filter_map(Value::as_str)
                     .filter(|s| s.starts_with("CVE-") || s.starts_with("GHSA-"))
                     .map(String::from),
             );
-            let location = vuln["PkgPath"].as_str().unwrap_or(target);
             findings.push(
                 Finding {
                     scope: ctx.scope(kind),
                     tool: "trivy".into(),
-                    rule_id: id.into(),
                     title: format!("{id} in {package} {version}"),
-                    severity: Severity::parse(&vuln["Severity"]),
-                    detail: vuln["Title"].as_str().unwrap_or(id).to_owned(),
-                    package: Some(package.into()),
-                    installed_version: Some(version.into()),
-                    fixed_version: vuln["FixedVersion"].as_str().map(String::from),
+                    severity: Severity::parse(&vuln.severity),
+                    detail: vuln.title.unwrap_or_else(|| id.clone()),
+                    rule_id: id,
+                    package: Some(package),
+                    installed_version: Some(version.clone()),
+                    fixed_version: vuln.fixed_version,
                     ids,
-                    file: ctx.file(location),
+                    file: vuln
+                        .pkg_path
+                        .as_deref()
+                        .map_or_else(|| file.clone(), |path| ctx.file(path)),
                     ..Default::default()
                 }
-                .identify(version),
+                .identify(&version),
             );
         }
-        for lic in list(row, "Licenses")? {
+        for lic in &row.licenses.unwrap_or_default() {
             let name = required(lic, "Name")?;
             let pkg = lic["PkgName"].as_str().unwrap_or(target);
             findings.push(
@@ -137,10 +174,40 @@ impl Analysis for Dependencies {
 #[test]
 fn includes_low_risk_licenses_and_fixes() {
     let v = serde_json::from_str(include_str!("../fixtures/json/deps.json")).unwrap();
-    let f = parse(&crate::fixture(), &v, "deps").unwrap();
+    let f = parse(&crate::fixture(), v, "deps").unwrap();
     assert_eq!(f.len(), 2);
     assert_eq!(f[0].fixed_version.as_deref(), Some("4.17.12"));
     assert_eq!(f[1].severity, Severity::Low);
     assert_eq!(f[1].scope, "license:repo");
-    assert!(parse(&crate::fixture(), &Value::Null, "deps").is_err());
+    assert!(serde_json::from_str::<TrivyReport>("null").is_err());
+}
+
+#[test]
+fn trivy_projection_preserves_paths_aliases_and_validation() {
+    let mut report: Value =
+        serde_json::from_str(include_str!("../fixtures/json/deps.json")).unwrap();
+    let vuln = &mut report["Results"][0]["Vulnerabilities"][0];
+    vuln["VendorIDs"] = serde_json::json!(["GHSA-test", "CVE-2019-0001", "other", null]);
+    vuln["PkgPath"] = "/data/repo/nested/package.json".into();
+    vuln["Title"] = Value::Null;
+    let check = |v: &Value| {
+        parse(
+            &crate::fixture(),
+            serde_json::from_value(v.clone())?,
+            "deps",
+        )
+    };
+    let rows = check(&report).unwrap();
+    assert_eq!(
+        rows[0].ids,
+        ["CVE-2019-10744", "GHSA-test", "CVE-2019-0001"]
+    );
+    assert_eq!(rows[0].file.as_deref(), Some("nested/package.json"));
+    assert_eq!(rows[0].detail, rows[0].rule_id);
+    report["Results"][0]["Vulnerabilities"][0]["InstalledVersion"] = "".into();
+    assert!(check(&report).is_err());
+    report["Results"][0]["Vulnerabilities"] = Value::Null;
+    assert_eq!(check(&report).unwrap().len(), 1);
+    report["SchemaVersion"] = 3.into();
+    assert!(check(&report).is_err());
 }

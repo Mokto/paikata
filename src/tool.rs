@@ -20,11 +20,33 @@ pub fn binary(name: &str) -> Command {
     cmd
 }
 
+#[cfg(target_os = "linux")]
+fn wait_for_exit(pid: u32, timeout: Duration) {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    let Ok(ms) = i32::try_from(timeout.as_millis()) else {
+        return;
+    };
+    let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid, 0) };
+    if fd < 0 {
+        return;
+    }
+    let fd = unsafe { OwnedFd::from_raw_fd(fd as i32) };
+    let mut event = libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // try_wait below also handles interrupted polls and kernels without pidfds.
+    unsafe { libc::poll(&mut event, 1, ms) };
+}
+
 pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::File> {
     let mut output = tempfile::tempfile()?;
     let mut child = cmd.process_group(0).stdout(output.try_clone()?).spawn()?;
     let start = Instant::now();
     let timeout = Duration::from_secs(seconds);
+    #[cfg(target_os = "linux")]
+    wait_for_exit(child.id(), timeout);
     let mut delay = Duration::from_millis(1);
     loop {
         if let Some(status) = child.try_wait()? {
@@ -49,7 +71,11 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
     }
 }
 
-pub fn json(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<Value> {
+pub fn json<T: serde::de::DeserializeOwned>(
+    cmd: &mut Command,
+    seconds: u64,
+    codes: &[i32],
+) -> Result<T> {
     let dir = tempfile::tempdir()?;
     let output = run(cmd.current_dir(dir.path()), seconds, codes)?;
     Ok(serde_json::from_reader(BufReader::new(output))?)
