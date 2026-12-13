@@ -17,7 +17,13 @@ case "${0##*/}:$1" in
     trivy:k8s) result=cluster ;;
     trivy:image) result=image.cdx ;;
     trivy:sbom)
-        if /usr/bin/grep -q 'python3.7' "$last"; then
+        if /usr/bin/grep -q 'pkg:npm/lodash@4.17.12' "$last"; then
+            if [ -f "${0%/*}/fail-upgrade" ]; then exit 2; fi
+            echo '{"SchemaVersion":2,"Results":[{"Target":"Node.js","Type":"node-pkg",
+                "Packages":[{"Name":"lodash","Version":"4.17.10"},{"Name":"lodash","Version":"4.17.12"}],
+                "Vulnerabilities":[{"PkgName":"lodash","InstalledVersion":"4.17.10","VulnerabilityID":"CVE-2019-10744"}]}]}'
+            exit 0
+        elif /usr/bin/grep -q 'python3.7' "$last"; then
             result=recheck
         else
             /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"

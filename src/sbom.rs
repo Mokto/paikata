@@ -52,6 +52,10 @@ fn validate(v: &Value) -> Result<()> {
 }
 
 pub fn analyze(ctx: &Context, report: &mut Report, start: usize) {
+    if crate::upgrade::apply(ctx, &mut report.findings[start..]).is_err() {
+        eprintln!("dependency upgrade verification: incomplete");
+        report.failed_scopes.push(ctx.scope("remediation"));
+    }
     let Ok(bom) = read(ctx) else {
         report.failed_scopes.push(ctx.scope("eol"));
         return;

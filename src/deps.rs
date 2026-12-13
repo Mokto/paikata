@@ -111,6 +111,8 @@ pub struct TrivyReport {
 #[serde(rename_all = "PascalCase")]
 struct Row {
     target: String,
+    #[serde(rename = "Type")]
+    package_type: Option<String>,
     packages: Option<Vec<Package>>,
     vulnerabilities: Option<Vec<Vulnerability>>,
     licenses: Option<Vec<Value>>,
@@ -167,6 +169,9 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
             findings.push(
                 Finding {
                     scope: ctx.scope(kind),
+                    ecosystem: crate::upgrade::ecosystem(
+                        row.package_type.as_deref().unwrap_or_default(),
+                    ),
                     dependency: Some(Default::default()),
                     tool: "trivy".into(),
                     title: format!("{id} in {package} {version}"),

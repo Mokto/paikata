@@ -257,8 +257,9 @@ web, PSA, deployed and inventory rechecks do not create an inventory.
 Each finding has a SHA-256 `fingerprint`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
-`ids` (advisories and aliases), `file`, one-based `line`, `epss` (probability)
-and `kev` (boolean). Split scope on the first colon only. The default target
+`dependency`, `upgrade`, `ids` (advisories and aliases), `file`, one-based
+`line`, `epss` (probability) and `kev` (boolean). Split scope on the first
+colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
@@ -325,13 +326,41 @@ Without those labels, the scanner can follow explicit CycloneDX application
 edges and structured npm/pnpm graphs but doesn't treat flat Trivy package
 lists as proof of direct dependencies.
 
-Every finding includes remediation guidance. For package advisories it
-uses the reported fixes for **that advisory**, not a guaranteed safe version
-across all advisories or release branches. If none are reported it says so.
-For transitive packages, start with the first dependency in the path. Review
-changes, test and rescan; the scanner doesn't install or update packages.
-SARIF includes the guidance and dependency object in result properties.
-Neither changes the finding fingerprint, severity or exit threshold.
+Every finding includes remediation guidance. `fixed_version` is the scanner's
+original suggestion for **one advisory**, not a safe version across branches
+or other advisories. For transitive packages, start with the first dependency
+in the path. Don't set the parent to the affected package's version.
+
+### Grouped package upgrades
+
+For npm (including Yarn and pnpm), Cargo and Go modules, an optional
+`"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a **candidate
+for the affected package**. The count is the number of distinct Trivy IDs
+reproduced for the installed version, including any hidden by
+`--ignore-unfixed`. The same ecosystem, package and installed version share a
+check across manifests. Paths and advice remain specific to each finding.
+SARIF result properties mirror JSON. Guidance doesn't affect fingerprints,
+severity or exit thresholds.
+
+- Candidates come from stable three-part fix versions or inclusive lower
+  bounds. They must increase the version without changing the major, or the
+  minor for `0.x`. No `0.0.x`, prerelease, build metadata or OS package guesses.
+- Paikata checks temporary package-only CycloneDX inventories with the local
+  Trivy database, including unfixed advisories. The installed findings must
+  reproduce, the candidate must appear in the inventory results, and it must
+  have no matches. If it introduces another advisory, the planner can follow
+  that advisory's fix. It chooses the lowest passing version in the first
+  successful round, not necessarily the smallest available patch. Maximum:
+  three rounds of 10,000 distinct coordinates each.
+- Cargo candidates also need a clean OSV-Scanner result. Warm the OSV
+  `crates.io` snapshot for offline Cargo rechecks, even without source.
+  Failed verification marks `remediation:<target>` incomplete. Findings
+  survive and unverified suggestions are withheld. An absent `upgrade`
+  doesn't mean no fix exists.
+- This doesn't contact package registries, install code, solve manifest
+  constraints, check the candidate's dependency tree or guarantee that the
+  release exists. Confirm availability and compatibility, regenerate the
+  lockfile, test and rescan. Database gaps can affect recommendations.
 
 ## Checks and third-party software
 
@@ -461,6 +490,36 @@ For Trivy the benchmark checks only the named rule for each pair: a minimal
 Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
 The summary reports scan time and case counts, not real-world precision or
 recall. The generated examples are never built or executed.
+
+### External accuracy scorecards
+
+The Docker suite also runs two checksum-pinned benchmarks. Run either script
+with Python 3.11+ in a worker with warm databases to get the full JSON
+scorecard. Each accepts the pinned tar.gz as an optional positional argument
+for network-isolated runs. Scans are offline and never run upstream code.
+An incomplete scan is not a negative result.
+
+- [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
+  Dockerfile and Kubernetes labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
+  (Apache-2.0). Each labelled file is scored against its mapped policy family
+  only. Unmapped, mixed, unlabelled and explicitly malformed examples are
+  counted separately. The scorecard includes confusion counts, precision,
+  recall, F1, scan time and largest child RSS (not total worker memory).
+  The initial 102 cases had 40 TP, 48 TN, 7 FP and 7 FN. Review new
+  [disagreements](tests/accuracy-baseline.txt) individually: the tools can
+  disagree on defaults or policy semantics. This is not production accuracy.
+- [Cargo boundaries](tests/advisories.py) derive two synthetic versions per
+  [RustSec advisory](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b/crates)
+  with one simple `>=` patch boundary, no unaffected ranges and a nonzero
+  patch number. Match the ID or an alias immediately below and at the fix.
+  These coordinates need not have been published. The script checks every
+  proposed target against **all** selected boundaries for that crate, not
+  only the advisory that suggested the upgrade. It reports abstentions via
+  flagged versus proposed counts. Trivy and OSV can share upstream data with
+  RustSec, so this is a feed and remediation consistency check, **not** a
+  second independent precision estimate. Scores can change with the database.
+  The initial 273 pairs had 188 TP, 271 TN, 2 FP and 85 FN. The OSV veto
+  checks proposed targets only; it doesn't fill detection gaps.
 
 [The Kubernetes benchmark](tests/kubernetes.py) downloads the checksum-pinned
 [upstream Pod Security Admission fixtures](https://github.com/kubernetes/pod-security-admission/tree/19952357ab51452af2381095446cfe15ad47d742/test/testdata)

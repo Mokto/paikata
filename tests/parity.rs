@@ -41,6 +41,7 @@ fn findings(dir: &Path, failed: &[&str]) -> Vec<Value> {
         assert!(row["remediation"].as_str().is_some_and(|s| !s.is_empty()));
         assert_eq!(result["properties"]["remediation"], row["remediation"]);
         assert_eq!(result["properties"]["dependency"], row["dependency"]);
+        assert_eq!(result["properties"]["upgrade"], row["upgrade"]);
         assert_eq!(
             result["ruleId"],
             format!(
@@ -209,7 +210,25 @@ fn recorded_findings_survive_job_boundaries() {
         lodash["dependency"],
         json!({"kind":"direct","path":["lodash@4.17.10"]})
     );
+    assert_eq!(
+        lodash["upgrade"],
+        json!({"version":"4.17.12","advisories":1})
+    );
     assert!(lodash["remediation"].as_str().unwrap().contains("4.17.12"));
+    fs::write(root.join("fail-upgrade"), "").unwrap();
+    let partial = replay(
+        root,
+        "no-upgrade",
+        &["sbom", "local/sbom.cdx.json"],
+        &["remediation:fixture"],
+    );
+    assert_eq!(partial.len(), package_findings(&scan).len());
+    assert!(
+        partial
+            .iter()
+            .any(|f| f["fingerprint"] == lodash["fingerprint"] && f.get("upgrade").is_none())
+    );
+    fs::remove_file(root.join("fail-upgrade")).unwrap();
     let hosted = replay(
         root,
         "hosted",

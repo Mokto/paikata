@@ -15,6 +15,7 @@ mod sast;
 mod sbom;
 mod secrets;
 mod tool;
+mod upgrade;
 mod web;
 
 use anyhow::{Result, ensure};

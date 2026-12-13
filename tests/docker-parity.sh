@@ -22,6 +22,10 @@ export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
 wip-sec scan checkout --target fixture --out local
 wip-sec sbom checkout --offline --target fixture --out inventory
 rm -rf checkout
+printf '%s\n' '{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[
+  {"type":"library","name":"time","version":"0.1.40","purl":"pkg:cargo/time@0.1.40"}]}' > cargo.cdx.json
+osv-scanner scan source --offline --download-offline-databases --config /dev/null \
+    --no-resolve --format json -L "$PWD/cargo.cdx.json" >/dev/null || test "$?" -eq 1
 python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
@@ -90,6 +94,17 @@ packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "li
 compare(packages, results("recheck"), "run -> sbom")
 assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
+PY
+python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
+python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
+python3 - <<'PY'
+import json
+for file in ("accuracy.json", "advisories.json"):
+    with open(file) as src:
+        result = json.load(src)
+    if file == "accuracy.json":
+        result["scores"] = result["scores"]["all"]
+    print(file, {k: v for k, v in result.items() if k != "disagreements"})
 PY
 python3 /tests/coverage.py
 python3 /tests/kubernetes.py

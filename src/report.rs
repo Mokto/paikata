@@ -43,6 +43,10 @@ pub struct Finding {
     pub remediation: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dependency: Option<crate::dependency::Dependency>,
+    #[serde(skip)]
+    pub ecosystem: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub upgrade: Option<crate::upgrade::Upgrade>,
     pub tool: String,
     pub rule_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -91,13 +95,24 @@ impl Finding {
             _ if image => "Update the layer or base image supplying this package.".into(),
             _ => "Trace this package to its manifest and update the dependency that supplies it.".into(),
         };
-        match self.fixed_version.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            Some(fixes) => advice.push_str(&format!(
-                " Reported fixes for this advisory: {fixes}. Check compatibility."
-            )),
-            None => advice.push_str(
+        if let Some(upgrade) = &self.upgrade {
+            advice.push_str(&format!(
+                " Candidate: {} {}. No matches on package recheck. Verify release availability and compatibility.",
+                self.package.as_deref().unwrap_or_default(), upgrade.version
+            ));
+        } else if let Some(fixes) = self
+            .fixed_version
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            advice.push_str(&format!(
+                " Reported fixes for this advisory only: {fixes}. Check other advisories before upgrading."
+            ));
+        } else {
+            advice.push_str(
                 " No fixed version was reported. Check upstream mitigations or replace the package."
-            ),
+            );
         }
         advice.push_str(if image {
             " Rebuild and rescan before redeploying."
@@ -143,6 +158,9 @@ impl Finding {
                         "remediation":self.remediation}});
         if let Some(dep) = &self.dependency {
             result["properties"]["dependency"] = json!(dep);
+        }
+        if let Some(upgrade) = &self.upgrade {
+            result["properties"]["upgrade"] = json!(upgrade);
         }
         if let Some(path) = &self.file {
             use std::fmt::Write;
