@@ -1,3 +1,5 @@
+mod pods;
+
 use crate::{
     Analysis, Context, Finding, Severity,
     deps::{list, results, trivy},
@@ -45,7 +47,14 @@ fn npm_metadata(path: &Path) -> Result<bool> {
 }
 
 // Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
-fn needed(root: &Path) -> Result<bool> {
+enum Plan {
+    Skip,
+    Pods(Vec<String>),
+    Trivy,
+}
+
+fn plan(root: &Path) -> Result<Plan> {
+    let mut pods = Vec::new();
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {
         for entry in fs::read_dir(dir)? {
@@ -58,11 +67,11 @@ fn needed(root: &Path) -> Result<bool> {
                 continue;
             }
             if !ty.is_file() {
-                return Ok(true);
+                return Ok(Plan::Trivy);
             }
             let name = entry.file_name();
             let Some(name) = name.to_str().filter(|s| s.is_ascii()) else {
-                return Ok(true);
+                return Ok(Plan::Trivy);
             };
             if matches!(
                 name,
@@ -75,31 +84,50 @@ fn needed(root: &Path) -> Result<bool> {
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             if lower.starts_with("dockerfile")
                 || lower.starts_with("containerfile")
-                || matches!(lower.as_str(), "ansible.cfg" | "notes.txt")
-                || matches!(
-                    ext,
-                    "" | "tf"
-                        | "tfvars"
-                        | "tofu"
-                        | "tfplan"
-                        | "json"
-                        | "yaml"
-                        | "yml"
-                        | "tpl"
-                        | "helmignore"
-                        | "tar"
-                        | "tgz"
-                        | "gz"
-                        | "ini"
-                        | "dockerfile"
-                        | "containerfile"
-                )
+                || matches!(lower.as_str(), "ansible.cfg" | "notes.txt" | "chart.yaml")
             {
-                return Ok(true);
+                return Ok(Plan::Trivy);
+            }
+            if matches!(ext, "yaml" | "yml") {
+                let path = entry.path();
+                let Some(relative) = path.strip_prefix(root)?.to_str() else {
+                    return Ok(Plan::Trivy);
+                };
+                if !(name.ends_with(".yml") || name.ends_with(".yaml"))
+                    || matches!(relative.split('/').next(), Some("proc" | "sys" | "dev"))
+                    || pods.len() >= 8192
+                {
+                    return Ok(Plan::Trivy);
+                }
+                pods.push(relative.to_owned());
+                continue;
+            }
+            if matches!(
+                ext,
+                "" | "tf"
+                    | "tfvars"
+                    | "tofu"
+                    | "tfplan"
+                    | "json"
+                    | "tpl"
+                    | "helmignore"
+                    | "tar"
+                    | "tgz"
+                    | "gz"
+                    | "ini"
+                    | "dockerfile"
+                    | "containerfile"
+            ) {
+                return Ok(Plan::Trivy);
             }
         }
     }
-    Ok(false)
+    Ok(if pods.is_empty() {
+        Plan::Skip
+    } else {
+        pods.sort_unstable();
+        Plan::Pods(pods)
+    })
 }
 
 #[test]
@@ -113,7 +141,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         include_bytes!("../fixtures/transitive/package-lock.json"),
     )
     .unwrap();
-    assert!(!needed(root.path()).unwrap());
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
     for name in [
         "main.tf",
         "main.tofu",
@@ -132,13 +160,17 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     ] {
         let file = dir.join(name);
         fs::write(&file, "").unwrap();
-        assert!(needed(root.path()).unwrap(), "{name}");
+        assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy), "{name}");
         fs::remove_file(file).unwrap();
     }
+    fs::write(dir.join("pod.yaml"), "").unwrap();
+    assert!(
+        matches!(plan(root.path()).unwrap(), Plan::Pods(files) if files == ["nested/pod.yaml"])
+    );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
-    assert!(needed(root.path()).unwrap());
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
     fs::write(&lock, "{").unwrap();
-    assert!(needed(root.path()).is_err());
+    assert!(plan(root.path()).is_err());
 }
 
 pub struct Iac;
@@ -150,8 +182,15 @@ impl Analysis for Iac {
         &["iac"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        if matches!(needed(Path::new(&ctx.input)), Ok(false)) {
-            return Ok(());
+        match plan(Path::new(&ctx.input)) {
+            Ok(Plan::Skip) => return Ok(()),
+            Ok(Plan::Pods(paths)) => {
+                if let Ok(native) = pods::scan(ctx, paths) {
+                    findings.extend(finish(ctx, native));
+                    return Ok(());
+                }
+            }
+            _ => {}
         }
         if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
             findings.extend(parse(ctx, &crate::worker::config(ctx)?)?);
@@ -177,6 +216,10 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
         let path = required(row, "Target")?;
         findings.extend(checks(ctx, row, "iac", path)?);
     }
+    Ok(finish(ctx, findings))
+}
+
+fn finish(ctx: &Context, mut findings: Vec<Finding>) -> Vec<Finding> {
     // Trivy can return identical checks on sibling containers in either order.
     for repeated in findings.chunk_by_mut(|a, b| a.fingerprint == b.fingerprint) {
         repeated.sort_by_key(|f| f.line);
@@ -194,7 +237,7 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
             f.rule_id != "KSV-0012" || !f.file.as_ref().is_some_and(|p| safe.contains(p))
         });
     }
-    Ok(findings)
+    findings
 }
 
 // Trivy tests runAsNonRoot, not the effective UID. Keep every finding unless
@@ -228,38 +271,47 @@ pub fn checks(ctx: &Context, row: &Value, kind: &str, target: &str) -> Result<Ve
         if m["Status"] == "PASS" {
             continue;
         }
-        let id = required(m, "ID")?;
-        let title = required(m, "Title")?;
         let meta = &m["CauseMetadata"];
         let resource = meta["Resource"].as_str().unwrap_or_default();
         let loc = meta["StartLine"].as_u64().filter(|n| *n > 0);
-        let source = kind == "iac";
-        findings.push(
-            Finding {
-                scope: ctx.scope(kind),
-                tool: "trivy".into(),
-                rule_id: id.into(),
-                title: if id == "KSV-0012" && source {
-                    "Non-root execution is not explicitly required".into()
-                } else if source {
-                    title.into()
-                } else {
-                    format!("{target}: {title}")
-                },
-                detail: m["Resolution"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or(id)
-                    .to_owned(),
-                severity: Severity::parse(&m["Severity"]),
-                file: if source { ctx.file(target) } else { None },
-                line: if source { loc } else { None },
-                ..Default::default()
-            }
-            .identify(&format!("{target}:{resource}")),
-        );
+        findings.push(finding(ctx, m, kind, target, resource, loc)?);
     }
     Ok(findings)
+}
+
+fn finding(
+    ctx: &Context,
+    m: &Value,
+    kind: &str,
+    target: &str,
+    resource: &str,
+    loc: Option<u64>,
+) -> Result<Finding> {
+    let id = required(m, "ID")?;
+    let title = required(m, "Title")?;
+    let source = kind == "iac";
+    Ok(Finding {
+        scope: ctx.scope(kind),
+        tool: "trivy".into(),
+        rule_id: id.into(),
+        title: if id == "KSV-0012" && source {
+            "Non-root execution is not explicitly required".into()
+        } else if source {
+            title.into()
+        } else {
+            format!("{target}: {title}")
+        },
+        detail: m["Resolution"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(id)
+            .to_owned(),
+        severity: Severity::parse(&m["Severity"]),
+        file: if source { ctx.file(target) } else { None },
+        line: if source { loc } else { None },
+        ..Default::default()
+    }
+    .identify(&format!("{target}:{resource}")))
 }
 
 #[test]

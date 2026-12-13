@@ -3,7 +3,9 @@
 import hashlib
 import io
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -155,6 +157,32 @@ items:
     empty = evaluate(manifest, out, "baseline", "v1.34")
     assert not empty["findings"] and empty["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
 
+
+def compare_pods(root, repo, native):
+    trivy = root / "trivy"
+    trivy.write_text(f"""#!/bin/sh
+if [ "$1" = config ]; then exit 2; fi
+exec "{shutil.which("trivy")}" "$@"
+""")
+    trivy.chmod(0o700)
+    cmd = ["wip-sec", "scan", repo, "--offline", "--out"]
+    start = time.monotonic()
+    subprocess.run([*cmd, root / "out"], check=True,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
+    elapsed = time.monotonic() - start
+    report = json.loads((root / "out/findings.json").read_bytes())
+    if not native:
+        assert "iac:pods" in report["failed_scopes"]
+        assert not any(r["scope"] == "iac:pods" for r in report["findings"])
+        return
+    assert not report["failed_scopes"], report["failed_scopes"]
+    subprocess.run([*cmd, root / "reference"], check=True,
+                   env={**os.environ, "PAIKATA_TRIVY_BIN": "/bin/false"})
+    for name in ("findings.json", "findings.sarif"):
+        assert (root / "out" / name).read_bytes() == (root / "reference" / name).read_bytes(), name
+    return report, elapsed
+
+
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
@@ -166,11 +194,44 @@ with tempfile.TemporaryDirectory() as working:
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "policy corpus"], cwd=repo, check=True)
-    start = time.monotonic()
-    subprocess.run(["wip-sec", "scan", repo, "--offline", "--out", root / "out"], check=True)
-    elapsed = time.monotonic() - start
-    report = json.loads((root / "out/findings.json").read_text())
-    assert not report["failed_scopes"], report["failed_scopes"]
+    report, elapsed = compare_pods(root, repo, True)
+    for path in cases.values():
+        (repo / path).unlink()
+    pod = repo / "pod.yaml"
+    pod.write_text("""apiVersion: v1
+kind: Pod
+metadata: {name: demo, namespace: sandbox}
+spec:
+  automountServiceAccountToken: true
+  hostAliases: []
+  securityContext: {fsGroup: 0}
+  containers:
+  - name: first
+    image: localhost:5000/example:1
+    ports: [{containerPort: 80, hostPort: 8080}]
+    securityContext:
+      capabilities: {add: [SYS_MODULE, SYS_ADMIN, NET_RAW], drop: [ALL]}
+  - name: second
+    image: example.azurecr.io/example:latest
+    securityContext:
+      capabilities: {add: [SYS_MODULE, NET_RAW]}
+  volumes:
+  - name: socket
+    hostPath: {path: /var/run/docker.sock}
+  - name: etc
+    hostPath: {path: /etc}
+""")
+    extra, _ = compare_pods(root, repo, True)
+    counts = Counter(r["rule_id"] for r in extra["findings"])
+    assert counts["KSV-0120"] == 4 and counts["KSV-0024"] == 2
+    other = repo / "other.yaml"
+    for body in ["kind: [", pod.read_text() + "---\\n" + pod.read_text(),
+                 "apiVersion: v1\\nkind: Service\\nmetadata: {name: example}\\n",
+                 pod.read_text().replace("sandbox", "kube-system"),
+                 pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
+                 pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
+        other.write_text(body)
+        compare_pods(root, repo, False)
 
 assert len({r["fingerprint"] for r in report["findings"]}) == len(report["findings"]), "duplicate fingerprint"
 observed = defaultdict(set)

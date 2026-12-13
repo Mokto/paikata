@@ -64,6 +64,12 @@ func inspect(path string, policies *rego.Scanner) (types.Report, error) {
 }
 
 func main() {
+	if len(os.Args) == 3 && os.Args[1] == "pods" {
+		if !decodePods(os.Args[2]) {
+			os.Exit(1)
+		}
+		return
+	}
 	opts := misconf.ScannerOption{RegoErrorLimit: rego.DefaultAllowedRegoErrors}
 	if root := os.Getenv("TRIVY_CACHE_DIR"); root != "" {
 		path := filepath.Join(root, "policy", "content")
