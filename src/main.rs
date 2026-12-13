@@ -1,3 +1,4 @@
+mod cluster;
 mod deps;
 mod eol;
 mod history;
@@ -193,7 +194,7 @@ fn main() -> Result<ExitCode> {
         Mode::Sbom { .. } if sbom::existing(&ctx) => &[&sbom::Recheck],
         Mode::Sbom { .. } => &[&sbom::Inventory],
         Mode::Image { .. } => &[&sbom::Inventory, &sbom::Recheck],
-        Mode::Cluster { .. } => &[],
+        Mode::Cluster { .. } => &[&cluster::Cluster],
         Mode::Web { .. } => &[],
     };
     for analysis in checks {

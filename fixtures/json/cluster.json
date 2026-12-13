@@ -1,0 +1,55 @@
+{
+  "ClusterName": "fixture",
+  "Resources": [
+    {
+      "Namespace": "default",
+      "Kind": "Pod",
+      "Name": "fixture",
+      "Results": [
+        {
+          "Target": "Pod/fixture",
+          "Class": "config",
+          "Type": "kubernetes",
+          "MisconfSummary": {
+            "Successes": 91,
+            "Failures": 17
+          },
+          "Misconfigurations": [
+            {
+              "ID": "KSV-0001",
+              "Severity": "MEDIUM",
+              "Status": "FAIL",
+              "Title": "Can elevate its own privileges",
+              "Resolution": "Set 'set containers[].securityContext.allowPrivilegeEscalation' to 'false'."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "Namespace": "default",
+      "Kind": "Role",
+      "Name": "fixture",
+      "Results": [
+        {
+          "Target": "Role/fixture",
+          "Class": "config",
+          "Type": "kubernetes",
+          "MisconfSummary": {
+            "Successes": 107,
+            "Failures": 1
+          },
+          "Misconfigurations": [
+            {
+              "ID": "KSV-0113",
+              "Severity": "MEDIUM",
+              "Status": "FAIL",
+              "Title": "Manage namespace secrets",
+              "Resolution": "Manage namespace secrets are not allowed. Remove resource 'secrets' from role"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

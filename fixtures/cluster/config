@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Config
+clusters:
+  - name: fixture
+    cluster:
+      server: http://127.0.0.1:8080
+contexts:
+  - name: fixture
+    context:
+      cluster: fixture
+      user: fixture
+current-context: fixture
+users:
+  - name: fixture
+    user: {}
