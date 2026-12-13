@@ -1,5 +1,6 @@
 mod deps;
 mod history;
+mod malware;
 mod report;
 mod sast;
 mod secrets;
@@ -159,6 +160,7 @@ fn main() -> Result<ExitCode> {
             &secrets::Tree,
             &history::History,
             &sast::Sast,
+            &malware::Malware,
         ],
         Mode::Sbom { .. } => &[],
         Mode::Image { .. } => &[],
