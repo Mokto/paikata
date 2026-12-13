@@ -51,12 +51,28 @@ fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn analyze(ctx: &Context, report: &mut Report, start: usize) {
+pub fn analyze(ctx: &Context, report: &mut Report, start: usize, source: Option<crate::osv::Scan>) {
+    let mut inventory = read(ctx).ok();
+    if source.is_some()
+        || existing(ctx)
+        || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. })
+    {
+        let kind = if source.is_some()
+            || inventory
+                .as_ref()
+                .is_some_and(|bom| matches!(Recheck::from_bom(bom), Recheck::Source))
+        {
+            "deps"
+        } else {
+            "image"
+        };
+        crate::osv::apply(ctx, report, start, source, inventory.as_mut(), kind);
+    }
     if crate::upgrade::apply(ctx, &mut report.findings[start..]).is_err() {
         eprintln!("dependency upgrade verification: incomplete");
         report.failed_scopes.push(ctx.scope("remediation"));
     }
-    let Ok(bom) = read(ctx) else {
+    let Some(bom) = inventory else {
         report.failed_scopes.push(ctx.scope("eol"));
         return;
     };
@@ -99,6 +115,9 @@ impl Analysis for Inventory<'_> {
                 Ok(labels) => dependency::store(&mut v, &labels),
                 Err(_) => complete = false,
             }
+        }
+        if mode == "fs" && self.0.is_none() && crate::osv::inventory(ctx, &mut v).is_err() {
+            complete = false;
         }
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
         ensure!(complete, "incomplete dependency metadata");

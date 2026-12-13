@@ -20,7 +20,7 @@ case "${0##*/}:$1" in
         if /usr/bin/grep -q 'pkg:npm/lodash@4.17.12' "$last"; then
             if [ -f "${0%/*}/fail-upgrade" ]; then exit 2; fi
             echo '{"SchemaVersion":2,"Results":[{"Target":"Node.js","Type":"node-pkg",
-                "Packages":[{"Name":"lodash","Version":"4.17.10"},{"Name":"lodash","Version":"4.17.12"}],
+                "Packages":[{"Name":"lodash","Version":"4.17.10"},{"Name":"lodash","Version":"4.17.12"},{"Name":"lodash","Version":"4.17.21"}],
                 "Vulnerabilities":[{"PkgName":"lodash","InstalledVersion":"4.17.10","VulnerabilityID":"CVE-2019-10744"}]}]}'
             exit 0
         elif /usr/bin/grep -q 'python3.7' "$last"; then
@@ -31,7 +31,21 @@ case "${0##*/}:$1" in
         fi ;;
     gitleaks:dir|gitleaks:git) result=$1 ;;
     opengrep:scan) result=sast ;;
-    osv-scanner:scan) result=malware ;;
+    osv-scanner:scan)
+        if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
+        case "$last" in
+            osv-scanner:*)
+                if /usr/bin/grep -q '4.17.12' "${last#osv-scanner:}"; then
+                    echo '{"results":[{"source":{},"packages":[
+                        {"package":{"name":"lodash","version":"4.17.10","ecosystem":"npm"},
+                         "vulnerabilities":[{"id":"GHSA-29mw-wpgm-hmr9"},{"id":"GHSA-35jh-r3h4-6jhm"}]},
+                        {"package":{"name":"lodash","version":"4.17.12","ecosystem":"npm"},
+                         "vulnerabilities":[{"id":"GHSA-29mw-wpgm-hmr9"},{"id":"GHSA-35jh-r3h4-6jhm"}]},
+                        {"package":{"name":"lodash","version":"4.17.21","ecosystem":"npm"}}]}]}'
+                    exit 0
+                fi ;;
+        esac
+        result=malware ;;
     zap.sh:*) /bin/cat "$FIXTURES/web.json" > report.json; exit 0 ;;
     curl:*)
         case "$last" in

@@ -41,6 +41,10 @@ fn wait_for_exit(pid: u32, timeout: Duration) {
 }
 
 pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::File> {
+    Ok(run_status(cmd, seconds, codes)?.0)
+}
+
+fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std::fs::File, i32)> {
     let mut output = tempfile::tempfile()?;
     let mut child = cmd.process_group(0).stdout(output.try_clone()?).spawn()?;
     let start = Instant::now();
@@ -50,12 +54,12 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
     let mut delay = Duration::from_millis(1);
     loop {
         if let Some(status) = child.try_wait()? {
-            ensure!(
-                status.code().is_some_and(|s| codes.contains(&s)),
-                "scanner failed"
-            );
+            let code = status
+                .code()
+                .ok_or_else(|| anyhow::anyhow!("scanner terminated"))?;
+            ensure!(codes.contains(&code), "scanner failed");
             output.rewind()?;
-            return Ok(output);
+            return Ok((output, code));
         }
         let remaining = timeout.saturating_sub(start.elapsed());
         if remaining.is_zero() {
@@ -76,9 +80,17 @@ pub fn json<T: serde::de::DeserializeOwned>(
     seconds: u64,
     codes: &[i32],
 ) -> Result<T> {
+    Ok(json_status(cmd, seconds, codes)?.0)
+}
+
+pub fn json_status<T: serde::de::DeserializeOwned>(
+    cmd: &mut Command,
+    seconds: u64,
+    codes: &[i32],
+) -> Result<(T, i32)> {
     let dir = tempfile::tempdir()?;
-    let output = run(cmd.current_dir(dir.path()), seconds, codes)?;
-    Ok(serde_json::from_reader(BufReader::new(output))?)
+    let (output, code) = run_status(cmd.current_dir(dir.path()), seconds, codes)?;
+    Ok((serde_json::from_reader(BufReader::new(output))?, code))
 }
 
 pub fn fetch(url: &str, seconds: u64) -> Result<Value> {

@@ -22,10 +22,7 @@ export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
 wip-sec scan checkout --target fixture --out local
 wip-sec sbom checkout --offline --target fixture --out inventory
 rm -rf checkout
-printf '%s\n' '{"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":[
-  {"type":"library","name":"time","version":"0.1.40","purl":"pkg:cargo/time@0.1.40"}]}' > cargo.cdx.json
-osv-scanner scan source --offline --download-offline-databases --config /dev/null \
-    --no-resolve --format json -L "$PWD/cargo.cdx.json" >/dev/null || test "$?" -eq 1
+python3 /tests/ecosystems.py --warm
 python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
@@ -78,7 +75,9 @@ for line in Path("/tests/findings.txt").read_text().splitlines():
     scope, rule, _, _ = line.split()
     if scope.split(":")[0] in {"deps", "license", "malware", "secrets", "history", "sast", "iac"}:
         expected.add((scope, rule))
-missing = expected - {(r["scope"], r["rule_id"]) for r in local.values()}
+actual = {(r["scope"], r["rule_id"]) for r in local.values()}
+actual.update((r["scope"], alias) for r in local.values() for alias in r.get("ids", []) if alias.startswith("GHSA-"))
+missing = expected - actual
 assert not missing, ("missing fixture checks", missing)
 compare(local, results("hosted"), "scan -> run")
 for manifest, dependency in {
@@ -95,6 +94,7 @@ compare(packages, results("recheck"), "run -> sbom")
 assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
+python3 /tests/ecosystems.py --offline
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
 python3 - <<'PY'

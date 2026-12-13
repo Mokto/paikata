@@ -80,9 +80,9 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
             "secrets:test",
             "history:test",
             "sast:test",
-            "malware:test",
             "iac:test",
             "sbom:test",
+            "malware:test",
             "eol:test"
         ])
     );

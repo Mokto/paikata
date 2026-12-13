@@ -67,7 +67,7 @@ reports and deleting job storage.
 
 ### Offline worker snapshots
 
-The Docker image builds its malware scanner from two pinned, **unreleased**
+The Docker image builds its OSV scanner from two pinned, **unreleased**
 upstream revisions:
 [OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
 and [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c).
@@ -145,7 +145,8 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   Keep package URLs, component properties and dependency edges intact. Pass the
   same `--target` as the original scan for comparable fingerprints. Directory
   inventories with application components use an extra licence-only Trivy
-  pass to recover relationship labels without an advisory database.
+  pass and OSV extraction with matching disabled. Neither needs an advisory
+  database. Rechecking an inventory does need the corresponding snapshots.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. Kubeconfigs can invoke credential helpers.
@@ -280,7 +281,7 @@ command. Inspect `failed_scopes` even on exit 0. Bad inputs, inability to
 write the final reports, or a finding at or above `--fail-on` exit nonzero.
 The threshold never filters reports. `--timeout` is per subprocess in seconds
 (default 600); feed calls are capped at 45 seconds. `--ignore-unfixed` opts
-into Trivy's fix-only vulnerability results. There is no platform policy or
+into fix-only vulnerability results from both feeds. There is no platform policy or
 severity filter.
 
 Source jobs run up to three scanners at a time: OSV, the code checks, and
@@ -288,7 +289,54 @@ Trivy. Trivy commands run one at a time within a job. Report ordering does
 not depend on which scanner finishes first. Budget memory for the concurrent
 processes, especially when OSV loads a large ecosystem database. No supported
 package sources is a successful empty OSV result; extraction failures still
-mark the malware scope incomplete.
+mark the malware and dependency scopes incomplete.
+
+### Dependency ecosystem coverage
+
+Paikata checks package vulnerabilities with Trivy and OSV-Scanner. An OSV
+advisory matching an existing ID or alias for the same ecosystem, package,
+version and manifest adds aliases without changing the Trivy fingerprint.
+Additional advisories use `tool: "osv-scanner"` in `deps` or `image`. OSV group
+scores use CVSS severity bands; missing severity remains unknown. MAL-
+findings stay in the source-only `malware` scope.
+
+The [ecosystem test](tests/ecosystems.py) checks these examples end to end:
+
+| Ecosystem | Language or platform | Tested input |
+| --- | --- | --- |
+| npm | JavaScript, TypeScript | package-lock.json |
+| crates.io | Rust | Cargo.lock |
+| Go | Go | go.mod |
+| PyPI | Python | requirements.txt |
+| Maven | JVM (Java, Kotlin, Scala) | gradle.lockfile |
+| NuGet | .NET (C#, F#, VB) | packages.config |
+| Packagist | PHP | composer.lock |
+| RubyGems | Ruby | Gemfile.lock |
+| Hex | Elixir, Erlang | mix.lock |
+| Pub | Dart, Flutter | pubspec.lock |
+| Hackage | Haskell | cabal.project.freeze |
+| CRAN | R | renv.lock |
+| Julia | Julia | Manifest.toml |
+| opam | OCaml | .opam-switch/install |
+| SwiftURL | Swift | Package.resolved |
+
+These are dependency checks, not source-code analysis for every language.
+Prefer resolved versions. The scanner doesn't build projects, resolve ranges
+online or infer dependencies from imports. Unrecognized files may yield no
+packages. A recognized Conan package needs a ConanCenter snapshot, which
+was unavailable from OSV during testing. The C/C++ Conan fixture verifies
+that Trivy matches survive and coverage is marked incomplete. OS distribution
+packages still use Trivy.
+
+Keep CycloneDX package URLs, versions, graph edges and properties intact.
+When Trivy omits a language package or its manifest association, Paikata
+records its ecosystem, name, version and relative path in a
+`paikata:osv:package` metadata property for later rechecks. Other SBOM
+consumers may not read these properties. No advisory verdicts are cached.
+Warm the OSV snapshots for **all represented ecosystems**, including for
+offline image and SBOM jobs. Missing data can leave `deps` or `image`
+incomplete alongside valid findings. Rechecks now load OSV data in addition
+to Trivy and may take longer, particularly for large npm snapshots.
 
 ### Dependency paths and remediation
 
@@ -333,28 +381,26 @@ in the path. Don't set the parent to the affected package's version.
 
 ### Grouped package upgrades
 
-For npm (including Yarn and pnpm), Cargo and Go modules, an optional
-`"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a **candidate
-for the affected package**. The count is the number of distinct Trivy IDs
-reproduced for the installed version, including any hidden by
-`--ignore-unfixed`. The same ecosystem, package and installed version share a
-check across manifests. Paths and advice remain specific to each finding.
+An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a
+**candidate for the affected package**. The count is the number of distinct
+reported advisory IDs for the installed version. The planner considers
+eligible versions across the package ecosystems above; the same ecosystem,
+package and installed version share a check across manifests. Paths and advice remain specific to each finding.
 SARIF result properties mirror JSON. Guidance doesn't affect fingerprints,
 severity or exit thresholds.
 
 - Candidates come from stable three-part fix versions or inclusive lower
   bounds. They must increase the version without changing the major, or the
   minor for `0.x`. No `0.0.x`, prerelease, build metadata or OS package guesses.
-- Paikata checks temporary package-only CycloneDX inventories with the local
-  Trivy database, including unfixed advisories. The installed findings must
-  reproduce, the candidate must appear in the inventory results, and it must
+- Paikata verifies candidates with OSV and, for ecosystems with Trivy's
+  SBOM matching support, Trivy. Checks include unfixed advisories even with
+  `--ignore-unfixed`. The installed findings must reproduce,
+  the candidate must appear in the inventory results, and it must
   have no matches. If it introduces another advisory, the planner can follow
   that advisory's fix. It chooses the lowest passing version in the first
   successful round, not necessarily the smallest available patch. Maximum:
   three rounds of 10,000 distinct coordinates each.
-- Cargo candidates also need a clean OSV-Scanner result. Warm the OSV
-  `crates.io` snapshot for offline Cargo rechecks, even without source.
-  Failed verification marks `remediation:<target>` incomplete. Findings
+- Failed verification marks `remediation:<target>` incomplete. Findings
   survive and unverified suggestions are withheld. An absent `upgrade`
   doesn't mean no fix exists.
 - This doesn't contact package registries, install code, solve manifest
@@ -374,7 +420,7 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
-| malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
+| deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
@@ -481,6 +527,12 @@ It requires the known source rules but allows new advisories from the feeds.
 Only dependencies, licences and lifecycle checks can be reproduced from a
 source SBOM. The fixture packages are never installed.
 
+The [language suite](tests/ecosystems.py) checks a known advisory per ecosystem
+in an external CycloneDX inventory and a mixed source tree. It deletes the
+checkout before comparing full findings from both generated inventories.
+This is a regression test, not a precision estimate. Run it separately with
+`python3 tests/ecosystems.py --offline` in a worker with the databases warmed.
+
 The same script runs [the static policy benchmark](tests/coverage.py) through
 the offline CLI and compares the full findings across a local checkout and a
 hosted Git bundle. Each original rule needs a matching example and a contrasting
@@ -518,8 +570,10 @@ An incomplete scan is not a negative result.
   flagged versus proposed counts. Trivy and OSV can share upstream data with
   RustSec, so this is a feed and remediation consistency check, **not** a
   second independent precision estimate. Scores can change with the database.
-  The initial 273 pairs had 188 TP, 271 TN, 2 FP and 85 FN. The OSV veto
-  checks proposed targets only; it doesn't fill detection gaps.
+  The initial Trivy-only run had 188 TP, 271 TN, 2 FP and 85 FN. With both
+  feeds, all 273 affected versions were detected. Three fixed boundaries
+  still matched GitHub advisories. The test names these disagreements and
+  fails on any new disagreement, lost detection or below-boundary upgrade.
 
 [The Kubernetes benchmark](tests/kubernetes.py) downloads the checksum-pinned
 [upstream Pod Security Admission fixtures](https://github.com/kubernetes/pod-security-admission/tree/19952357ab51452af2381095446cfe15ad47d742/test/testdata)

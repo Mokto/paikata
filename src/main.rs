@@ -7,7 +7,7 @@ mod enrich;
 mod eol;
 mod history;
 mod iac;
-mod malware;
+mod osv;
 mod psa;
 mod report;
 mod runner;
@@ -129,14 +129,14 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     }
 }
 
-fn check_source(ctx: &Context, report: &mut Report) {
+fn check_source(ctx: &Context, report: &mut Report) -> osv::Scan {
     let mut code = Report::new();
-    let mut malware = Report::new();
+    let mut packages = osv::Scan::default();
     let mut trivy = Report::new();
     let hosted = matches!(ctx.cli.command, Mode::Run(_));
     let mut labels = deps::Relationships::new();
     std::thread::scope(|scope| {
-        scope.spawn(|| check(&malware::Malware, ctx, &mut malware));
+        scope.spawn(|| packages = osv::source(ctx));
         scope.spawn(|| {
             check(&secrets::Tree, ctx, &mut code);
             check(&history::History, ctx, &mut code);
@@ -162,10 +162,11 @@ fn check_source(ctx: &Context, report: &mut Report) {
     if !hosted {
         check(&sbom::Inventory(Some(&labels)), ctx, &mut trivy);
     }
-    for batch in [code, malware, trivy] {
+    for batch in [code, trivy] {
         report.findings.extend(batch.findings);
         report.failed_scopes.extend(batch.failed_scopes);
     }
+    packages
 }
 
 #[cfg(test)]
@@ -290,9 +291,10 @@ fn main() -> Result<ExitCode> {
     } else {
         sbom::Recheck::Image
     };
+    let mut source = None;
     let checks: &[&dyn Analysis] = match cli.command {
         Mode::Run(_) | Mode::Scan { .. } => {
-            check_source(&ctx, &mut report);
+            source = Some(check_source(&ctx, &mut report));
             &[]
         }
         Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
@@ -318,7 +320,7 @@ fn main() -> Result<ExitCode> {
         dir.close()?;
     }
     if inventory {
-        sbom::analyze(&ctx, &mut report, 0);
+        sbom::analyze(&ctx, &mut report, 0, source);
     }
     if cli.enrich {
         enrich::apply(&ctx, &mut report);

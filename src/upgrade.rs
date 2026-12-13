@@ -1,5 +1,5 @@
 use crate::{Context, Finding, deps, report::required, tool};
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +15,15 @@ pub fn ecosystem(kind: &str) -> Option<&'static str> {
         "npm" | "yarn" | "pnpm" | "node-pkg" => Some("npm"),
         "cargo" => Some("cargo"),
         "gomod" | "gobinary" => Some("golang"),
+        "pip" | "pipenv" | "poetry" | "uv" | "pdm" | "python-pkg" => Some("pypi"),
+        "jar" | "pom" | "gradle" | "sbt" => Some("maven"),
+        "bundler" | "gemspec" => Some("gem"),
+        "nuget" | "dotnet-core" | "packages-props" => Some("nuget"),
+        "composer" | "composer-vendor" => Some("composer"),
+        "hex" | "mix" => Some("hex"),
+        "pub" => Some("pub"),
+        "swift" => Some("swift"),
+        "conan" => Some("conan"),
         _ => None,
     }
 }
@@ -35,7 +44,7 @@ impl Release {
             || name.trim_start_matches('@').contains('@')
             || !name
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"@./_-".contains(&b))
+                .all(|b| b.is_ascii_alphanumeric() || b"@./_:-".contains(&b))
         {
             return None;
         }
@@ -79,7 +88,11 @@ impl Release {
 
     fn component(&self) -> Value {
         let version = self.number();
-        let name = self.name.replace('@', "%40");
+        let name = if self.eco == "maven" {
+            self.name.replace(':', "/")
+        } else {
+            self.name.replace('@', "%40")
+        };
         let purl = format!("pkg:{}/{name}@{version}", self.eco);
         json!({"type":"library","name":self.name,"version":version,"bom-ref":purl,"purl":purl})
     }
@@ -88,7 +101,6 @@ impl Release {
 #[derive(Default)]
 struct Checked {
     ids: BTreeSet<String>,
-    blocked: bool,
     fixes: BTreeSet<Release>,
 }
 
@@ -159,69 +171,62 @@ struct Plan {
     candidates: BTreeSet<Release>,
 }
 
-fn cargo_check(ctx: &Context, requested: &BTreeSet<Release>) -> Result<BTreeSet<Release>> {
-    let inventory = inventory(requested)?;
-    let mut cmd = tool::binary("osv-scanner");
-    cmd.args([
-        "scan",
-        "source",
-        "--offline",
-        "--no-resolve",
-        "--config",
-        "/dev/null",
-        "--all-packages",
-        "--format",
-        "json",
-    ]);
-    if !ctx.cli.offline {
-        cmd.arg("--download-offline-databases");
-    }
-    let report: Value = tool::json(
-        cmd.arg("-L").arg(inventory.path()),
-        ctx.cli.timeout,
-        &[0, 1],
-    )?;
-    let mut seen = BTreeSet::new();
-    let mut blocked = BTreeSet::new();
-    for row in deps::list(&report, "results")? {
-        for entry in deps::list(row, "packages")? {
-            let p = &entry["package"];
-            ensure!(p["ecosystem"] == "crates.io", "unexpected OSV ecosystem");
-            let key = Release::new("cargo", required(p, "name")?, required(p, "version")?)
-                .ok_or_else(|| anyhow::anyhow!("invalid OSV release"))?;
-            seen.insert(key.clone());
-            if !deps::list(entry, "vulnerabilities")?.is_empty() {
-                blocked.insert(key);
-            }
-        }
-    }
-    ensure!(&seen == requested, "incomplete OSV recheck");
-    Ok(blocked)
-}
-
 pub fn apply(ctx: &Context, rows: &mut [Finding]) -> Result<()> {
-    let mut complete = true;
+    let osv_findings = rows
+        .iter()
+        .any(|f| f.tool == "osv-scanner" && f.ecosystem.is_some());
     plan(rows, |batch| {
-        let mut results = verify(ctx, batch)?;
-        // Trivy and the OSV crates.io snapshot can cover different RustSec advisories.
-        let cargo: BTreeSet<_> = results
+        let trivy: BTreeSet<_> = batch
             .iter()
-            .filter(|(k, status)| k.eco == "cargo" && status.ids.is_empty())
-            .map(|(k, _)| k.clone())
+            .filter(|k| {
+                matches!(
+                    k.eco,
+                    "npm"
+                        | "cargo"
+                        | "golang"
+                        | "maven"
+                        | "pypi"
+                        | "gem"
+                        | "composer"
+                        | "nuget"
+                        | "hex"
+                        | "swift"
+                        | "pub"
+                )
+            })
+            .cloned()
             .collect();
-        if !cargo.is_empty() {
-            let blocked = cargo_check(ctx, &cargo).unwrap_or_else(|_| {
-                complete = false;
-                cargo
-            });
-            for key in blocked {
-                results.get_mut(&key).unwrap().blocked = true;
+        let mut results = if trivy.is_empty() {
+            BTreeMap::new()
+        } else {
+            verify(ctx, &trivy)?
+        };
+        if !osv_findings
+            && results.len() == batch.len()
+            && results.values().all(|v| !v.ids.is_empty())
+        {
+            return Ok(results);
+        }
+        let keys: BTreeMap<_, _> = batch
+            .iter()
+            .map(|k| {
+                let pkg = crate::osv::Package::new(k.eco, &k.name, &k.number())
+                    .ok_or_else(|| anyhow::anyhow!("unknown ecosystem"))?;
+                Ok((k, pkg))
+            })
+            .collect::<Result<_>>()?;
+        let verified = crate::osv::verify(ctx, &keys.values().cloned().collect())?;
+        for (release, pkg) in keys {
+            let entry = results.entry(release.clone()).or_default();
+            for alert in verified.get(&pkg).context("missing OSV coordinate")? {
+                entry.ids.extend(alert.ids.iter().cloned());
+                for version in &alert.fixes {
+                    entry.fixes.extend(release.candidates(version));
+                }
             }
         }
         Ok(results)
-    })?;
-    ensure!(complete, "incomplete OSV recheck");
-    Ok(())
+    })
 }
 
 fn plan(
@@ -275,16 +280,22 @@ fn plan(
             }
             if let Some(next) = group.candidates.iter().find(|k| {
                 let status = &known[*k];
-                status.ids.is_empty() && !status.blocked
+                status.ids.is_empty()
             }) {
                 let mut version = next.number();
                 if next.eco == "golang" {
                     version.insert(0, 'v');
                 }
+                let advisories = group
+                    .rows
+                    .iter()
+                    .map(|&i| &rows[i].rule_id)
+                    .collect::<BTreeSet<_>>()
+                    .len();
                 for &i in &group.rows {
                     rows[i].upgrade = Some(Upgrade {
                         version: version.clone(),
-                        advisories: original.ids.len(),
+                        advisories,
                     });
                 }
                 group.candidates.clear();
@@ -372,7 +383,9 @@ mod tests {
                             status.ids.insert("C".into());
                             status.fixes.extend(k.candidates("1.2.11, 1.2.9, 1.2.10"));
                         }
-                        "1.2.9" => status.blocked = true,
+                        "1.2.9" => {
+                            status.ids.insert("unfixed".into());
+                        }
                         _ => {}
                     }
                     (k.clone(), status)

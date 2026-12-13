@@ -147,7 +147,17 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
     let mut findings = Vec::new();
     for row in report.results.unwrap_or_default() {
         let target = row.target.as_str();
-        ensure!(!target.is_empty(), "missing target");
+        // Trivy leaves the target empty for some third-party SBOMs without manifest paths.
+        ensure!(
+            !target.is_empty()
+                || matches!(
+                    ctx.cli.command,
+                    crate::Mode::Sbom { .. }
+                        | crate::Mode::Image { .. }
+                        | crate::Mode::Deployed { .. }
+                ),
+            "missing target"
+        );
         let file = ctx.file(target);
         for vuln in row.vulnerabilities.unwrap_or_default() {
             let id = vuln.id;

@@ -212,9 +212,14 @@ fn recorded_findings_survive_job_boundaries() {
     );
     assert_eq!(
         lodash["upgrade"],
-        json!({"version":"4.17.12","advisories":1})
+        json!({"version":"4.17.21","advisories":3})
     );
-    assert!(lodash["remediation"].as_str().unwrap().contains("4.17.12"));
+    assert!(lodash["remediation"].as_str().unwrap().contains("4.17.21"));
+    assert!(
+        scan.iter()
+            .filter(|f| f["scope"] == "deps:fixture")
+            .all(|f| f["upgrade"] == lodash["upgrade"])
+    );
     fs::write(root.join("fail-upgrade"), "").unwrap();
     let partial = replay(
         root,
@@ -229,6 +234,21 @@ fn recorded_findings_survive_job_boundaries() {
             .any(|f| f["fingerprint"] == lodash["fingerprint"] && f.get("upgrade").is_none())
     );
     fs::remove_file(root.join("fail-upgrade")).unwrap();
+    fs::write(root.join("partial-osv"), "").unwrap();
+    let partial = replay(
+        root,
+        "osv-partial",
+        &["scan", "checkout"],
+        &["malware:fixture", "deps:fixture", "remediation:fixture"],
+    );
+    assert_eq!(partial.len(), scan.len());
+    assert!(partial.iter().all(|f| f.get("upgrade").is_none()));
+    assert!(
+        !serde_json::to_string(&partial)
+            .unwrap()
+            .contains("SENTINEL")
+    );
+    fs::remove_file(root.join("partial-osv")).unwrap();
     let hosted = replay(
         root,
         "hosted",
