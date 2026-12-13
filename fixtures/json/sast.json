@@ -1,0 +1,41 @@
+{
+  "results": [
+    {
+      "check_id": "actions-shell-event",
+      "path": "/data/repo/.github/workflows/sample.yml",
+      "start": {
+        "line": 7,
+        "col": 9,
+        "offset": 87
+      },
+      "end": {
+        "line": 7,
+        "col": 52,
+        "offset": 130
+      },
+      "extra": {
+        "severity": "ERROR",
+        "message": "Pass event fields to shell steps through environment variables."
+      }
+    },
+    {
+      "check_id": "actions-script-event",
+      "path": "/data/repo/.github/workflows/sample.yml",
+      "start": {
+        "line": 10,
+        "col": 11,
+        "offset": 194
+      },
+      "end": {
+        "line": 10,
+        "col": 64,
+        "offset": 247
+      },
+      "extra": {
+        "severity": "ERROR",
+        "message": "Read the event from the action context instead of interpolating script text."
+      }
+    }
+  ],
+  "errors": []
+}

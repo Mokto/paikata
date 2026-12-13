@@ -1,0 +1,10 @@
+name: fixture
+on: issues
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "${{ github.event.issue.title }}"
+      - uses: actions/github-script@v7
+        with:
+          script: console.log("${{ github.event.issue.body }}")

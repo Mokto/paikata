@@ -1,0 +1,36 @@
+rules:
+  - id: actions-shell-event
+    languages: [yaml]
+    severity: ERROR
+    message: Pass event fields to shell steps through environment variables.
+    patterns:
+      - pattern: |
+          run: $BODY
+      - metavariable-regex:
+          metavariable: $BODY
+          regex: '(?s).*\x24\{\{\s*github\.(?:event\.|head_ref)'
+  - id: actions-script-event
+    languages: [yaml]
+    severity: ERROR
+    message: Read the event from the action context instead of interpolating script text.
+    patterns:
+      - pattern: |
+          script: $BODY
+      - metavariable-regex:
+          metavariable: $BODY
+          regex: '(?s).*\x24\{\{\s*github\.(?:event\.|head_ref)'
+  - id: python-disabled-tls-check
+    languages: [python]
+    severity: WARNING
+    message: Enable TLS certificate verification.
+    pattern: requests.$METHOD(..., verify=False, ...)
+  - id: js-dynamic-function
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Avoid compiling strings as functions.
+    pattern: new Function(...)
+  - id: go-disabled-tls-check
+    languages: [go]
+    severity: WARNING
+    message: Enable TLS certificate verification.
+    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
