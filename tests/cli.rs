@@ -2,6 +2,44 @@ use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 #[test]
+fn no_lockfiles_is_not_a_scanner_failure() {
+    let dir = tempfile::tempdir().unwrap();
+    let stub = dir.path().join("osv-scanner");
+    fs::write(
+        &stub,
+        r#"#!/bin/sh
+case " $* " in
+    *" --allow-no-lockfiles "*) echo '{"results":[]}' ;;
+    *) exit 128 ;;
+esac
+exit "$STATUS"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    for (status, incomplete) in [("0", false), ("127", true)] {
+        let output = Command::new(env!("CARGO_BIN_EXE_wip-sec"))
+            .env_clear()
+            .env("PATH", dir.path())
+            .env("STATUS", status)
+            .args(["scan", "fixtures/web", "--offline", "--out"])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        let report: Value =
+            serde_json::from_slice(&fs::read(dir.path().join("findings.json")).unwrap()).unwrap();
+        assert_eq!(
+            report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from("malware:web")),
+            incomplete
+        );
+    }
+}
+
+#[test]
 fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
     let dir = tempfile::tempdir().unwrap();
     let stub = dir.path().join("opengrep");
