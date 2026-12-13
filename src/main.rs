@@ -6,6 +6,7 @@ mod history;
 mod iac;
 mod malware;
 mod report;
+mod runner;
 mod sast;
 mod sbom;
 mod secrets;
@@ -45,6 +46,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Mode {
+    /// Run one hosted repository job at an exact commit.
+    Run(runner::Job),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
     /// Inventory a container reference or local image archive and check its SBOM.
@@ -117,7 +120,29 @@ fn fixture() -> Context<'static> {
 
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
+    if let Some(name) = &cli.target {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b)),
+            "invalid target identifier"
+        );
+    }
+    let mut report = Report::new();
+    let mut checkout = None;
     let (input, target) = match &cli.command {
+        Mode::Run(job) => {
+            let dir = job.checkout(&cli)?;
+            let input = dir
+                .path()
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                .to_owned();
+            checkout = Some(dir);
+            report.source = Some(job.source.clone());
+            (input, job.source.repository.clone())
+        }
         Mode::Scan { path } | Mode::Sbom { path } | Mode::Cluster { kubeconfig: path } => {
             let path = path.canonicalize()?;
             match cli.command {
@@ -172,27 +197,17 @@ fn main() -> Result<ExitCode> {
             (origin.clone(), origin)
         }
     };
-    if let Some(name) = &cli.target {
-        ensure!(
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b)),
-            "invalid target identifier"
-        );
-    }
     fs::create_dir_all(&cli.out)?;
     let ctx = Context {
         cli: &cli,
         input,
         target: cli.target.clone().unwrap_or(target),
     };
-    let mut report = Report::new();
-    if matches!(
+    let inventory = matches!(
         cli.command,
-        Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
-    ) && !sbom::existing(&ctx)
-    {
+        Mode::Run(_) | Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
+    );
+    if inventory && !sbom::existing(&ctx) {
         let path = cli.out.join("sbom.cdx.json");
         if path.try_exists()? {
             fs::remove_file(path)?;
@@ -206,7 +221,7 @@ fn main() -> Result<ExitCode> {
         sbom::Recheck::Image
     };
     let checks: &[&dyn Analysis] = match cli.command {
-        Mode::Scan { .. } => &[
+        Mode::Run(_) | Mode::Scan { .. } => &[
             &deps::Dependencies,
             &secrets::Tree,
             &history::History,
@@ -224,10 +239,10 @@ fn main() -> Result<ExitCode> {
     for analysis in checks {
         check(*analysis, &ctx, &mut report)
     }
-    if matches!(
-        cli.command,
-        Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
-    ) {
+    if let Some(dir) = checkout {
+        dir.close()?;
+    }
+    if inventory {
         check(&eol::Lifecycle, &ctx, &mut report);
     }
     if cli.enrich {

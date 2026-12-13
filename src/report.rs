@@ -102,6 +102,8 @@ impl Finding {
 #[derive(Serialize)]
 pub struct Report {
     pub schema_version: u8,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<crate::runner::Source>,
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
 }
@@ -110,6 +112,7 @@ impl Report {
     pub fn new() -> Self {
         Self {
             schema_version: 1,
+            source: None,
             findings: vec![],
             failed_scopes: vec![],
         }

@@ -1,10 +1,53 @@
-# wip-sec
+# Paikata
 
-A Rust CLI for running security checks inside your CI runner. It writes local
-reports; it has no upload client, server, accounts, ignore database or scheduler.
+A Rust scanner for source code and infrastructure. Run it as a one-shot worker
+on your own infrastructure or as a local CLI. The binary is still named
+`wip-sec`. It writes local reports and has no upload client or scheduler.
 Run it only on code and infrastructure you own or are authorized to check.
 
-## Run
+## Hosted repository jobs
+
+Run one process per repository revision. No customer CI workflow or cluster
+agent is required. The platform authorizes the repository, chooses a full
+40-character commit SHA and creates a fresh output directory for each attempt.
+There are two ways to provide the source:
+
+```sh
+# GitHub.com: pipe a short-lived, read-only installation token from the platform.
+wip-sec run owner/repo "$COMMIT" --token-stdin --out /reports/job-42
+
+# Alternatively, on a trusted producer with the full history:
+git bundle create /transfer/source.bundle HEAD
+# On an isolated worker with prewarmed scanner databases:
+wip-sec run owner/repo "$COMMIT" --bundle /transfer/source.bundle --offline --out /reports/job-43
+```
+
+With Docker, use `docker run --rm -i` for the token pipe. Do not put credentials
+in command arguments, repository URLs or the worker environment. The runner
+reads one line from stdin and supplies authorization only to the Git fetch
+process. It accepts no arbitrary remote URLs or redirects. For bundles the
+repository name is a platform-supplied label, not a verified origin. Use a
+self-contained bundle containing the requested commit and its ancestors.
+
+The worker verifies the detached checkout, runs the same code, history,
+infrastructure-as-code and inventory checks as `scan`, and removes the private
+temporary checkout. It disables Git hooks and global Git configuration during
+checkout, materializes symlinks as text and does not initialize submodules,
+install packages or run project build scripts. History covers ancestors of the
+selected commit, not unrelated branches. `findings.json` includes
+`source.repository` and `source.commit`; the repository is the default scope
+target. Fetch or checkout errors fail the job without a findings report.
+Scanner failures follow the partial-report contract below.
+
+A temporary directory is **not a sandbox**. Use a disposable non-root container
+per job with ephemeral scratch storage, CPU, memory, disk and time limits,
+restricted egress, no service-account token and no shared writable tenant
+storage. Destroy the container even on cancellation. For no network access
+during scanning, provide a bundle and caches and enforce network isolation.
+The platform is responsible for issuing credentials, scheduling, collecting
+reports and deleting job storage.
+
+## Local scans
 
 Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:
 
@@ -24,7 +67,7 @@ For a native install on macOS or Linux, install Rust with edition 2024 support,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher) and `CURL_BIN` override PATH.
+(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout) and `CURL_BIN` override PATH.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -57,7 +100,7 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
 
-### GitHub Actions
+### Optional GitHub Actions
 
 Use the composite action from a trusted checkout on a Linux runner with Docker.
 It builds the local Dockerfile, mounts the workspace read-only, and returns a
