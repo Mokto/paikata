@@ -106,14 +106,15 @@ assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
 FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
+python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
 python3 - <<'PY'
 import json
-for file in ("accuracy.json", "advisories.json"):
+for file in ("accuracy.json", "source.json", "advisories.json"):
     with open(file) as src:
         result = json.load(src)
-    if file == "accuracy.json":
+    if file != "advisories.json":
         result["scores"] = result["scores"]["all"]
     print(file, {k: v for k, v in result.items() if k != "disagreements"})
 PY

@@ -38,14 +38,39 @@ sample("actions-shell-event", workflow,
        'run: echo "${{ github.event.issue.title }}"', 'run: echo "$TITLE"')
 sample("actions-script-event", workflow,
        'script: console.log("${{ github.head_ref }}")', 'script: console.log(context.ref)')
+sample("actions-shell-event", "action.yaml", 'run: echo "${{ github.head_ref }}"', 'run: echo "$REF"')
+sample("actions-script-event", "action.yml", 'script: use("${{ github.head_ref }}")', 'script: use(context.ref)')
 sample("actions-write-all", workflow, "permissions: write-all", "permissions: read-all")
 step = "steps:\n  - uses: actions/checkout@v4\n    with:\n      fetch-depth: 0\n      persist-credentials: "
 sample("actions-checkout-credentials", workflow, step + "true", step + "false")
 
 sample("python-disabled-tls-check", "client.py",
-       "requests.get(url, verify=False)", "requests.get(url, verify=True)")
+       "requests.get(url, verify=False, timeout=5)", "requests.get(url, verify=True, timeout=5)")
+sample("python-disabled-tls-check", "alias.py",
+       "import requests as rq\nrq.get(url, verify=False, timeout=1)",
+       "import requests as rq\nrq.get(url, verify=True, timeout=1)")
 sample("python-httpx-tls", "client.py",
        "httpx.AsyncClient(verify=False)", "httpx.AsyncClient(verify=context)")
+sample("python-requests-timeout", "missing.py", "requests.get(url)", "requests.get(url, timeout=deadline)")
+sample("python-requests-timeout", "post.py", "requests.post(url, timeout=None)", "requests.post(url, **options)")
+sample("python-httpx-timeout", "client.py", "httpx.AsyncClient(timeout=None)", "httpx.AsyncClient()")
+sample("python-httpx-timeout", "request.py", "httpx.get(url, timeout=None)", "httpx.get(url)")
+sample("python-legacy-tls-protocol", "context.py",
+       "ssl.SSLContext(ssl.PROTOCOL_TLSv1_1)", "ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)")
+sample("python-legacy-tls-default", "version.py",
+       "def connect(ctx, version=ssl.PROTOCOL_TLSv1): pass", "def connect(ctx, version=None): pass")
+sample("python-openssl-legacy-method", "openssl.py",
+       "OpenSSL.SSL.Context(OpenSSL.SSL.TLSv1_METHOD)", "OpenSSL.SSL.Context(OpenSSL.SSL.TLS_CLIENT_METHOD)")
+sample("python-implicit-tls-version", "context.py",
+       "ssl.wrap_socket(sock)", "ssl.wrap_socket(sock, ssl_version=ssl.PROTOCOL_TLSv1_2)")
+sample("django-production-hsts", "settings/production.py", "SECURE_HSTS_SECONDS = 0", "SECURE_HSTS_SECONDS = 600")
+sample("django-production-redirect", "settings/production.py", "SECURE_SSL_REDIRECT = False", "SECURE_SSL_REDIRECT = True")
+sample("dotnet-cookie-httponly", "Options.cs", "options.Cookie.HttpOnly = false;", "options.Cookie.HttpOnly = true;")
+sample("go-legacy-tls-minimum", "minimum.go",
+       "package example\nvar c = tls.Config{MinVersion: tls.VersionTLS11}",
+       "package example\nvar c = tls.Config{MinVersion: tls.VersionTLS12}")
+sample("docker-remote-http-add", "Dockerfile",
+       "FROM scratch\nADD http://example.invalid/a /data", "FROM scratch\nADD local.tar /data")
 sample("python-unverified-context", "client.py",
        "ssl._create_unverified_context()", "ssl.create_default_context()")
 sample("python-urllib3-tls", "client.py",
@@ -68,6 +93,10 @@ sample("go-disabled-tls-check", "client.go",
        "package example\nvar c = tls.Config{InsecureSkipVerify: false}")
 
 for ext in ("js", "ts"):
+    sample("node-https-legacy-minimum", f"agent.{ext}",
+           'new https.Agent({minVersion: "TLSv1.1"})', 'new https.Agent({minVersion: "TLSv1.2"})')
+    sample("node-https-request-tls", f"get.{ext}",
+           "https.get(url, {rejectUnauthorized: false}, cb)", "https.get(url, {rejectUnauthorized: true}, cb)")
     sample("js-dynamic-function", f"code.{ext}", "new Function(body)", "new Formatter(body)")
     sample("node-global-tls", f"client.{ext}",
            'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"', 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1"')
@@ -124,7 +153,9 @@ terraform("terraform-gcp-project-deletion", "google_project", 'deletion_policy =
 
 terraform("terraform-aws-backup-vault-removal", "aws_backup_vault", "force_destroy = @", "true", "false")
 terraform("terraform-aws-ebs-final-snapshot", "aws_ebs_volume", "final_snapshot = @", "false", "true")
-terraform("terraform-aws-load-balancer-deletion", "aws_lb", "enable_deletion_protection = @", "false", "true")
+for lb in ("aws_lb", "aws_alb"):
+    terraform("terraform-aws-load-balancer-deletion", lb, "enable_deletion_protection = @", "false", "true")
+    terraform("terraform-aws-load-balancer-default", lb, "@", 'name = "web"', "enable_deletion_protection = var.protect")
 terraform("terraform-azure-storage-shared-key", "azurerm_storage_account", "shared_access_key_enabled = @", "true", "false")
 terraform("terraform-azure-postgres-regional-backup", "azurerm_postgresql_flexible_server",
           "geo_redundant_backup_enabled = @", "false", "true")
@@ -165,6 +196,18 @@ spec:
 volume = "kind: Pod\nspec:\n  volumes:\n    - name: data\n      "
 sample("kube-pod-legacy-cephfs", "pod.yaml", volume + "cephfs: {}", volume + "persistentVolumeClaim: {claimName: data}")
 
+for field, kind in [("apiGroups", "Role"), ("resources", "ClusterRole"), ("verbs", "Role")]:
+    role = f"""kind: {kind}
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: example
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]"""
+    key = next(line for line in role.splitlines() if field + ":" in line)
+    sample("kube-rbac-wildcard", field + ".yaml", role.replace(key, key[:-1] + ', "*"]'), role)
+
 rules = yaml.safe_load(Path("/rules.yaml").read_text())["rules"]
 assert Counter(r["id"] for r in rules) == Counter(set(rule for rule, _ in expected)), "missing or duplicate rules"
 levels = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
@@ -174,7 +217,11 @@ sast_count = len(expected)
 contexts = {
     "settings/development.py": "DEBUG = True",
     "config/environments/test.rb": "config.force_ssl = false",
-    "config.yaml": "permissions: write-all",
+    "config.yaml": 'permissions: write-all\nrun: echo "${{ github.event.issue.title }}"\nscript: "${{ github.head_ref }}"',
+    "other.py": "requests.fixture(url, verify=False)\nhttpx.fake(verify=False)\nrequests.Session()",
+    "settings/local.py": "SECURE_HSTS_SECONDS = 0\nSECURE_SSL_REDIRECT = False",
+    "rbac.yaml": 'kind: Example\napiVersion: rbac.authorization.k8s.io/v1\nrules:\n  - verbs: ["*"]',
+    "other.js": "client.get(url, {rejectUnauthorized: false})",
     ".github/workflows/other.yaml": step.replace("actions/checkout", "example/other") + "true",
 }
 for filename, body in contexts.items():
@@ -217,12 +264,44 @@ spec:
       securityContext:
         allowPrivilegeEscalation: """
 sample("KSV-0001", "pod.yaml", pod + "true", pod + "false")
+uid = """apiVersion: v1
+kind: Pod
+metadata: {name: demo}
+spec:
+  securityContext: {runAsUser: 1001}
+  containers:
+    - name: job
+      image: example:1
+"""
+sample("KSV-0012", "inherited.yaml", uid.replace("runAsUser: 1001", "runAsUser: 0"), uid)
+sample("KSV-0012", "overridden.yaml", uid + "      securityContext: {runAsUser: 0}",
+       uid + "      securityContext: {runAsUser: 1002}")
 template = pod + "{{ .Values.escalation }}"
 sample("KSV-0001", "chart/templates/pod.yaml", template, template)
 for group, value in (("flagged", "true"), ("control", "false")):
     chart = tree / group / "KSV-0001/chart"
     (chart / "Chart.yaml").write_text("apiVersion: v2\nname: example\nversion: 0.1.0\n")
     (chart / "values.yaml").write_text(f"escalation: {value}\n")
+
+with tempfile.TemporaryDirectory() as work:
+    inputs = Path(work)
+    unsafe = uid.replace("runAsUser: 1001", "runAsUser: 0")
+    manifests = {
+        "positive.yaml": uid,
+        "mixed.yaml": uid + "---\n" + unsafe,
+        "init.yaml": uid + "  initContainers:\n    - name: init\n      securityContext: {runAsUser: 0}",
+        "debug.yaml": uid + "  ephemeralContainers:\n    - name: debug\n      securityContext: {runAsUser: 0}",
+        "unknown.yaml": uid + "---\nkind: Unknown",
+        "invalid.yaml": uid + "---\n[",
+        "duplicate.yaml": uid + "  containers: []",
+        "missing.yaml": uid.replace("runAsUser: 1001", ""),
+    }
+    for path, body in manifests.items():
+        (inputs / path).write_text(body)
+    (inputs / "link.yaml").symlink_to("positive.yaml")
+    safe = subprocess.check_output(["paikata-psa", "nonroot", inputs], text=True,
+                                   input=json.dumps([*manifests, "link.yaml", "../positive.yaml"]))
+    assert json.loads(safe) == ["positive.yaml"], safe
 
 agent_configs = {
     ".mcp.json": {"mcpServers": {"tool": {"command": "npx", "args": ["-y", "@example/mcp@latest"]}}},

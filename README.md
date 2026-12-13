@@ -534,26 +534,38 @@ External tools and data retain their own licences.
 
 ### Static policy coverage
 
-Both `scan` and `run` apply [rules.yaml](rules.yaml) in the existing Opengrep
-pass. These findings use the `sast` scope, including the `terraform-*` rules.
+`scan`, `run` and `worker` apply [rules.yaml](rules.yaml) in the existing
+Opengrep pass. These findings use the `sast` scope, including the `terraform-*` rules.
 Trivy checks infrastructure separately under `iac`.
 
 | Source | Checks |
 | --- | --- |
-| GitHub Actions | Event interpolation in shell and script steps, write-all permissions, explicit checkout credential persistence |
-| Python | Requests, HTTPX, urllib3 and SSL verification; Django and Flask cookie settings; Django production debug mode |
-| JavaScript and TypeScript | Dynamic function construction and Node.js certificate verification |
-| Go, Rust, Ruby and PHP | TLS peer and hostname verification settings; Rails production HTTPS |
-| C# and Java | .NET secure cookie policy and HTTPS metadata; Android WebView debugging and mixed content |
-| Kubernetes YAML | Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
+| GitHub Actions | Event interpolation in workflow and action files, write-all permissions, explicit checkout credential persistence |
+| Python | Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
+| JavaScript and TypeScript | Dynamic function construction, Node.js certificate verification and HTTPS agent TLS minimums |
+| Go, Rust, Ruby and PHP | TLS peer and hostname verification settings, Go TLS minimums, Rails production HTTPS |
+| C# and Java | .NET cookie transport and HTTP-only settings, HTTPS metadata, Android WebView debugging and mixed content |
+| Dockerfile | Plaintext HTTP downloads with `ADD` |
+| Kubernetes YAML | RBAC wildcards, Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
 | AWS Terraform | RDS and EBS final snapshots, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
 | Azure Terraform | Blob versioning, shared storage keys, registry admin accounts, SQL encryption, PostgreSQL backup redundancy and AKS local accounts |
 | Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE, Compute Engine, Cloud Run and projects |
 
-These are targeted patterns, not comprehensive language analysis. They flag
-explicit settings for review, not missing defaults or effective cloud state.
-For example, disabling deletion protection can be deliberate for temporary
-resources. No cloud account credentials or Terraform execution are needed.
+These are targeted patterns, not comprehensive language analysis. Most check
+explicit settings. The timeout rules distinguish Requests (no default timeout)
+from HTTPX (finite default) and don't assume an unpacked options dictionary
+omits the timeout. The AWS load balancer rules distinguish a missing deletion
+protection setting from explicit false and leave variable expressions alone.
+They don't resolve overrides or effective cloud state. No cloud credentials
+or Terraform execution are needed.
+
+For Trivy's `KSV-0012` in source scans, the bundled `paikata-psa` helper
+checks Pod and container UID inheritance. The scanner drops the warning only
+when every decoded container in the file, including init and ephemeral
+containers, has a positive effective UID or requires non-root execution with
+no UID specified. An unavailable helper, ambiguous input or a single unknown
+container retains the warnings. This does not change `cluster` or `psa`:
+a positive UID alone does not satisfy Restricted admission.
 
 ### Agent settings
 
@@ -662,21 +674,28 @@ requests and stops the helper mid-session to verify timeout recovery.
 
 ### External accuracy scorecards
 
-The Docker suite also runs two checksum-pinned benchmarks. Run either script
+The Docker suite also runs three checksum-pinned benchmarks. Run each script
 with Python 3.11+ in a worker with warm databases to get the full JSON
 scorecard. Each accepts the pinned tar.gz as an optional positional argument
 for network-isolated runs. Scans are offline and never run upstream code.
 An incomplete scan is not a negative result.
 
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
-  Dockerfile and Kubernetes labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
-  (Apache-2.0). Each labelled file is scored against its mapped policy family
-  only. Unmapped, mixed, unlabelled and explicitly malformed examples are
-  counted separately. The scorecard includes confusion counts, precision,
-  recall, F1, scan time and largest child RSS (not total worker memory).
-  The initial 102 cases had 40 TP, 48 TN, 7 FP and 7 FN. Review new
-  [disagreements](tests/accuracy-baseline.txt) individually: the tools can
-  disagree on defaults or policy semantics. This is not production accuracy.
+  Dockerfile, Kubernetes and Terraform labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
+  (Apache-2.0). The original 102 file cases remain a separate score. The
+  30 additional AWS, Azure and Google Cloud cases isolate one resource each,
+  using the upstream tests' literal pass/fail sets without executing them.
+  Only mapped rules count for each family. Review new
+  [disagreements](tests/accuracy-baseline.txt) individually. For example,
+  dropping only NET_RAW isn't dropping all capabilities, and legacy seccomp
+  annotations aren't equivalent to setting a modern profile.
+- [Python policy fixtures](tests/source_accuracy.py) use five
+  [Ruff Markdown tests](https://github.com/astral-sh/ruff/tree/bab77822f0922be81b6a7eb80601c5638b75a3aa/crates/ruff_linter/resources/mdtest/flake8-bandit)
+  (MIT). Each call line or function default is scored against the upstream
+  diagnostic annotations for that family. The 116 cases cover certificate
+  verification, timeouts and legacy TLS settings. Duplicate or misplaced
+  hits fail the test. These are externally labelled regression examples
+  used during development, not a held-out estimate of production accuracy.
 - [Cargo boundaries](tests/advisories.py) derive two synthetic versions per
   [RustSec advisory](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b/crates)
   with one simple `>=` patch boundary, no unaffected ranges and a nonzero

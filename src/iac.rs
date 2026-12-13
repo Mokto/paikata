@@ -6,7 +6,12 @@ use crate::{
 };
 use anyhow::Result;
 use serde_json::Value;
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    io::Seek,
+    path::Path,
+};
 
 fn npm_metadata(path: &Path) -> Result<bool> {
     if fs::metadata(path)?.len() > 16 * 1024 * 1024 {
@@ -176,7 +181,31 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
     for repeated in findings.chunk_by_mut(|a, b| a.fingerprint == b.fingerprint) {
         repeated.sort_by_key(|f| f.line);
     }
-    Ok(distinct(findings))
+    let mut findings = distinct(findings);
+    let paths: BTreeSet<_> = findings
+        .iter()
+        .filter(|f| f.rule_id == "KSV-0012")
+        .filter_map(|f| f.file.as_deref())
+        .collect();
+    if !paths.is_empty()
+        && let Ok(safe) = nonroot_files(ctx, &paths)
+    {
+        findings.retain(|f| {
+            f.rule_id != "KSV-0012" || !f.file.as_ref().is_some_and(|p| safe.contains(p))
+        });
+    }
+    Ok(findings)
+}
+
+// Trivy tests runAsNonRoot, not the effective UID. Keep every finding unless
+// the Kubernetes decoder can account for every container in the whole file.
+fn nonroot_files(ctx: &Context, paths: &BTreeSet<&str>) -> Result<BTreeSet<String>> {
+    let mut input = tempfile::tempfile()?;
+    tool::write_input(&mut input, paths)?;
+    input.rewind()?;
+    let mut cmd = tool::binary("paikata-psa");
+    cmd.args(["nonroot", &ctx.input]).stdin(input);
+    tool::json(&mut cmd, ctx.cli.timeout, &[0])
 }
 
 pub fn distinct(mut findings: Vec<Finding>) -> Vec<Finding> {
@@ -210,7 +239,9 @@ pub fn checks(ctx: &Context, row: &Value, kind: &str, target: &str) -> Result<Ve
                 scope: ctx.scope(kind),
                 tool: "trivy".into(),
                 rule_id: id.into(),
-                title: if source {
+                title: if id == "KSV-0012" && source {
+                    "Non-root execution is not explicitly required".into()
+                } else if source {
                     title.into()
                 } else {
                     format!("{target}: {title}")

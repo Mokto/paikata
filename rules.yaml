@@ -1,6 +1,8 @@
 rules:
   - id: actions-shell-event
     languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
     severity: ERROR
     message: Pass event fields to shell steps through environment variables.
     patterns:
@@ -11,6 +13,8 @@ rules:
           regex: '(?s).*\x24\{\{\s*github\.(?:event\.|head_ref)'
   - id: actions-script-event
     languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
     severity: ERROR
     message: Read the event from the action context instead of interpolating script text.
     patterns:
@@ -23,7 +27,11 @@ rules:
     languages: [python]
     severity: WARNING
     message: Enable TLS certificate verification.
-    pattern: requests.$METHOD(..., verify=False, ...)
+    patterns:
+      - pattern: requests.$METHOD(..., verify=False, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request)$'
   - id: js-dynamic-function
     languages: [javascript, typescript]
     severity: WARNING
@@ -62,7 +70,116 @@ rules:
     languages: [python]
     severity: WARNING
     message: Use HTTPX certificate verification or supply a trusted SSL context.
-    pattern: httpx.$METHOD(..., verify=False, ...)
+    patterns:
+      - pattern: httpx.$METHOD(..., verify=False, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request|stream|Client|AsyncClient)$'
+  - id: python-requests-timeout
+    languages: [python]
+    severity: INFO
+    message: Set finite connect and read timeouts on Requests calls to bound waits for a response.
+    patterns:
+      - pattern-either:
+          - pattern: requests.$METHOD(..., timeout=None, ...)
+          - patterns:
+              - pattern: requests.$METHOD(...)
+              - pattern-not: requests.$METHOD(..., timeout=$LIMIT, ...)
+              - pattern-not: requests.$METHOD(..., **$KWARGS, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request)$'
+  - id: python-httpx-timeout
+    languages: [python]
+    severity: INFO
+    message: Keep HTTPX's default timeout or configure a finite limit instead of disabling it.
+    patterns:
+      - pattern: httpx.$METHOD(..., timeout=None, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request|stream|Client|AsyncClient)$'
+  - id: python-legacy-tls-protocol
+    languages: [python]
+    severity: WARNING
+    message: Use a modern SSLContext with TLS 1.2 or newer rather than pinning a legacy protocol.
+    patterns:
+      - pattern-either:
+          - pattern: ssl.wrap_socket(..., ssl_version=$VERSION, ...)
+          - pattern: ssl.SSLContext($VERSION)
+      - metavariable-regex:
+          metavariable: $VERSION
+          regex: '^(?:ssl\.)?PROTOCOL_(?:SSLv2|SSLv3|TLSv1|TLSv1_1)$'
+  - id: python-openssl-legacy-method
+    languages: [python]
+    severity: WARNING
+    message: Choose a current OpenSSL client or server method and enforce a TLS 1.2 or newer minimum.
+    patterns:
+      - pattern-either:
+          - pattern: OpenSSL.SSL.Context(method=$METHOD)
+          - pattern: OpenSSL.SSL.Context($METHOD)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:(?:OpenSSL\.)?SSL\.)?(?:SSLv2|SSLv23|SSLv3|TLSv1|TLSv1_1)_METHOD$'
+  - id: python-legacy-tls-default
+    languages: [python]
+    severity: INFO
+    message: Replace the legacy protocol default with a modern SSL context or a TLS 1.2 or newer minimum.
+    patterns:
+      - pattern: |
+          def $FUNC(..., $ARG=$VERSION, ...):
+            ...
+      - metavariable-regex:
+          metavariable: $VERSION
+          regex: '^(?:(?:ssl\.)?PROTOCOL_(?:SSLv2|SSLv3|TLSv1|TLSv1_1)|(?:(?:OpenSSL\.)?SSL\.)?(?:SSLv2|SSLv23|SSLv3|TLSv1|TLSv1_1)_METHOD)$'
+  - id: python-implicit-tls-version
+    languages: [python]
+    severity: INFO
+    message: Replace the legacy ssl.wrap_socket helper with SSLContext.wrap_socket and explicit TLS policy.
+    patterns:
+      - pattern: ssl.wrap_socket(...)
+      - pattern-not: ssl.wrap_socket(..., ssl_version=$VERSION, ...)
+      - pattern-not: ssl.wrap_socket(..., **$OPTIONS, ...)
+      - pattern-not: ssl.wrap_socket($A, $B, $C, $D, $E, $F, ...)
+  - id: go-legacy-tls-minimum
+    languages: [go]
+    severity: WARNING
+    message: Require TLS 1.2 or newer for this Go TLS configuration.
+    pattern-either:
+      - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS10, ...}'
+      - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS11, ...}'
+  - id: node-https-legacy-minimum
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Set the HTTPS agent minimum protocol to TLSv1.2 or newer.
+    pattern-either:
+      - pattern: 'new https.Agent({..., minVersion: "TLSv1", ...})'
+      - pattern: 'new https.Agent({..., minVersion: "TLSv1.1", ...})'
+  - id: node-https-request-tls
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Keep server certificate verification enabled on HTTPS requests. Configure trusted CAs instead.
+    pattern-either:
+      - pattern: 'https.request(..., {..., rejectUnauthorized: false, ...}, ...)'
+      - pattern: 'https.get(..., {..., rejectUnauthorized: false, ...}, ...)'
+  - id: dotnet-cookie-httponly
+    languages: [csharp]
+    severity: WARNING
+    message: Keep the authentication cookie HTTP-only unless client-side access is required.
+    pattern: $OPTIONS.Cookie.HttpOnly = false;
+  - id: django-production-redirect
+    languages: [python]
+    paths:
+      include: ["**/settings/production.py"]
+    severity: INFO
+    message: Enable Django HTTPS redirects in production or confirm a trusted proxy enforces them.
+    pattern: SECURE_SSL_REDIRECT = False
+  - id: django-production-hsts
+    languages: [python]
+    paths:
+      include: ["**/settings/production.py"]
+    severity: INFO
+    message: Confirm HTTPS support before enabling a positive HSTS lifetime in Django or at the edge.
+    pattern: SECURE_HSTS_SECONDS = 0
   - id: python-unverified-context
     languages: [python]
     severity: WARNING
@@ -419,12 +536,39 @@ rules:
     languages: [terraform]
     severity: INFO
     message: Enable deletion protection for long-lived load balancers.
-    pattern: |
-      resource "aws_lb" $NAME {
-        ...
-        enable_deletion_protection = false
-        ...
-      }
+    pattern-either:
+      - pattern: |
+          resource "aws_lb" $NAME {
+            ...
+            enable_deletion_protection = false
+            ...
+          }
+      - pattern: |
+          resource "aws_alb" $NAME {
+            ...
+            enable_deletion_protection = false
+            ...
+          }
+  - id: terraform-aws-load-balancer-default
+    languages: [terraform]
+    severity: INFO
+    message: Load balancer deletion protection defaults to off. Enable it for long-lived load balancers.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              resource "aws_lb" $NAME {
+                ...
+              }
+          - pattern: |
+              resource "aws_alb" $NAME {
+                ...
+              }
+      - pattern-not: |
+          resource $TYPE $NAME {
+            ...
+            enable_deletion_protection = $VALUE
+            ...
+          }
   - id: terraform-azure-storage-shared-key
     languages: [terraform]
     severity: INFO
@@ -511,6 +655,37 @@ rules:
       - metavariable-regex:
           metavariable: $LIST
           regex: '^(containers|initContainers|ephemeralContainers)$'
+  - id: kube-rbac-wildcard
+    languages: [yaml]
+    severity: WARNING
+    message: Replace wildcard RBAC entries with the API groups, resources and verbs this role needs.
+    patterns:
+      - pattern: |
+          apiVersion: rbac.authorization.k8s.io/v1
+          ...
+          kind: $KIND
+          ...
+          rules:
+            - ...
+            - ...
+              $FIELD: [..., "*", ...]
+              ...
+            - ...
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: '^(?:Role|ClusterRole)$'
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: '^(?:apiGroups|resources|verbs)$'
+  - id: docker-remote-http-add
+    languages: [dockerfile]
+    severity: WARNING
+    message: Use HTTPS and a verified checksum for remote downloads rather than ADD over plaintext HTTP.
+    patterns:
+      - pattern: ADD $URL $DEST
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '(?i)^http://'
   - id: kube-pod-legacy-cephfs
     languages: [yaml]
     severity: INFO

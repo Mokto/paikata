@@ -1,5 +1,6 @@
 """Score independent, labelled Checkov fixtures without running Checkov or building any images."""
 
+import ast
 import hashlib
 import io
 import json
@@ -20,7 +21,7 @@ checksum = "b2a7eed49cd10626d33bdc16e5175045c12c8db5d5a1b25b71273eb29431c96b"
 url = f"https://codeload.github.com/bridgecrewio/checkov/tar.gz/{revision}"
 checks = {
     "dockerfile": {
-        "AddExists": [5], "AliasIsUnique": [12], "ExposePort22": [4],
+        "AddExists": [5, "docker-remote-http-add"], "AliasIsUnique": [12], "ExposePort22": [4],
         "HealthcheckExists": [26], "MaintainerExists": [22], "ReferenceLatestTag": [1],
         "RootUser": [2], "UpdateNotAlone": [17], "UserExists": [2], "WorkdirIsAbsolute": [9],
     },
@@ -32,9 +33,47 @@ checks = {
         "ReadOnlyFilesystem": [14], "Requests_Limits": [11, 15, 16, 18],
         "RootContainers": [12, 105, "kube-pod-nonroot-override"],
         "RootContainersHighUID": [20], "Seccomp": [30, 104], "ServiceAccountTokens": [36],
-        "ShareHost": [8, 9, 10], "WildcardRoles": [44, 45, 46, 112],
+        "ShareHost": [8, 9, 10], "WildcardRoles": [44, 45, 46, 112, "kube-rbac-wildcard"],
+    },
+    "terraform": {
+        "aws/ECRImmutableTags": ["AWS-0031"],
+        "aws/EFSEncryptionEnabled": ["AWS-0037"],
+        "aws/KMSRotation": ["AWS-0065"],
+        "aws/LBDeletionProtection": ["terraform-aws-load-balancer-deletion", "terraform-aws-load-balancer-default"],
+        "azure/AKSLocalAdminDisabled": ["terraform-azure-aks-local-accounts"],
+        "azure/StorageAccountsUseReplication": ["AZU-0058"],
+        "gcp/BigQueryTableDeletionProtection": ["terraform-gcp-database-deletion"],
+        "gcp/CloudStorageVersioningEnabled": ["GCP-0078"],
     },
 }
+
+
+def terraform_fixtures(archive, repo, cases, skipped):
+    base = f"checkov-{revision}/tests/terraform/checks/resource"
+    for family in checks["terraform"]:
+        cloud, check = family.split("/")
+        test = check.replace("CloudStorage", "GoogleStorage")
+        raw = archive.extractfile(f"{base}/{cloud}/test_{test}.py").read()
+        labels = {n.targets[0].id: ast.literal_eval(n.value) for n in ast.walk(ast.parse(raw))
+                  if isinstance(n, ast.Assign) and isinstance(n.targets[0], ast.Name)
+                  and n.targets[0].id in ("passing_resources", "failing_resources")}
+        passing, failing = labels["passing_resources"], labels["failing_resources"]
+        assert passing and failing and not passing & failing
+        body = archive.extractfile(f"{base}/{cloud}/example_{check}/main.tf").read().decode()
+        # These pinned examples contain standalone resources with unindented closing braces.
+        seen = set()
+        for block in re.finditer(r'^resource "(\w+)" "(\w+)" \{.*?^\}', body, re.M | re.S):
+            name = ".".join(block.groups())
+            if name not in passing | failing:
+                skipped["terraform_unlabelled"] += 1
+                continue
+            assert name not in seen
+            seen.add(name)
+            path = f"{len(cases)}/main.tf"
+            (repo / path).parent.mkdir()
+            (repo / path).write_text(block[0] + "\n")
+            cases[path] = ("terraform", family, name, name in failing)
+        assert seen == passing | failing, family
 
 
 def fixtures(repo):
@@ -74,6 +113,7 @@ def fixtures(repo):
             (repo / path).parent.mkdir()
             (repo / path).write_bytes(body)
             cases[path] = (suite, family, name, positive)
+        terraform_fixtures(archive, repo, cases, skipped)
     return cases, skipped
 
 
@@ -115,6 +155,8 @@ for path, (suite, family, name, positive) in cases.items():
     ids = {f"{prefix}-{k:04d}" if isinstance(k, int) else k for k in checks[suite][family]}
     flagged = bool(observed[path] & ids)
     outcome = ("TP" if flagged else "FN") if positive else ("FP" if flagged else "TN")
+    if suite != "terraform":
+        scores["dockerfile+kubernetes"][outcome] += 1
     for group in ("all", suite, f"{suite}/{family}"):
         scores[group][outcome] += 1
     if outcome.startswith("F"):
@@ -127,5 +169,5 @@ print(json.dumps(dict(revision=revision, cases=len(cases), skipped=skipped, seco
 
 baseline = set(Path(__file__).with_name("accuracy-baseline.txt").read_text().splitlines())
 regressions = set(disagreements) - baseline
-if len(cases) != 102 or regressions:
+if len(cases) != 132 or scores["dockerfile+kubernetes"].total() != 102 or regressions:
     sys.exit(f"Review changes to the scored cases or new disagreements: {sorted(regressions)}")
