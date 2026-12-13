@@ -1,0 +1,7 @@
+*
+!Cargo.toml
+!Cargo.lock
+!rules.yaml
+!gitleaks.toml
+!src
+!src/**

@@ -1,0 +1,33 @@
+name: wip-sec
+description: Scan the current checkout and write JSON, SARIF and CycloneDX reports
+inputs:
+  fail-on:
+    description: Optional minimum severity that fails the step
+    required: false
+    default: ''
+  enrich:
+    description: Request FIRST EPSS scores and CISA KEV data
+    required: false
+    default: 'false'
+outputs:
+  directory:
+    description: Absolute path of the reports on the runner
+    value: ${{ steps.scan.outputs.directory }}
+runs:
+  using: composite
+  steps:
+    - id: scan
+      shell: bash
+      env:
+        FAIL_ON: ${{ inputs.fail-on }}
+        ENRICH: ${{ inputs.enrich }}
+      run: |
+        image=$(docker build --quiet "$GITHUB_ACTION_PATH")
+        directory=$(mktemp -d "$RUNNER_TEMP/wip-sec.XXXXXXXX")
+        echo "directory=$directory" >> "$GITHUB_OUTPUT"
+        args=(scan /workspace --target "$GITHUB_REPOSITORY" --out /reports)
+        if [[ -n "$FAIL_ON" ]]; then args+=(--fail-on "$FAIL_ON"); fi
+        if [[ "$ENRICH" == true ]]; then args+=(--enrich); fi
+        docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+          -v "$GITHUB_WORKSPACE:/workspace:ro" -v "$directory:/reports" \
+          "$image" "${args[@]}"
