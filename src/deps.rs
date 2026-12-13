@@ -15,6 +15,12 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
         "--ignorefile",
         "/dev/null",
     ]);
+    if matches!(mode, "fs" | "config")
+        && std::env::var_os("GOGC").is_none()
+        && std::env::var_os("GOMEMLIMIT").is_none()
+    {
+        cmd.env("GOGC", "200").env("GOMEMLIMIT", "200MiB");
+    }
     if matches!(mode, "fs" | "image" | "sbom") {
         cmd.arg("--offline-scan");
     }
@@ -29,27 +35,33 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
     cmd
 }
 
-fn scan(ctx: &Context, mode: &str, path: &str, scanners: &str) -> Result<TrivyReport> {
+fn scan(ctx: &Context, mode: &str, scanners: &str) -> Command {
     let mut cmd = trivy(ctx, mode);
-    cmd.args([
-        "--scanners",
-        scanners,
-        "--format",
-        "json",
-        if mode == "fs" {
-            "--list-all-pkgs=true"
-        } else {
-            "--list-all-pkgs=false"
-        },
-    ]);
+    cmd.args(["--scanners", scanners]);
     if ctx.cli.ignore_unfixed {
         cmd.arg("--ignore-unfixed");
     }
-    tool::json(cmd.arg(path), ctx.cli.timeout, &[0])
+    cmd
 }
 
+// Serde accepts a sequence in Vulnerability field order. Match Trivy's omitempty for optional strings.
+const RECHECK: &str = r#"[{{range $i, $r := .}}{{if $i}},{{end}}
+{"Target":{{mustToJson .Target}},"Type":{{mustToJson .Type}},"Licenses":{{mustToJson .Licenses}},
+"Vulnerabilities":[{{range $j, $v := .Vulnerabilities}}{{if $j}},{{end}}
+{{mustToJson (list .VulnerabilityID .VendorIDs .PkgName (or .PkgPath nil) .InstalledVersion (or .FixedVersion nil) (or .Title nil) .Severity)}}{{end}}]}{{end}}]"#;
+
 pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
-    parse(ctx, scan(ctx, "sbom", path, "vuln,license")?, kind)
+    let mut cmd = scan(ctx, "sbom", "vuln,license");
+    cmd.args([
+        "--list-all-pkgs=false",
+        "--format",
+        "template",
+        "--template",
+        RECHECK,
+        path,
+    ]);
+    let mut rows: Vec<Row> = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+    take_findings(ctx, &mut rows, kind)
 }
 
 pub struct Source {
@@ -63,7 +75,9 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
     } else {
         "license"
     };
-    let mut report = scan(ctx, "fs", &ctx.input, scanners)?;
+    let mut cmd = scan(ctx, "fs", scanners);
+    cmd.args(["--list-all-pkgs=true", "--format", "json", &ctx.input]);
+    let mut report: TrivyReport = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
     ensure!(report.schema_version == 2, "unsupported Trivy report");
     let mut labels = Relationships::new();
     for row in report.results.iter().flatten() {
@@ -87,7 +101,11 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
         }
     }
     if let Some(findings) = findings {
-        findings.extend(take_findings(ctx, &mut report, "deps")?);
+        findings.extend(take_findings(
+            ctx,
+            report.results.as_deref_mut().unwrap_or_default(),
+            "deps",
+        )?);
     }
     Ok(Source {
         labels,
@@ -157,14 +175,15 @@ struct Vulnerability {
     severity: Value,
 }
 
-pub fn parse(ctx: &Context, mut report: TrivyReport, kind: &str) -> Result<Vec<Finding>> {
-    take_findings(ctx, &mut report, kind)
+#[cfg(test)]
+pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Finding>> {
+    ensure!(report.schema_version == 2, "unsupported Trivy report");
+    take_findings(ctx, &mut report.results.unwrap_or_default(), kind)
 }
 
-fn take_findings(ctx: &Context, report: &mut TrivyReport, kind: &str) -> Result<Vec<Finding>> {
-    ensure!(report.schema_version == 2, "unsupported Trivy report");
+fn take_findings(ctx: &Context, rows: &mut [Row], kind: &str) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
-    for row in report.results.iter_mut().flatten() {
+    for row in rows {
         let target = row.target.as_str();
         // Trivy leaves the target empty for some third-party SBOMs without manifest paths.
         ensure!(
@@ -279,6 +298,17 @@ fn trivy_projection_preserves_paths_aliases_and_validation() {
     );
     assert_eq!(rows[0].file.as_deref(), Some("nested/package.json"));
     assert_eq!(rows[0].detail, rows[0].rule_id);
+    let mut compact: Vec<Row> = serde_json::from_value(serde_json::json!([{
+        "Target": "package-lock.json", "Type": "npm",
+        "Vulnerabilities": [["CVE-2019-10744", ["GHSA-test","CVE-2019-0001","other",null],
+            "lodash", "/data/repo/nested/package.json", "4.17.10", "4.17.12", null, "CRITICAL"]]
+    }]))
+    .unwrap();
+    let projected = take_findings(&crate::fixture(), &mut compact, "deps").unwrap();
+    assert_eq!(
+        serde_json::to_value(&projected[0]).unwrap(),
+        serde_json::to_value(&rows[0]).unwrap()
+    );
     report["Results"][0]["Vulnerabilities"][0]["InstalledVersion"] = "".into();
     assert!(check(&report).is_err());
     report["Results"][0]["Vulnerabilities"] = Value::Null;

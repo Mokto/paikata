@@ -44,7 +44,9 @@ case "${0##*/}:$1" in
         else
             /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"
             result=deps
-        fi ;;
+        fi
+        /usr/bin/sed '1,2d;3s/^.*"Results": //;$d;s|/data/repo/||g' "$FIXTURES/$result.json"
+        exit 0 ;;
     gitleaks:dir|gitleaks:git) result=$1 ;;
     opengrep:scan) result=sast ;;
     osv-scanner:scan)

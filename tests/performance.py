@@ -15,6 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--baseline")
 parser.add_argument("--repeat", type=int, default=3)
 parser.add_argument("--manifests", type=int, default=250)
+parser.add_argument("--iac", action="store_true", help="include the Dockerfile fixture")
 args = parser.parse_args()
 if min(args.repeat, args.manifests) < 1:
     parser.error("counts must be positive")
@@ -38,6 +39,8 @@ def measure(command, path):
             rss.append(usage.ru_maxrss)
             report = json.loads((out / "findings.json").read_bytes())
             assert not report["failed_scopes"], report["failed_scopes"]
+            if command == "scan" and args.iac:
+                assert any(f["scope"] == "iac:fixture" for f in report["findings"])
             digest = hashlib.sha256()
             for filename in ("findings.json", "findings.sarif"):
                 digest.update((out / filename).read_bytes())
@@ -57,6 +60,8 @@ with tempfile.TemporaryDirectory() as work:
         folder = repo / str(i)
         folder.mkdir(parents=True)
         (folder / "package-lock.json").write_bytes(lock)
+    if args.iac:
+        (repo / "Dockerfile").write_bytes((fixture.parents[1] / "repo/Dockerfile").read_bytes())
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",

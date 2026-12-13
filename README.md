@@ -306,17 +306,22 @@ The threshold never filters reports. `--timeout` is per subprocess in seconds
 into fix-only vulnerability results from both feeds. There is no platform policy or
 severity filter.
 
-Source jobs run up to three scanners at a time: OSV, the code checks, and
-Trivy. Trivy commands run one at a time within a job. Report ordering does
-not depend on which scanner finishes first. Budget memory for the concurrent
-processes, especially when OSV loads a large ecosystem database. No supported
+Source jobs run up to four scanners at a time. Trivy configuration checks
+use a process-local memory cache and run alongside dependency analysis,
+OSV and code checks. Trivy commands that use vulnerability databases stay
+serialized. Report ordering doesn't depend on which scanner finishes first.
+Budget memory for simultaneous processes. Unless you set `GOGC` or
+`GOMEMLIMIT`, Trivy filesystem and configuration scans use `GOGC=200` with
+a 200 MiB soft Go memory limit per process, not an RSS cap. No supported
 package sources is a successful empty OSV result; extraction failures still
 mark the malware and dependency scopes incomplete.
 
 Source scans skip `trivy config` only when discovery finds no potential
 infrastructure files. Ambiguous files and discovery errors trigger the scan.
 Trivy converts its package report to CycloneDX without rescanning the tree.
-If conversion fails, Paikata requests a fresh inventory instead.
+If conversion fails, Paikata requests a fresh inventory instead. SBOM rechecks
+use a fixed Trivy output template to avoid writing unused advisory fields.
+Trivy still evaluates all packages and reports licences.
 
 ### Dependency ecosystem coverage
 
@@ -584,7 +589,8 @@ cache and an indexed npm snapshot. Add `--baseline /path/to/old-wip-sec`
 to compare two binaries with the same scanners and data. The benchmark
 checks byte-identical JSON and SARIF across repetitions and builds, times
 a synthetic monorepo (`--manifests 250`), its saved inventory and an
-inventory with 5,000 distinct package names. Peak RSS is the largest
+inventory with 5,000 distinct package names. Add `--iac` to include a
+Dockerfile and require infrastructure findings. Peak RSS is the largest
 individual process, not concurrent memory usage. Timings exclude cache
 preparation, worker startup and cloning.
 

@@ -259,6 +259,14 @@ fn recorded_findings_survive_job_boundaries() {
     );
     fs::remove_file(root.join("cached-only")).unwrap();
     assert_eq!(hosted, scan);
+    let nested = replay(root, "checkout/reports", &["scan", "checkout"], &[]);
+    assert_eq!(nested, scan);
+    for file in ["findings.json", "findings.sarif"] {
+        assert_eq!(
+            fs::read(root.join("local").join(file)).unwrap(),
+            fs::read(root.join("checkout/reports").join(file)).unwrap()
+        );
+    }
     fs::write(root.join("fail-convert"), "").unwrap();
     assert_eq!(replay(root, "fallback", &["scan", "checkout"], &[]), scan);
     fs::remove_file(root.join("fail-convert")).unwrap();

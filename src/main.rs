@@ -135,44 +135,61 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     }
 }
 
-fn check_source(ctx: &Context, report: &mut Report) -> osv::Scan {
+fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
     let mut code = Report::new();
-    let mut packages = osv::Scan::default();
-    let mut trivy = Report::new();
-    let hosted = matches!(ctx.cli.command, Mode::Run(_));
-    let mut inventory = None;
-    std::thread::scope(|scope| {
-        scope.spawn(|| packages = osv::source(ctx));
-        scope.spawn(|| {
+    let mut iac = Report::new();
+    let (findings, failures, bom) = std::thread::scope(|scope| {
+        // Trivy config uses a memory cache and doesn't open either vulnerability database.
+        let config = scope.spawn(|| check(&iac::Iac, ctx, &mut iac));
+        let packages = scope.spawn(|| osv::source(ctx));
+        let source = scope.spawn(|| {
             check(&secrets::Tree, ctx, &mut code);
             check(&history::History, ctx, &mut code);
             check(&sast::Sast, ctx, &mut code);
             check(&agent::Agent, ctx, &mut code);
         });
-        // Trivy commands share a cache; never contend for its database lock.
-        match deps::source(ctx, Some(&mut report.findings)) {
-            Ok(result) => inventory = Some(result),
-            Err(_) => {
+        let inventory = deps::source(ctx, Some(&mut report.findings))
+            .inspect_err(|_| {
                 eprintln!("dependencies and licenses: incomplete");
                 report
                     .failed_scopes
                     .extend([ctx.scope("deps"), ctx.scope("license")]);
-            }
+            })
+            .ok();
+        // Don't publish an inventory into a tree that other checks are still reading.
+        let outside = matches!(ctx.cli.command, Mode::Run(_))
+            || ctx
+                .cli
+                .out
+                .canonicalize()
+                .is_ok_and(|out| !out.starts_with(&ctx.input));
+        let findings = report.findings.len();
+        let failures = report.failed_scopes.len();
+        let mut generate = || check(&sbom::Inventory(inventory.as_ref()), ctx, report);
+        if outside {
+            generate();
         }
-        check(&iac::Iac, ctx, &mut trivy);
-        if hosted {
-            check(&sbom::Inventory(inventory.as_ref()), ctx, &mut trivy);
+        let scan = packages.join().unwrap();
+        if !outside {
+            config.join().unwrap();
+            source.join().unwrap();
+            generate();
         }
+        (
+            findings,
+            failures,
+            sbom::packages(ctx, report, 0, Some(scan)),
+        )
     });
-    // A local output directory may be inside the tree still being scanned.
-    if !hosted {
-        check(&sbom::Inventory(inventory.as_ref()), ctx, &mut trivy);
-    }
-    for batch in [code, trivy] {
-        report.findings.extend(batch.findings);
-        report.failed_scopes.extend(batch.failed_scopes);
-    }
-    packages
+    report.findings.splice(
+        findings..findings,
+        code.findings.into_iter().chain(iac.findings),
+    );
+    report.failed_scopes.splice(
+        failures..failures,
+        code.failed_scopes.into_iter().chain(iac.failed_scopes),
+    );
+    bom
 }
 
 #[cfg(test)]
@@ -290,23 +307,26 @@ fn main() -> Result<ExitCode> {
             fs::remove_file(path)?;
         }
     }
-    let mut source = None;
     match cli.command {
-        Mode::Run(_) | Mode::Scan { .. } => source = Some(check_source(&ctx, &mut report)),
-        Mode::Sbom { .. } if sbom::existing(&ctx) => (),
-        Mode::Sbom { .. } | Mode::Image { .. } => check(&sbom::Inventory(None), &ctx, &mut report),
+        Mode::Run(_) | Mode::Scan { .. } => {
+            let bom = check_source(&ctx, &mut report)?;
+            if let Some(dir) = checkout {
+                dir.close()?;
+            }
+            sbom::lifecycle(&ctx, &mut report, bom);
+        }
+        Mode::Sbom { .. } | Mode::Image { .. } => {
+            if !sbom::existing(&ctx) {
+                check(&sbom::Inventory(None), &ctx, &mut report);
+            }
+            sbom::analyze(&ctx, &mut report, 0)?;
+        }
         Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
         Mode::Psa {
             ref level, minor, ..
         } => psa::check(&ctx, level, minor, &mut report),
         Mode::Deployed { ref sboms, .. } => deployed::recheck(&ctx, sboms, &mut report)?,
         Mode::Web { .. } => check(&web::Passive, &ctx, &mut report),
-    }
-    if let Some(dir) = checkout {
-        dir.close()?;
-    }
-    if inventory {
-        sbom::analyze(&ctx, &mut report, 0, source)?;
     }
     if cli.enrich {
         enrich::apply(&ctx, &mut report);

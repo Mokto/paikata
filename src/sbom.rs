@@ -47,12 +47,18 @@ fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn analyze(
+pub fn analyze(ctx: &Context, report: &mut Report, start: usize) -> Result<()> {
+    let bom = packages(ctx, report, start, None)?;
+    lifecycle(ctx, report, bom);
+    Ok(())
+}
+
+pub fn packages(
     ctx: &Context,
     report: &mut Report,
     start: usize,
     source: Option<osv::Scan>,
-) -> Result<()> {
+) -> Result<Option<Value>> {
     let saved = existing(ctx);
     let (mut inventory, recheck) = if saved {
         let bom = read_file(&path(ctx)).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?;
@@ -77,13 +83,18 @@ pub fn analyze(
         eprintln!("dependency upgrade verification: incomplete");
         report.failed_scopes.push(ctx.scope("remediation"));
     }
-    let Some(bom) = inventory else {
+    if let Some(bom) = &inventory {
+        dependency::apply(bom, &mut report.findings[start..]);
+    }
+    Ok(inventory)
+}
+
+pub fn lifecycle(ctx: &Context, report: &mut Report, inventory: Option<Value>) {
+    if let Some(bom) = inventory {
+        check(&eol::Lifecycle(&bom), ctx, report);
+    } else {
         report.failed_scopes.push(ctx.scope("eol"));
-        return Ok(());
-    };
-    dependency::apply(&bom, &mut report.findings[start..]);
-    check(&eol::Lifecycle(&bom), ctx, report);
-    Ok(())
+    }
 }
 
 fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {

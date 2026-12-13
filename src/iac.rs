@@ -149,7 +149,14 @@ impl Analysis for Iac {
             return Ok(());
         }
         let mut cmd = trivy(ctx, "config");
-        cmd.args(["--format", "json", "--skip-check-update", &ctx.input]);
+        cmd.args([
+            "--format",
+            "json",
+            "--skip-check-update",
+            "--cache-backend",
+            "memory",
+            &ctx.input,
+        ]);
         findings.extend(parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)?);
         Ok(())
     }
