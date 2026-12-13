@@ -1,6 +1,6 @@
 use crate::{Context, Finding, Severity, report::required, tool};
 use anyhow::{Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, process::Command};
 
@@ -21,7 +21,7 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
     if mode == "fs" {
         cmd.arg("--include-dev-deps");
     }
-    if ctx.cli.offline {
+    if ctx.cli.cached_databases() {
         cmd.env("TRIVY_SKIP_DB_UPDATE", "true")
             .env("TRIVY_SKIP_JAVA_DB_UPDATE", "true")
             .env("TRIVY_SKIP_CHECK_UPDATE", "true");
@@ -52,7 +52,12 @@ pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
     parse(ctx, scan(ctx, "sbom", path, "vuln,license")?, kind)
 }
 
-pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Relationships> {
+pub struct Source {
+    pub labels: Relationships,
+    pub inventory: TrivyReport,
+}
+
+pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Source> {
     let scanners = if findings.is_some() {
         "vuln,license"
     } else {
@@ -61,20 +66,20 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Rela
     let mut report = scan(ctx, "fs", &ctx.input, scanners)?;
     ensure!(report.schema_version == 2, "unsupported Trivy report");
     let mut labels = Relationships::new();
-    for row in report.results.iter_mut().flatten() {
+    for row in report.results.iter().flatten() {
         let Some(file) = ctx.file(&row.target) else {
             continue;
         };
-        let Some(packages) = row.packages.take() else {
+        let Some(packages) = &row.packages else {
             continue;
         };
         let mut rows = Vec::new();
         for package in packages {
-            if let (Some(id), Some(relation)) = (package.id, package.relationship)
+            if let (Some(id), Some(relation)) = (&package.id, package.relationship.as_deref())
                 && !id.is_empty()
-                && matches!(relation.as_str(), "direct" | "indirect" | "root")
+                && matches!(relation, "direct" | "indirect" | "root")
             {
-                rows.push((relation, id));
+                rows.push((relation.to_owned(), id.clone()));
             }
         }
         if !rows.is_empty() {
@@ -82,9 +87,12 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Rela
         }
     }
     if let Some(findings) = findings {
-        findings.extend(parse(ctx, report, "deps")?);
+        findings.extend(take_findings(ctx, &mut report, "deps")?);
     }
-    Ok(labels)
+    Ok(Source {
+        labels,
+        inventory: report,
+    })
 }
 
 pub fn list<'a>(v: &'a Value, key: &str) -> Result<&'a [Value]> {
@@ -100,30 +108,37 @@ pub fn results(v: &Value) -> Result<&[Value]> {
     list(v, "Results")
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 pub struct TrivyReport {
     schema_version: u8,
     results: Option<Vec<Row>>,
+    #[serde(flatten)]
+    metadata: BTreeMap<String, Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Row {
     target: String,
     #[serde(rename = "Type")]
     package_type: Option<String>,
+    class: Option<String>,
     packages: Option<Vec<Package>>,
+    #[serde(skip_serializing)]
     vulnerabilities: Option<Vec<Vulnerability>>,
+    #[serde(skip_serializing)]
     licenses: Option<Vec<Value>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 struct Package {
-    #[serde(rename = "ID")]
+    #[serde(rename = "ID", skip_serializing_if = "Option::is_none")]
     id: Option<String>,
-    #[serde(rename = "Relationship")]
+    #[serde(rename = "Relationship", skip_serializing_if = "Option::is_none")]
     relationship: Option<String>,
+    #[serde(flatten)]
+    metadata: BTreeMap<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -142,10 +157,14 @@ struct Vulnerability {
     severity: Value,
 }
 
-pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Finding>> {
+pub fn parse(ctx: &Context, mut report: TrivyReport, kind: &str) -> Result<Vec<Finding>> {
+    take_findings(ctx, &mut report, kind)
+}
+
+fn take_findings(ctx: &Context, report: &mut TrivyReport, kind: &str) -> Result<Vec<Finding>> {
     ensure!(report.schema_version == 2, "unsupported Trivy report");
     let mut findings = Vec::new();
-    for row in report.results.unwrap_or_default() {
+    for row in report.results.iter_mut().flatten() {
         let target = row.target.as_str();
         // Trivy leaves the target empty for some third-party SBOMs without manifest paths.
         ensure!(
@@ -159,7 +178,7 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
             "missing target"
         );
         let file = ctx.file(target);
-        for vuln in row.vulnerabilities.unwrap_or_default() {
+        for vuln in row.vulnerabilities.take().unwrap_or_default() {
             let id = vuln.id;
             let package = vuln.pkg_name;
             let version = vuln.installed_version;
@@ -201,7 +220,7 @@ pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Findi
                 .identify(&version),
             );
         }
-        for lic in &row.licenses.unwrap_or_default() {
+        for lic in &row.licenses.take().unwrap_or_default() {
             let name = required(lic, "Name")?;
             let pkg = lic["PkgName"].as_str().unwrap_or(target);
             findings.push(

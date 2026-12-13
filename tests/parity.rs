@@ -203,6 +203,7 @@ fn recorded_findings_survive_job_boundaries() {
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
     fs::create_dir_all(root.join("checkout/.git")).unwrap();
+    fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
     let lodash = scan.iter().find(|f| f["scope"] == "deps:fixture").unwrap();
@@ -249,20 +250,18 @@ fn recorded_findings_survive_job_boundaries() {
             .contains("SENTINEL")
     );
     fs::remove_file(root.join("partial-osv")).unwrap();
+    fs::write(root.join("cached-only"), "").unwrap();
     let hosted = replay(
         root,
         "hosted",
-        &[
-            "run",
-            "acme/demo",
-            REVISION,
-            "--bundle",
-            "fixture.bundle",
-            "--offline",
-        ],
+        &["run", "acme/demo", REVISION, "--bundle", "fixture.bundle"],
         &[],
     );
+    fs::remove_file(root.join("cached-only")).unwrap();
     assert_eq!(hosted, scan);
+    fs::write(root.join("fail-convert"), "").unwrap();
+    assert_eq!(replay(root, "fallback", &["scan", "checkout"], &[]), scan);
+    fs::remove_file(root.join("fail-convert")).unwrap();
     let gated = replay(
         root,
         "gated",

@@ -6,6 +6,135 @@ use crate::{
 };
 use anyhow::Result;
 use serde_json::Value;
+use std::{collections::BTreeMap, fs, path::Path};
+
+fn npm_metadata(path: &Path) -> Result<bool> {
+    if fs::metadata(path)?.len() > 16 * 1024 * 1024 {
+        return Ok(false);
+    }
+    let fields: BTreeMap<String, serde::de::IgnoredAny> = serde_json::from_slice(&fs::read(path)?)?;
+    Ok(fields.keys().all(|key| {
+        matches!(
+            key.as_str(),
+            "name"
+                | "version"
+                | "lockfileVersion"
+                | "requires"
+                | "packages"
+                | "dependencies"
+                | "devDependencies"
+                | "peerDependencies"
+                | "optionalDependencies"
+                | "scripts"
+                | "description"
+                | "license"
+                | "private"
+                | "workspaces"
+                | "type"
+                | "main"
+                | "engines"
+                | "repository"
+                | "author"
+        )
+    }))
+}
+
+// Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
+fn needed(root: &Path) -> Result<bool> {
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let ty = entry.file_type()?;
+            if ty.is_dir() {
+                if entry.file_name() != ".git" {
+                    pending.push(entry.path());
+                }
+                continue;
+            }
+            if !ty.is_file() {
+                return Ok(true);
+            }
+            let name = entry.file_name();
+            let Some(name) = name.to_str().filter(|s| s.is_ascii()) else {
+                return Ok(true);
+            };
+            if matches!(
+                name,
+                "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
+            ) && npm_metadata(&entry.path())?
+            {
+                continue;
+            }
+            let lower = name.to_ascii_lowercase();
+            let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
+            if lower.starts_with("dockerfile")
+                || lower.starts_with("containerfile")
+                || matches!(lower.as_str(), "ansible.cfg" | "notes.txt")
+                || matches!(
+                    ext,
+                    "" | "tf"
+                        | "tfvars"
+                        | "tofu"
+                        | "tfplan"
+                        | "json"
+                        | "yaml"
+                        | "yml"
+                        | "tpl"
+                        | "helmignore"
+                        | "tar"
+                        | "tgz"
+                        | "gz"
+                        | "ini"
+                        | "dockerfile"
+                        | "containerfile"
+                )
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+#[test]
+fn discovery_never_treats_ambiguous_configs_as_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("nested");
+    fs::create_dir(&dir).unwrap();
+    let lock = dir.join("package-lock.json");
+    fs::write(
+        &lock,
+        include_bytes!("../fixtures/transitive/package-lock.json"),
+    )
+    .unwrap();
+    assert!(!needed(root.path()).unwrap());
+    for name in [
+        "main.tf",
+        "main.tofu",
+        "vars.tfvars",
+        "plan.tfplan",
+        "Dockerfile.dev",
+        "DocKerfile.dev",
+        "test.Containerfile",
+        "CHART.YAML",
+        "service.json",
+        ".helmignore",
+        "hosts",
+        "play.ini",
+        "ansible.cfg",
+        "chart.tar.gz",
+    ] {
+        let file = dir.join(name);
+        fs::write(&file, "").unwrap();
+        assert!(needed(root.path()).unwrap(), "{name}");
+        fs::remove_file(file).unwrap();
+    }
+    fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
+    assert!(needed(root.path()).unwrap());
+    fs::write(&lock, "{").unwrap();
+    assert!(needed(root.path()).is_err());
+}
 
 pub struct Iac;
 impl Analysis for Iac {
@@ -16,6 +145,9 @@ impl Analysis for Iac {
         &["iac"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        if matches!(needed(Path::new(&ctx.input)), Ok(false)) {
+            return Ok(());
+        }
         let mut cmd = trivy(ctx, "config");
         cmd.args(["--format", "json", "--skip-check-update", &ctx.input]);
         findings.extend(parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)?);

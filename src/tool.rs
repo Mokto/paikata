@@ -75,7 +75,7 @@ fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std::fs
     }
 }
 
-pub fn write_input(file: impl Write, data: &Value) -> Result<()> {
+pub fn write_input(file: impl Write, data: &impl serde::Serialize) -> Result<()> {
     let mut writer = BufWriter::new(file);
     serde_json::to_writer(&mut writer, data)?;
     writer.flush()?;

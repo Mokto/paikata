@@ -1,18 +1,34 @@
 #!/bin/sh
 set -eu
 for last do :; done
+if [ -f "${0%/*}/cached-only" ]; then
+    case "${0##*/}:$1" in
+        trivy:fs|trivy:sbom|trivy:config)
+            test "$TRIVY_SKIP_DB_UPDATE:$TRIVY_SKIP_JAVA_DB_UPDATE:$TRIVY_SKIP_CHECK_UPDATE" = true:true:true ;;
+        osv-scanner:scan)
+            case " $* " in *" --download-offline-databases "*) exit 2 ;; esac ;;
+    esac
+fi
 case "${0##*/}:$1" in
     git:*)
         case " $* " in
             *" init "*) /bin/mkdir .git ;;
+            *" checkout "*) echo 'FROM scratch' > Dockerfile ;;
             *" rev-parse "*) echo @REVISION@ ;;
         esac
         exit 0 ;;
     trivy:fs)
         case " $* " in
-            *" cyclonedx "*) result=repo.cdx ;;
+            *" cyclonedx "*)
+                test -f "${0%/*}/fail-convert"
+                result=repo.cdx ;;
             *) result=deps ;;
         esac ;;
+    trivy:convert)
+        test ! -f "${0%/*}/fail-convert"
+        /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"
+        if /usr/bin/grep -q 'Vulnerabilities' "$last"; then exit 2; fi
+        result=repo.cdx ;;
     trivy:config) result=iac ;;
     trivy:k8s) result=cluster ;;
     trivy:image) result=image.cdx ;;

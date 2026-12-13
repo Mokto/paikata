@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path};
 
-pub struct Inventory<'a>(pub Option<&'a deps::Relationships>);
+pub struct Inventory<'a>(pub Option<&'a deps::Source>);
 enum Recheck {
     Source,
     Image,
@@ -61,17 +61,19 @@ pub fn analyze(
     } else {
         (read_file(&path(ctx)).ok(), Recheck::Image)
     };
-    if let Some(scan) = source {
+    let verified = if let Some(scan) = source {
         let scan = osv::lookup(ctx, Some(scan), inventory.as_mut());
-        osv::merge(ctx, report, start, "deps", true, scan);
+        osv::merge(ctx, report, start, "deps", true, scan)
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
         let scan = std::thread::scope(|scope| {
             scope.spawn(|| check(&recheck, ctx, report));
             osv::lookup(ctx, None, inventory.as_mut())
         });
-        osv::merge(ctx, report, start, recheck.prefixes()[0], false, scan);
-    }
-    if crate::upgrade::apply(ctx, &mut report.findings[start..]).is_err() {
+        osv::merge(ctx, report, start, recheck.prefixes()[0], false, scan)
+    } else {
+        osv::Matches::new()
+    };
+    if crate::upgrade::apply(ctx, &mut report.findings[start..], verified).is_err() {
         eprintln!("dependency upgrade verification: incomplete");
         report.failed_scopes.push(ctx.scope("remediation"));
     }
@@ -84,6 +86,41 @@ pub fn analyze(
     Ok(())
 }
 
+fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {
+    let input = tempfile::NamedTempFile::new()?;
+    tool::write_input(&input, &source.inventory)?;
+    let v = tool::json(
+        tool::binary("trivy")
+            .args([
+                "convert",
+                "--quiet",
+                "--ignorefile",
+                "/dev/null",
+                "--format",
+                "cyclonedx",
+            ])
+            .arg(input.path()),
+        ctx.cli.timeout,
+        &[0],
+    )?;
+    validate(&v)?;
+    Ok(v)
+}
+
+fn generate(ctx: &Context) -> Result<Value> {
+    let image = matches!(ctx.cli.command, Mode::Image { .. });
+    let mut cmd = deps::trivy(ctx, if image { "image" } else { "fs" });
+    cmd.args(["--format", "cyclonedx"]);
+    if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+        cmd.arg("--input");
+    } else if image && ctx.cli.offline {
+        cmd.args(["--image-src", "docker"]);
+    }
+    let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
+    validate(&v)?;
+    Ok(v)
+}
+
 impl Analysis for Inventory<'_> {
     fn name(&self) -> &'static str {
         "CycloneDX inventory"
@@ -92,36 +129,27 @@ impl Analysis for Inventory<'_> {
         &["sbom"]
     }
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
-        let mode = if matches!(ctx.cli.command, Mode::Image { .. }) {
-            "image"
+        let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
+        let standalone = if directory {
+            deps::source(ctx, None).ok()
         } else {
-            "fs"
+            None
         };
-        let mut cmd = deps::trivy(ctx, mode);
-        cmd.args(["--format", "cyclonedx"]);
-        if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
-            cmd.arg("--input");
-        } else if mode == "image" && ctx.cli.offline {
-            cmd.args(["--image-src", "docker"]);
-        }
-        let mut v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
-        validate(&v)?;
+        let source = self.0.or(standalone.as_ref());
+        let mut v = if let Some(source) = source {
+            let mut bom = convert(ctx, source).or_else(|_| generate(ctx))?;
+            dependency::store(&mut bom, &source.labels);
+            bom
+        } else {
+            generate(ctx)?
+        };
         let mut complete = true;
-        if let Some(labels) = self.0 {
-            dependency::store(&mut v, labels);
-        } else if mode == "fs"
-            && v["components"]
+        if directory {
+            let needs_labels = v["components"]
                 .as_array()
-                .is_some_and(|items| items.iter().any(|c| c["type"] == "application"))
-        {
-            // CycloneDX omits Trivy's relationship labels. A licence-only pass needs no advisory DB.
-            match deps::source(ctx, None) {
-                Ok(labels) => dependency::store(&mut v, &labels),
-                Err(_) => complete = false,
-            }
-        }
-        if mode == "fs" && self.0.is_none() && crate::osv::inventory(ctx, &mut v).is_err() {
-            complete = false;
+                .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
+            complete = crate::osv::inventory(ctx, &mut v).is_ok()
+                && (standalone.is_some() || !needs_labels);
         }
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
         ensure!(complete, "incomplete dependency metadata");

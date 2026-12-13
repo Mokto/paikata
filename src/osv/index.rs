@@ -1,4 +1,5 @@
 use super::Package;
+use crate::upgrade::Release;
 use anyhow::{Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
@@ -49,7 +50,11 @@ fn key(name: &str) -> [u8; 8] {
     Sha256::digest(normalized)[..8].try_into().unwrap()
 }
 
-fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
+fn records(
+    src: &Path,
+    names: BTreeSet<[u8; 8]>,
+    mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
+) -> Result<bool> {
     let Ok(index) = fs::read(src.join("all.idx")) else {
         return Ok(false);
     };
@@ -76,8 +81,6 @@ fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
             selected.insert(offset, row);
         }
     }
-    let file = File::create(dest.join("all.zip"))?;
-    let mut out = ZipWriter::new_stream(BufWriter::new(file));
     let mut data = Vec::new();
     for (offset, row) in selected {
         let length = u32::from_le_bytes(row[16..20].try_into().unwrap());
@@ -88,11 +91,69 @@ fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
             Sha256::digest(&data)[..12] == row[20..],
             "damaged OSV entry"
         );
-        out.start_file(format!("{offset}.json"), SimpleFileOptions::default())?;
-        out.write_all(&data)?;
+        visit(offset, &data)?;
     }
-    out.finish()?.flush()?;
     Ok(true)
+}
+
+fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
+    let file = File::create(dest.join("all.zip"))?;
+    let mut out = ZipWriter::new_stream(BufWriter::new(file));
+    let usable = records(src, names, |offset, data| {
+        out.start_file(format!("{offset}.json"), SimpleFileOptions::default())?;
+        out.write_all(data)?;
+        Ok(())
+    })?;
+    out.finish()?.flush()?;
+    Ok(usable)
+}
+
+// Hints affect batching only. Never suppress a finding or approve a release from this matcher.
+pub(crate) fn forecast(batch: &BTreeSet<Release>) -> BTreeSet<Release> {
+    let Some(root) = root() else {
+        return BTreeSet::new();
+    };
+    let mut hints = BTreeSet::new();
+    for (kind, eco) in [("npm", "npm"), ("cargo", "crates.io")] {
+        let mut versions = BTreeMap::<_, Vec<_>>::new();
+        for release in batch.iter().filter(|r| r.eco == kind) {
+            versions
+                .entry(release.name.as_str())
+                .or_default()
+                .push(release);
+        }
+        if versions.is_empty() {
+            continue;
+        }
+        let names = versions.keys().map(|name| key(name)).collect();
+        let ok = records(&root.join(eco), names, |_, data| {
+            let advisory: serde_json::Value = serde_json::from_slice(data)?;
+            for a in super::list(&advisory, "affected")? {
+                if a["package"]["ecosystem"] != eco {
+                    continue;
+                }
+                let Some(releases) = a["package"]["name"].as_str().and_then(|n| versions.get(n))
+                else {
+                    continue;
+                };
+                for range in super::list(a, "ranges")? {
+                    for release in releases {
+                        if let Some(next) = release.affected_fix(range)
+                            && !batch.contains(&next)
+                        {
+                            hints.insert(next);
+                            ensure!(batch.len() + hints.len() <= 10_000, "prediction limit");
+                        }
+                    }
+                }
+            }
+            Ok(())
+        });
+        if !matches!(ok, Ok(true)) {
+            return BTreeSet::new();
+        }
+    }
+    hints
 }
 
 #[test]

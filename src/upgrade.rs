@@ -29,9 +29,9 @@ pub fn ecosystem(kind: &str) -> Option<&'static str> {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
-struct Release {
-    eco: &'static str,
-    name: String,
+pub(crate) struct Release {
+    pub(crate) eco: &'static str,
+    pub(crate) name: String,
     version: [u64; 3],
 }
 
@@ -84,6 +84,20 @@ impl Release {
                 && (major != 0 || (minor != 0 && minor == next.version[1])))
                 .then_some(next)
         })
+    }
+
+    pub(crate) fn affected_fix(&self, range: &Value) -> Option<Self> {
+        if range["type"] != "SEMVER" {
+            return None;
+        }
+        let [start, end] = range["events"].as_array()?.as_slice() else {
+            return None;
+        };
+        let lower = start["introduced"].as_str()?;
+        if lower != "0" && Self::new(self.eco, &self.name, lower)?.version > self.version {
+            return None;
+        }
+        self.candidates(end["fixed"].as_str()?).next()
     }
 
     fn component(&self) -> Value {
@@ -171,7 +185,36 @@ struct Plan {
     candidates: BTreeSet<Release>,
 }
 
-pub fn apply(ctx: &Context, rows: &mut [Finding]) -> Result<()> {
+fn fill<K: Ord + Clone, V>(
+    known: &mut BTreeMap<K, V>,
+    required: &BTreeSet<K>,
+    predicted: impl Iterator<Item = K>,
+    verify: impl Fn(&BTreeSet<K>) -> Result<BTreeMap<K, V>>,
+) -> Result<()> {
+    let pending: BTreeSet<_> = required
+        .iter()
+        .filter(|k| !known.contains_key(*k))
+        .cloned()
+        .collect();
+    let mut expanded = pending.clone();
+    expanded.extend(predicted.filter(|k| !known.contains_key(k)));
+    if expanded.len() > pending.len()
+        && let Ok(results) = verify(&expanded)
+    {
+        known.extend(results);
+    } else if !pending.is_empty() {
+        known.extend(verify(&pending)?);
+    }
+    Ok(())
+}
+
+pub fn apply(
+    ctx: &Context,
+    rows: &mut [Finding],
+    mut confirmed: crate::osv::Matches,
+) -> Result<()> {
+    let mut ahead = BTreeMap::<Release, Checked>::new();
+    let mut first = ctx.cli.cached_databases();
     let osv_findings = rows
         .iter()
         .any(|f| f.tool == "osv-scanner" && f.ecosystem.is_some());
@@ -204,25 +247,53 @@ pub fn apply(ctx: &Context, rows: &mut [Finding]) -> Result<()> {
                 Ok((k, pkg))
             })
             .collect::<Result<_>>()?;
-        let check_osv = || crate::osv::verify(ctx, &keys.values().cloned().collect());
-        let (mut results, verified) = if trivy.is_empty() {
-            (BTreeMap::new(), check_osv()?)
-        } else if osv_findings || trivy.len() != batch.len() {
-            let (results, verified) = std::thread::scope(|scope| {
-                let queued = scope.spawn(check_osv);
-                (verify(ctx, &trivy), queued.join().unwrap())
-            });
-            (results?, verified?)
+        let hints = if std::mem::take(&mut first) {
+            crate::osv::forecast(batch)
         } else {
-            let results = verify(ctx, &trivy)?;
-            if results.len() == batch.len() && results.values().all(|v| !v.ids.is_empty()) {
-                return Ok(results);
-            }
-            (results, check_osv()?)
+            BTreeSet::new()
         };
+        let mut check_trivy = || {
+            fill(&mut ahead, &trivy, hints.iter().cloned(), |batch| {
+                verify(ctx, batch)
+            })?;
+            trivy
+                .iter()
+                .map(|k| {
+                    Ok((
+                        k.clone(),
+                        ahead.remove(k).context("missing Trivy coordinate")?,
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>>>()
+        };
+        let mut check_osv = || {
+            let predicted = hints
+                .iter()
+                .filter_map(|k| crate::osv::Package::new(k.eco, &k.name, &k.number()));
+            fill(
+                &mut confirmed,
+                &keys.values().cloned().collect(),
+                predicted,
+                |batch| crate::osv::verify(ctx, batch),
+            )
+        };
+        let both = osv_findings || trivy.len() != batch.len();
+        let (results, status) = if !trivy.is_empty() && (both || !hints.is_empty()) {
+            std::thread::scope(|scope| {
+                let queued = scope.spawn(&mut check_osv);
+                (check_trivy(), Some(queued.join().unwrap()))
+            })
+        } else {
+            (check_trivy(), None)
+        };
+        let mut results = results?;
+        if !both && results.values().all(|v| !v.ids.is_empty()) {
+            return Ok(results);
+        }
+        status.unwrap_or_else(check_osv)?;
         for (release, pkg) in keys {
             let entry = results.entry(release.clone()).or_default();
-            for alert in verified.get(&pkg).context("missing OSV coordinate")? {
+            for alert in confirmed.get(&pkg).context("missing OSV coordinate")? {
                 entry.ids.extend(alert.ids.iter().cloned());
                 for version in &alert.fixes {
                     entry.fixes.extend(release.candidates(version));
@@ -331,6 +402,47 @@ mod tests {
             ..Default::default()
         }
         .identify("1.2.3")
+    }
+
+    #[test]
+    fn failed_predictions_retry_only_required_coordinates() {
+        let mut known = BTreeMap::from([(1, "installed")]);
+        let required = BTreeSet::from([1, 2]);
+        fill(&mut known, &required, [3].into_iter(), |batch| {
+            assert!(!batch.contains(&1));
+            ensure!(!batch.contains(&3), "speculative lookup failed");
+            Ok(BTreeMap::from([(2, "checked")]))
+        })
+        .unwrap();
+        assert_eq!(known.len(), 2);
+        assert!(
+            fill(
+                &mut known,
+                &BTreeSet::from([3]),
+                std::iter::empty(),
+                |_| anyhow::bail!("missing")
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn stable_interval_prediction_does_not_cross_version_boundaries() {
+        let range = json!({"type":"SEMVER","events":[{"introduced":"1.0.2"},{"fixed":"1.0.7"}]});
+        for (version, matched) in [
+            ("1.0.1", false),
+            ("1.0.2", true),
+            ("1.0.6", true),
+            ("1.0.7", false),
+        ] {
+            let release = Release::new("cargo", "test", version).unwrap();
+            assert_eq!(release.affected_fix(&range).is_some(), matched);
+            assert!(
+                release
+                    .affected_fix(&json!({"type":"GIT","events":range["events"]}))
+                    .is_none()
+            );
+        }
     }
 
     #[test]

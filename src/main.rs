@@ -49,9 +49,15 @@ struct Cli {
     enrich: bool,
 }
 
+impl Cli {
+    fn cached_databases(&self) -> bool {
+        self.offline || matches!(self.command, Mode::Run(_))
+    }
+}
+
 #[derive(Subcommand)]
 enum Mode {
-    /// Run one hosted repository job at an exact commit.
+    /// Run one hosted repository job at an exact commit using prewarmed Trivy and OSV databases.
     Run(runner::Job),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
@@ -134,7 +140,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> osv::Scan {
     let mut packages = osv::Scan::default();
     let mut trivy = Report::new();
     let hosted = matches!(ctx.cli.command, Mode::Run(_));
-    let mut labels = deps::Relationships::new();
+    let mut inventory = None;
     std::thread::scope(|scope| {
         scope.spawn(|| packages = osv::source(ctx));
         scope.spawn(|| {
@@ -145,7 +151,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> osv::Scan {
         });
         // Trivy commands share a cache; never contend for its database lock.
         match deps::source(ctx, Some(&mut report.findings)) {
-            Ok(relationships) => labels = relationships,
+            Ok(result) => inventory = Some(result),
             Err(_) => {
                 eprintln!("dependencies and licenses: incomplete");
                 report
@@ -155,12 +161,12 @@ fn check_source(ctx: &Context, report: &mut Report) -> osv::Scan {
         }
         check(&iac::Iac, ctx, &mut trivy);
         if hosted {
-            check(&sbom::Inventory(Some(&labels)), ctx, &mut trivy);
+            check(&sbom::Inventory(inventory.as_ref()), ctx, &mut trivy);
         }
     });
     // A local output directory may be inside the tree still being scanned.
     if !hosted {
-        check(&sbom::Inventory(Some(&labels)), ctx, &mut trivy);
+        check(&sbom::Inventory(inventory.as_ref()), ctx, &mut trivy);
     }
     for batch in [code, trivy] {
         report.findings.extend(batch.findings);

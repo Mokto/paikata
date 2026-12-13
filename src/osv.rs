@@ -1,4 +1,5 @@
 mod index;
+pub(crate) use index::forecast;
 
 use crate::{
     Context, Finding, Report, Severity,
@@ -131,10 +132,13 @@ struct Vulnerability {
     withdrawn: Option<String>,
 }
 
+pub type Matches = BTreeMap<Package, Vec<Alert>>;
+
 #[derive(Default)]
 pub struct Scan {
     files: BTreeMap<Package, BTreeSet<String>>,
-    alerts: BTreeMap<Package, Vec<Alert>>,
+    alerts: Matches,
+    explicit: bool,
     incomplete: bool,
     failed_scopes: Vec<String>,
     needs_source: bool,
@@ -254,7 +258,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     ]);
     if matches!(input, Input::Inventory) {
         cmd.args(["--x-disable-plugins", "vulnmatch/osvlocal"]);
-    } else if !ctx.cli.offline {
+    } else if !ctx.cli.cached_databases() {
         cmd.arg("--download-offline-databases");
     }
     let file;
@@ -278,6 +282,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     cmd.stderr(errors.try_clone()?);
     let (output, status) = tool::json_status::<Output>(&mut cmd, ctx.cli.timeout, &[0, 1, 127])?;
     let mut scan = Scan {
+        explicit: matches!(input, Input::Packages(_)) && matches!(view, Ok(Some(_))),
         incomplete: view.is_err() || status == 127 || errors.metadata()?.len() != 0,
         ..Default::default()
     };
@@ -330,7 +335,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
 }
 
 fn packages(ctx: &Context, keys: &BTreeSet<Package>) -> Result<Scan> {
-    let view = if ctx.cli.offline
+    let view = if ctx.cli.cached_databases()
         && let Some(root) = index::root()
     {
         index::select(&root, keys.iter())
@@ -341,7 +346,7 @@ fn packages(ctx: &Context, keys: &BTreeSet<Package>) -> Result<Scan> {
 }
 
 fn scan_source(ctx: &Context) -> Result<Scan> {
-    if ctx.cli.offline
+    if ctx.cli.cached_databases()
         && let Some(root) = index::root()
         && let Ok(inventory) = run(ctx, Input::Inventory, Ok(None))
         && !inventory.incomplete
@@ -553,6 +558,9 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
         match packages(ctx, &missing) {
             Ok(extra) => {
                 scan.incomplete |= extra.incomplete;
+                if !native {
+                    scan.explicit = extra.explicit;
+                }
                 scan.alerts.extend(extra.alerts);
             }
             Err(_) => scan.incomplete = true,
@@ -568,7 +576,7 @@ pub fn merge(
     kind: &str,
     native: bool,
     scan: Scan,
-) {
+) -> Matches {
     report.failed_scopes.extend(scan.failed_scopes);
     if scan.incomplete && !report.failed_scopes.contains(&ctx.scope(kind)) {
         eprintln!("OSV package coverage: incomplete");
@@ -664,6 +672,11 @@ pub fn merge(
                 );
             }
         }
+    }
+    if scan.explicit && !scan.incomplete {
+        scan.alerts
+    } else {
+        Matches::new()
     }
 }
 

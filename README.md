@@ -75,7 +75,12 @@ Scalibr streams archives and checks package names before decoding full
 advisories. OSV-Scanner still runs as a separate executable. Go is only a
 build tool.
 
-For repeated scans, prepare a snapshot once per database refresh. Start with
+Hosted `run` jobs never refresh the Trivy or OSV databases, even when Git
+fetch needs network access. Refresh them separately and mount the snapshots
+read-only. A missing required database leaves coverage incomplete. Use
+`--offline` to disable lifecycle and enrichment lookups too.
+
+Prepare a snapshot once per database refresh. Start with
 a trusted, idle OSV cache warmed for every required ecosystem, and a warm
 Trivy cache. Use a new destination each time.
 
@@ -95,9 +100,10 @@ a package-name index beside each archive. It publishes the snapshot only
 after all ecosystems are ready. **Rebuild older snapshots once to enable
 indexed lookups.** No new flags are required.
 
-With `--offline`, Rust selects candidate records into a private temporary
-ZIP for each lookup. OSV-Scanner still evaluates versions and aliases. The
-index intentionally overmatches names; records keep their archive order.
+For hosted jobs and `--offline` scans, Rust selects candidate records into a
+private temporary ZIP for each lookup. OSV-Scanner still evaluates versions
+and aliases. The index intentionally overmatches names; records keep their
+archive order.
 A missing or mismatched index falls back to the full database. A checksum
 failure on a selected record marks the lookup incomplete. The hashes check
 consistency, not authenticity.
@@ -160,9 +166,9 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   rechecks packages, licences and lifecycle **without source or image access**.
   Keep package URLs, component properties and dependency edges intact. Pass the
   same `--target` as the original scan for comparable fingerprints. Directory
-  inventories with application components use an extra licence-only Trivy
-  pass and OSV extraction with matching disabled. Neither needs an advisory
-  database. Rechecking an inventory does need the corresponding snapshots.
+  inventories use a licence-only Trivy pass and OSV extraction with matching
+  disabled. Neither needs an advisory database. Rechecking an inventory
+  does need the corresponding snapshots.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. Kubeconfigs can invoke credential helpers.
@@ -307,6 +313,11 @@ processes, especially when OSV loads a large ecosystem database. No supported
 package sources is a successful empty OSV result; extraction failures still
 mark the malware and dependency scopes incomplete.
 
+Source scans skip `trivy config` only when discovery finds no potential
+infrastructure files. Ambiguous files and discovery errors trigger the scan.
+Trivy converts its package report to CycloneDX without rescanning the tree.
+If conversion fails, Paikata requests a fresh inventory instead.
+
 ### Dependency ecosystem coverage
 
 Paikata checks package vulnerabilities with Trivy and OSV-Scanner. An OSV
@@ -417,6 +428,10 @@ severity or exit thresholds.
   that advisory's fix. It chooses the lowest passing version in the first
   successful round, not necessarily the smallest available patch. Maximum:
   three rounds of 10,000 distinct coordinates each.
+- With indexed snapshots, Rust checks simple npm and Cargo SemVer intervals
+  to batch likely follow-up fixes into the first verification call. Predictions
+  never approve upgrades. Only complete package-only OSV checks are reused
+  within the job. A failed speculative batch retries the required versions alone.
 - Failed verification marks `remediation:<target>` incomplete. Findings
   survive and unverified suggestions are withheld. An absent `upgrade`
   doesn't mean no fix exists.
@@ -495,8 +510,9 @@ scope incomplete without discarding findings from other files.
 ## Network and attribution
 
 Source analysis runs locally. No repository submission, remote source
-matching or product telemetry. Normal runs download Trivy databases and OSV
-ecosystem dumps. Lifecycle requests use fixed product names; `--enrich`
+matching or product telemetry. Standalone scans can refresh Trivy databases
+and OSV ecosystem dumps unless `--offline` is set. Hosted `run` always uses
+cached databases. Lifecycle requests use fixed product names; `--enrich`
 sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
