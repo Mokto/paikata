@@ -1,3 +1,4 @@
+mod deps;
 mod report;
 mod tool;
 
@@ -95,6 +96,15 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     }
 }
 
+#[cfg(test)]
+fn fixture() -> Context<'static> {
+    Context {
+        cli: Box::leak(Box::new(Cli::parse_from(["wip-sec", "scan", "/data/repo"]))),
+        input: "/data/repo".into(),
+        target: "repo".into(),
+    }
+}
+
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     let (input, target) = match &cli.command {
@@ -141,7 +151,7 @@ fn main() -> Result<ExitCode> {
     };
     let mut report = Report::new();
     let checks: &[&dyn Analysis] = match cli.command {
-        Mode::Scan { .. } => &[],
+        Mode::Scan { .. } => &[&deps::Dependencies],
         Mode::Sbom { .. } => &[],
         Mode::Image { .. } => &[],
         Mode::Cluster { .. } => &[],
