@@ -121,6 +121,49 @@ for db in ("google_sql_database_instance", "google_bigquery_table"):
 terraform("terraform-gcp-cluster-deletion", "google_container_cluster", "deletion_protection = @", "false", "true")
 terraform("terraform-gcp-project-deletion", "google_project", 'deletion_policy = "@"', "DELETE", "PREVENT")
 
+terraform("terraform-aws-backup-vault-removal", "aws_backup_vault", "force_destroy = @", "true", "false")
+terraform("terraform-aws-ebs-final-snapshot", "aws_ebs_volume", "final_snapshot = @", "false", "true")
+terraform("terraform-aws-load-balancer-deletion", "aws_lb", "enable_deletion_protection = @", "false", "true")
+terraform("terraform-azure-storage-shared-key", "azurerm_storage_account", "shared_access_key_enabled = @", "true", "false")
+terraform("terraform-azure-postgres-regional-backup", "azurerm_postgresql_flexible_server",
+          "geo_redundant_backup_enabled = @", "false", "true")
+terraform("terraform-azure-aks-local-accounts", "azurerm_kubernetes_cluster", "local_account_disabled = @", "false", "true")
+terraform("terraform-gcp-dataset-removal", "google_bigquery_dataset", "delete_contents_on_destroy = @", "true", "false")
+terraform("terraform-gcp-instance-deletion", "google_compute_instance", "deletion_protection = @", "false", "true")
+terraform("terraform-gcp-cloud-run-deletion", "google_cloud_run_v2_service", "deletion_protection = @", "false", "true")
+
+
+def resource(rule, version, kind, field, flagged, control):
+    header = f"apiVersion: {version}\nkind: {kind}\nmetadata:\n  name: sample\n"
+    sample(rule, kind + ".yaml", header + field + flagged, header + field + control)
+
+
+for kind in ("Deployment", "DaemonSet", "StatefulSet"):
+    resource("kube-no-rollout-history", "apps/v1", kind, "spec:\n  revisionHistoryLimit: ", "0", "3")
+for action, key in (("scale-down", "whenScaled"), ("removal", "whenDeleted")):
+    resource(f"kube-stateful-{action}-storage", "apps/v1", "StatefulSet",
+             f"spec:\n  persistentVolumeClaimRetentionPolicy:\n    {key}: ", "Delete", "Retain")
+resource("kube-disruption-budget-empty", "policy/v1", "PodDisruptionBudget", "spec:\n  minAvailable: ", "0", "1")
+sample("kube-disruption-budget-empty", "percent.yaml",
+       'kind: PodDisruptionBudget\nspec:\n  maxUnavailable: "100%"',
+       'kind: PodDisruptionBudget\nspec:\n  maxUnavailable: "20%"')
+resource("kube-cronjob-no-failure-history", "batch/v1", "CronJob", "spec:\n  failedJobsHistoryLimit: ", "0", "2")
+resource("kube-configmap-mutable-version", "v1", "ConfigMap", "immutable: ", "false", "true")
+
+for field in ("containers", "initContainers", "ephemeralContainers"):
+    spec = f"""kind: Pod
+spec:
+  {field}:
+    - name: main
+      image: example:1
+      securityContext:
+        runAsNonRoot: VALUE
+  securityContext:
+    runAsNonRoot: true"""
+    sample("kube-pod-nonroot-override", field + ".yaml", spec.replace("VALUE", "false"), spec.replace("VALUE", "true"))
+volume = "kind: Pod\nspec:\n  volumes:\n    - name: data\n      "
+sample("kube-pod-legacy-cephfs", "pod.yaml", volume + "cephfs: {}", volume + "persistentVolumeClaim: {claimName: data}")
+
 rules = yaml.safe_load(Path("/rules.yaml").read_text())["rules"]
 assert Counter(r["id"] for r in rules) == Counter(set(rule for rule, _ in expected)), "missing or duplicate rules"
 levels = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
@@ -180,6 +223,18 @@ for group, value in (("flagged", "true"), ("control", "false")):
     (chart / "Chart.yaml").write_text("apiVersion: v2\nname: example\nversion: 0.1.0\n")
     (chart / "values.yaml").write_text(f"escalation: {value}\n")
 
+agent_configs = {
+    ".mcp.json": {"mcpServers": {"tool": {"command": "npx", "args": ["-y", "@example/mcp@latest"]}}},
+    ".cursor/mcp.json": {"mcpServers": {"test": {"command": "uvx", "args": ["test==1.2.3"], "alwaysAllow": ["*"]}}},
+    ".vscode/mcp.json": {"servers": {"test": {"url": "http://example.invalid"}}},
+    ".claude/settings.json": {"enableAllProjectMcpServers": True,
+                             "permissions": {"defaultMode": "bypassPermissions", "allow": ["Bash"]}},
+}
+for filename, config in agent_configs.items():
+    path = tree / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config))
+
 subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
 subprocess.run(["git", "add", "."], cwd=tree, check=True)
 subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -197,6 +252,10 @@ def scan(name, *args):
 
 
 local = scan("local", "scan", tree)
+assert Counter(row["rule_id"] for row in local if row["scope"] == "agent:repo") == Counter([
+    "mcp-floating-package", "mcp-approve-all", "mcp-remote-http",
+    "agent-auto-enable-project-servers", "agent-bypass-permissions", "agent-broad-permissions",
+])
 actual = Counter()
 for row in local:
     rule = row["rule_id"]

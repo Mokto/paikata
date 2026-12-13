@@ -3,6 +3,7 @@ use serde::{Serialize, Serializer};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     io::{BufWriter, Write},
     path::Path,
 };
@@ -109,6 +110,8 @@ pub struct Report {
     pub source: Option<crate::runner::Source>,
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub deployments: BTreeMap<String, BTreeSet<String>>,
 }
 
 #[derive(Serialize)]
@@ -138,15 +141,20 @@ impl Report {
             source: None,
             findings: vec![],
             failed_scopes: vec![],
+            deployments: BTreeMap::new(),
         }
     }
     pub fn write(&self, out: &Path) -> Result<()> {
+        let mut properties = json!({"failed_scopes":self.failed_scopes});
+        if !self.deployments.is_empty() {
+            properties["deployments"] = serde_json::to_value(&self.deployments)?;
+        }
         let sarif = Sarif {
             schema: "https://json.schemastore.org/sarif-2.1.0.json",
             version: "2.1.0",
             runs: [Run {
                 tool: json!({"driver":{"name":"wip-sec","version":env!("CARGO_PKG_VERSION")}}),
-                properties: json!({"failed_scopes":self.failed_scopes}),
+                properties,
                 results: &self.findings,
             }],
         };

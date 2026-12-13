@@ -312,3 +312,216 @@ rules:
         deletion_policy = "DELETE"
         ...
       }
+  - id: kube-no-rollout-history
+    languages: [yaml]
+    severity: INFO
+    message: Keep at least one previous revision if rollback is required.
+    patterns:
+      - pattern: |
+          apiVersion: apps/v1
+          ...
+          kind: $KIND
+          ...
+          spec:
+            ...
+            revisionHistoryLimit: 0
+            ...
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: '^(Deployment|DaemonSet|StatefulSet)$'
+  - id: kube-stateful-scale-down-storage
+    languages: [yaml]
+    severity: WARNING
+    message: Retain StatefulSet volume claims on scale-down unless the data is disposable.
+    pattern: |
+      kind: StatefulSet
+      ...
+      spec:
+        ...
+        persistentVolumeClaimRetentionPolicy:
+          ...
+          whenScaled: Delete
+          ...
+        ...
+  - id: kube-stateful-removal-storage
+    languages: [yaml]
+    severity: WARNING
+    message: Retain StatefulSet volume claims on deletion or document the recovery plan.
+    pattern: |
+      kind: StatefulSet
+      ...
+      spec:
+        ...
+        persistentVolumeClaimRetentionPolicy:
+          ...
+          whenDeleted: Delete
+          ...
+        ...
+  - id: kube-disruption-budget-empty
+    languages: [yaml]
+    severity: INFO
+    message: Require some availability during voluntary disruptions or remove the redundant budget.
+    pattern-either:
+      - pattern: |
+          kind: PodDisruptionBudget
+          ...
+          spec:
+            ...
+            minAvailable: 0
+            ...
+      - pattern: |
+          kind: PodDisruptionBudget
+          ...
+          spec:
+            ...
+            maxUnavailable: "100%"
+            ...
+  - id: kube-cronjob-no-failure-history
+    languages: [yaml]
+    severity: INFO
+    message: Retain a failed Job for diagnosis unless another system preserves failure records.
+    pattern: |
+      kind: CronJob
+      ...
+      spec:
+        ...
+        failedJobsHistoryLimit: 0
+        ...
+  - id: kube-configmap-mutable-version
+    languages: [yaml]
+    severity: INFO
+    message: Consider immutable versioned ConfigMaps for repeatable rollbacks.
+    pattern: |
+      kind: ConfigMap
+      ...
+      immutable: false
+  - id: terraform-aws-backup-vault-removal
+    languages: [terraform]
+    severity: WARNING
+    message: Protect recovery points by keeping force_destroy off for persistent backup vaults.
+    pattern: |
+      resource "aws_backup_vault" $NAME {
+        ...
+        force_destroy = true
+        ...
+      }
+  - id: terraform-aws-ebs-final-snapshot
+    languages: [terraform]
+    severity: INFO
+    message: Consider a final snapshot when removing a persistent EBS volume.
+    pattern: |
+      resource "aws_ebs_volume" $NAME {
+        ...
+        final_snapshot = false
+        ...
+      }
+  - id: terraform-aws-load-balancer-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Enable deletion protection for long-lived load balancers.
+    pattern: |
+      resource "aws_lb" $NAME {
+        ...
+        enable_deletion_protection = false
+        ...
+      }
+  - id: terraform-azure-storage-shared-key
+    languages: [terraform]
+    severity: INFO
+    message: Prefer identity-based authorization over shared storage account keys when supported.
+    pattern: |
+      resource "azurerm_storage_account" $NAME {
+        ...
+        shared_access_key_enabled = true
+        ...
+      }
+  - id: terraform-azure-postgres-regional-backup
+    languages: [terraform]
+    severity: INFO
+    message: Review geo-redundant backup requirements for regional PostgreSQL recovery.
+    pattern: |
+      resource "azurerm_postgresql_flexible_server" $NAME {
+        ...
+        geo_redundant_backup_enabled = false
+        ...
+      }
+  - id: terraform-azure-aks-local-accounts
+    languages: [terraform]
+    severity: INFO
+    message: Prefer managed identity access and disable local accounts on Entra-integrated AKS clusters.
+    pattern: |
+      resource "azurerm_kubernetes_cluster" $NAME {
+        ...
+        local_account_disabled = false
+        ...
+      }
+  - id: terraform-gcp-dataset-removal
+    languages: [terraform]
+    severity: WARNING
+    message: Require explicit table removal before deleting a persistent BigQuery dataset.
+    pattern: |
+      resource "google_bigquery_dataset" $NAME {
+        ...
+        delete_contents_on_destroy = true
+        ...
+      }
+  - id: terraform-gcp-instance-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Enable deletion protection for persistent Compute Engine instances.
+    pattern: |
+      resource "google_compute_instance" $NAME {
+        ...
+        deletion_protection = false
+        ...
+      }
+  - id: terraform-gcp-cloud-run-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Protect long-lived Cloud Run services from accidental removal by Terraform.
+    pattern: |
+      resource "google_cloud_run_v2_service" $NAME {
+        ...
+        deletion_protection = false
+        ...
+      }
+  - id: kube-pod-nonroot-override
+    languages: [yaml]
+    severity: WARNING
+    message: Keep the Pod non-root requirement on all containers, including init containers.
+    patterns:
+      - pattern: |
+          kind: Pod
+          ...
+          spec:
+            ...
+            securityContext:
+              ...
+              runAsNonRoot: true
+              ...
+            ...
+            $LIST:
+              - ...
+              - ...
+                securityContext:
+                  ...
+                  runAsNonRoot: false
+                  ...
+              - ...
+      - metavariable-regex:
+          metavariable: $LIST
+          regex: '^(containers|initContainers|ephemeralContainers)$'
+  - id: kube-pod-legacy-cephfs
+    languages: [yaml]
+    severity: INFO
+    message: Migrate legacy CephFS Pod volumes to CSI-backed persistent volume claims for Restricted policy.
+    pattern: |
+      kind: Pod
+      ...
+      spec:
+        ...
+        volumes:
+          - ...
+          - ...
+            cephfs: $OPTIONS
+          - ...

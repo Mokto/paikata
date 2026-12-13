@@ -127,6 +127,7 @@ wip-sec image "$IMAGE_DIGEST_REF" --out image-results
 docker save my-app:ci -o my-app.tar
 wip-sec image --archive my-app.tar --out archive-results
 wip-sec cluster --kubeconfig ./read-only.config --target staging --out cluster-results
+wip-sec deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
 wip-sec web http://127.0.0.1:8081 --out web-results
 ```
 
@@ -149,6 +150,30 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   Unsafe GET handlers can still change state. Only the matching site's rule
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
+
+### Deployed image inventory
+
+`deployed` accepts a saved Kubernetes PodList (or a List of Pods) and one or
+more trusted local container SBOMs via repeated `--sbom` flags. It doesn't call
+the Kubernetes API, pull images or run workloads. Supply a complete snapshot.
+A minimal export needs only namespace, Pod name, names in `spec.containers`
+and `name` and `imageID` in `status.containerStatuses`. Include the corresponding
+init and ephemeral lists when present. Don't retain full Pod specs with secrets.
+
+Each observed SHA-256 digest is checked once, regardless of replica count.
+The digest must match the CycloneDX root container name pinned by digest or
+Trivy's ImageID, RepoDigest or Reference property. Tags, layers and requested
+images aren't evidence of what ran. Image config, platform manifest and
+multi-platform index digests aren't interchangeable. Supply inventories from
+a trusted source for the deployed platform; this is not signature verification.
+
+The optional `deployments` map in JSON and SARIF run properties associates
+`<target>/sha256:<hash>` with sorted `namespace/pod/container` names. Use that
+same target for a standalone `sbom` recheck to preserve image, licence and
+lifecycle fingerprints. Missing status, incomplete pages, invalid inventories
+and ambiguous or absent matches mark `deployed:<target>` incomplete. Unmatched
+known digests also fail the three corresponding scopes. Other images still
+get checked. Offline lifecycle data can remain incomplete independently.
 
 ### Optional GitHub Actions
 
@@ -186,7 +211,7 @@ code scanning, explicitly upload `findings.sarif` in your workflow with
 The default directory is `wip-sec-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
-web and inventory rechecks do not create an inventory.
+web, deployed and inventory rechecks do not create an inventory.
 
 ```json
 {
@@ -207,6 +232,8 @@ stable non-sensitive identifier when mounts, filenames or tags change.
 Fingerprints use scope, rule, package, path and issue-specific identity, not
 line text or severity. Repeated static or credential matches use occurrence
 order within a file and rule; inserting another match can change that order.
+Repeated Trivy configuration matches without distinct resource identifiers
+keep the first fingerprint and distinguish later occurrences in report order.
 History also uses the commit. Gitleaks runs redacted; raw matches, secret
 values, commit messages and source snippets aren't copied to reports. Scanner
 output is not echoed. Treat package inventories, paths and resource names as
@@ -240,9 +267,11 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
+| agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
 | iac | Trivy config | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
+| deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Trivy k8s | Workload configuration and RBAC. |
 | web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) · Apache-2.0 | Automation Framework spider and passive rules only. |
@@ -266,14 +295,32 @@ Trivy checks infrastructure separately under `iac`.
 | JavaScript and TypeScript | Dynamic function construction and Node.js certificate verification |
 | Go, Rust, Ruby and PHP | TLS peer and hostname verification settings; Rails production HTTPS |
 | C# and Java | .NET secure cookie policy and HTTPS metadata; Android WebView debugging and mixed content |
-| AWS Terraform | RDS final snapshots, DynamoDB deletion protection, force removal of S3 buckets and ECR repositories |
-| Azure Terraform | Blob versioning, registry admin accounts and SQL encryption |
-| Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE and projects |
+| Kubernetes YAML | Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
+| AWS Terraform | RDS and EBS final snapshots, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
+| Azure Terraform | Blob versioning, shared storage keys, registry admin accounts, SQL encryption, PostgreSQL backup redundancy and AKS local accounts |
+| Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE, Compute Engine, Cloud Run and projects |
 
 These are targeted patterns, not comprehensive language analysis. They flag
 explicit settings for review, not missing defaults or effective cloud state.
 For example, disabling deletion protection can be deliberate for temporary
 resources. No cloud account credentials or Terraform execution are needed.
+
+### Agent settings
+
+`scan` and `run` check strict JSON at the checkout root: `.mcp.json`, `mcp.json`,
+`.cursor/mcp.json`, `.vscode/mcp.json`, `claude_desktop_config.json` and
+`.claude/settings{,.local}.json`. This is a static policy review, not runtime
+monitoring. The scanner never starts an MCP server, fetches a package or
+reads the operator's home configuration. The agent checks don't emit server
+names, URLs, arguments or environment values.
+
+The six checks cover non-loopback HTTP, blanket tool approval, unpinned
+packages in common npx, npm exec, pnpm/yarn dlx and uvx forms, automatic
+project server approval, bypass mode and broad tool grants. They don't
+resolve shell wrappers, effective inherited permissions or package trees.
+Normal dependency scans still cover supported manifests and lockfiles.
+Unreadable files, symlinks, invalid JSON and files over 1 MiB make the agent
+scope incomplete without discarding findings from other files.
 
 ## Network and attribution
 
@@ -336,6 +383,21 @@ For Trivy the benchmark checks only the named rule for each pair: a minimal
 Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
 The summary reports scan time and case counts, not real-world precision or
 recall. The generated examples are never built or executed.
+
+[The Kubernetes benchmark](tests/kubernetes.py) downloads the checksum-pinned
+[upstream Pod Security Admission fixtures](https://github.com/kubernetes/pod-security-admission/tree/19952357ab51452af2381095446cfe15ad47d742/test/testdata)
+(Apache-2.0) or accepts the same local archive as its argument. It scans
+without applying manifests. Files identical within a policy family and
+pass/fail label count once across versions. Only the mapped rule family
+counts for each fixture. The script prints disagreements, excludes unmapped
+families and base examples from scoring, and fails on lost matches, increased
+false positives or duplicate fingerprints. These policies are not an exact
+implementation of admission control. Some Trivy recommendations are stricter
+than Kubernetes. The fixtures informed rule development, not a held-out test.
+
+[Cluster tests](tests/cluster.py) use a loopback mock for seven workload kinds
+and two RBAC kinds, then compare deployed and standalone image rechecks.
+They require neither real cluster credentials nor registry access.
 
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional

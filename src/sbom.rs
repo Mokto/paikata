@@ -22,12 +22,19 @@ pub fn existing(ctx: &Context) -> bool {
     matches!(ctx.cli.command, Mode::Sbom { .. }) && Path::new(&ctx.input).is_file()
 }
 
-pub fn read(ctx: &Context) -> Result<Value> {
-    let path = if existing(ctx) {
+fn path(ctx: &Context) -> std::path::PathBuf {
+    if existing(ctx) || matches!(ctx.cli.command, Mode::Deployed { .. }) {
         Path::new(&ctx.input).to_owned()
     } else {
         ctx.cli.out.join("sbom.cdx.json")
-    };
+    }
+}
+
+pub fn read(ctx: &Context) -> Result<Value> {
+    read_file(&path(ctx))
+}
+
+pub fn read_file(path: &Path) -> Result<Value> {
     let v: Value = serde_json::from_slice(&fs::read(path)?)?;
     validate(&v)?;
     Ok(v)
@@ -79,11 +86,7 @@ impl Analysis for Recheck {
         }
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let path = if existing(ctx) {
-            Path::new(&ctx.input).to_owned()
-        } else {
-            ctx.cli.out.join("sbom.cdx.json").canonicalize()?
-        };
+        let path = path(ctx).canonicalize()?;
         findings.extend(deps::scan(
             ctx,
             "sbom",

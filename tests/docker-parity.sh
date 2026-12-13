@@ -3,9 +3,9 @@ set -eu
 cd "$(dirname "$0")/.."
 image=$(docker build -q .)
 docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
-    -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests/findings.txt:/baseline:ro" \
+    -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
-    -v "$PWD/tests/coverage.py:/coverage.py:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" \
+    -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" \
     --entrypoint sh "$image" -es <<'SH'
 cd "$(mktemp -d)"
 cp -R /fixtures/repo checkout
@@ -66,7 +66,7 @@ def compare(expected, actual, operation):
 
 local = results("local")
 expected = set()
-for line in Path("/baseline").read_text().splitlines():
+for line in Path("/tests/findings.txt").read_text().splitlines():
     scope, rule, _, _ = line.split()
     if scope.split(":")[0] in {"deps", "license", "malware", "secrets", "history", "sast", "iac"}:
         expected.add((scope, rule))
@@ -76,5 +76,7 @@ compare(local, results("hosted"), "scan -> run")
 packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "license:fixture", "eol:fixture"}}
 compare(packages, results("recheck"), "run -> sbom")
 PY
-python3 /coverage.py
+python3 /tests/coverage.py
+python3 /tests/kubernetes.py
+python3 /tests/cluster.py
 SH

@@ -45,7 +45,7 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
             findings.extend(iac::checks(ctx, row, category, &target)?);
         }
     }
-    Ok(findings)
+    Ok(iac::distinct(findings))
 }
 
 #[test]

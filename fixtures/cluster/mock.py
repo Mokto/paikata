@@ -16,6 +16,10 @@ groups = {
 }
 
 
+workloads = {kind.lower() + "s": (version, kind)
+             for version in ("apps/v1", "batch/v1") for kind in groups[version].split()}
+
+
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
@@ -25,6 +29,18 @@ class Handler(BaseHTTPRequestHandler):
             rows = [{"kind": "Namespace", "metadata": {"name": "default"}}]
         if resource in ("roles", "pods"):
             rows = [json.loads(Path(resource[:-1] + ".json").read_text())]
+        if resource == "clusterroles":
+            role = json.loads(Path("role.json").read_text())
+            role["kind"] = "ClusterRole"
+            del role["metadata"]["namespace"]
+            rows = [role]
+        if resource in workloads:
+            version, kind = workloads[resource]
+            pod = json.loads(Path("pod.json").read_text())
+            spec = {"template": {"spec": pod["spec"]}}
+            if kind == "CronJob":
+                spec = {"schedule": "0 0 * * *", "jobTemplate": {"spec": spec}}
+            rows = [{"kind": kind, "apiVersion": version, "metadata": pod["metadata"], "spec": spec}]
         data = {"apiVersion": "v1", "kind": "List", "items": rows}
         if path == "/api":
             data = {"kind": "APIVersions", "versions": ["v1"]}
@@ -39,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
             data = {"kind": "APIResourceList", "groupVersion": gv, "resources": []}
             for kind in groups[gv].split():
                 plural = {"Ingress": "ingresses", "NetworkPolicy": "networkpolicies"}.get(kind, kind.lower() + "s")
-                data["resources"].append({"name": plural, "kind": kind, "namespaced": kind in ("Role", "Pod"), "verbs": ["get", "list"]})
+                data["resources"].append({"name": plural, "kind": kind, "namespaced": kind in ("Role", "Pod") or plural in workloads, "verbs": ["get", "list"]})
         if resource == "version":
             data = {"major": "1", "minor": "34", "gitVersion": "v1.34.0"}
         body = json.dumps(data).encode()

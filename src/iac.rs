@@ -29,7 +29,21 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
         let path = required(row, "Target")?;
         findings.extend(checks(ctx, row, "iac", path)?);
     }
-    Ok(findings)
+    Ok(distinct(findings))
+}
+
+pub fn distinct(mut findings: Vec<Finding>) -> Vec<Finding> {
+    let mut seen = std::collections::HashMap::new();
+    for finding in &mut findings {
+        // Trivy can omit resource names for multiple containers in a single manifest.
+        let count = seen.entry(finding.fingerprint.clone()).or_insert(0);
+        *count += 1;
+        if *count > 1 {
+            let key = format!("{}:{count}", finding.fingerprint);
+            *finding = std::mem::take(finding).identify(&key);
+        }
+    }
+    findings
 }
 
 pub fn checks(ctx: &Context, row: &Value, kind: &str, target: &str) -> Result<Vec<Finding>> {
@@ -77,4 +91,24 @@ fn parses_dockerfile_checks() {
     assert_eq!(f[0].rule_id, "DS-0002");
     assert_eq!(f[0].line, Some(2));
     assert_eq!(f.len(), 2);
+}
+
+#[test]
+fn repeated_resources_keep_the_first_identity_and_do_not_depend_on_line_numbers() {
+    let mut v: Value = serde_json::from_str(include_str!("../fixtures/json/iac.json")).unwrap();
+    let scan = |v: &Value| {
+        parse(&crate::fixture(), v)
+            .unwrap()
+            .into_iter()
+            .map(|f| f.fingerprint)
+            .collect::<Vec<_>>()
+    };
+    let original = scan(&v);
+    let checks = v["Results"][0]["Misconfigurations"].as_array_mut().unwrap();
+    checks.push(checks[0].clone());
+    let repeated = scan(&v);
+    assert_eq!(repeated[..2], original);
+    assert_ne!(repeated[0], repeated[2]);
+    v["Results"][0]["Misconfigurations"][2]["CauseMetadata"]["StartLine"] = 101.into();
+    assert_eq!(scan(&v), repeated);
 }

@@ -1,4 +1,6 @@
+mod agent;
 mod cluster;
+mod deployed;
 mod deps;
 mod enrich;
 mod eol;
@@ -61,6 +63,12 @@ enum Mode {
         #[arg(long, env = "KUBECONFIG")]
         kubeconfig: PathBuf,
     },
+    /// Match a saved Kubernetes PodList to local CycloneDX container inventories.
+    Deployed {
+        pods: PathBuf,
+        #[arg(long = "sbom", required = true)]
+        sboms: Vec<PathBuf>,
+    },
     /// Run a passive baseline against an authorized HTTP(S) origin.
     Web { url: String },
     /// Generate from a directory or recheck an existing CycloneDX file.
@@ -120,6 +128,7 @@ fn check_source(ctx: &Context, report: &mut Report) {
             check(&secrets::Tree, ctx, &mut code);
             check(&history::History, ctx, &mut code);
             check(&sast::Sast, ctx, &mut code);
+            check(&agent::Agent, ctx, &mut code);
         });
         // Trivy commands share a cache; never contend for its database lock.
         check(&deps::Dependencies, ctx, report);
@@ -172,10 +181,14 @@ fn main() -> Result<ExitCode> {
             report.source = Some(job.source.clone());
             (input, job.source.target())
         }
-        Mode::Scan { path } | Mode::Sbom { path } | Mode::Cluster { kubeconfig: path } => {
+        Mode::Scan { path }
+        | Mode::Sbom { path }
+        | Mode::Cluster { kubeconfig: path }
+        | Mode::Deployed { pods: path, .. } => {
             let path = path.canonicalize()?;
             match cli.command {
                 Mode::Scan { .. } => ensure!(path.is_dir(), "expected a source directory"),
+                Mode::Deployed { .. } => ensure!(path.is_file(), "expected a PodList file"),
                 Mode::Cluster { .. } => ensure!(path.is_file(), "expected a kubeconfig file"),
                 _ => ensure!(
                     path.is_dir() || path.is_file(),
@@ -258,6 +271,10 @@ fn main() -> Result<ExitCode> {
         Mode::Sbom { .. } => &[&sbom::Inventory],
         Mode::Image { .. } => &[&sbom::Inventory, &recheck],
         Mode::Cluster { .. } => &[&cluster::Cluster],
+        Mode::Deployed { ref sboms, .. } => {
+            deployed::recheck(&ctx, sboms, &mut report)?;
+            &[]
+        }
         Mode::Web { .. } => &[&web::Passive],
     };
     for analysis in checks {

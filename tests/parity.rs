@@ -81,6 +81,105 @@ fn package_findings(rows: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+fn deployed_images(root: &Path) {
+    let digest = "sha256:ac1ec37853fb545ebb08e0e2f1b21bd8cf8cd13215d49b1e28b8298b71876b9a";
+    let key = format!("fixture/{digest}");
+    let pods = json!({"kind":"PodList","items":[
+        {"metadata":{"namespace":"demo","name":"one"},
+         "spec":{"containers":[{"name":"app","env":[{"name":"private","value":"SENTINEL"}]}],
+                 "initContainers":[{"name":"setup"}],"ephemeralContainers":[{"name":"debug"}]},
+         "status":{"containerStatuses":[{"name":"app","imageID":format!("docker-pullable://invalid/app@{digest}")}],
+                   "initContainerStatuses":[{"name":"setup","imageID":format!("containerd://{digest}")}],
+                   "ephemeralContainerStatuses":[{"name":"debug","imageID":digest}]}},
+        {"metadata":{"namespace":"demo","name":"two"},"spec":{"containers":[{"name":"app"}]},
+         "status":{"containerStatuses":[{"name":"app","imageID":digest}]}}
+    ]});
+    fs::write(root.join("pods.json"), pods.to_string()).unwrap();
+    let command = ["deployed", "pods.json", "--sbom", "image/sbom.cdx.json"];
+    let deployed = replay(root, "deployed", &command, &[]);
+    let inventory = read(&root.join("deployed/findings.json"));
+    assert_eq!(
+        inventory["deployments"][&key],
+        json!([
+            "demo/one/app",
+            "demo/one/debug",
+            "demo/one/setup",
+            "demo/two/app"
+        ])
+    );
+    let sarif = read(&root.join("deployed/findings.sarif"));
+    assert_eq!(
+        sarif["runs"][0]["properties"]["deployments"],
+        inventory["deployments"]
+    );
+    for doc in [inventory, sarif] {
+        assert!(!doc.to_string().contains("SENTINEL"));
+    }
+    let mut scoped = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    scoped
+        .env_clear()
+        .env("PATH", root)
+        .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
+        .current_dir(root)
+        .args([
+            "sbom",
+            "image/sbom.cdx.json",
+            "--target",
+            &key,
+            "--out",
+            "scoped",
+        ]);
+    assert!(scoped.output().unwrap().status.success());
+    assert_eq!(deployed, findings(&root.join("scoped"), &[]));
+
+    let mut partial = pods.clone();
+    let unknown = format!("sha256:{}", "a".repeat(64));
+    partial["items"][1]["status"]["containerStatuses"][0]["imageID"] = json!(unknown);
+    fs::write(root.join("pods.json"), partial.to_string()).unwrap();
+    let missing = |id: &str| {
+        vec![
+            format!("image:fixture/{id}"),
+            format!("license:fixture/{id}"),
+            format!("eol:fixture/{id}"),
+            "deployed:fixture".into(),
+        ]
+    };
+    let failed = missing(&unknown);
+    assert_eq!(
+        deployed,
+        replay(
+            root,
+            "missing",
+            &command,
+            &failed.iter().map(String::as_str).collect::<Vec<_>>()
+        )
+    );
+    partial["items"][1]["status"]["containerStatuses"][0]["imageID"] = json!("fixture:latest");
+    fs::write(root.join("pods.json"), partial.to_string()).unwrap();
+    assert_eq!(
+        deployed,
+        replay(root, "tag", &command, &["deployed:fixture"])
+    );
+    fs::write(root.join("pods.json"), pods.to_string()).unwrap();
+    fs::copy(
+        root.join("image/sbom.cdx.json"),
+        root.join("other.cdx.json"),
+    )
+    .unwrap();
+    let failed = missing(digest);
+    let mut ambiguous = command.to_vec();
+    ambiguous.extend(["--sbom", "other.cdx.json"]);
+    assert!(
+        replay(
+            root,
+            "ambiguous",
+            &ambiguous,
+            &failed.iter().map(String::as_str).collect::<Vec<_>>()
+        )
+        .is_empty()
+    );
+}
+
 #[test]
 fn recorded_findings_survive_job_boundaries() {
     let dir = tempfile::tempdir().unwrap();
@@ -156,6 +255,7 @@ fn recorded_findings_survive_job_boundaries() {
     let image = replay(root, "image", &["image", "fixture:local"], &[]);
     let recheck = replay(root, "check-image", &["sbom", "image/sbom.cdx.json"], &[]);
     assert_eq!(recheck, image);
+    deployed_images(root);
     let cluster = replay(
         root,
         "cluster",
