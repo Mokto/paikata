@@ -4,9 +4,12 @@ use serde_json::Value;
 
 pub struct Tree;
 
-fn scan(ctx: &Context, mode: &str, kind: &str) -> Result<Vec<Finding>> {
+pub fn scan(ctx: &Context, mode: &str, kind: &str) -> Result<Vec<Finding>> {
     let mut cmd = tool::binary("gitleaks");
-    cmd.env_remove("GITLEAKS_CONFIG")
+    cmd.env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "safe.directory")
+        .env("GIT_CONFIG_VALUE_0", &ctx.input)
+        .env_remove("GITLEAKS_CONFIG")
         .env("GITLEAKS_CONFIG_TOML", include_str!("../gitleaks.toml"))
         .args([
             mode,
@@ -26,7 +29,7 @@ fn scan(ctx: &Context, mode: &str, kind: &str) -> Result<Vec<Finding>> {
     parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?, kind)
 }
 
-fn parse(ctx: &Context, v: &Value, kind: &str) -> Result<Vec<Finding>> {
+pub fn parse(ctx: &Context, v: &Value, kind: &str) -> Result<Vec<Finding>> {
     let mut seen = std::collections::BTreeMap::new();
     let mut rows: Vec<_> = v
         .as_array()

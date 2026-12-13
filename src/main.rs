@@ -1,4 +1,5 @@
 mod deps;
+mod history;
 mod report;
 mod secrets;
 mod tool;
@@ -152,7 +153,7 @@ fn main() -> Result<ExitCode> {
     };
     let mut report = Report::new();
     let checks: &[&dyn Analysis] = match cli.command {
-        Mode::Scan { .. } => &[&deps::Dependencies, &secrets::Tree],
+        Mode::Scan { .. } => &[&deps::Dependencies, &secrets::Tree, &history::History],
         Mode::Sbom { .. } => &[],
         Mode::Image { .. } => &[],
         Mode::Cluster { .. } => &[],
