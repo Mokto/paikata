@@ -252,7 +252,27 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Tests run without scanners or network after Cargo dependencies are cached.
+### Finding regression tests
+
+`cargo test --test parity` runs the CLI against recorded scanner responses.
+It also runs as part of `cargo test`. Neither requires network access or scanners
+after Cargo dependencies are cached. The test compares complete findings by
+fingerprint across local and hosted scans, severity gates, enrichment and SBOM
+rechecks. It checks JSON against SARIF and verifies that losing a scanner
+marks its scope incomplete without dropping unrelated results.
+
+`tests/findings.txt` pins the expected scope, rule, severity and fingerprint for
+each recorded finding. Review changes to this file individually: a fingerprint
+change can break continuity with earlier reports. Do not regenerate the baseline
+just to make a failing test pass.
+
+Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
+It builds the image, downloads scanner databases for a local fixture scan,
+then uses the same databases offline for a hosted bundle scan and a source-free
+SBOM recheck. It requires the known source rules but allows new advisories from
+the feeds. Only dependencies, licences and lifecycle checks can be reproduced
+from a source SBOM. The fixture packages are never installed.
+
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional
 test key. Copy it to a temporary full git checkout for history coverage.

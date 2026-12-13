@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+for last do :; done
+case "${0##*/}:$1" in
+    git:*)
+        case " $* " in
+            *" init "*) /bin/mkdir .git ;;
+            *" rev-parse "*) echo @REVISION@ ;;
+        esac
+        exit 0 ;;
+    trivy:fs)
+        case " $* " in
+            *" cyclonedx "*) result=repo.cdx ;;
+            *) result=deps ;;
+        esac ;;
+    trivy:config) result=iac ;;
+    trivy:k8s) result=cluster ;;
+    trivy:image) result=image.cdx ;;
+    trivy:sbom)
+        if /usr/bin/grep -q 'python3.7' "$last"; then
+            result=recheck
+        else
+            /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"
+            result=deps
+        fi ;;
+    gitleaks:dir|gitleaks:git) result=$1 ;;
+    opengrep:scan) result=sast ;;
+    osv-scanner:scan) result=malware ;;
+    zap.sh:*) /bin/cat "$FIXTURES/web.json" > report.json; exit 0 ;;
+    curl:*)
+        case "$last" in
+            */products/python/) result=eol ;;
+            */products/debian/) echo '{"result":{"releases":[{"name":"10","eolFrom":"2024-06-30"}]}}'; exit 0 ;;
+            *known_exploited_vulnerabilities.json) result=kev ;;
+            *epss*) result=epss ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+/usr/bin/sed 's|/data/repo/||g' "$FIXTURES/$result.json"
+if [ "$result" = malware ]; then exit 1; fi
