@@ -1,0 +1,193 @@
+# wip-sec
+
+A Rust CLI for running security checks inside your CI runner. It writes local
+reports; it has no upload client, server, accounts, ignore database or scheduler.
+Run it only on code and infrastructure you own or are authorized to check.
+
+## Run
+
+Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:
+
+```sh
+docker build -t wip-sec:local .
+mkdir -p "$PWD/wip-sec-results"
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD:/workspace:ro" -v "$PWD/wip-sec-results:/reports" \
+  wip-sec:local scan /workspace --target my-project --out /reports
+```
+
+Use a fresh output directory per run. Prefer a separate mount outside the
+checkout to avoid scanning old reports. Only mount the checkout and required
+inputs. Do not mount the Docker socket. For a local image, use an archive.
+
+For a native install on macOS or Linux, install Rust with edition 2024 support,
+then `cargo install --locked --path .`. This installs **only the CLI**. Install
+the external tools below, Git and curl for the checks you use. Absolute paths
+in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
+(the ZAP `zap.sh` launcher) and `CURL_BIN` override PATH.
+
+```sh
+wip-sec scan . --target my-project --out reports --fail-on high
+wip-sec sbom . --out inventory
+wip-sec sbom inventory/sbom.cdx.json --target my-project --out recheck --enrich
+wip-sec image "$IMAGE_DIGEST_REF" --out image-results
+docker save my-app:ci -o my-app.tar
+wip-sec image --archive my-app.tar --out archive-results
+wip-sec cluster --kubeconfig ./read-only.config --target staging --out cluster-results
+wip-sec web http://127.0.0.1:8081 --out web-results
+```
+
+- `scan` runs all source checks, including git history and SBOM generation.
+  Use a full checkout. Missing or shallow history is incomplete, not clean.
+- `image` inventories the image once, then checks the inventory. Prefer
+  `registry/repository@sha256:…` over mutable tags. Tags are accepted as given.
+  `--archive` reads an image tar instead of contacting a registry.
+- `sbom` on a directory generates an inventory. On a CycloneDX JSON file it
+  rechecks packages, licences and lifecycle **without source or image access**.
+  Keep Trivy's package URLs, properties and dependency edges intact. Pass the
+  same `--target` as the original scan for comparable fingerprints.
+- `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
+  Use a least-privilege read-only identity for its current context. No node
+  collectors or image pulls. Kubeconfigs can invoke credential helpers.
+- `web` accepts a bare HTTP(S) origin with optional port, not credentials,
+  paths, queries or fragments. Use a disposable test site. A single-thread
+  spider issues real requests for up to one minute, depth 3, at most 15
+  children per node. No form submission, authentication or active scan.
+  Unsafe GET handlers can still change state. Only the matching site's rule
+  identifiers, alert names and risk levels are used, not instances, URLs,
+  cookies, tokens, attack strings or evidence.
+
+### GitHub Actions
+
+Use the composite action from a trusted checkout on a Linux runner with Docker.
+It builds the local Dockerfile, mounts the workspace read-only, and returns a
+runner-local `directory` output. This example assumes the action itself is at
+the checkout root; for other repositories use a separately checked-out,
+trusted revision. Never run untrusted changes to the action with privileges.
+
+```yaml
+permissions:
+  contents: read
+steps:
+  - uses: actions/checkout@v4
+    with:
+      fetch-depth: 0
+      persist-credentials: false
+  - uses: ./
+    id: audit
+    with:
+      fail-on: high
+      enrich: 'false'
+  - if: always()
+    env:
+      REPORTS: ${{ steps.audit.outputs.directory }}
+    run: test -s "$REPORTS/findings.json"
+```
+
+The action does not publish artifacts. To display source alerts in GitHub
+code scanning, explicitly upload `findings.sarif` in your workflow with
+`security-events: write`. Review report sensitivity before sharing.
+
+## Output contract
+
+The default directory is `wip-sec-results/`. Each command writes
+`findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
+and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
+web and inventory rechecks do not create an inventory.
+
+```json
+{
+  "schema_version": 1,
+  "findings": [],
+  "failed_scopes": ["history:my-project"]
+}
+```
+
+Each finding has a SHA-256 `fingerprint`, `scope` (`kind:target`), `title`,
+`severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `tool` and
+`rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
+`ids` (advisories and aliases), `file`, one-based `line`, `epss` (probability)
+and `kev` (boolean). Split scope on the first colon only. The default target
+is the input basename, image reference or web origin. Set `--target` to a
+stable non-sensitive identifier when mounts, filenames or tags change.
+
+Fingerprints use scope, rule, package, path and issue-specific identity, not
+line text or severity. Repeated static or credential matches use occurrence
+order within a file and rule; inserting another match can change that order.
+History also uses the commit. Gitleaks runs redacted; raw matches, secret
+values, commit messages and source snippets aren't copied to reports. Scanner
+output is not echoed. Treat package inventories, paths and resource names as
+sensitive operational data.
+
+**A failed scope is unknown, never fixed.** Missing binaries, scanner failures,
+timeouts and malformed reports do not stop independent checks. Partial matches
+can coexist with failed scopes. Only compare scopes covered by the same
+command. Inspect `failed_scopes` even on exit 0. Bad inputs, inability to
+write the final reports, or a finding at or above `--fail-on` exit nonzero.
+The threshold never filters reports. `--timeout` is per subprocess in seconds
+(default 600); feed calls are capped at 45 seconds. `--ignore-unfixed` opts
+into Trivy's fix-only vulnerability results. There is no platform policy or
+severity filter.
+
+## Checks and third-party software
+
+Scanners run as separate executables. The Dockerfile pins the official
+multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
+uses the official standalone release, verified by architecture-specific SHA-256.
+
+| Scope | Tool and licence | Coverage |
+| --- | --- | --- |
+| deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
+| secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
+| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | Original MIT rules in `rules.yaml` for Actions shell/script interpolation, Python and Go TLS checks, and dynamic JS/TS functions. A small starter set, not comprehensive language coverage. |
+| malware | [OSV-Scanner 2.6.0](https://github.com/google/osv-scanner) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
+| iac | Trivy config | Dockerfiles, Terraform, Helm and Kubernetes manifests. |
+| image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
+| eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
+| k8s, rbac | Trivy k8s | Workload configuration and RBAC. |
+| web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) · Apache-2.0 | Automation Framework spider and passive rules only. |
+| epss, kev | [FIRST EPSS](https://www.first.org/epss/) and [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Optional CVE metadata; no severity changes. Missing data is not a negative result. |
+
+The upstream [Opengrep rules licence](https://github.com/opengrep/opengrep-rules/blob/f1d2b562b414783763fd02a6ed2736eaed622efa/LICENSE)
+includes a Commons Clause restriction. No upstream rule pack is bundled or
+downloaded. This project's code and original rules are [MIT](LICENSE).
+External tools and data retain their own licences.
+
+## Network and attribution
+
+Source analysis runs locally. No repository submission, remote source
+matching or product telemetry. Normal runs download Trivy databases and OSV
+ecosystem dumps. Lifecycle requests use fixed product names; `--enrich`
+sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
+references may contact registries; cluster and web contact their supplied
+targets. Only provide trusted tools and scanner settings.
+
+`--offline` disables database refresh and external feed lookups and conflicts
+with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
+`TRIVY_CACHE_DIR` and `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` to persistent
+mounts). Missing data or a required lifecycle lookup marks the scope
+incomplete. For network isolation, run source scans or image archives with
+Docker `--network none`; the flag is not an OS-level firewall. Cluster and web
+checks still need connectivity to their target.
+
+Advisory data includes [OSV](https://osv.dev/) and the
+[GitHub Advisory Database](https://github.com/github/advisory-database)
+([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)), normalized into
+findings. Individual upstream sources may have additional terms. Lifecycle
+dates are from [endoflife.date](https://endoflife.date/).
+
+## Development
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+Tests run without scanners or network after Cargo dependencies are cached.
+`fixtures/json/` contains reduced Docker scanner outputs and public feed
+samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional
+test key. Copy it to a temporary full git checkout for history coverage.
+`fixtures/malware/` contains only lockfile metadata: **do not install it**.
+`fixtures/image/` is a synthetic scratch image, `fixtures/cluster/` serves a
+loopback mock Kubernetes API, and `fixtures/web/` is a static test site.
