@@ -9,7 +9,12 @@ use std::{
 };
 
 pub fn binary(name: &str) -> Command {
-    let var = format!("{}_BIN", name.to_uppercase().replace('-', "_"));
+    let var = format!(
+        "{}_BIN",
+        name.trim_end_matches(".sh")
+            .to_uppercase()
+            .replace('-', "_")
+    );
     let mut cmd = Command::new(env::var_os(var).unwrap_or_else(|| name.into()));
     cmd.stdin(Stdio::null()).stderr(Stdio::null());
     cmd

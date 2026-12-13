@@ -9,6 +9,7 @@ mod sast;
 mod sbom;
 mod secrets;
 mod tool;
+mod web;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -162,7 +163,10 @@ fn main() -> Result<ExitCode> {
             );
             (reference.clone(), reference.clone())
         }
-        Mode::Web { url } => (url.clone(), String::new()),
+        Mode::Web { url } => {
+            let origin = web::origin(url)?;
+            (origin.clone(), origin)
+        }
     };
     fs::create_dir_all(&cli.out)?;
     let ctx = Context {
@@ -195,7 +199,7 @@ fn main() -> Result<ExitCode> {
         Mode::Sbom { .. } => &[&sbom::Inventory],
         Mode::Image { .. } => &[&sbom::Inventory, &sbom::Recheck],
         Mode::Cluster { .. } => &[&cluster::Cluster],
-        Mode::Web { .. } => &[],
+        Mode::Web { .. } => &[&web::Passive],
     };
     for analysis in checks {
         check(*analysis, &ctx, &mut report)

@@ -1,0 +1,24 @@
+{
+  "site": [
+    {
+      "@name": "http://127.0.0.1:8081",
+      "@host": "127.0.0.1",
+      "@port": "8081",
+      "@ssl": "false",
+      "alerts": [
+        {
+          "pluginid": "10038",
+          "alert": "Content Security Policy (CSP) Header Not Set",
+          "riskcode": "2",
+          "alertRef": "10038-1"
+        },
+        {
+          "pluginid": "10020",
+          "alert": "Missing Anti-clickjacking Header",
+          "riskcode": "2",
+          "alertRef": "10020-1"
+        }
+      ]
+    }
+  ]
+}
