@@ -31,11 +31,18 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -X github.com/google/osv-scanner/v2/cmd/osv-scanner/internal/cmd.commit=430e768dd0f01b7e6be839b95a4299d7ecd07ebd" \
       -o /osv-scanner github.com/google/osv-scanner/v2/cmd/osv-scanner
 
+FROM osv AS psa
+WORKDIR /psa
+COPY psa/go.mod psa/go.sum psa/main.go ./
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-psa .
+
 FROM zap AS fast
 COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
+COPY --from=psa /paikata-psa /usr/local/bin/
 COPY --from=build /wip-sec /usr/local/bin/
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/wip-sec"]

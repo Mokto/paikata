@@ -112,6 +112,8 @@ pub struct Report {
     pub failed_scopes: Vec<String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub deployments: BTreeMap<String, BTreeSet<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pod_security: Option<crate::psa::Summary>,
 }
 
 #[derive(Serialize)]
@@ -142,12 +144,16 @@ impl Report {
             findings: vec![],
             failed_scopes: vec![],
             deployments: BTreeMap::new(),
+            pod_security: None,
         }
     }
     pub fn write(&self, out: &Path) -> Result<()> {
         let mut properties = json!({"failed_scopes":self.failed_scopes});
         if !self.deployments.is_empty() {
             properties["deployments"] = serde_json::to_value(&self.deployments)?;
+        }
+        if let Some(summary) = &self.pod_security {
+            properties["pod_security"] = serde_json::to_value(summary)?;
         }
         let sarif = Sarif {
             schema: "https://json.schemastore.org/sarif-2.1.0.json",

@@ -7,6 +7,7 @@ mod eol;
 mod history;
 mod iac;
 mod malware;
+mod psa;
 mod report;
 mod runner;
 mod sast;
@@ -62,6 +63,15 @@ enum Mode {
     Cluster {
         #[arg(long, env = "KUBECONFIG")]
         kubeconfig: PathBuf,
+    },
+    /// Evaluate rendered workload manifests against a Kubernetes Pod Security Standard.
+    Psa {
+        path: PathBuf,
+        #[arg(long, default_value = "restricted", value_parser = ["baseline", "restricted"])]
+        level: String,
+        /// Kubernetes 1.x policy minor version, not the cluster version.
+        #[arg(long, default_value_t = 34, value_parser = clap::value_parser!(u8).range(0..=34))]
+        minor: u8,
     },
     /// Match a saved Kubernetes PodList to local CycloneDX container inventories.
     Deployed {
@@ -182,9 +192,16 @@ fn main() -> Result<ExitCode> {
             (input, job.source.target())
         }
         Mode::Scan { path }
+        | Mode::Psa { path, .. }
         | Mode::Sbom { path }
         | Mode::Cluster { kubeconfig: path }
         | Mode::Deployed { pods: path, .. } => {
+            if matches!(cli.command, Mode::Psa { .. }) {
+                ensure!(
+                    !path.is_symlink(),
+                    "expected a manifest file or directory, not a link"
+                );
+            }
             let path = path.canonicalize()?;
             match cli.command {
                 Mode::Scan { .. } => ensure!(path.is_dir(), "expected a source directory"),
@@ -271,6 +288,12 @@ fn main() -> Result<ExitCode> {
         Mode::Sbom { .. } => &[&sbom::Inventory],
         Mode::Image { .. } => &[&sbom::Inventory, &recheck],
         Mode::Cluster { .. } => &[&cluster::Cluster],
+        Mode::Psa {
+            ref level, minor, ..
+        } => {
+            psa::check(&ctx, level, minor, &mut report);
+            &[]
+        }
         Mode::Deployed { ref sboms, .. } => {
             deployed::recheck(&ctx, sboms, &mut report)?;
             &[]

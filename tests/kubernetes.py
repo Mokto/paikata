@@ -47,6 +47,7 @@ if hashlib.sha256(data).hexdigest() != checksum:
     sys.exit("Unexpected Kubernetes fixture archive checksum")
 
 cases = {}
+profiles = defaultdict(dict)
 with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
     for member in archive:
         match = re.fullmatch(r"[^/]+/test/testdata/(?:baseline|restricted)/v[0-9.]+/(pass|fail)/(\w+)\.yaml", member.name)
@@ -54,7 +55,105 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
             verdict, stem = match.groups()
             family = stem.rstrip("0123456789")
             body = archive.extractfile(member).read()
-            cases.setdefault((family, verdict, body), member.name.split("/test/testdata/")[1])
+            path = member.name.split("/test/testdata/")[1]
+            cases.setdefault((family, verdict, body), path)
+            level, version, relative = path.split("/", 2)
+            profiles[level, version][relative] = body
+
+
+def evaluate(directory, out, level, version):
+    cmd = ["wip-sec", "psa", directory, "--offline", "--level", level, "--minor", version[3:],
+           "--target", "fixtures", "--out", out]
+    result = subprocess.run(cmd, check=True, capture_output=True)
+    report = json.loads((out / "findings.json").read_text())
+    sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]
+    assert report["pod_security"] == sarif["properties"]["pod_security"]
+    assert report["failed_scopes"] == sarif["properties"]["failed_scopes"]
+    assert len(report["findings"]) == len(sarif["results"])
+    assert len({r["fingerprint"] for r in report["findings"]}) == len(report["findings"])
+    assert all(r["scope"] == f"psa-{level}-{version}:fixtures" for r in report["findings"])
+    for content in [result.stdout, result.stderr, (out / "findings.json").read_bytes(),
+                    (out / "findings.sarif").read_bytes()]:
+        assert b"SENTINEL" not in content
+    return report
+
+
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    out = root / "out"
+    totals = Counter()
+    start = time.monotonic()
+    for (level, version), examples in profiles.items():
+        directory = root / level / version
+        for path, body in examples.items():
+            dest = directory / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
+        result = evaluate(directory, out, level, version)
+        assert not result["failed_scopes"], (level, version, result["failed_scopes"])
+        assert result["pod_security"] == {"level": level, "version": version, "workloads": len(examples)}
+        flagged = {r["file"] for r in result["findings"]}
+        expected = {path for path in examples if path.startswith("fail/")}
+        assert flagged == expected, (level, version, flagged ^ expected)
+        totals.update(path.split("/")[0] for path in examples)
+    assert totals == {"fail": 3156, "pass": 937}
+    print(f"Official PSA: {len(profiles)} profile/version combinations, {dict(totals)}, "
+          f"{time.monotonic() - start:.2f}s")
+
+    manifest = root / "workloads.yaml"
+    manifest.write_text("""apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: SENTINEL
+spec:
+  template:
+    spec:
+      containers:
+      - name: SENTINEL
+        image: fixture:1
+---
+kind: broken
+spec: [
+---
+apiVersion: v1
+kind: PodList
+items:
+- metadata:
+    name: SENTINEL
+  spec:
+    containers:
+    - name: SENTINEL
+      image: fixture:1
+""")
+    partial = evaluate(manifest, out, "restricted", "v1.34")
+    assert partial["failed_scopes"] == ["psa-restricted-v1.34:fixtures"]
+    assert partial["pod_security"]["workloads"] == 2
+    assert {r["detail"].split(":")[0] for r in partial["findings"]} == {"Document 1", "Document 3, list item 1"}
+    workload = {"metadata": {"name": "SENTINEL"}, "spec": {"containers": [
+        {"name": "fixture", "image": "example:1", "env": [{"name": "DEMO", "value": "SENTINEL"}]}
+    ]}}
+    objects = []
+    for version, kinds in {
+        "v1": ["ReplicationController"],
+        "apps/v1": ["Deployment", "DaemonSet", "StatefulSet", "ReplicaSet"],
+        "batch/v1": ["CronJob", "Job"],
+    }.items():
+        for kind in kinds:
+            spec = {"template": workload}
+            if kind == "CronJob":
+                spec = {"jobTemplate": {"spec": spec}}
+            objects.append({"kind": kind, "apiVersion": version, "spec": spec})
+    manifest.write_text(json.dumps({"apiVersion": "v1", "kind": "List", "items": objects}))
+    baseline = evaluate(manifest, out, "baseline", "v1.34")
+    assert baseline["pod_security"]["workloads"] == len(objects)
+    assert not baseline["failed_scopes"] and not baseline["findings"]
+    restricted = evaluate(manifest, out, "restricted", "v1.34")
+    assert not restricted["failed_scopes"]
+    assert sum(row["rule_id"] == "runAsNonRoot" for row in restricted["findings"]) == len(objects)
+
+    manifest.write_text("apiVersion: v1\nkind: ConfigMap\n")
+    empty = evaluate(manifest, out, "baseline", "v1.34")
+    assert not empty["findings"] and empty["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
 
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
@@ -92,7 +191,7 @@ for (family, verdict, _), path in cases.items():
     scores[outcome] += 1
     if outcome.startswith("F"):
         disagreements.append(f"{outcome} {path}")
-print(f"Kubernetes PSA: {len(cases)} distinct fixtures, {dict(scores)}, {elapsed:.2f}s")
+print(f"General scan vs. PSA: {len(cases)} distinct fixtures, {dict(scores)}, {elapsed:.2f}s")
 print(*sorted(disagreements), sep="\n")
 assert len(cases) == 370 and scores["unscored"] == 23
 assert scores["TP"] == 273 and scores["TN"] >= 56, "Kubernetes policy regression"

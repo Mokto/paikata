@@ -5,3 +5,7 @@
 !gitleaks.toml
 !src
 !src/**
+!psa
+!psa/go.mod
+!psa/go.sum
+!psa/main.go

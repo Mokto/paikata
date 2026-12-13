@@ -117,7 +117,10 @@ For a native install on macOS or Linux, install Rust with edition 2024 support,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout) and `CURL_BIN` override PATH.
+(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `PAIKATA_PSA_BIN` and
+`CURL_BIN` override PATH. Only `psa` needs the Go helper. The Docker image
+includes it; for native use, build it from this checkout with Go 1.25 or
+later: `(cd psa && go build -mod=readonly -o "$HOME/.local/bin/paikata-psa" .)`.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -127,6 +130,7 @@ wip-sec image "$IMAGE_DIGEST_REF" --out image-results
 docker save my-app:ci -o my-app.tar
 wip-sec image --archive my-app.tar --out archive-results
 wip-sec cluster --kubeconfig ./read-only.config --target staging --out cluster-results
+wip-sec psa ./rendered --level restricted --minor 34 --offline --out policy-results
 wip-sec deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
 wip-sec web http://127.0.0.1:8081 --out web-results
 ```
@@ -150,6 +154,33 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   Unsafe GET handlers can still change state. Only the matching site's rule
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
+
+### Kubernetes Pod Security
+
+Use `psa` for a specific Kubernetes Pod Security Standard. Choose
+`--level baseline` or `--level restricted` (default) and the Kubernetes 1.x
+**policy** minor version with `--minor 0` through `--minor 34` (default).
+The separate `scan` and `cluster` commands still report Trivy hardening
+recommendations, which can be stricter than admission policy. For example,
+an explicit default proc mount can pass admission but trigger a recommendation.
+
+Supply one rendered manifest or a directory of YAML and JSON manifests.
+Supported workloads: v1 Pods and ReplicationControllers, apps/v1 Deployments,
+DaemonSets, ReplicaSets and StatefulSets, and batch/v1 Jobs and CronJobs.
+Multi-document YAML, Lists and PodLists are supported. The helper evaluates
+Pod specs or templates locally; it doesn't render charts, contact a cluster,
+validate the entire Kubernetes schema or model admission mutations, exemptions
+or cluster feature gates. Workload templates are evaluated as prospective Pods.
+
+JSON and SARIF run properties include a `pod_security` summary (level,
+version, workload count). A violation is a MEDIUM finding with an upstream
+check ID, file, document and optional list position. Raw diagnostic details
+and resource names are not included. Scope includes level and version, e.g.
+`psa-restricted-v1.34:demo`. Use `--fail-on medium` to gate on violations.
+Always check `failed_scopes` too: no supported workloads, incomplete lists,
+links inside the input, unreadable or malformed manifests, unknown PodSpec
+fields and files over 16 MiB make the result incomplete. Other successfully
+evaluated workloads still contribute findings. Keep reports outside the input.
 
 ### Deployed image inventory
 
@@ -211,7 +242,7 @@ code scanning, explicitly upload `findings.sarif` in your workflow with
 The default directory is `wip-sec-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
-web, deployed and inventory rechecks do not create an inventory.
+web, PSA, deployed and inventory rechecks do not create an inventory.
 
 ```json
 {
@@ -274,6 +305,7 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Trivy k8s | Workload configuration and RBAC. |
+| psa-… | paikata-psa with [Kubernetes Pod Security Admission v0.34.13](https://github.com/kubernetes/pod-security-admission/tree/v0.34.13) · Apache-2.0 | [Versioned Baseline and Restricted policy checks](#kubernetes-pod-security). |
 | web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) · Apache-2.0 | Automation Framework spider and passive rules only. |
 | epss, kev | [FIRST EPSS](https://www.first.org/epss/) and [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Optional CVE metadata; no severity changes. Missing data is not a negative result. |
 
@@ -387,7 +419,12 @@ recall. The generated examples are never built or executed.
 [The Kubernetes benchmark](tests/kubernetes.py) downloads the checksum-pinned
 [upstream Pod Security Admission fixtures](https://github.com/kubernetes/pod-security-admission/tree/19952357ab51452af2381095446cfe15ad47d742/test/testdata)
 (Apache-2.0) or accepts the same local archive as its argument. It scans
-without applying manifests. Files identical within a policy family and
+without applying manifests. The `psa` test checks every upstream pass/fail
+label against its declared level and policy version. This is a compatibility
+test, not independent validation: versions repeat manifests, and the fixtures
+and evaluator come from the same upstream project.
+
+The general `scan` comparison is separate. Files identical within a policy family and
 pass/fail label count once across versions. Only the mapped rule family
 counts for each fixture. The script prints disagreements, excludes unmapped
 families and base examples from scoring, and fails on lost matches, increased

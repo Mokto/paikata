@@ -99,3 +99,36 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
         Some(1)
     );
 }
+
+#[test]
+fn unavailable_policy_evaluator_is_not_a_pass() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    cmd.env_clear()
+        .env("PATH", dir.path())
+        .args([
+            "psa",
+            "fixtures/cluster/pod.json",
+            "--level",
+            "baseline",
+            "--target",
+            "demo",
+            "--out",
+        ])
+        .arg(dir.path());
+    assert!(cmd.output().unwrap().status.success());
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.path().join("findings.json")).unwrap()).unwrap();
+    assert_eq!(
+        report["failed_scopes"],
+        serde_json::json!(["psa-baseline-v1.34:demo"])
+    );
+    assert!(report.get("pod_security").is_none());
+    assert!(
+        !cmd.args(["--minor", "35"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+}
