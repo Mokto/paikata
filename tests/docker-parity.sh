@@ -1,9 +1,10 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-image=$(docker build -q .)
+image=$(docker build -q --target "${1:-release}" .)
 docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests/findings.txt:/baseline:ro" \
+    -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
     --entrypoint sh "$image" -es <<'SH'
 cd "$(mktemp -d)"
 cp -R /fixtures/repo checkout
@@ -14,8 +15,11 @@ git -C checkout -c user.name=Fixture -c user.email=fixture@example.invalid commi
 commit=$(git -C checkout rev-parse HEAD)
 git -C checkout bundle create ../source.bundle HEAD
 
+export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
 wip-sec scan checkout --target fixture --out local
 rm -rf checkout
+python3 /prepare.py download offline
+export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
 rm source.bundle
 wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
@@ -23,6 +27,20 @@ wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
 python3 - <<'PY'
 import json
 from pathlib import Path
+from zipfile import ZIP_STORED, ZipFile
+
+
+def inventory(root):
+    for path in sorted(root.glob("osv-scalibr/*/all.zip")):
+        with ZipFile(path) as archive:
+            for entry in archive.infolist():
+                if root.name == "offline":
+                    assert entry.compress_type == ZIP_STORED
+                yield path.relative_to(root), entry.filename, entry.file_size, entry.CRC
+
+
+for original, prepared in zip(inventory(Path("download")), inventory(Path("offline")), strict=True):
+    assert original == prepared, (original, prepared)
 
 
 def results(directory):

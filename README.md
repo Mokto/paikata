@@ -65,6 +65,39 @@ during scanning, provide a bundle and caches and enforce network isolation.
 The platform is responsible for issuing credentials, scheduling, collecting
 reports and deleting job storage.
 
+### Faster offline workers (experimental)
+
+The default Docker build uses the official OSV-Scanner release. The optional
+`fast` target builds two pinned, **unreleased** upstream revisions:
+[OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
+and [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c).
+Scalibr streams archives and checks package names before decoding full
+advisories. OSV-Scanner still runs as a separate executable. Go is only a
+build tool.
+
+For repeated scans, prepare a snapshot once per database refresh. Start with
+a trusted, idle OSV cache warmed for every required ecosystem, and a warm
+Trivy cache. Use a new destination each time.
+
+```sh
+docker build --target fast -t paikata:fast .
+mkdir -p "$PWD/reports"
+python3 scripts/prepare-osv-cache.py "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY" "$PWD/osv-snapshot"
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
+  -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
+  -v "$PWD/source.bundle:/source.bundle:ro" -v "$PWD/reports:/reports" \
+  paikata:fast run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
+```
+
+The Python helper copies every ZIP entry without compression, trading disk
+space for less CPU per job. It publishes only after all archives are written.
+Use the same UID to prepare and read the snapshot. Refresh the original cache,
+not the snapshot; point new jobs at the new snapshot and retire old snapshots
+after their jobs finish. Never share writable caches or store source or reports
+in the snapshot. The release scanner also accepts these archives but loads
+them into memory, so budget more RAM if using it with an uncompressed snapshot.
+
 ## Local scans
 
 Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:
@@ -267,11 +300,12 @@ change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
 
 Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
-It builds the image, downloads scanner databases for a local fixture scan,
-then uses the same databases offline for a hosted bundle scan and a source-free
-SBOM recheck. It requires the known source rules but allows new advisories from
-the feeds. Only dependencies, licences and lifecycle checks can be reproduced
-from a source SBOM. The fixture packages are never installed.
+Use `./tests/docker-parity.sh fast` for the experimental image. Both download
+databases for a local fixture scan, verify the prepared OSV snapshot and run
+a hosted bundle scan and a source-free SBOM recheck offline. Both require
+the known source rules but allow new advisories from the feeds. Only
+dependencies, licences and lifecycle checks can be reproduced from a source
+SBOM. The fixture packages are never installed.
 
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional
