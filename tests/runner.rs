@@ -27,16 +27,12 @@ fn hosted_job_limits_credentials_and_cleans_up() {
 case " $* " in
     *" fetch "*)
         test -n "$PAIKATA_AUTH"
-        case "$*" in
-            *SENTINEL*) exit 1 ;;
-            *"https://github.com/acme/demo.git 0123456789abcdef0123456789abcdef01234567") ;;
-            *) exit 1 ;;
-        esac
+        printf '%s\n' "$*" "${GIT_SSL_CAINFO-}" > "$0.args"
         echo SENTINEL >&2
         touch fetched
         ;;
     *" checkout "*)
-        test -z "${PAIKATA_AUTH-}"
+        test -z "${PAIKATA_AUTH-}${GIT_SSL_CAINFO-}"
         test -f fetched
         touch ready
         ;;
@@ -47,28 +43,30 @@ esac
     script(
         &scanner,
         r#"
-test -z "${PAIKATA_AUTH-}"
+test -z "${PAIKATA_AUTH-}${GIT_SSL_CAINFO-}"
 for arg do last="$arg"; done
 test -f "$last/ready"
 echo '{"results":[],"errors":[]}'
 "#,
     );
     let out = root.path().join("out");
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
-    cmd.env_clear()
-        .env("TMPDIR", &tmp)
-        .env("PATH", "/usr/bin:/bin")
-        .env("GIT_BIN", &git)
-        .env("OPENGREP_BIN", &scanner)
-        .env("TRIVY_BIN", "/nonexistent")
-        .env("OSV_SCANNER_BIN", "/nonexistent")
-        .env("GITLEAKS_BIN", "/nonexistent")
-        .args(["run", "acme/demo", SHA, "--token-stdin", "--out"])
-        .arg(&out)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut run = || {
+    let run = |args: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+        cmd.env_clear()
+            .env("TMPDIR", &tmp)
+            .env("PATH", "/usr/bin:/bin")
+            .env("GIT_BIN", &git)
+            .env("OPENGREP_BIN", &scanner)
+            .env("TRIVY_BIN", "/nonexistent")
+            .env("OSV_SCANNER_BIN", "/nonexistent")
+            .env("GITLEAKS_BIN", "/nonexistent")
+            .args(["run", "acme/demo", SHA, "--token-stdin", "--out"])
+            .arg(&out)
+            .current_dir(root.path())
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let mut job = cmd.spawn().unwrap();
         job.stdin.take().unwrap().write_all(b"SENTINEL\n").unwrap();
         let output = job.wait_with_output().unwrap();
@@ -77,7 +75,11 @@ echo '{"results":[],"errors":[]}'
         assert!(tmp.read_dir().unwrap().next().is_none());
         output.status.success()
     };
-    assert!(run());
+    assert!(run(&[]));
+    let fetch_args = || fs::read_to_string(root.path().join("git.args")).unwrap();
+    let fetch = fetch_args();
+    assert!(fetch.contains(&format!("https://github.com/acme/demo.git {SHA}")));
+    assert!(!fetch.contains("SENTINEL"));
     let data = fs::read_to_string(out.join("findings.json")).unwrap();
     assert!(!data.contains("SENTINEL"));
     let report: Value = serde_json::from_str(&data).unwrap();
@@ -88,10 +90,43 @@ echo '{"results":[],"errors":[]}'
     let failed = report["failed_scopes"].as_array().unwrap();
     assert!(failed.contains(&Value::from("deps:acme/demo")));
     assert!(!failed.contains(&Value::from("sast:acme/demo")));
-    assert!(!run());
+    assert!(!run(&[]));
     fs::remove_dir_all(&out).unwrap();
+    let ca = root.path().join("ca.pem");
+    fs::write(&ca, "fixture").unwrap();
+    for host in ["acme.ghe.com", "git.acme.internal"] {
+        let custom_ca = host.ends_with(".internal");
+        let upper = host.to_ascii_uppercase();
+        let mut args = vec!["--github-host", &upper];
+        if custom_ca {
+            args.extend(["--github-ca-cert", "ca.pem"]);
+        }
+        assert!(run(&args));
+        let fetch = fetch_args();
+        assert!(fetch.contains(&format!("https://{host}/acme/demo.git {SHA}")));
+        assert!(fetch.contains(&format!(
+            "--config-env=http.https://{host}/.extraHeader=PAIKATA_AUTH"
+        )));
+        assert!(
+            fetch.contains("http.sslVerify=true") && fetch.contains("http.followRedirects=false")
+        );
+        assert_eq!(
+            fetch.contains(ca.canonicalize().unwrap().to_str().unwrap()),
+            custom_ca
+        );
+        let report: Value =
+            serde_json::from_slice(&fs::read(out.join("findings.json")).unwrap()).unwrap();
+        assert_eq!(report["source"]["host"], host);
+        assert!(
+            report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .contains(&Value::from(format!("deps:{host}/acme/demo")))
+        );
+        fs::remove_dir_all(&out).unwrap();
+    }
     script(&git, "echo wrong-revision");
-    assert!(!run());
+    assert!(!run(&[]));
     assert!(!out.join("findings.json").exists());
 }
 

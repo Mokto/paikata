@@ -141,7 +141,7 @@ fn main() -> Result<ExitCode> {
                 .to_owned();
             checkout = Some(dir);
             report.source = Some(job.source.clone());
-            (input, job.source.repository.clone())
+            (input, job.source.target())
         }
         Mode::Scan { path } | Mode::Sbom { path } | Mode::Cluster { kubeconfig: path } => {
             let path = path.canonicalize()?;

@@ -16,6 +16,13 @@ There are two ways to provide the source:
 # GitHub.com: pipe a short-lived, read-only installation token from the platform.
 wip-sec run owner/repo "$COMMIT" --token-stdin --out /reports/job-42
 
+# Enterprise Cloud with data residency: use the enterprise's ghe.com subdomain.
+wip-sec run owner/repo "$COMMIT" --github-host acme.ghe.com --token-stdin --out /reports/job-44
+
+# Enterprise Server: omit --github-ca-cert if its certificate is publicly trusted.
+wip-sec run owner/repo "$COMMIT" --github-host git.acme.internal \
+  --github-ca-cert /trust/acme-ca.pem --token-stdin --out /reports/job-45
+
 # Alternatively, on a trusted producer with the full history:
 git bundle create /transfer/source.bundle HEAD
 # On an isolated worker with prewarmed scanner databases:
@@ -25,9 +32,18 @@ wip-sec run owner/repo "$COMMIT" --bundle /transfer/source.bundle --offline --ou
 With Docker, use `docker run --rm -i` for the token pipe. Do not put credentials
 in command arguments, repository URLs or the worker environment. The runner
 reads one line from stdin and supplies authorization only to the Git fetch
-process. It accepts no arbitrary remote URLs or redirects. For bundles the
-repository name is a platform-supplied label, not a verified origin. Use a
-self-contained bundle containing the requested commit and its ancestors.
+process. Use an installation token issued by the selected GitHub instance
+with read access to the repository contents. The runner does not mint tokens.
+
+Set `--github-host` from the platform's trusted installation configuration,
+never directly from a webhook or repository. It defaults to `github.com`,
+including Enterprise Cloud accounts hosted there. Supply a DNS name only,
+not an API URL. The runner validates syntax, not ownership. It uses HTTPS on
+port 443, scopes authorization to that host and refuses redirects. The optional
+PEM CA file applies only to Git fetch; certificate verification stays enabled.
+A private Enterprise Server requires network access from the worker. Otherwise,
+transfer a self-contained bundle with the requested commit and its ancestors.
+For bundles, host and repository are labels, not verified origins.
 
 The worker verifies the detached checkout, runs the same code, history,
 infrastructure-as-code and inventory checks as `scan`, and removes the private
@@ -35,8 +51,10 @@ temporary checkout. It disables Git hooks and global Git configuration during
 checkout, materializes symlinks as text and does not initialize submodules,
 install packages or run project build scripts. History covers ancestors of the
 selected commit, not unrelated branches. `findings.json` includes
-`source.repository` and `source.commit`; the repository is the default scope
-target. Fetch or checkout errors fail the job without a findings report.
+`source.repository` and `source.commit`. For hosts other than `github.com`,
+it also includes `source.host` and uses `host/owner/repo` instead of `owner/repo`
+as the default scope target. Fetch or checkout errors fail the job without a
+findings report.
 Scanner failures follow the partial-report contract below.
 
 A temporary directory is **not a sandbox**. Use a disposable non-root container
