@@ -103,6 +103,11 @@ def fixtures(repo):
                 skipped["mixed_unlabelled_or_malformed"] += 1
                 continue
             body = archive.extractfile(member).read()
+            if (suite, family, name) == ("dockerfile", "UpdateNotAlone", "failure/Dockerfile"):
+                # The pinned fixture ends with a stray editor marker, not a Docker instruction.
+                body, marker, tail = body.rpartition(b"\n~")
+                assert marker and not tail.strip()
+                body += b"\n"
             key = (suite, family, body)
             if key in seen:
                 skipped["duplicate"] += 1

@@ -1,11 +1,7 @@
 use crate::{Analysis, Context, Finding, Severity};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
-use std::{
-    fs,
-    io::{ErrorKind, Read},
-    path::Path,
-};
+use std::{io::ErrorKind, path::Path};
 
 pub struct Agent;
 
@@ -28,13 +24,7 @@ fn read(root: &Path, file: &str) -> Result<Option<Value>> {
             meta => ensure!(!meta?.is_symlink(), "linked configuration"),
         }
     }
-    ensure!(path.is_file(), "not a regular file");
-    let mut bytes = Vec::new();
-    const LIMIT: u64 = 1024 * 1024;
-    fs::File::open(path)?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)?;
-    ensure!(bytes.len() <= LIMIT as usize, "oversized configuration");
+    let bytes = crate::evidence(&path, 1024 * 1024)?;
     Ok(Some(serde_json::from_slice(&bytes)?))
 }
 

@@ -21,9 +21,10 @@ fn scope(raw: &str) -> &str {
         Some(
             name @ ("deps" | "license" | "malware" | "image" | "sbom" | "eol" | "remediation"
             | "iac" | "sast" | "secrets" | "history" | "agent" | "k8s" | "rbac"
-            | "deployed" | "web" | "epss" | "kev"),
+            | "deployed" | "web" | "epss" | "kev" | "provenance"),
         ) => name,
         Some(name) if name.starts_with("psa-") => "psa",
+        Some(name) if name.starts_with("cloud-") => "cloud",
         _ => "other",
     }
 }
@@ -54,6 +55,8 @@ impl Cli {
             Mode::Scan { .. } => "scan",
             Mode::Sbom { .. } => "sbom",
             Mode::Image { .. } => "image",
+            Mode::Cloud { .. } => "cloud",
+            Mode::Verify(_) => "verify",
             Mode::Cluster { .. } => "cluster",
             Mode::Web { .. } => "web",
             Mode::Deployed { .. } => "deployed",

@@ -200,6 +200,8 @@ pub struct Report {
     pub deployments: BTreeMap<String, BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pod_security: Option<crate::psa::Summary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cloud: Option<crate::cloud::Summary>,
 }
 
 #[derive(Serialize)]
@@ -231,6 +233,7 @@ impl Report {
             failed_scopes: vec![],
             deployments: BTreeMap::new(),
             pod_security: None,
+            cloud: None,
         }
     }
     pub fn write(&self, out: &Path) -> Result<()> {
@@ -240,6 +243,9 @@ impl Report {
         }
         if let Some(summary) = &self.pod_security {
             properties["pod_security"] = serde_json::to_value(summary)?;
+        }
+        if let Some(summary) = &self.cloud {
+            properties["cloud"] = serde_json::to_value(summary)?;
         }
         let sarif = Sarif {
             schema: "https://json.schemastore.org/sarif-2.1.0.json",

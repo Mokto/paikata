@@ -1,4 +1,5 @@
 mod agent;
+mod cloud;
 mod cluster;
 mod dependency;
 mod deployed;
@@ -17,6 +18,7 @@ mod sbom;
 mod secrets;
 mod tool;
 mod upgrade;
+mod verify;
 mod web;
 mod worker;
 
@@ -76,6 +78,10 @@ enum Mode {
         #[arg(long)]
         archive: bool,
     },
+    /// Evaluate one offline provider JSON export. Requires --target.
+    Cloud { kind: cloud::Kind, path: PathBuf },
+    /// Require a signed SLSA v1 statement matching the artifact and builder. Requires --target.
+    Verify(verify::Verify),
     /// Check a cluster with an explicit read-only kubeconfig.
     Cluster {
         #[arg(long, env = "KUBECONFIG")]
@@ -100,6 +106,29 @@ enum Mode {
     Web { url: String },
     /// Generate from a directory or recheck an existing CycloneDX file.
     Sbom { path: PathBuf },
+}
+
+fn regular_file(path: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    ensure!(f.metadata()?.is_file(), "expected regular file");
+    Ok(f)
+}
+
+fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    regular_file(path)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        !bytes.is_empty() && bytes.len() as u64 <= limit,
+        "invalid input size"
+    );
+    Ok(bytes)
 }
 
 struct Context<'a> {
@@ -234,6 +263,16 @@ fn main() -> Result<ExitCode> {
     let mut checkout = None;
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
+        Mode::Cloud { path, .. } | Mode::Verify(verify::Verify { artifact: path, .. }) => {
+            ensure!(cli.target.is_some(), "provide a stable --target identifier");
+            ensure!(!cli.enrich, "offline checks do not support enrichment");
+            (
+                path.to_str()
+                    .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                    .to_owned(),
+                String::new(),
+            )
+        }
         Mode::Run(job) => {
             let dir = cli.timed("checkout", || job.checkout(&cli))?;
             let input = dir
@@ -341,6 +380,8 @@ fn main() -> Result<ExitCode> {
             }
             sbom::analyze(&ctx, &mut report, 0)?;
         }
+        Mode::Cloud { kind, .. } => cli.timed("cloud", || cloud::check(&ctx, kind, &mut report)),
+        Mode::Verify(ref verification) => check(verification, &ctx, &mut report),
         Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
         Mode::Psa {
             ref level, minor, ..
@@ -374,14 +415,14 @@ fn main() -> Result<ExitCode> {
         report.findings.len(),
         report.failed_scopes.len()
     );
-    Ok(
-        if cli
-            .fail_on
-            .is_some_and(|limit| report.findings.iter().any(|f| f.severity >= limit))
-        {
-            ExitCode::FAILURE
-        } else {
-            ExitCode::SUCCESS
-        },
-    )
+    let unverified = matches!(cli.command, Mode::Verify(_))
+        && (!report.findings.is_empty() || !report.failed_scopes.is_empty());
+    let gated = cli
+        .fail_on
+        .is_some_and(|limit| report.findings.iter().any(|f| f.severity >= limit));
+    Ok(if unverified || gated {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }

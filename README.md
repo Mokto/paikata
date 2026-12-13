@@ -243,7 +243,7 @@ For a native install on macOS or Linux, install Rust with edition 2024 support,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `PAIKATA_PSA_BIN` and
+(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN` and
 `CURL_BIN` override PATH for one-shot commands. Use the Docker image for
 `worker`; its child processes use the image tools. For native `psa`, build
 the separate helper from this checkout with Go 1.25 or
@@ -284,6 +284,63 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   Unsafe GET handlers can still change state. Only the matching site's rule
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
+
+### Signed build provenance
+
+```sh
+wip-sec verify app.tar --statement statement.json --signature statement.sig \
+  --key /trust/release-public.pem --builder https://build.example/release \
+  --target release/app --out verified
+```
+
+This offline gate accepts an [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md)
+with a [SLSA provenance v1](https://slsa.dev/provenance/v1) predicate.
+Supply the trusted public key and expected builder ID independently of
+the repository and artifact. OpenSSL checks a detached binary
+`dgst -sha256` signature over the **exact JSON bytes**. The scanner then
+checks the builder ID, requires a build type and streams the artifact
+through SHA-256. At least one signed subject must match its bytes.
+Use immutable input files; don't substitute a different artifact after verification.
+
+A mismatch is HIGH. Missing tools, unreadable inputs or an unsupported
+statement make `provenance:<target>` incomplete. **Both cases exit nonzero**
+regardless of `--fail-on`. Limits: 4 MiB statement, 64 KiB each for key
+and signature. This profile requires SHA-256 on every subject. It doesn't
+verify DSSE, Sigstore certificates, transparency logs, source revisions,
+build isolation or a SLSA level. A valid signature only authenticates what
+the trusted signer asserted. Neither the artifact nor its build runs.
+
+### Cloud export review
+
+```sh
+wip-sec cloud aws-rds db.json --target prod-us --out db-results
+wip-sec cloud azure-storage accounts.json --target prod-eu --out storage-results
+wip-sec cloud gcp-bucket buckets.json --target prod-eu --out bucket-results
+```
+
+Use a complete provider JSON response (up to 32 MiB), not a Terraform file,
+CLI table or credentials. Use one stable, non-sensitive target per account,
+region and resource selection. These checks are offline; they don't collect
+account data, infer access from IAM or establish what is deployed now.
+
+| Kind | Collection and resource identity | Explicit settings assessed |
+| --- | --- | --- |
+| `aws-rds` | DescribeDBInstances: `DBInstances[].DBInstanceArn` | Storage encryption, standalone instance deletion protection |
+| `aws-ebs` | DescribeVolumes: `Volumes[].VolumeId` | Volume encryption |
+| `azure-storage` | ARM Storage Accounts list: `value[].id` | HTTPS-only, shared key and anonymous blob access options |
+| `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection and Azure RBAC |
+| `gcp-bucket` | Cloud Storage JSON API: `items[].selfLink` | Uniform bucket-level access and versioning |
+| `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups and deletion protection |
+
+Reports include a `cloud` summary (kind, identified resources and evaluated
+settings). Findings point to the JSON field by array position. Resource IDs
+contribute to fingerprints but aren't printed. Missing or non-boolean
+settings, duplicate identities, empty or malformed collections and continuation
+tokens mark `cloud-<kind>:<target>` incomplete without discarding independent
+checks. RDS cluster deletion protection and Cloud SQL replica backups need
+separate evidence and are also incomplete. A setting that permits public
+access doesn't prove any object is public. Review `failed_scopes` even on
+exit 0; a snapshot can't prove the exporter included every page.
 
 ### Kubernetes Pod Security
 
@@ -372,7 +429,7 @@ code scanning, explicitly upload `findings.sarif` in your workflow with
 The default directory is `wip-sec-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
-web, PSA, deployed and inventory rechecks do not create an inventory.
+web, PSA, deployed, cloud, verify and inventory rechecks do not create an inventory.
 
 ```json
 {
@@ -561,6 +618,8 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
+| provenance | Paikata and OpenSSL 3 · Apache-2.0 for OpenSSL | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
+| cloud-… | Paikata · MIT | [AWS, Azure and Google Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
@@ -585,16 +644,21 @@ Trivy checks infrastructure separately under `iac`.
 
 | Source | Checks |
 | --- | --- |
-| GitHub Actions | Event interpolation in workflow and action files, write-all permissions, explicit checkout credential persistence |
+| GitHub Actions | Event interpolation, write-all and workflow-wide contents write access, persisted checkout credentials, mutable action, reusable workflow and Docker action references |
 | Python | Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
 | JavaScript and TypeScript | Dynamic function construction, Node.js certificate verification and HTTPS agent TLS minimums |
 | Go, Rust, Ruby and PHP | TLS peer and hostname verification settings, Go TLS minimums, Rails production HTTPS |
 | C# and Java | .NET cookie transport and HTTP-only settings, HTTPS metadata, Android WebView debugging and mixed content |
-| Dockerfile | Plaintext HTTP downloads with `ADD` |
+| Dockerfile | Tagged or qualified base images without a SHA-256 digest, HTTP downloads and HTTPS `ADD` without a checksum |
+| npm | `*` and `latest` in dependencies and devDependencies, HTTP(S) downloads without an integrity field in package-lock and npm-shrinkwrap JSON |
 | Kubernetes YAML | RBAC wildcards, Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
 | AWS Terraform | RDS and EBS final snapshots, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
 | Azure Terraform | Blob versioning, shared storage keys, registry admin accounts, SQL encryption, PostgreSQL backup redundancy and AKS local accounts |
 | Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE, Compute Engine, Cloud Run and projects |
+
+Pinning rules check syntax, not the contents of remote references, integrity
+values or registry signatures. Bare Docker stage names are ambiguous and
+aren't treated as tagged images. Use `verify` separately for signed artifacts.
 
 These are targeted patterns, not comprehensive language analysis. Most check
 explicit settings. The timeout rules distinguish Requests (no default timeout)
@@ -717,6 +781,30 @@ one-shot and warm bundle scans. This test times worker initialization
 separately, checks helper reuse across different repositories, tests failed
 requests and stops the helper mid-session to verify timeout recovery.
 
+### Real repository benchmarks
+
+Run the following inside a fresh Linux worker container with cgroup v2,
+networking disabled, prewarmed read-only databases and authorized full Git
+bundles. Use one trust domain and GitHub owner per worker.
+
+```sh
+python3 /tests/bundles.py acme --repeat 10 \
+  --repo api "$API_COMMIT" /inputs/api.bundle \
+  --repo web "$WEB_COMMIT" /inputs/web.bundle
+```
+
+Each mode runs the given repositories in order for each repetition, up to
+100 jobs. The default compares fresh `run` processes with a single warm
+worker, checking byte-identical JSON and SARIF across repetitions and modes.
+A failed request, partial scan, OOM kill or changed report fails the benchmark.
+No findings or repository metadata are printed. Allow scratch space for one
+mode's reports. Timing includes local checkout and report writes, not remote
+fetch, container scheduling, cache preparation or comparison. The scorecard
+reports median, nearest-rank p95, throughput, startup and cgroup CPU seconds.
+The cgroup memory peak includes the driver, cache and report validation.
+Run `--mode cold` and `--mode warm` in separate fresh containers to isolate
+memory peaks. Small samples and demo repositories aren't production estimates.
+
 ### External accuracy scorecards
 
 The Docker suite also runs three checksum-pinned benchmarks. Run each script
@@ -730,7 +818,10 @@ An incomplete scan is not a negative result.
   (Apache-2.0). The original 102 file cases remain a separate score. The
   30 additional AWS, Azure and Google Cloud cases isolate one resource each,
   using the upstream tests' literal pass/fail sets without executing them.
-  Only mapped rules count for each family. Review new
+  Only mapped rules count for each family. The Dockerfile UpdateNotAlone
+  failure fixture has a stray final `~` removed so it parses. Its instructions
+  and label are unchanged. Both the previous and current scanner detect it
+  after this correction; this is not a detection improvement. Review new
   [disagreements](tests/accuracy-baseline.txt) individually. For example,
   dropping only NET_RAW isn't dropping all capabilities, and legacy seccomp
   annotations aren't equivalent to setting a modern profile.

@@ -44,7 +44,7 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
     Ok(run_status(cmd, seconds, codes)?.0)
 }
 
-fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std::fs::File, i32)> {
+pub fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std::fs::File, i32)> {
     let mut output = tempfile::tempfile()?;
     let mut child = cmd.process_group(0).stdout(output.try_clone()?).spawn()?;
     let start = Instant::now();

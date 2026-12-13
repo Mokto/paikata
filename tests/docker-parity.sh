@@ -25,7 +25,9 @@ rm -rf checkout
 python3 /tests/ecosystems.py --warm
 python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
+export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
+python3 /tests/bundles.py acme --repo demo "$commit" "$PWD/source.bundle" --repeat 2
 rm source.bundle
 printf '%s\n' '#!/bin/sh' 'set -eu' \
     'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
@@ -118,9 +120,9 @@ for file in ("accuracy.json", "source.json", "advisories.json"):
         result["scores"] = result["scores"]["all"]
     print(file, {k: v for k, v in result.items() if k != "disagreements"})
 PY
-export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
 python3 /tests/coverage.py --worker
 python3 /tests/worker.py
+python3 /tests/evidence.py
 python3 /tests/kubernetes.py
 python3 /tests/cluster.py
 SH

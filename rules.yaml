@@ -42,6 +42,41 @@ rules:
     severity: WARNING
     message: Enable TLS certificate verification.
     pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+  - id: actions-mutable-ref
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
+    severity: WARNING
+    message: Pin this action or reusable workflow to a reviewed full commit SHA instead of a branch or tag.
+    patterns:
+      - pattern: 'uses: $REF'
+      - metavariable-regex:
+          metavariable: $REF
+          regex: '^[\x22\x27]?[A-Za-z0-9_-][\w.-]*/[\w./-]+@(?![0-9a-fA-F]{40}[\x22\x27]?$)[\w./+-]+[\x22\x27]?$'
+  - id: actions-mutable-container
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
+    severity: WARNING
+    message: Pin the Docker action to a reviewed SHA-256 image digest.
+    patterns:
+      - pattern: 'uses: $REF'
+      - metavariable-regex:
+          metavariable: $REF
+          regex: '^[\x22\x27]?docker://(?!.*@sha256:[a-f0-9]{64}[\x22\x27]?$)[\w./:@-]+[\x22\x27]?$'
+  - id: actions-workflow-write
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml"]
+    severity: INFO
+    message: Set read-only defaults at workflow level. Grant write access only to jobs that publish or modify content.
+    pattern: |
+      permissions:
+        ...
+        contents: write
+        ...
+      ...
+      jobs: $JOBS
   - id: actions-write-all
     languages: [yaml]
     paths:
@@ -677,6 +712,49 @@ rules:
       - metavariable-regex:
           metavariable: $FIELD
           regex: '^(?:apiGroups|resources|verbs)$'
+  - id: docker-mutable-base
+    languages: [dockerfile]
+    severity: INFO
+    message: Pin the base image by digest and automate reviewed digest updates.
+    patterns:
+      - pattern: FROM ...
+      - pattern-regex: '(?im)^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!\S+@sha256:[0-9a-f]{64}(?:\s|$))[\w.-]+[:/][\w./:@-]+(?=\s|$)'
+  - id: docker-remote-add-checksum
+    languages: [dockerfile]
+    severity: WARNING
+    message: Supply a trusted SHA-256 checksum with ADD --checksum or verify the downloaded artifact before use.
+    patterns:
+      - pattern: ADD $URL $DEST
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '(?i)^https://'
+      - pattern-not: ADD --checksum=$HASH $URL $DEST
+  - id: npm-floating-dependency
+    languages: [json]
+    paths:
+      include: ["**/package.json"]
+    severity: INFO
+    message: Replace the unrestricted npm selector with a reviewed version constraint and commit the resolved lockfile.
+    patterns:
+      - pattern-either:
+          - pattern: '{"dependencies": {$NAME: $VERSION, ...}, ...}'
+          - pattern: '{"devDependencies": {$NAME: $VERSION, ...}, ...}'
+      - metavariable-regex:
+          metavariable: $VERSION
+          regex: '^"?(?:latest|\*)"?$'
+      - focus-metavariable: $VERSION
+  - id: npm-missing-integrity
+    languages: [json]
+    paths:
+      include: ["**/package-lock.json", "**/npm-shrinkwrap.json"]
+    severity: WARNING
+    message: Regenerate the lockfile with integrity hashes for downloaded tarballs and review the resulting changes.
+    patterns:
+      - pattern: '{"resolved": $URL, ...}'
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '^"?https?://'
+      - pattern-not: '{"integrity": $HASH, ...}'
   - id: docker-remote-http-add
     languages: [dockerfile]
     severity: WARNING

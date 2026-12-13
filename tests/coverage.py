@@ -41,7 +41,33 @@ sample("actions-script-event", workflow,
 sample("actions-shell-event", "action.yaml", 'run: echo "${{ github.head_ref }}"', 'run: echo "$REF"')
 sample("actions-script-event", "action.yml", 'script: use("${{ github.head_ref }}")', 'script: use(context.ref)')
 sample("actions-write-all", workflow, "permissions: write-all", "permissions: read-all")
-step = "steps:\n  - uses: actions/checkout@v4\n    with:\n      fetch-depth: 0\n      persist-credentials: "
+sha = "a" * 40
+digest = "sha256:" + "b" * 64
+for file, action in [(workflow, "owner/repo/.github/workflows/release.yml"), ("action.yaml", "actions/checkout")]:
+    sample("actions-mutable-ref", file, f'uses: "{action}@v4"', f'uses: "{action}@{sha}"')
+sample("actions-mutable-container", workflow, "uses: docker://example/app:1",
+       "uses: docker://example/app@" + digest)
+sample("actions-workflow-write", workflow,
+       "permissions:\n  contents: write\n  issues: read\njobs:\n  build: {}",
+       "permissions:\n  contents: read\njobs:\n  publish:\n    permissions:\n      contents: write")
+sample("docker-mutable-base", "Dockerfile", "FROM registry.example:5000/app:v2 AS build\nFROM build",
+       f"FROM registry.example:5000/app:v2@{digest} AS build\nFROM build")
+sample("docker-mutable-base", "prod.Dockerfile", "FROM alpine:3.18", f"FROM alpine:3.18@{digest}")
+sample("docker-remote-add-checksum", "Dockerfile", "FROM scratch\nADD https://example.invalid/a /data",
+       f"FROM scratch\nADD --checksum={digest} https://example.invalid/a /data")
+entry = {"version": "1.2.3", "resolved": "https://registry.npmjs.org/demo/-/demo-1.2.3.tgz"}
+
+
+def lock(package):
+    return json.dumps({"name": "fixture", "lockfileVersion": 3, "packages": {"node_modules/demo": package}})
+
+
+for section, version in (("dependencies", "*"), ("devDependencies", "latest")):
+    sample("npm-floating-dependency", f"{section}/package.json",
+           json.dumps({section: {"demo": version, "other": "1.0.0"}}),
+           json.dumps({section: {"demo": "1.2.3"}, "peerDependencies": {"host": "*"}}))
+sample("npm-missing-integrity", "package-lock.json", lock(entry), lock(dict(entry, integrity="sha512-" + "A" * 86 + "==")))
+step = f"steps:\n  - uses: actions/checkout@{sha}\n    with:\n      fetch-depth: 0\n      persist-credentials: "
 sample("actions-checkout-credentials", workflow, step + "true", step + "false")
 
 sample("python-disabled-tls-check", "client.py",
@@ -217,6 +243,9 @@ sast_count = len(expected)
 contexts = {
     "settings/development.py": "DEBUG = True",
     "config/environments/test.rb": "config.force_ssl = false",
+    "action.yml": "uses: ./local/action",
+    "Dockerfile": "FROM scratch AS base\nFROM base",
+    "package-lock.json": lock(dict(entry, resolved="file:../workspace/demo")),
     "config.yaml": 'permissions: write-all\nrun: echo "${{ github.event.issue.title }}"\nscript: "${{ github.head_ref }}"',
     "other.py": "requests.fixture(url, verify=False)\nhttpx.fake(verify=False)\nrequests.Session()",
     "settings/local.py": "SECURE_HSTS_SECONDS = 0\nSECURE_SSL_REDIRECT = False",

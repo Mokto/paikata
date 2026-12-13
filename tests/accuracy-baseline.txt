@@ -1,4 +1,3 @@
-FN dockerfile/UpdateNotAlone/failure/Dockerfile
 FN kubernetes/AllowPrivilegeEscalation/oc-deploymentConfig-FAILED.yml
 FN kubernetes/AllowedCapabilitiesSysAdmin/pod-FAILED2.yaml
 FN terraform/azure/AKSLocalAdminDisabled/azurerm_kubernetes_cluster.ckv_unittest_fail
