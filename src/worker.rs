@@ -1,0 +1,261 @@
+#[cfg(target_os = "linux")]
+mod sandbox;
+
+use crate::{Cli, Context, runner};
+use anyhow::{Context as _, Result, ensure};
+use clap::Args;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    env, fs,
+    io::{self, BufRead, BufReader, Read, Write},
+    os::{
+        fd::{AsFd, OwnedFd},
+        unix::net::UnixStream,
+    },
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitCode, Stdio},
+    time::Duration,
+};
+
+#[derive(Args)]
+pub struct Worker {
+    /// Trusted GitHub owner. Never mix tenants on one worker.
+    owner: String,
+    #[arg(long, default_value = "github.com", value_parser = runner::github_host)]
+    github_host: String,
+    /// Read-only directory of platform-supplied <id>.bundle files.
+    #[arg(long)]
+    bundles: PathBuf,
+    /// Retire after this many requests, including failures.
+    #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u32).range(1..))]
+    max_jobs: u32,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    id: String,
+    repository: String,
+    commit: String,
+}
+
+struct Trivy {
+    child: Child,
+    socket: UnixStream,
+    work: tempfile::TempDir,
+    caches: [PathBuf; 2],
+}
+
+impl Drop for Trivy {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn line(reader: &mut impl BufRead, max: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(max + 1).read_until(b'\n', &mut bytes)?;
+    ensure!(
+        bytes.is_empty() || bytes.pop() == Some(b'\n'),
+        "invalid worker frame"
+    );
+    Ok(bytes)
+}
+
+const TRIVY_CACHE: &str = "TRIVY_CACHE_DIR";
+const OSV_CACHE: &str = "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY";
+
+fn prepare(cmd: &mut Command, work: &Path, read: &[&Path], write: &[&Path]) -> Result<()> {
+    cmd.current_dir(work)
+        .env_clear()
+        .env("PATH", "/usr/local/bin:/usr/bin:/bin")
+        .env("TMPDIR", work)
+        .env("HOME", work);
+    for key in ["GOGC", "GOMEMLIMIT"] {
+        if let Some(value) = env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+    #[cfg(target_os = "linux")]
+    return sandbox::restrict(cmd, read, write);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (read, write);
+        anyhow::bail!("worker requires Linux Landlock")
+    }
+}
+
+impl Trivy {
+    fn start(timeout: u64, bundles: &Path, out: &Path) -> Result<Self> {
+        let work = tempfile::tempdir()?;
+        let scratch = work.path().join("engine");
+        let jobs = work.path().join("jobs");
+        fs::create_dir(&scratch)?;
+        fs::create_dir(&jobs)?;
+        let (socket, peer) = UnixStream::pair()?;
+        socket.set_read_timeout(Some(Duration::from_secs(timeout)))?;
+        socket.set_write_timeout(Some(Duration::from_secs(timeout)))?;
+        let mut cmd = Command::new("/usr/local/bin/paikata-trivy");
+        let cache = |key| -> Result<PathBuf> {
+            let path =
+                PathBuf::from(env::var_os(key).context("worker needs prewarmed scanner caches")?)
+                    .canonicalize()?;
+            ensure!(
+                path.is_dir()
+                    && ![bundles, out, work.path()]
+                        .iter()
+                        .any(|p| p.starts_with(&path) || path.starts_with(p)),
+                "keep job data separate from scanner caches"
+            );
+            Ok(path)
+        };
+        let caches = [cache(TRIVY_CACHE)?, cache(OSV_CACHE)?];
+        prepare(&mut cmd, &scratch, &[&jobs, &caches[0]], &[&scratch])?;
+        cmd.env(TRIVY_CACHE, &caches[0]);
+        crate::deps::tune_trivy(&mut cmd);
+        let child = cmd
+            .stdin(OwnedFd::from(peer.try_clone()?))
+            .stderr(Stdio::null())
+            .stdout(OwnedFd::from(peer))
+            .spawn()?;
+        let engine = Self {
+            child,
+            socket,
+            work,
+            caches,
+        };
+        ensure!(
+            line(&mut BufReader::new(&engine.socket), 64)? == br#""ready""#,
+            "Trivy initialization failed"
+        );
+        Ok(engine)
+    }
+}
+
+pub fn config(ctx: &Context) -> Result<Value> {
+    // Only the trusted run child inherits the private socket. Scanner subprocesses get /dev/null.
+    let mut socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
+    writeln!(socket, "{}", serde_json::to_string(&ctx.input)?)?;
+    let data = line(&mut BufReader::new(socket), 64 * 1024 * 1024)?;
+    Ok(serde_json::from_slice(&data)?)
+}
+
+impl Worker {
+    fn run(
+        &self,
+        cli: &Cli,
+        engine: &Trivy,
+        req: &Request,
+        bundle: &Path,
+        dest: &Path,
+    ) -> Result<(&'static str, bool)> {
+        if !req
+            .repository
+            .split_once('/')
+            .is_some_and(|(owner, _)| owner == self.owner)
+            || !runner::valid_repository(&req.repository)
+            || !runner::valid_commit(&req.commit)
+            || !bundle.symlink_metadata().is_ok_and(|m| m.is_file())
+            || fs::create_dir(dest).is_err()
+        {
+            return Ok(("failed", false));
+        }
+        let work = tempfile::tempdir_in(engine.work.path().join("jobs"))?;
+        let mut cmd = Command::new(env::current_exe()?);
+        let [trivy, osv] = &engine.caches;
+        prepare(
+            &mut cmd,
+            work.path(),
+            &[bundle, trivy, osv],
+            &[work.path(), dest],
+        )?;
+        cmd.env(TRIVY_CACHE, trivy)
+            .env(OSV_CACHE, osv)
+            .stdin(OwnedFd::from(engine.socket.try_clone()?))
+            .stderr(Stdio::null())
+            .args([
+                "run",
+                &req.repository,
+                &req.commit,
+                "--github-host",
+                &self.github_host,
+                "--offline",
+                "--warm-config",
+                "--bundle",
+            ])
+            .arg(bundle)
+            .arg("--out")
+            .arg(dest)
+            .arg("--timeout")
+            .arg(cli.timeout.to_string());
+        if cli.ignore_unfixed {
+            cmd.arg("--ignore-unfixed");
+        }
+        let result = cmd.output().context("worker subprocess failed")?;
+        work.close()?;
+        match (result.status.success(), result.stdout.as_slice()) {
+            (true, b"complete\n") => Ok(("complete", false)),
+            (true, b"partial\n") => Ok(("partial", false)),
+            (true, b"iac-error\n") => Ok(("partial", true)),
+            _ => {
+                fs::remove_dir_all(dest)?;
+                Ok(("failed", true))
+            }
+        }
+    }
+
+    pub fn serve(&self, cli: &Cli) -> Result<ExitCode> {
+        ensure!(runner::valid_owner(&self.owner), "invalid owner");
+        ensure!(
+            cli.timeout > 0 && cli.target.is_none() && cli.fail_on.is_none() && !cli.enrich,
+            "invalid worker options"
+        );
+        let bundles = self.bundles.canonicalize()?;
+        ensure!(bundles.is_dir(), "expected bundle directory");
+        fs::create_dir_all(&cli.out)?;
+        let out = cli.out.canonicalize()?;
+        ensure!(
+            !bundles.starts_with("/usr")
+                && !out.starts_with("/usr")
+                && !env::temp_dir().canonicalize()?.starts_with("/usr"),
+            "keep worker data outside /usr"
+        );
+        let start = || Trivy::start(cli.timeout, &bundles, &out);
+        let mut engine = start()?;
+        let mut input = io::stdin().lock();
+        let mut output = io::stdout().lock();
+        writeln!(output, "{{\"ready\":true}}")?;
+        output.flush()?;
+        for i in 0..self.max_jobs {
+            if input.fill_buf()?.is_empty() {
+                break;
+            }
+            let bytes = line(&mut input, 4096)?;
+            let request = serde_json::from_slice::<Request>(&bytes).ok().filter(|r| {
+                (1..=96).contains(&r.id.len())
+                    && r.id
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+            });
+            let (status, restart) = if let Some(req) = &request {
+                let bundle = bundles.join(format!("{}.bundle", req.id));
+                self.run(cli, &engine, req, &bundle, &out.join(&req.id))?
+            } else {
+                ("failed", false)
+            };
+            writeln!(
+                output,
+                "{}",
+                json!({"id":request.map(|r|r.id),"status":status})
+            )?;
+            output.flush()?;
+            if restart && i + 1 < self.max_jobs {
+                drop(engine);
+                engine = start()?;
+            }
+        }
+        Ok(ExitCode::SUCCESS)
+    }
+}

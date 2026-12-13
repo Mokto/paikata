@@ -148,6 +148,10 @@ impl Analysis for Iac {
         if matches!(needed(Path::new(&ctx.input)), Ok(false)) {
             return Ok(());
         }
+        if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
+            findings.extend(parse(ctx, &crate::worker::config(ctx)?)?);
+            return Ok(());
+        }
         let mut cmd = trivy(ctx, "config");
         cmd.args([
             "--format",
@@ -167,6 +171,10 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
     for row in results(v)? {
         let path = required(row, "Target")?;
         findings.extend(checks(ctx, row, "iac", path)?);
+    }
+    // Trivy can return identical checks on sibling containers in either order.
+    for repeated in findings.chunk_by_mut(|a, b| a.fingerprint == b.fingerprint) {
+        repeated.sort_by_key(|f| f.line);
     }
     Ok(distinct(findings))
 }
@@ -230,6 +238,23 @@ fn parses_dockerfile_checks() {
     assert_eq!(f[0].rule_id, "DS-0002");
     assert_eq!(f[0].line, Some(2));
     assert_eq!(f.len(), 2);
+}
+
+#[test]
+fn repeated_checks_keep_the_same_locations_when_trivy_reorders_them() {
+    let mut v: Value = serde_json::from_str(include_str!("../fixtures/json/iac.json")).unwrap();
+    let checks = v["Results"][0]["Misconfigurations"].as_array_mut().unwrap();
+    checks[1] = checks[0].clone();
+    checks[0]["CauseMetadata"]["StartLine"] = 12.into();
+    let first = parse(&crate::fixture(), &v).unwrap();
+    v["Results"][0]["Misconfigurations"]
+        .as_array_mut()
+        .unwrap()
+        .reverse();
+    let second = parse(&crate::fixture(), &v).unwrap();
+    assert_eq!(first[0].line, Some(2));
+    assert_eq!(first[0].fingerprint, second[0].fingerprint);
+    assert_eq!(first[0].line, second[0].line);
 }
 
 #[test]

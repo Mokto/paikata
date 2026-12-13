@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import sys
 import tempfile
 import time
 from collections import Counter
@@ -243,7 +244,7 @@ subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@exam
 def scan(name, *args):
     out = root / name
     start = time.monotonic()
-    subprocess.run(["wip-sec", *args, "--target", "repo", "--offline", "--out", out], check=True)
+    subprocess.run(["wip-sec", *args, "--target", "acme/policy", "--offline", "--out", out], check=True)
     elapsed = time.monotonic() - start
     report = json.loads((out / "findings.json").read_text())
     assert not report["failed_scopes"], report["failed_scopes"]
@@ -252,7 +253,7 @@ def scan(name, *args):
 
 
 local = scan("local", "scan", tree)
-assert Counter(row["rule_id"] for row in local if row["scope"] == "agent:repo") == Counter([
+assert Counter(row["rule_id"] for row in local if row["scope"] == "agent:acme/policy") == Counter([
     "mcp-floating-package", "mcp-approve-all", "mcp-remote-http",
     "agent-auto-enable-project-servers", "agent-bypass-permissions", "agent-broad-permissions",
 ])
@@ -260,11 +261,11 @@ actual = Counter()
 for row in local:
     rule = row["rule_id"]
     path = row.get("file", "")
-    if row["scope"] == "sast:repo":
+    if row["scope"] == "sast:acme/policy":
         assert row["severity"] == severities[rule], (rule, path)
         assert row.get("line", 0) > 0, (rule, path)
         actual[rule, path] += 1
-    elif row["scope"] == "iac:repo" and f"/{rule}/" in path:
+    elif row["scope"] == "iac:acme/policy" and f"/{rule}/" in path:
         actual[rule, path] += 1
 assert actual == expected, {"missing": expected - actual, "unexpected": actual - expected}
 print(f"{len(rules)} original rules: {sast_count} pairs + {len(contexts)} context controls; "
@@ -275,3 +276,13 @@ bundle = root / "source.bundle"
 subprocess.run(["git", "bundle", "create", bundle, "HEAD"], cwd=tree, check=True)
 hosted = scan("hosted", "run", "acme/policy", revision, "--bundle", bundle)
 assert local == hosted, "static policy findings differ between scan and run"
+
+if "--worker" in sys.argv:
+    request = dict(id="source", repository="acme/policy", commit=revision)
+    result = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
+                            input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
+    assert list(map(json.loads, result.stdout.splitlines())) == [
+        {"ready": True}, {"id": "source", "status": "complete"}]
+    for filename in ["findings.json", "findings.sarif"]:
+        assert (root / "hosted" / filename).read_bytes() == (root / "jobs/source" / filename).read_bytes()
+    print(f"worker: {len(hosted)} identical hosted findings")

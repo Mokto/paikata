@@ -37,6 +37,8 @@ pub struct Job {
     /// Use a self-contained Git bundle supplied by the platform instead of contacting GitHub.
     #[arg(long)]
     bundle: Option<PathBuf>,
+    #[arg(long, hide = true, requires = "bundle")]
+    pub warm_config: bool,
 }
 
 fn git(dir: &Path) -> Command {
@@ -61,7 +63,7 @@ fn is_github_com(host: &str) -> bool {
     host == "github.com"
 }
 
-fn github_host(value: &str) -> Result<String, &'static str> {
+pub fn github_host(value: &str) -> Result<String, &'static str> {
     let host = value.to_ascii_lowercase();
     let valid = host.len() <= 253
         && host.contains('.')
@@ -119,13 +121,21 @@ impl Source {
     }
 }
 
-fn valid_repository(name: &str) -> bool {
+pub fn valid_owner(owner: &str) -> bool {
+    !owner.is_empty()
+        && owner.len() <= 39
+        && owner
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+pub fn valid_commit(commit: &str) -> bool {
+    commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn valid_repository(name: &str) -> bool {
     name.split_once('/').is_some_and(|(owner, repo)| {
-        !owner.is_empty()
-            && owner.len() <= 39
-            && owner
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        valid_owner(owner)
             && !matches!(repo, "" | "." | "..")
             && repo.len() <= 100
             && repo
@@ -142,10 +152,7 @@ impl Job {
             commit,
         } = &self.source;
         ensure!(valid_repository(repository), "expected owner/repository");
-        ensure!(
-            commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()),
-            "expected full commit SHA"
-        );
+        ensure!(valid_commit(commit), "expected full commit SHA");
         fs::create_dir_all(&cli.out)?;
         ensure!(
             fs::read_dir(&cli.out)?.next().is_none(),

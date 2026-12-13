@@ -117,7 +117,9 @@ for file in ("accuracy.json", "advisories.json"):
         result["scores"] = result["scores"]["all"]
     print(file, {k: v for k, v in result.items() if k != "disagreements"})
 PY
-python3 /tests/coverage.py
+export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
+python3 /tests/coverage.py --worker
+python3 /tests/worker.py
 python3 /tests/kubernetes.py
 python3 /tests/cluster.py
 SH

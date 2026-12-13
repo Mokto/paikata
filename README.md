@@ -1,14 +1,14 @@
 # Paikata
 
-A Rust scanner for source code and infrastructure. Run it as a one-shot worker
-on your own infrastructure or as a local CLI. The binary is still named
+A Rust scanner for source code and infrastructure. Use the local CLI, a
+one-shot job or a [warm Linux worker](#warm-bundle-workers). The binary is still named
 `wip-sec`. It writes local reports and has no upload client or scheduler.
 Run it only on code and infrastructure you own or are authorized to check.
 
 ## Hosted repository jobs
 
-Run one process per repository revision. No customer CI workflow or cluster
-agent is required. The platform authorizes the repository, chooses a full
+Use `run` for one process per repository revision. No customer CI workflow or
+cluster agent is required. The platform authorizes the repository, chooses a full
 40-character commit SHA and creates a fresh output directory for each attempt.
 There are two ways to provide the source:
 
@@ -57,13 +57,72 @@ as the default scope target. Fetch or checkout errors fail the job without a
 findings report.
 Scanner failures follow the partial-report contract below.
 
-A temporary directory is **not a sandbox**. Use a disposable non-root container
-per job with ephemeral scratch storage, CPU, memory, disk and time limits,
+A temporary directory is **not a sandbox**. For one-shot jobs, use a
+disposable non-root container per job with ephemeral scratch storage, CPU,
+memory, disk and time limits,
 restricted egress, no service-account token and no shared writable tenant
 storage. Destroy the container even on cancellation. For no network access
 during scanning, provide a bundle and caches and enforce network isolation.
 The platform is responsible for issuing credentials, scheduling, collecting
 reports and deleting job storage.
+
+### Warm bundle workers
+
+Use `worker` when you have repeated jobs for **one tenant and GitHub owner**
+and can supply offline bundles. Keep the process running between jobs. It
+starts a private `paikata-trivy` subprocess, compiles Trivy 0.74.0's Rego
+policies once and waits for work on stdin. Each request gets a fresh Rust
+`run` child, checkout, scratch space, home, report directory and Trivy
+artifact cache. Dependency, inventory and upgrade checks still use the
+ordinary Trivy CLI. There is no scanner server port or shared verdict cache.
+
+Use the Docker image with [prewarmed databases](#offline-worker-snapshots).
+The runtime must allow Linux Landlock ABI 3 or newer. The worker fails
+closed rather than running without its filesystem restrictions. Keep inputs,
+outputs and caches on separate mounts outside `/usr`. Use a disposable
+non-root container with no network, credentials or service-account token.
+For example, with `bundles/job-42.bundle` already staged:
+
+```sh
+mkdir -p reports
+docker run --rm -i --init --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev \
+  --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
+  -v "$PWD/bundles:/bundles:ro" -v "$PWD/reports:/reports" \
+  wip-sec:local worker acme --bundles /bundles --out /reports --max-jobs 100
+```
+
+Wait for `{"ready":true}`, then submit one newline-terminated JSON object
+at a time (at most 4,096 bytes). For example:
+
+```json
+{"id":"job-42","repository":"acme/demo","commit":"0123456789abcdef0123456789abcdef01234567"}
+```
+
+Use a new ID of 1–96 ASCII letters, digits, underscores or hyphens. Stage
+`<id>.bundle` atomically before submission. The worker verifies the full
+commit, not the bundle's origin. Use the trusted startup flag `--github-host`
+for Enterprise. Requests cannot set paths, hosts, flags or tokens. The
+private platform owns authorization, fetching, scheduling and deleting the
+staged bundles and collected reports.
+
+Wait for `{"id":"job-42","status":"complete"}` before collecting
+`reports/job-42/`. **Complete means all scopes ran, not zero findings.**
+`partial` preserves successful results alongside `failed_scopes`. A stalled
+or broken Trivy helper, or a compact helper response over 64 MiB, leaves
+IaC incomplete. The worker replaces the helper before the next job. `failed` means no new report; never reuse an old one. Invalid messages
+can return a null ID. A lost response is unknown. Use `--timeout` for scanner
+timeouts and enforce an outer job deadline and memory, CPU and scratch
+limits. Closing stdin or reaching `--max-jobs` (default 100, counting failed
+requests) retires the worker. Replace workers when refreshing snapshots.
+
+Landlock restricts job data access to the staged bundle, private work area,
+output and read-only scanner caches. The helper can read the active job's
+scratch tree but not its reports. This does **not** make a shared process
+a cross-tenant security boundary. Keep each worker and its volumes dedicated
+to a single trust domain. For mutually untrusted jobs use disposable `run`
+containers instead.
 
 ### Offline worker snapshots
 
@@ -140,8 +199,9 @@ then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `PAIKATA_PSA_BIN` and
-`CURL_BIN` override PATH. Only `psa` needs the Go helper. The Docker image
-includes it; for native use, build it from this checkout with Go 1.25 or
+`CURL_BIN` override PATH for one-shot commands. Use the Docker image for
+`worker`; its child processes use the image tools. For native `psa`, build
+the separate helper from this checkout with Go 1.25 or
 later: `(cd psa && go build -mod=readonly -o "$HOME/.local/bin/paikata-psa" .)`.
 
 ```sh
@@ -559,7 +619,8 @@ change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
 
 Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
-It downloads databases for a local fixture scan, verifies the prepared OSV
+The worker checks require a Linux Docker host with Landlock ABI 3 or newer.
+The suite downloads databases for a local fixture scan, verifies the prepared OSV
 snapshot and runs a hosted bundle scan and a source-free SBOM recheck offline.
 It requires the known source rules but allows new advisories from the feeds.
 Only dependencies, licences and lifecycle checks can be reproduced from a
@@ -593,6 +654,11 @@ inventory with 5,000 distinct package names. Add `--iac` to include a
 Dockerfile and require infrastructure findings. Peak RSS is the largest
 individual process, not concurrent memory usage. Timings exclude cache
 preparation, worker startup and cloning.
+
+Use `python3 /tests/worker.py --repeat 5` with the same mounts to compare
+one-shot and warm bundle scans. This test times worker initialization
+separately, checks helper reuse across different repositories, tests failed
+requests and stops the helper mid-session to verify timeout recovery.
 
 ### External accuracy scorecards
 

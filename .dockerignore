@@ -9,3 +9,5 @@
 !psa/go.mod
 !psa/go.sum
 !psa/main.go
+!trivy
+!trivy/main.go

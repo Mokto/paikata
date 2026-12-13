@@ -17,6 +17,7 @@ mod secrets;
 mod tool;
 mod upgrade;
 mod web;
+mod worker;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -59,6 +60,8 @@ impl Cli {
 enum Mode {
     /// Run one hosted repository job at an exact commit using prewarmed Trivy and OSV databases.
     Run(runner::Job),
+    /// Process offline Git bundles sequentially over stdin with precompiled Trivy checks.
+    Worker(worker::Worker),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
     /// Inventory a container reference or local image archive and check its SBOM.
@@ -215,6 +218,7 @@ fn main() -> Result<ExitCode> {
     let mut report = Report::new();
     let mut checkout = None;
     let (input, target) = match &cli.command {
+        Mode::Worker(worker) => return worker.serve(&cli),
         Mode::Run(job) => {
             let dir = job.checkout(&cli)?;
             let input = dir
@@ -308,6 +312,7 @@ fn main() -> Result<ExitCode> {
         }
     }
     match cli.command {
+        Mode::Worker(_) => unreachable!(),
         Mode::Run(_) | Mode::Scan { .. } => {
             let bom = check_source(&ctx, &mut report)?;
             if let Some(dir) = checkout {
@@ -335,6 +340,18 @@ fn main() -> Result<ExitCode> {
         finding.remediate();
     }
     report.write(&cli.out)?;
+    if matches!(&cli.command, Mode::Run(job) if job.warm_config) {
+        println!(
+            "{}",
+            if report.failed_scopes.is_empty() {
+                "complete"
+            } else if report.failed_scopes.contains(&ctx.scope("iac")) {
+                "iac-error"
+            } else {
+                "partial"
+            }
+        );
+    }
     eprintln!(
         "{} findings, {} incomplete scopes",
         report.findings.len(),

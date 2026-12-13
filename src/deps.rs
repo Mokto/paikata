@@ -6,6 +6,12 @@ use std::{collections::BTreeMap, process::Command};
 
 pub type Relationships = BTreeMap<String, Vec<(String, String)>>;
 
+pub fn tune_trivy(cmd: &mut Command) {
+    if std::env::var_os("GOGC").is_none() && std::env::var_os("GOMEMLIMIT").is_none() {
+        cmd.env("GOGC", "200").env("GOMEMLIMIT", "200MiB");
+    }
+}
+
 pub fn trivy(ctx: &Context, mode: &str) -> Command {
     let mut cmd = tool::binary("trivy");
     cmd.arg(mode).args([
@@ -15,11 +21,8 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
         "--ignorefile",
         "/dev/null",
     ]);
-    if matches!(mode, "fs" | "config")
-        && std::env::var_os("GOGC").is_none()
-        && std::env::var_os("GOMEMLIMIT").is_none()
-    {
-        cmd.env("GOGC", "200").env("GOMEMLIMIT", "200MiB");
+    if matches!(mode, "fs" | "config") {
+        tune_trivy(&mut cmd);
     }
     if matches!(mode, "fs" | "image" | "sbom") {
         cmd.arg("--offline-scan");

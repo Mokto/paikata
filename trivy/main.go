@@ -1,0 +1,97 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+
+	db "github.com/aquasecurity/trivy-db/pkg/types"
+	"github.com/aquasecurity/trivy/pkg/cache"
+	"github.com/aquasecurity/trivy/pkg/fanal/analyzer"
+	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/config/all"
+	"github.com/aquasecurity/trivy/pkg/fanal/applier"
+	"github.com/aquasecurity/trivy/pkg/fanal/artifact"
+	fs "github.com/aquasecurity/trivy/pkg/fanal/artifact/local"
+	ftypes "github.com/aquasecurity/trivy/pkg/fanal/types"
+	"github.com/aquasecurity/trivy/pkg/fanal/walker"
+	"github.com/aquasecurity/trivy/pkg/iac/rego"
+	"github.com/aquasecurity/trivy/pkg/misconf"
+	"github.com/aquasecurity/trivy/pkg/result"
+	"github.com/aquasecurity/trivy/pkg/scan"
+	"github.com/aquasecurity/trivy/pkg/scan/local"
+	"github.com/aquasecurity/trivy/pkg/types"
+	"github.com/aquasecurity/trivy/pkg/vulnerability"
+)
+
+func inspect(path string, policies *rego.Scanner) (types.Report, error) {
+	ctx := context.Background()
+	c := cache.NewMemoryCache()
+	defer c.Close()
+	tree, err := fs.NewArtifact(path, c, walker.NewFS(), artifact.Option{
+		DisabledAnalyzers:    []analyzer.Type{analyzer.TypeYAML, analyzer.TypeJSON},
+		Parallel:             5,
+		Offline:              true,
+		NoProgress:           true,
+		MisconfScannerOption: misconf.ScannerOption{RegoScanner: policies},
+	})
+	if err != nil {
+		return types.Report{}, err
+	}
+	backend := local.NewService(applier.NewApplier(c), nil, nil, vulnerability.Client{})
+	report, err := scan.NewService(backend, tree).ScanArtifact(ctx, types.ScanOptions{
+		Scanners: types.Scanners{types.MisconfigScanner},
+	})
+	if err != nil {
+		return types.Report{}, err
+	}
+	err = result.Filter(ctx, report, result.FilterOptions{
+		IgnoreFile: os.DevNull,
+		Severities: []db.Severity{db.SeverityUnknown, db.SeverityLow, db.SeverityMedium, db.SeverityHigh, db.SeverityCritical},
+	})
+	// Do not transmit source excerpts, messages or repository metadata to the worker.
+	for i, row := range report.Results {
+		for j, m := range row.Misconfigurations {
+			row.Misconfigurations[j] = types.DetectedMisconfiguration{
+				ID: m.ID, Title: m.Title, Resolution: m.Resolution, Severity: m.Severity, Status: m.Status,
+				CauseMetadata: ftypes.CauseMetadata{Resource: m.CauseMetadata.Resource, StartLine: m.CauseMetadata.StartLine},
+			}
+		}
+		report.Results[i] = types.Result{Target: row.Target, Misconfigurations: row.Misconfigurations}
+	}
+	return types.Report{SchemaVersion: report.SchemaVersion, Results: report.Results}, err
+}
+
+func main() {
+	opts := misconf.ScannerOption{RegoErrorLimit: rego.DefaultAllowedRegoErrors}
+	if root := os.Getenv("TRIVY_CACHE_DIR"); root != "" {
+		path := filepath.Join(root, "policy", "content")
+		if _, err := os.Stat(path); err == nil {
+			opts.DisableEmbeddedPolicies = true
+			opts.DisableEmbeddedLibraries = true
+			opts.PolicyPaths = []string{path}
+		} else if !os.IsNotExist(err) {
+			os.Exit(1)
+		}
+	}
+	policies, err := misconf.InitRegoScanner(opts)
+	if err != nil {
+		os.Exit(1)
+	}
+	out := json.NewEncoder(os.Stdout)
+	if out.Encode("ready") != nil {
+		return
+	}
+	in := bufio.NewScanner(os.Stdin)
+	for in.Scan() {
+		var path string
+		if json.Unmarshal(in.Bytes(), &path) != nil || !filepath.IsAbs(path) {
+			os.Exit(1)
+		}
+		report, err := inspect(path, policies)
+		if err != nil || out.Encode(report) != nil {
+			os.Exit(1)
+		}
+	}
+}
