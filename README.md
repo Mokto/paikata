@@ -65,10 +65,10 @@ during scanning, provide a bundle and caches and enforce network isolation.
 The platform is responsible for issuing credentials, scheduling, collecting
 reports and deleting job storage.
 
-### Faster offline workers (experimental)
+### Offline worker snapshots
 
-The default Docker build uses the official OSV-Scanner release. The optional
-`fast` target builds two pinned, **unreleased** upstream revisions:
+The Docker image builds its malware scanner from two pinned, **unreleased**
+upstream revisions:
 [OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
 and [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c).
 Scalibr streams archives and checks package names before decoding full
@@ -80,14 +80,14 @@ a trusted, idle OSV cache warmed for every required ecosystem, and a warm
 Trivy cache. Use a new destination each time.
 
 ```sh
-docker build --target fast -t paikata:fast .
+docker build -t wip-sec:local .
 mkdir -p "$PWD/reports"
 python3 scripts/prepare-osv-cache.py "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY" "$PWD/osv-snapshot"
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -v "$PWD/source.bundle:/source.bundle:ro" -v "$PWD/reports:/reports" \
-  paikata:fast run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
+  wip-sec:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
 ```
 
 The Python helper copies every ZIP entry without compression, trading disk
@@ -95,8 +95,7 @@ space for less CPU per job. It publishes only after all archives are written.
 Use the same UID to prepare and read the snapshot. Refresh the original cache,
 not the snapshot; point new jobs at the new snapshot and retire old snapshots
 after their jobs finish. Never share writable caches or store source or reports
-in the snapshot. The release scanner also accepts these archives but loads
-them into memory, so budget more RAM if using it with an uncompressed snapshot.
+in the snapshot.
 
 ## Local scans
 
@@ -241,7 +240,7 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | Original MIT rules in `rules.yaml` for Actions shell/script interpolation, Python and Go TLS checks, and dynamic JS/TS functions. A small starter set, not comprehensive language coverage. |
-| malware | [OSV-Scanner 2.6.0](https://github.com/google/osv-scanner) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
+| malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
 | iac | Trivy config | Dockerfiles, Terraform, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
@@ -300,12 +299,11 @@ change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
 
 Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
-Use `./tests/docker-parity.sh fast` for the experimental image. Both download
-databases for a local fixture scan, verify the prepared OSV snapshot and run
-a hosted bundle scan and a source-free SBOM recheck offline. Both require
-the known source rules but allow new advisories from the feeds. Only
-dependencies, licences and lifecycle checks can be reproduced from a source
-SBOM. The fixture packages are never installed.
+It downloads databases for a local fixture scan, verifies the prepared OSV
+snapshot and runs a hosted bundle scan and a source-free SBOM recheck offline.
+It requires the known source rules but allows new advisories from the feeds.
+Only dependencies, licences and lifecycle checks can be reproduced from a
+source SBOM. The fixture packages are never installed.
 
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional
