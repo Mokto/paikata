@@ -1,5 +1,6 @@
 mod cluster;
 mod deps;
+mod enrich;
 mod eol;
 mod history;
 mod iac;
@@ -209,6 +210,9 @@ fn main() -> Result<ExitCode> {
         Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
     ) {
         check(&eol::Lifecycle, &ctx, &mut report);
+    }
+    if cli.enrich {
+        enrich::apply(&ctx, &mut report);
     }
     report.write(&cli.out)?;
     eprintln!(

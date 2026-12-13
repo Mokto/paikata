@@ -50,6 +50,10 @@ pub struct Finding {
     pub line: Option<u64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ids: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub epss: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kev: Option<bool>,
 }
 
 impl Finding {
@@ -77,7 +81,7 @@ impl Finding {
         let mut result = json!({"ruleId":format!("{}/{}",self.tool,self.rule_id),"level":level,
           "message":{"text":format!("{}: {}", self.title,self.detail)},
           "partialFingerprints":{"wipSec/v1":self.fingerprint},
-          "properties":{"scope":self.scope,"severity":self.severity}});
+          "properties":{"scope":self.scope,"severity":self.severity,"epss":self.epss,"kev":self.kev}});
         if let Some(path) = &self.file {
             let uri: String = path
                 .bytes()
