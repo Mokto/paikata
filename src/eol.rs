@@ -8,12 +8,27 @@ pub struct Lifecycle;
 
 fn runtimes(bom: &Value) -> BTreeMap<&'static str, BTreeSet<String>> {
     let mut products = BTreeMap::new();
-    for c in bom["components"].as_array().into_iter().flatten() {
-        let name = c["name"].as_str().unwrap_or_default();
-        let version = c["version"]
-            .as_str()
-            .unwrap_or_default()
-            .trim_start_matches('v');
+    let root = &bom["metadata"]["component"];
+    let components = bom["components"].as_array().into_iter().flatten().map(|c| {
+        (
+            c["name"].as_str().unwrap_or_default(),
+            c["version"].as_str().unwrap_or_default(),
+        )
+    });
+    let tags = root["properties"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["name"] == "aquasecurity:trivy:RepoTag")
+        .filter_map(|p| p["value"].as_str());
+    let images = root["name"]
+        .as_str()
+        .into_iter()
+        .chain(tags)
+        .filter(|_| root["type"] == "container")
+        .filter_map(|s| s.split('@').next()?.rsplit('/').next()?.split_once(':'));
+    for (name, version) in components.chain(images) {
+        let version = version.trim_start_matches('v');
         let (product, parts) = match name {
             "debian" => ("debian", 1),
             "ubuntu" => ("ubuntu", 2),
@@ -135,6 +150,8 @@ fn detects_image_os_and_runtime_and_escalates() {
     use time::macros::date;
     let bom = serde_json::from_str(include_str!("../fixtures/json/image.cdx.json")).unwrap();
     let products = runtimes(&bom);
+    let node = serde_json::json!({"metadata":{"component":{"type":"container","name":"registry:5000/node:18-alpine"}}});
+    assert!(runtimes(&node)["nodejs"].contains("18"));
     assert!(products["debian"].contains("10") && products["python"].contains("3.7"));
     let data = serde_json::from_str(include_str!("../fixtures/json/eol.json")).unwrap();
     let severity = |today| {

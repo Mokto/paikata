@@ -22,6 +22,10 @@ pub fn origin(url: &str) -> Result<String> {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-')),
         "use a bare host without credentials, paths or query strings"
     );
+    let authority = match (scheme, authority.rsplit_once(':')) {
+        ("http", Some((host, "80"))) | ("https", Some((host, "443"))) => host,
+        _ => authority,
+    };
     Ok(format!("{scheme}://{}", authority.to_ascii_lowercase()))
 }
 
@@ -119,6 +123,10 @@ fn no_request_data_in_reports() {
     let f = parse(&ctx, &v).unwrap();
     assert_eq!(f[0].severity, Severity::Medium);
     assert!(!serde_json::to_string(&f).unwrap().contains("SENTINEL"));
+    assert_eq!(
+        origin("https://EXAMPLE.com:443/").unwrap(),
+        "https://example.com"
+    );
     assert!(origin("https://user:pass@example.com/").is_err());
     assert!(origin("https://example.com/?token=x").is_err());
     assert!(parse(&ctx, &json!({"site":[]})).is_err());
