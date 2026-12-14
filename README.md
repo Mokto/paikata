@@ -731,11 +731,26 @@ Reports keep Trivy IDs, locations and fingerprints. Trivy 0.77 counts document
 separators in file locations and leaves checks without a source range unlocated.
 This doesn't replace versioned `psa` or change live cluster scans.
 
-In mixed repositories, Rust handles supported YAML files and Trivy scans
-the original tree excluding only those files. If any document in a file
+Rust also evaluates supported Dockerfiles and Containerfiles using Trivy's
+strict Dockerfile parser. The checks cover base images, stage aliases, users,
+ports, working directories, copies, instruction counts, common package-manager
+commands and selected credential patterns. Complex shell syntax, variable
+base images, unsupported flags and ambiguous instructions use full Trivy.
+The scanner never builds an image or runs a Dockerfile instruction.
+
+For Terraform the native path accepts a single literal `.tf` file with a
+subset of attributes on AWS EBS volumes, EFS file systems, KMS keys and SQS
+queues. It checks encryption, key selection and key rotation. Modules,
+expressions, extra Terraform inputs, nested blocks and other resources keep
+the whole Terraform configuration on Trivy. The helper uses the HCL parser,
+not Terraform execution.
+
+In mixed repositories, Rust handles supported files and Trivy scans the
+original tree excluding only those files. If any document or instruction
 needs Trivy, the entire file goes to Trivy. Helm charts and detected Ansible
-projects stay together. The native path is bounded to 8,192 documents, 1 MiB
-per file, 8 MiB total and 64 containers per Pod. Unsafe exclusions, oversized
+projects stay together. The native path is bounded to 8,192 YAML documents,
+Dockerfile instructions and Terraform resources combined, 1 MiB per file,
+8 MiB total and 64 containers per Pod. Unsafe exclusions, oversized
 skip lists, cached policy bundles and decoder process failures can send the
 whole tree to Trivy.
 
@@ -987,7 +1002,7 @@ still run separately with the same rules and redaction.
 | cloud-… | Paikata · MIT | [AWS, Azure and Google Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
-| iac | Trivy config and native Kubernetes checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
+| iac | Trivy config and native Kubernetes, Dockerfile and Terraform checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
@@ -1148,6 +1163,29 @@ For Trivy the benchmark checks only the named rule for each pair: a minimal
 Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
 The summary reports scan time and case counts, not real-world precision or
 recall. The generated examples are never built or executed.
+
+### Dockerfile and Terraform parity
+
+The [paired fixtures](fixtures/iac) exercise all 27 default Dockerfile checks
+in Trivy 0.77.0. The inventory below uses the numeric part of each `DS-` ID.
+
+| Area | Policy IDs and conditions |
+| --- | --- |
+| Image and user | 1 latest or implicit tag; 2 missing or root user |
+| Ports and directories | 4 SSH port; 8 port above 65535; 9 relative workdir; 30 system workdir |
+| Stages and files | 5 unnecessary ADD; 6 COPY from current stage; 11 multiple sources without directory destination; 12 duplicate alias |
+| Instructions | 7 repeated ENTRYPOINT; 16 repeated CMD; 22 MAINTAINER; 23 repeated HEALTHCHECK; 26 missing HEALTHCHECK |
+| Commands | 10 sudo; 13 cd; 14 wget and curl in one stage; 17 update without install |
+| Package managers | 15 yum, 19 dnf, 20 zypper and 27 microdnf cleanup; 21 apt-get confirmation; 25 apk cache; 29 apt-get recommendations |
+| Credentials | 31 possible secret exposure |
+| Not enabled | 24 deprecated dist-upgrade check; 3, 18 and 28 are absent from this catalog |
+
+The fixtures also exercise six Terraform checks: `AWS-0026`,
+`AWS-0027`, `AWS-0037`, `AWS-0065`, `AWS-0096` and `AWS-0135`. These are
+not the full Terraform catalog. The nightly workflow requires explicit
+failing and passing verdicts, verifies native execution and compares JSON
+and SARIF against forced pinned Trivy. Differences with the latest release
+or an incomplete audit produce a separate warning, not a Kubernetes issue.
 
 ### Nightly Kubernetes coverage
 

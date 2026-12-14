@@ -1,6 +1,8 @@
+mod docker;
 #[cfg(test)]
 mod nightly;
 mod pods;
+mod terraform;
 
 use crate::{
     Context, Finding, Report, Severity,
@@ -8,7 +10,7 @@ use crate::{
     report::required,
     tool,
 };
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -57,12 +59,13 @@ fn literal(path: &str) -> bool {
 // Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
 enum Plan {
     Skip,
-    Pods { paths: Vec<String>, mixed: bool },
+    Native { paths: Vec<String>, mixed: bool },
     Trivy,
 }
 
 fn plan(root: &Path) -> Result<Plan> {
-    let mut pods = Vec::new();
+    let mut paths = Vec::new();
+    let mut terraform_inputs = 0;
     let mut mixed = false;
     let mut projects = BTreeSet::new();
     let mut entries = 0;
@@ -108,13 +111,42 @@ fn plan(root: &Path) -> Result<Plan> {
             if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg" | "inventory") {
                 projects.insert(dir.strip_prefix(root)?.to_owned());
             }
-            if lower.starts_with("dockerfile")
+            let docker = lower.starts_with("dockerfile")
                 || lower.starts_with("containerfile")
-                || matches!(lower.as_str(), "ansible.cfg" | "notes.txt" | "chart.yaml")
+                || matches!(ext, "dockerfile" | "containerfile");
+            if matches!(ext, "tf" | "tfvars" | "tofu" | "tfplan")
+                || lower.ends_with(".tf.json")
+                || lower.ends_with(".tofu.json")
+                || lower == "modules.json"
+            {
+                terraform_inputs += 1;
+            }
+            if lower == "chart.yaml"
+                || (docker
+                    && matches!(
+                        ext,
+                        "tf" | "json" | "yaml" | "yml" | "tofu" | "tfvars" | "tfplan"
+                    ))
+            {
+                mixed = true;
+            } else if docker || matches!(ext, "yaml" | "yml" | "tf") {
+                let path = entry.path();
+                let Some(relative) = path.strip_prefix(root)?.to_str() else {
+                    return Ok(Plan::Trivy);
+                };
+                if (!docker && !name.ends_with(&format!(".{ext}")))
+                    || matches!(relative.split('/').next(), Some("proc" | "sys" | "dev"))
+                    || !literal(relative)
+                    || paths.len() >= 8192
+                {
+                    mixed = true;
+                } else {
+                    paths.push(relative.to_owned());
+                }
+            } else if matches!(lower.as_str(), "ansible.cfg" | "notes.txt")
                 || matches!(
                     ext,
-                    "" | "tf"
-                        | "tfvars"
+                    "" | "tfvars"
                         | "tofu"
                         | "tfplan"
                         | "json"
@@ -124,35 +156,28 @@ fn plan(root: &Path) -> Result<Plan> {
                         | "tgz"
                         | "gz"
                         | "ini"
-                        | "dockerfile"
-                        | "containerfile"
                 )
             {
                 mixed = true;
-            } else if matches!(ext, "yaml" | "yml") {
-                let path = entry.path();
-                let Some(relative) = path.strip_prefix(root)?.to_str() else {
-                    return Ok(Plan::Trivy);
-                };
-                if !(name.ends_with(".yml") || name.ends_with(".yaml"))
-                    || matches!(relative.split('/').next(), Some("proc" | "sys" | "dev"))
-                    || !literal(relative)
-                    || pods.len() >= 8192
-                {
-                    mixed = true;
-                } else {
-                    pods.push(relative.to_owned());
-                }
             }
         }
     }
-    // Helm and Ansible can consume other YAML files within their project.
-    pods.retain(|p| !Path::new(p).ancestors().any(|dir| projects.contains(dir)));
-    Ok(if pods.is_empty() {
+    // Never split a Terraform module or remove chart/Ansible inputs from Trivy.
+    let count = paths.len();
+    paths.retain(|p| {
+        (!p.ends_with(".tf")
+            || (terraform_inputs == 1
+                && !p
+                    .split('/')
+                    .any(|s| s.starts_with('.') || s.ends_with("override.tf"))))
+            && !Path::new(p).ancestors().any(|dir| projects.contains(dir))
+    });
+    mixed |= paths.len() != count;
+    Ok(if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
-        pods.sort_unstable();
-        Plan::Pods { paths: pods, mixed }
+        paths.sort_unstable();
+        Plan::Native { paths, mixed }
     })
 }
 
@@ -169,13 +194,10 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
     for name in [
-        "main.tf",
         "main.tofu",
         "vars.tfvars",
         "plan.tfplan",
-        "Dockerfile.dev",
         "DocKerfile.dev",
-        "test.Containerfile",
         "CHART.YAML",
         "service.json",
         ".helmignore",
@@ -189,14 +211,28 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy), "{name}");
         fs::remove_file(file).unwrap();
     }
+    for name in ["main.tf", "Dockerfile.dev", "test.Containerfile"] {
+        let file = dir.join(name);
+        fs::write(&file, "").unwrap();
+        assert!(matches!(
+            plan(root.path()).unwrap(),
+            Plan::Native { mixed: false, .. }
+        ));
+        if name == "main.tf" {
+            fs::write(dir.join("other.tf"), "").unwrap();
+            assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+            fs::remove_file(dir.join("other.tf")).unwrap();
+        }
+        fs::remove_file(file).unwrap();
+    }
     fs::write(dir.join("pod.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Pods { paths, mixed: false } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false } if paths == ["nested/pod.yaml"])
     );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
     fs::write(root.path().join("*.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Pods { paths, mixed: true } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true } if paths == ["nested/pod.yaml"])
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
@@ -240,14 +276,62 @@ fn filter_private(findings: &mut Vec<Finding>, private: &BTreeMap<String, BTreeS
     });
 }
 
+type Hit = (u16, String, Option<u64>);
+
+#[derive(serde::Deserialize)]
+struct Decoded {
+    files: Vec<Option<Vec<Value>>>,
+    rules: Value,
+    private: BTreeMap<String, BTreeSet<u64>>,
+}
+
+fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>)> {
+    ensure!(
+        !std::env::vars_os()
+            .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_")
+                && key != "TRIVY_CACHE_DIR")
+    );
+
+    let mut input = tempfile::tempfile()?;
+    tool::write_input(&mut input, &paths)?;
+    input.rewind()?;
+    let mut cmd = tool::binary("paikata-trivy");
+    crate::deps::tune_go(&mut cmd);
+    cmd.args(["decode", &ctx.input]).stdin(input);
+    let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+    ensure!(data.files.len() == paths.len());
+    let mut findings = Vec::new();
+    let mut handled = Vec::new();
+    for (docs, path) in data.files.iter().zip(paths) {
+        let Some(docs) = docs else { continue };
+        ensure!(!docs.is_empty());
+        let (prefix, hits) = match Path::new(&path).extension().and_then(|s| s.to_str()) {
+            Some("yaml" | "yml") => ("KSV", pods::checks(docs)),
+            Some("tf") => ("AWS", terraform::checks(docs)),
+            _ => ("DS", docker::checks(docs)),
+        };
+        let Ok(mut hits) = hits else { continue };
+        ensure!(findings.len() + hits.len() <= 250_000);
+        hits.sort_unstable();
+        for (id, resource, line) in hits {
+            let rule = &data.rules[format!("{prefix}-{id:04}")];
+            findings.push(finding(ctx, rule, "iac", &path, &resource, line)?);
+        }
+        handled.push(path);
+    }
+    let mut findings = finish(ctx, findings);
+    filter_private(&mut findings, &data.private);
+    Ok((findings, handled))
+}
+
 pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
     let (paths, mixed) = match plan(Path::new(&ctx.input)) {
         Ok(Plan::Skip) => return Ok(()),
-        Ok(Plan::Pods { paths, mixed }) => (paths, mixed),
+        Ok(Plan::Native { paths, mixed }) => (paths, mixed),
         _ => return fallback(ctx, report, &[]),
     };
     let count = paths.len();
-    let Ok((native, handled)) = pods::scan(ctx, paths) else {
+    let Ok((native, handled)) = native(ctx, paths) else {
         return fallback(ctx, report, &[]);
     };
     if !mixed && handled.len() == count {

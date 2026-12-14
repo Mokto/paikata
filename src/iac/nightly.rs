@@ -1,4 +1,4 @@
-use super::{Context, Finding, Plan, list, plan, pods, required, results, tool};
+use super::{Context, Finding, Plan, list, native, plan, required, results, tool};
 use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::{
@@ -20,13 +20,16 @@ struct Snapshot {
     findings: Vec<Finding>,
 }
 
-fn catalog(key: &str) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+fn catalog(path: PathBuf) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
     let mut excluded = BTreeSet::new();
     let mut ids = BTreeSet::new();
-    for entry in fs::read_dir(env::var(key)?)? {
+    for entry in fs::read_dir(path)? {
         let entry = entry?;
         let name = entry.file_name();
         let name = name.to_str().unwrap();
+        if name == "test" && entry.file_type()?.is_dir() {
+            continue;
+        }
         ensure!(entry.file_type()?.is_file());
         if !name.ends_with(".rego") || name.ends_with("_test.rego") {
             continue;
@@ -36,14 +39,14 @@ fn catalog(key: &str) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
         let id = policy
             .lines()
             .find_map(|s| s.strip_prefix("#   id: "))
-            .ok_or_else(|| anyhow::anyhow!("missing Kubernetes rule ID"))?;
+            .ok_or_else(|| anyhow::anyhow!("missing policy ID"))?;
         ensure!(
             !id.is_empty()
                 && id.len() <= 64
                 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         );
         let disabled = match id {
-            "KSV-0032" | "KSV-0033" | "KSV-0034" | "KSV-0035" => {
+            "KSV-0032" | "KSV-0033" | "KSV-0034" | "KSV-0035" | "DS-0024" => {
                 policy.lines().any(|s| s == "#   deprecated: true")
             }
             "KCV-0013" => {
@@ -61,7 +64,7 @@ fn catalog(key: &str) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
     Ok((ids, excluded))
 }
 
-fn config(ctx: &Context, binary: &str) -> Result<Value> {
+fn config(ctx: &Context, binary: &str, scanners: &str) -> Result<Value> {
     tool::json(
         tool::binary(binary).args([
             "config",
@@ -74,7 +77,7 @@ fn config(ctx: &Context, binary: &str) -> Result<Value> {
             "--cache-backend",
             "memory",
             "--misconfig-scanners",
-            "kubernetes",
+            scanners,
             "--include-non-failures",
             "--format",
             "json",
@@ -146,7 +149,7 @@ fn snapshot(ctx: &Context, fixtures: &Context, binary: &str, policies: &str) -> 
     )?;
     let version = required(&info, "Version")?.to_owned();
     ensure!(version.len() <= 32 && version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
-    let data = config(ctx, binary)?;
+    let data = config(ctx, binary, "kubernetes")?;
     let mut observed = BTreeSet::new();
     let mut targets = BTreeSet::new();
     for row in results(&data)? {
@@ -159,8 +162,8 @@ fn snapshot(ctx: &Context, fixtures: &Context, binary: &str, policies: &str) -> 
         }
     }
     ensure!(!observed.is_empty(), "empty Kubernetes rule inventory");
-    let (catalog, excluded) = catalog(policies)?;
-    let controls = config(fixtures, binary)?;
+    let (catalog, excluded) = catalog(env::var(policies)?.into())?;
+    let controls = config(fixtures, binary, "kubernetes")?;
     Ok(Snapshot {
         version,
         catalog,
@@ -346,6 +349,62 @@ fn equal_counts_do_not_hide_drift() -> Result<()> {
 }
 
 #[test]
+#[ignore = "requires both Trivy releases and the per-job decoder"]
+fn docker_and_terraform() -> Result<()> {
+    let mut ctx = crate::fixture();
+    let mut report = String::new();
+    let mut matched = true;
+    for (case, verdict) in [("fail", "FAIL"), ("pass", "PASS")] {
+        let root = fs::canonicalize(format!("fixtures/iac/{case}"))?;
+        ctx.input = root.to_str().unwrap().to_owned();
+        let Plan::Native {
+            paths,
+            mixed: false,
+        } = plan(&root)?
+        else {
+            anyhow::bail!("non-native fixture plan");
+        };
+        let (findings, handled) = native(&ctx, paths.clone())?;
+        ensure!(paths == handled, "unexpected fallback");
+        let mut actual = crate::Report::new();
+        actual.findings = findings;
+        let mut reference = crate::Report::new();
+        super::fallback(&ctx, &mut reference, &[])?;
+        ensure!(identical(&actual, &reference)?, "pinned fixture parity");
+        for (binary, key) in [
+            ("trivy", "PINNED_CHECKS"),
+            ("trivy-latest", "LATEST_CHECKS"),
+        ] {
+            let (catalog, excluded) = catalog(PathBuf::from(env::var(key)?).join("../docker"))?;
+            let mut expected = &catalog - &excluded;
+            ensure!(expected.len() >= 27);
+            expected.extend([26, 27, 37, 65, 96, 135].map(|n| format!("AWS-{n:04}")));
+            let data = config(&ctx, binary, "dockerfile,terraform")?;
+            for row in results(&data)? {
+                for check in list(row, "Misconfigurations")? {
+                    if check["Status"] == verdict {
+                        expected.remove(required(check, "ID")?);
+                    }
+                }
+            }
+            ensure!(
+                expected.is_empty(),
+                "{binary} missing {verdict} verdicts: {expected:?}"
+            );
+            matched &= compare(
+                &mut report,
+                &format!("{case}: native vs {binary}"),
+                &actual.findings,
+                &super::parse(&ctx, &data)?,
+            )?;
+        }
+    }
+    println!("{report}");
+    ensure!(matched, "fixture drift");
+    Ok(())
+}
+
+#[test]
 #[ignore = "requires kubernetes/examples, trivy, trivy-latest and paikata-trivy"]
 fn kubernetes_fallbacks() -> Result<()> {
     let root = PathBuf::from(env::var("KUBE_EXAMPLES")?);
@@ -359,8 +418,8 @@ fn kubernetes_fallbacks() -> Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(&path, body)?;
         let supported = match plan(dir.path())? {
-            Plan::Pods { paths, .. } => {
-                pods::scan(&ctx, paths).is_ok_and(|(_, handled)| handled.len() == 1)
+            Plan::Native { paths, .. } => {
+                native(&ctx, paths).is_ok_and(|(_, handled)| handled.len() == 1)
             }
             Plan::Trivy => false,
             Plan::Skip => anyhow::bail!("manifest was not discovered"),
@@ -443,7 +502,7 @@ fn kubernetes_fallbacks() -> Result<()> {
         total > 0 && probe("control.yaml", control)?,
         "empty corpus or unavailable scanner"
     );
-    let Plan::Pods {
+    let Plan::Native {
         paths,
         mixed: false,
     } = plan(supported.path())?
@@ -481,7 +540,7 @@ fn kubernetes_fallbacks() -> Result<()> {
     stable.findings = latest_native;
     super::review(&ctx, &mut stable)?;
     let mut native = crate::Report::new();
-    let (findings, handled) = pods::scan(&ctx, paths.clone())?;
+    let (findings, handled) = super::native(&ctx, paths.clone())?;
     ensure!(handled == paths, "incomplete native batch");
     native.findings = findings;
     let mut reference = crate::Report::new();

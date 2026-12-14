@@ -69,6 +69,17 @@ jobs:
           repository: kubernetes/examples
           path: examples
           persist-credentials: false
+      - name: Check Dockerfile and Terraform parity separately from the Kubernetes tracker
+        continue-on-error: true
+        env:
+          PAIKATA_TRIVY_BIN: ${{ runner.temp }}/paikata-trivy
+        run: |
+          if ! cargo test --locked --bin wip-sec iac::nightly::docker_and_terraform -- --ignored --exact --nocapture; then
+            echo "::warning::Dockerfile or Terraform audit failed; check the parity log."
+            echo "Dockerfile and Terraform parity: **drift or incomplete audit**." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          echo "Dockerfile and Terraform parity: **matched**." >> "$GITHUB_STEP_SUMMARY"
       - name: Compare public manifests and paired policy controls
         env:
           EXAMPLES_SHA: ${{ steps.examples.outputs.commit }}
