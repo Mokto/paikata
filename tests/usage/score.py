@@ -15,6 +15,8 @@ from urllib.request import urlopen
 here = Path(__file__).parent
 corpus_sha = "8348e0e3825a47136d0345becd03fd4ae08b58b6b0411beeb7f922575585924e"
 evaluation_sha = "b258ad23c7bf93cfe8ab3a492c5ae161b11b4fb035b9e3b3460c104b03e3cade"
+evaluation2_sha = "695d26f21d69a260bcd9a4105a4cd2453dcafdba4ce42631e9e0112347f9c361"
+upstream_sha = "b82fe98c4c1e91774d4553f7d20ce94ad2fc9f70197fbf0ecbf818a3119c276a"
 reserve_sha = "b94e4197140417469c5ea518357710418a735a04fb6d831382fe7806049527c1"
 levels = ("unknown", "imported", "package_call", "affected_call")
 
@@ -155,20 +157,29 @@ def score(cases, observed):
 def measure(cache):
     reserve = json.loads(verified((here / "reserve.json").read_bytes(), reserve_sha))
     evaluation = json.loads(verified((here / "evaluation.json").read_bytes(), evaluation_sha))
-    for group in (reserve, evaluation):
+    evaluation2 = json.loads(verified((here / "evaluation2.json").read_bytes(), evaluation2_sha))
+    upstream = json.loads(verified((here / "upstream.json").read_bytes(), upstream_sha))
+    for group in (reserve, evaluation, evaluation2):
         archives = group.pop("archives")
         assert not archives and sum(len(s["cases"]) for s in group.values()) == 20
     corpus = json.loads(verified((here / "corpus.json").read_bytes(), corpus_sha))
     archives = corpus.pop("archives")
+    for split, group in (("evaluation", evaluation), ("evaluation2", evaluation2)):
+        corpus.update({f"{language}/{split}": suite for language, suite in group.items()})
+    assert len({s["package"] for s in corpus.values()}) == 12
+    fresh = upstream.pop("archives")
+    assert archives.keys().isdisjoint(fresh)
+    assert {a[0] for a in archives.values()}.isdisjoint(a[0] for a in fresh.values())
+    corpus.update({f"{language}/upstream": suite for language, suite in upstream.items()})
+    held_packages = {s["package"] for s in reserve.values()}
+    assert len(held_packages) == 4 and held_packages.isdisjoint(s["package"] for s in corpus.values())
     wanted = {name for suite in corpus.values() for name, case in suite["cases"].items() if "source" not in case}
-    files = sources(archives, wanted, cache)
-    corpus.update({f"{language}/evaluation": suite for language, suite in evaluation.items()})
+    files = sources(archives | fresh, wanted, cache)
     bodies = list(files.values()) + [(c["source"] + "\n").encode() for suite in corpus.values()
                                      for c in suite["cases"].values() if "source" in c]
     held = [(case["source"] + "\n").encode() for suite in reserve.values() for case in suite["cases"].values()]
-    assert len(bodies) == 70 and len(files) == 18 and len(held) == 20
-    assert len({body.strip() for body in bodies + held}) == 90
-    assert len({s["package"] for s in (*corpus.values(), *reserve.values())}) == 12
+    assert len(bodies) == 103 and len(files) == 31 and len(held) == 20
+    assert len({body.strip() for body in bodies + held}) == len(bodies) + len(held)
     scores, results, errors, incomplete = {}, {}, [], {}
     for language, suite in corpus.items():
         cases = suite["cases"]
@@ -184,7 +195,8 @@ def measure(cache):
             if not located(cases[name], evidence, source):
                 errors.append(key)
             results[key] = [evidence[k] for k in ("level", "line", "symbol") if k in evidence]
-    return corpus, dict(corpus=corpus_sha, evaluation=evaluation_sha, scores=scores, incomplete=incomplete,
+    return corpus, dict(corpus=corpus_sha, evaluation=evaluation_sha, evaluation2=evaluation2_sha,
+                        upstream=upstream_sha, scores=scores, incomplete=incomplete,
                         location_errors=errors, evidence=results)
 
 

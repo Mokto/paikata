@@ -118,10 +118,10 @@ def check_boundaries(root):
              for version in (affected, fixed)]
     path.write_text(json.dumps(inventory(pairs)))
     out = root / "pairs"
-    subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "pairs", "--out", out], check=True)
+    subprocess.run(["wip-sec", "sbom", path, "--target", "pairs", "--out", out, *sys.argv[1:]], check=True)
     report = json.loads((out / "findings.json").read_bytes())
     assert not report["failed_scopes"], report["failed_scopes"]
-    for kind, name, affected, fixed, rule in boundaries:
+    for kind, name, affected, _, rule in boundaries:
         matches = [f["installed_version"] for f in report["findings"] if f["scope"] == "deps:pairs"
                    and f["package"] == name and rule in f["ids"]]
         assert matches == [affected], (kind, rule, matches)
