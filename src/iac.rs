@@ -48,22 +48,43 @@ fn npm_metadata(path: &Path) -> Result<bool> {
     }))
 }
 
+// Trivy interprets skip-files as CSV and doublestar patterns, not literal paths.
+fn literal(path: &str) -> bool {
+    path.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+}
+
 // Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
 enum Plan {
     Skip,
-    Pods(Vec<String>),
+    Pods { paths: Vec<String>, mixed: bool },
     Trivy,
 }
 
 fn plan(root: &Path) -> Result<Plan> {
     let mut pods = Vec::new();
+    let mut mixed = false;
+    let mut projects = BTreeSet::new();
+    let mut entries = 0;
     let mut pending = vec![root.to_owned()];
     while let Some(dir) = pending.pop() {
-        for entry in fs::read_dir(dir)? {
+        for entry in fs::read_dir(&dir)? {
             let entry = entry?;
+            entries += 1;
+            if entries > 500_000 {
+                return Ok(Plan::Trivy);
+            }
             let ty = entry.file_type()?;
             if ty.is_dir() {
-                if entry.file_name() != ".git" {
+                let name = entry.file_name();
+                if matches!(
+                    name.to_str(),
+                    Some("roles" | "group_vars" | "host_vars" | "inventory" | "playbooks")
+                ) {
+                    projects.insert(dir.strip_prefix(root)?.to_owned());
+                    mixed = true;
+                }
+                if name != ".git" {
                     pending.push(entry.path());
                 }
                 continue;
@@ -84,51 +105,54 @@ fn plan(root: &Path) -> Result<Plan> {
             }
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
+            if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg" | "inventory") {
+                projects.insert(dir.strip_prefix(root)?.to_owned());
+            }
             if lower.starts_with("dockerfile")
                 || lower.starts_with("containerfile")
                 || matches!(lower.as_str(), "ansible.cfg" | "notes.txt" | "chart.yaml")
+                || matches!(
+                    ext,
+                    "" | "tf"
+                        | "tfvars"
+                        | "tofu"
+                        | "tfplan"
+                        | "json"
+                        | "tpl"
+                        | "helmignore"
+                        | "tar"
+                        | "tgz"
+                        | "gz"
+                        | "ini"
+                        | "dockerfile"
+                        | "containerfile"
+                )
             {
-                return Ok(Plan::Trivy);
-            }
-            if matches!(ext, "yaml" | "yml") {
+                mixed = true;
+            } else if matches!(ext, "yaml" | "yml") {
                 let path = entry.path();
                 let Some(relative) = path.strip_prefix(root)?.to_str() else {
                     return Ok(Plan::Trivy);
                 };
                 if !(name.ends_with(".yml") || name.ends_with(".yaml"))
                     || matches!(relative.split('/').next(), Some("proc" | "sys" | "dev"))
+                    || !literal(relative)
                     || pods.len() >= 8192
                 {
-                    return Ok(Plan::Trivy);
+                    mixed = true;
+                } else {
+                    pods.push(relative.to_owned());
                 }
-                pods.push(relative.to_owned());
-                continue;
-            }
-            if matches!(
-                ext,
-                "" | "tf"
-                    | "tfvars"
-                    | "tofu"
-                    | "tfplan"
-                    | "json"
-                    | "tpl"
-                    | "helmignore"
-                    | "tar"
-                    | "tgz"
-                    | "gz"
-                    | "ini"
-                    | "dockerfile"
-                    | "containerfile"
-            ) {
-                return Ok(Plan::Trivy);
             }
         }
     }
+    // Helm and Ansible can consume other YAML files within their project.
+    pods.retain(|p| !Path::new(p).ancestors().any(|dir| projects.contains(dir)));
     Ok(if pods.is_empty() {
-        Plan::Skip
+        if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
         pods.sort_unstable();
-        Plan::Pods(pods)
+        Plan::Pods { paths: pods, mixed }
     })
 }
 
@@ -167,9 +191,14 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     }
     fs::write(dir.join("pod.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Pods(files) if files == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Pods { paths, mixed: false } if paths == ["nested/pod.yaml"])
     );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
+    fs::write(root.path().join("*.yaml"), "").unwrap();
+    assert!(
+        matches!(plan(root.path()).unwrap(), Plan::Pods { paths, mixed: true } if paths == ["nested/pod.yaml"])
+    );
+    fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
     fs::write(&lock, "{").unwrap();
     assert!(plan(root.path()).is_err());
@@ -212,21 +241,43 @@ fn filter_private(findings: &mut Vec<Finding>, private: &BTreeMap<String, BTreeS
 }
 
 pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
-    match plan(Path::new(&ctx.input)) {
+    let (paths, mixed) = match plan(Path::new(&ctx.input)) {
         Ok(Plan::Skip) => return Ok(()),
-        Ok(Plan::Pods(paths)) => {
-            if let Ok(native) = pods::scan(ctx, paths) {
-                report.findings.extend(native);
-                return Ok(());
-            }
-        }
-        _ => {}
+        Ok(Plan::Pods { paths, mixed }) => (paths, mixed),
+        _ => return fallback(ctx, report, &[]),
+    };
+    let count = paths.len();
+    let Ok((native, handled)) = pods::scan(ctx, paths) else {
+        return fallback(ctx, report, &[]);
+    };
+    if !mixed && handled.len() == count {
+        report.findings.extend(native);
+        return Ok(());
     }
-    fallback(ctx, report)
+
+    // Bound both the process argument list and the private worker request.
+    let bytes = handled
+        .iter()
+        .map(|p| ctx.input.len() + p.len() + 33)
+        .sum::<usize>();
+    if handled.is_empty() || !literal(&ctx.input) || bytes > 128 * 1024 {
+        return fallback(ctx, report, &[]);
+    }
+    let skip: Vec<_> = handled
+        .iter()
+        .map(|p| format!("{}/{p}", ctx.input))
+        .collect();
+    report.findings.extend(native);
+    fallback(ctx, report, &skip)
 }
 
-fn fallback(ctx: &Context, report: &mut Report) -> Result<()> {
-    let config = config(ctx).map(|rows| report.findings.extend(rows));
+fn fallback(ctx: &Context, report: &mut Report, skip: &[String]) -> Result<()> {
+    let config = config(ctx, skip).map(|rows| {
+        report.findings.extend(rows);
+        if !skip.is_empty() {
+            report.findings.sort_by(|a, b| a.file.cmp(&b.file));
+        }
+    });
     review(ctx, report)?;
     config
 }
@@ -280,11 +331,14 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
     Ok(())
 }
 
-fn config(ctx: &Context) -> Result<Vec<Finding>> {
+fn config(ctx: &Context, skip: &[String]) -> Result<Vec<Finding>> {
     if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
-        return parse(ctx, &crate::worker::config(ctx)?);
+        return parse(ctx, &crate::worker::config(ctx, skip)?);
     }
     let mut cmd = trivy(ctx, "config");
+    for path in skip {
+        cmd.arg("--skip-files").arg(path);
+    }
     cmd.args([
         "--format",
         "json",

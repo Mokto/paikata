@@ -30,7 +30,15 @@ case "${0##*/}:$1" in
         if /usr/bin/grep -q 'Vulnerabilities' "$last"; then exit 2; fi
         result=repo.cdx ;;
     paikata-trivy:manifests) echo '{"Checks":[],"Private":{},"Issues":[],"Incomplete":false}'; exit 0 ;;
-    trivy:config) result=iac ;;
+    paikata-trivy:pods)
+        echo '{"files":[[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"rules":{},"private":{}}'
+        exit 0 ;;
+    trivy:config)
+        if [ -f "$last/native.yaml" ]; then
+            case " $* " in *" --skip-files $last/native.yaml "*) ;; *) exit 2 ;; esac
+            case " $* " in *" --skip-files $last/other.yaml "*) exit 2 ;; esac
+        fi
+        result=iac ;;
     trivy:k8s) result=cluster ;;
     trivy:image) result=image.cdx ;;
     trivy:sbom)

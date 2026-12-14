@@ -160,10 +160,11 @@ items:
     assert not empty["findings"] and empty["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
 
 
-def compare_pods(root, repo, native):
+def compare_pods(root, repo, *, partial=None, mixed=False):
     trivy = root / "trivy"
+    on_config = f'printf "%s\\n" "$@" > "{root}/config-args"' if mixed else 'exit 2'
     trivy.write_text(f"""#!/bin/sh
-if [ "$1" = config ]; then exit 2; fi
+if [ "$1" = config ]; then {on_config}; fi
 exec "{shutil.which("trivy")}" "$@"
 """)
     trivy.chmod(0o700)
@@ -173,9 +174,9 @@ exec "{shutil.which("trivy")}" "$@"
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
     elapsed = time.monotonic() - start
     report = json.loads((root / "out/findings.json").read_bytes())
-    if not native:
+    if partial is not None:
         assert "iac:pods" in report["failed_scopes"]
-        assert not any(r["scope"] == "iac:pods" for r in report["findings"])
+        assert [r for r in report["findings"] if r["scope"] == "iac:pods"] == partial
         return
     assert not report["failed_scopes"], report["failed_scopes"]
     subprocess.run([*cmd, root / "reference"], check=True,
@@ -196,7 +197,7 @@ with tempfile.TemporaryDirectory() as working:
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "policy corpus"], cwd=repo, check=True)
-    report, elapsed = compare_pods(root, repo, True)
+    report, elapsed = compare_pods(root, repo)
     for path in cases.values():
         (repo / path).unlink()
     pod = repo / "pod.yaml"
@@ -223,11 +224,11 @@ spec:
   - name: etc
     hostPath: {path: /etc}
 """)
-    extra, _ = compare_pods(root, repo, True)
+    extra, _ = compare_pods(root, repo)
     counts = Counter(r["rule_id"] for r in extra["findings"])
     assert counts["KSV-0120"] == 4 and counts["KSV-0024"] == 2
     pod.write_text(pod.read_text().replace("  hostAliases: []", "  hostUsers: false"))
-    isolated, _ = compare_pods(root, repo, True)
+    isolated, _ = compare_pods(root, repo)
     ids = Counter(r["rule_id"] for r in isolated["findings"])
     assert counts["KSV-0020"] == 2 and ids["KSV-0020"] == 0 and ids["KSV-0012"] == 2
     template = """metadata:
@@ -329,7 +330,7 @@ spec:
 """
     (repo / "storage.yaml").write_text(legacy + "---\napiVersion: v1\nkind: PersistentVolume\n"
                                        "metadata: {name: demo}\nspec: {storageos: {secretName: ref}}\n")
-    workloads, _ = compare_pods(root, repo, True)
+    workloads, _ = compare_pods(root, repo)
     rows = [r for r in workloads["findings"] if r["scope"] == "iac:pods"]
     services = [r for r in rows if r["rule_id"] == "KSV-0108"]
     assert len(services) == 2 and all("line" not in r for r in services)
@@ -349,7 +350,7 @@ spec:
     chart = repo / "templates" / "app.yaml"
     chart.parent.mkdir(exist_ok=True)
     chart.write_text(legacy)
-    compare_pods(root, repo, False)
+    compare_pods(root, repo, partial=rows)
     chart.unlink()
     other = repo / "other.yaml"
     for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
@@ -366,7 +367,23 @@ spec:
                  pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
                  pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
         other.write_text(body)
-        compare_pods(root, repo, False)
+        compare_pods(root, repo, partial=rows)
+
+    other.write_text(external + "---\n" + binding.replace("team", "system:anonymous"))
+    (repo / "Dockerfile").write_text("FROM scratch\nUSER root\n")
+    (repo / "main.tf").write_text('resource "aws_s3_bucket" "example" {}\n')
+    (repo / "*.yaml").write_text(external)
+    chart = repo / "chart" / "templates" / "pod.yaml"
+    chart.parent.mkdir(parents=True)
+    (chart.parent.parent / "Chart.yaml").write_text("apiVersion: v2\nname: demo\nversion: 1.0.0\n")
+    chart.write_text(pod.read_text())
+    mixed, _ = compare_pods(root, repo, mixed=True)
+    args = (root / "config-args").read_text().splitlines()
+    skipped = {Path(args[i+1]).relative_to(repo).as_posix() for i, arg in enumerate(args) if arg == "--skip-files"}
+    assert {"pod.yaml", "secret.yaml", "mixed.yaml"} <= skipped
+    assert not skipped.intersection({"other.yaml", "*.yaml", "chart/templates/pod.yaml", "chart/Chart.yaml"})
+    targets = {r["file"] for r in mixed["findings"] if r["scope"] == "iac:pods"}
+    assert {"pod.yaml", "other.yaml", "Dockerfile", "main.tf", "*.yaml"} <= targets
 
 assert len({r["fingerprint"] for r in report["findings"]}) == len(report["findings"]), "duplicate fingerprint"
 observed = defaultdict(set)

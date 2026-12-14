@@ -24,15 +24,17 @@ def check_config_reads():
         assert fd >= 0
         try:
             in_open = 0x20
-            for name in ("example.ts", "example.exe", "Cargo.lock"):
+            native = root / "native.yaml"
+            for name in ("example.ts", "example.exe", "Cargo.lock", native.name):
                 source = root / name
                 source.write_text("fixture\n")
                 assert libc.inotify_add_watch(fd, os.fsencode(source), in_open) >= 0
-            lines = subprocess.check_output(["paikata-trivy"], input=json.dumps(work) + "\n", text=True)
+            request = {"root": work, "skip": [str(native)]}
+            lines = subprocess.check_output(["paikata-trivy"], input=json.dumps(request) + "\n", text=True)
             ready, report = map(json.loads, lines.splitlines())
             assert ready == "ready"
             assert any(r["Target"] == "Dockerfile" and r.get("Misconfigurations") for r in report["Results"])
-            assert not select.select([fd], [], [], 0)[0], "config helper opened a non-config file"
+            assert not select.select([fd], [], [], 0)[0], "config helper opened a skipped file"
         finally:
             os.close(fd)
 
@@ -42,9 +44,11 @@ def bundle(name, source):
     tree.mkdir()
     if source:
         shutil.copytree("/fixtures/repo", tree, dirs_exist_ok=True)
+        (tree / "alias").symlink_to("Dockerfile")
     else:
         (tree / "Dockerfile").write_text("FROM scratch\nUSER 1000\n")
-    (tree / "alias").symlink_to("Dockerfile")
+        (tree / "native.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\n"
+                                          "spec: {containers: [{name: app, image: 'example:1'}]}\n")
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
     commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
@@ -143,6 +147,7 @@ with tempfile.TemporaryDirectory() as work:
             data = (reports / "second" / filename).read_bytes()
             assert dummy.encode() not in data and deleted.encode() not in data
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
+        assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
         credentials = [r for r in rows if r["rule_id"] == "k8s-inline-credential"]
         assert len({r["fingerprint"] for r in credentials}) == len(credentials)
         assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in credentials) == [
