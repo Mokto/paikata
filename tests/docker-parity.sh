@@ -115,6 +115,7 @@ FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
 python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
+python3 /tests/usage/score.py > usage.json || { cat usage.json; exit 1; }
 python3 - <<'PY'
 import json
 for file in ("accuracy.json", "source.json", "advisories.json"):
@@ -123,6 +124,9 @@ for file in ("accuracy.json", "source.json", "advisories.json"):
     if file != "advisories.json":
         result["scores"] = result["scores"]["all"]
     print(file, {k: v for k, v in result.items() if k != "disagreements"})
+with open("usage.json") as src:
+    for language, metrics in json.load(src)["scores"].items():
+        print("usage", language, {k: v for k, v in metrics.items() if k not in ("controls", "upstream")})
 PY
 python3 /tests/coverage.py --worker
 python3 /tests/worker.py

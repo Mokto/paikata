@@ -1,0 +1,80 @@
+{
+  "archives": {
+    "goquery": ["PuerkitoBio/goquery", "7d37930884bfdad3d5a49b185e89be42f7bf4410", "ce9b755ab17cbdc78aa26e4115aa6cd2c03e003ed0f3f16fc34c8c06743f9e58", "BSD-3-Clause", "LICENSE"],
+    "express-jwt": ["auth0/express-jwt", "c4de5dea90f245b3a09873cb0f25dfc91f216bfe", "8fbcb14f38e20a2a04b9b4ba3a29814cee5ce71e70ec31966ebdab0876b993e4", "MIT", "LICENSE"],
+    "scikit-learn": ["scikit-learn/scikit-learn", "bddd9257f39f190fec3d72872cff73c2b3cc2734", "4781741786983f012eca9ca895cd9408574473440f3f8b1b7b818906018c0592", "BSD-3-Clause", "COPYING"],
+    "rust-postgres": ["sfackler/rust-postgres", "c50fcbd9fb6f0df53d2300fb429af1c6c128007f", "5d39fa67e8d3b4167a690b98f3febb18615e79272ca5bf4948478e79a94d82dc", "MIT", "LICENSE-MIT"],
+    "sqlx": ["launchbadge/sqlx", "c55aba0dc14f33b8a26cab6af565fcc4c8af8962", "1cd774699519dd7b791c96c00a68885c01684dcebe820bbc070f0003a0779fd1", "MIT", "LICENSE-MIT"],
+    "whoami": ["ardaku/whoami", "e4fa92e708916d1ca6edfebdcd8145f1178e38d2", "60177d7c234cf7999d98c0dfd6f869c5c6e6368788303070aa4962e563031531", "MIT", "LICENSE_MIT"]
+  },
+  "go": {
+    "package": "golang.org/x/net", "version": "0.29.0", "advisory": "GO-2024-3333",
+    "cases": {
+      "goquery/array.go": {"imports": [4]},
+      "goquery/manipulation.go": {"imports": [6], "calls": [326], "listed": {"ParseFragment": [567, 577]}},
+      "goquery/property.go": {"imports": [8], "calls": [104]},
+      "goquery/type.go": {"imports": [10], "listed": {"Parse": [52, 74]}},
+      "goquery/utilities.go": {"imports": [7], "calls": [69]},
+      "alias": {"source": "package trees\nimport tree \"golang.org/x/net/html\"\nfunc read() { _, _ = tree.Parse(nil) }", "imports": [2], "listed": {"Parse": [3]}},
+      "reference": {"source": "package trees\nimport markup \"golang.org/x/net/html\"\nvar reader = markup.Parse", "imports": [2]},
+      "shadow": {"source": "package trees\nimport dom \"golang.org/x/net/html\"\nfunc process(dom interface{ Parse() }) { dom.Parse() }\nvar node *dom.Node", "imports": [2]},
+      "other": {"source": "package trees\nimport x \"golang.org/x/net/html\"\nfunc encode(v string) string { return x.EscapeString(v) }", "imports": [2], "calls": [3]},
+      "dot": {"source": "package trees\nimport . \"golang.org/x/net/html\"\nfunc fragment() { _, _ = ParseFragment(nil, nil) }", "imports": [2], "listed": {"ParseFragment": [3]}},
+      "stdlib": {"source": "package trees\nimport \"html\"\nvar escaped = html.EscapeString(\"title\")"},
+      "outer": {"source": "package trees\nimport \"golang.org/x/net/html\"\ntype element = html.Node", "imports": [2]},
+      "inner": {"parent": "outer", "version": "0.28.0", "source": "package sub\nimport \"golang.org/x/net/html\"\nfunc parse() {\n    _, _ = html.Parse(nil)\n}", "imports": [2], "listed": {"Parse": [4]}}
+    }
+  },
+  "npm": {
+    "package": "jsonwebtoken", "version": "8.5.1", "advisory": "GHSA-qwph-4952-7xr6",
+    "cases": {
+      "express-jwt/lib/index.js": {"imports": [1], "calls": [88], "listed": {"verify": [103]}},
+      "express-jwt/test/jwt.test.js": {"imports": [1], "calls": [109, 122, 135, 149, 179, 198, 211, 230, 241, 252, 263, 274, 288, 316, 329, 355]},
+      "express-jwt/test/multitenancy.test.js": {"imports": [1], "calls": [33, 45, 58]},
+      "express-jwt/test/revocation.test.js": {"imports": [1], "calls": [23, 38, 51]},
+      "express-jwt/test/string_token.test.js": {"imports": [1], "calls": [13]},
+      "alias": {"source": "import { verify as inspect } from 'jsonwebtoken';\nexport function review(value, key) {\n  return inspect(value, key);\n}", "imports": [1], "listed": {"verify": [3]}},
+      "reference": {"source": "const jwt = require('jsonwebtoken');\nmodule.exports = { handler: jwt.verify };", "imports": [1]},
+      "shadow": {"source": "import * as tokens from 'jsonwebtoken';\nexport const read = tokens => tokens.verify();", "imports": [1]},
+      "other": {"source": "import jwt from 'jsonwebtoken';\nexport const view = value => jwt.decode(value);", "imports": [1], "calls": [2]},
+      "destructure": {"source": "const {verify: check} = require('jsonwebtoken');\nfunction checkOne(entry, key) { return check(entry, key); }", "imports": [1], "listed": {"verify": [2]}},
+      "local": {"source": "import verifier from './jsonwebtoken.js';\nverifier.verify();"},
+      "outer": {"source": "import {decode} from 'jsonwebtoken';\nexport {decode};", "imports": [1]},
+      "inner": {"parent": "outer", "version": "8.4.0", "source": "const api = require('jsonwebtoken');\nexports.run = (value, key) => api.verify(value, key);", "imports": [1], "listed": {"verify": [2]}}
+    }
+  },
+  "python": {
+    "package": "numpy", "version": "1.15.4", "advisory": "GHSA-9fq2-x9r6-wfmf",
+    "cases": {
+      "scikit-learn/benchmarks/plot_tsne_mnist.py": {"imports": [2], "calls": [26], "listed": {"load": [23, 24]}},
+      "scikit-learn/sklearn/datasets/california_housing.py": {"imports": [28], "calls": [119]},
+      "scikit-learn/sklearn/datasets/covtype.py": {"imports": [22], "calls": [114, 133]},
+      "scikit-learn/sklearn/datasets/olivetti_faces.py": {"imports": [19], "calls": [114, 119]},
+      "scikit-learn/sklearn/datasets/species_distributions.py": {"imports": [47], "calls": [89, 116, 141, 143, 261], "listed": {"load": [243, 255]}},
+      "alias": {"source": "from numpy import load as resume\n\ndef restore(stream):\n    return resume(stream)", "imports": [1], "listed": {"load": [4]}},
+      "reference": {"source": "import numpy as arrays\nreaders = (arrays.load,)", "imports": [1]},
+      "shadow": {"source": "from numpy import load\n\ndef restore(load, stream):\n    return load(stream)", "imports": [1]},
+      "other": {"source": "def matrix(rows):\n    import numpy as numeric\n    return numeric.asarray(rows)", "imports": [2], "calls": [3]},
+      "conditional": {"source": "def read(src, active):\n    if active:\n        import numpy as data\n        return data.load(src)", "imports": [3], "listed": {"load": [4]}},
+      "local": {"source": "from . import numpy as storage\nvalue = storage.load(stream)"},
+      "outer": {"source": "import numpy as matrix\nkind = matrix.ndarray", "imports": [1]},
+      "inner": {"parent": "outer", "version": "1.16.2", "source": "import numpy as disk\n\ndef read(handle):\n    return disk.load(handle)", "imports": [1], "listed": {"load": [4]}}
+    }
+  },
+  "rust": {
+    "package": "whoami", "version": "1.4.1", "advisory": "RUSTSEC-2024-0020",
+    "cases": {
+      "rust-postgres/tokio-postgres/src/connect_raw.rs": {"listed": {"username": [103]}},
+      "sqlx/sqlx-postgres/src/options/mod.rs": {},
+      "whoami/examples/whoami-demo.rs": {"calls": [14, 18, 22, 26, 30, 34, 38], "listed": {"realname": [6], "username": [10]}},
+      "alias": {"source": "use whoami::realname as display;\nfn badge() -> String {\n    display()\n}", "imports": [1], "listed": {"realname": [3]}},
+      "reference": {"source": "use whoami::username;\nconst USER: fn() -> String = username;", "imports": [1]},
+      "shadow": {"source": "use whoami::username;\nfn format(username: fn() -> String) -> String {\n    username()\n}", "imports": [1]},
+      "other": {"source": "use whoami as env;\nfn label() -> String { env::devicename() }", "imports": [1], "calls": [2]},
+      "scoped": {"source": "fn account() -> String {\n    use whoami::username as current;\n    current()\n}", "imports": [2], "listed": {"username": [3]}},
+      "local": {"source": "mod whoami { pub fn username() {} }\nfn render() { whoami::username() }"},
+      "outer": {"source": "use whoami::realname as author;\nconst GET: fn() -> String = author;", "imports": [1]},
+      "inner": {"parent": "outer", "version": "1.4.0", "source": "pub fn owner() -> String {\n    whoami::username()\n}", "listed": {"username": [2]}}
+    }
+  }
+}

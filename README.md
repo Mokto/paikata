@@ -1141,11 +1141,11 @@ Small samples and demo repositories aren't production estimates.
 
 ### External accuracy scorecards
 
-The Docker suite also runs three checksum-pinned benchmarks. Run each script
+The Docker suite also runs four checksum-pinned benchmarks. Run each script
 with Python 3.11+ in a worker with warm databases to get the full JSON
-scorecard. Each accepts the pinned tar.gz as an optional positional argument
-for network-isolated runs. Scans are offline and never run upstream code.
-An incomplete scan is not a negative result.
+scorecard. For network-isolated runs, pass the pinned tar.gz as a positional
+argument (a directory of archives for usage evidence). Scans are offline and
+never run upstream code. An incomplete scan is not a negative result.
 
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
   Dockerfile, Kubernetes and Terraform labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
@@ -1170,6 +1170,12 @@ An incomplete scan is not a negative result.
   Requests snippets using reviewed call-line labels, not Ruff's diagnostics.
   One NumPy example with conditional fallback imports remains unresolved.
   These measure static package calls, not affected functions or exploitability.
+- [Dependency usage evidence](tests/usage/README.md) measures package calls
+  separately from advisory-listed calls in Go, npm, Python and Rust. The
+  first run used 18 whole upstream files and 32 original controls.
+  These 50 cases are now regression data. The Docker suite never scans the
+  20 reserved cases. See the [scorecard](tests/usage/score.py) for per-language
+  confusion matrices, abstentions, incomplete cases and location checks.
 - [Cargo boundaries](tests/advisories.py) derive two synthetic versions per
   [RustSec advisory](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b/crates)
   with one simple `>=` patch boundary, no unaffected ranges and a nonzero
