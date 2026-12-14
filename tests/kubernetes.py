@@ -198,24 +198,50 @@ with tempfile.TemporaryDirectory() as working:
     native, _ = compare_iac(root, repo)
     assert len({r["rule_id"] for r in native["findings"]
                 if r["scope"] == "iac:pods" and r["file"].startswith("fail/")}) == 286
+    expressions = [r for r in native["findings"]
+                   if r["scope"] == "iac:pods" and r["file"].startswith("expressions/")]
+    linked = [r for r in expressions if r["file"].startswith("expressions/linked/")]
+    assert {r["rule_id"] for r in linked} >= {"AWS-0104", "AWS-0107", "AZU-0048", "GCP-0001"}
+    assert not any(r["rule_id"] == "AZU-0068" for r in linked)
+    assert [r["file"] for r in linked if r["rule_id"] == "AWS-0037"] == [
+        "expressions/linked/main.tf", "expressions/linked/storage/main.tf"]
     for case in ["fail", "pass", "defaults"]:
         shutil.rmtree(repo / case)
+    (repo / "LICENSE").write_text("Fixture")
+    compare_iac(root, repo)
+    cycle = repo / "cycle.tf"
+    cycle.write_text('module "loop" { source = "./" }\n')
+    decoded = subprocess.run(["paikata-decode", repo], input=b'["cycle.tf"]',
+                             capture_output=True, check=True, timeout=5)
+    assert json.loads(decoded.stdout)["terraform"] is None
+    cycle.unlink()
     for name, body in [
         ("extra.tf", 'resource "aws_api_gateway_stage" "example" {}'),
         ("extra.tofu", 'resource "aws_efs_file_system" "other" { encrypted = var.unknown }'),
         ("extra.tf", 'module "remote" { source = "https://example.invalid/module.zip" }'),
-        ("extra.tfvars", "encrypted = true"),
+        ("extra.tfvars", "encrypted = var.unknown"),
+        ("extra.tf", 'module "missing" { source = "./absent" }'),
+        ("extra.tf", 'module "escape" { source = "../outside" }'),
+        ("extra.tf", 'module "again" { source = "./expressions/linked/storage" }'),
+        ("extra.tf", 'resource "aws_efs_file_system" "other" { encrypted = file("absent") }'),
     ]:
         (repo / name).write_text(body + "\n")
         (root / "config-args").unlink(missing_ok=True)
         compare_iac(root, repo, mixed=True)
-        assert not any(p.endswith((".tf", ".tofu")) for p in (root / "config-args").read_text().splitlines())
-        if name == "extra.tf" and body.startswith("module "):
+        assert not (root / "calls").exists()
+        assert not any(p.endswith((".tf", ".tofu", ".tfvars")) for p in (root / "config-args").read_text().splitlines())
+        if name == "extra.tf" and "https://" in body:
             subprocess.run(["paikata-trivy", "config", "--skip-check-update", "--disable-telemetry",
                             "--quiet", "--format", "json", repo], stdout=subprocess.DEVNULL,
                            check=True, timeout=15, env={**os.environ, "TMPDIR": str(root)})
             assert not (root / ".aqua").exists()
         (repo / name).unlink()
+    (repo / "broken.tfvars").write_text("enabled = [\n")
+    compare_iac(root, repo, mixed=True, partial=expressions)
+    assert (root / "calls").read_text().splitlines() == ["manifests"]
+    report = json.loads((root / "out/findings.json").read_bytes())
+    assert any(issue["file"] == "broken.tfvars" and issue["code"] == "invalid_terraform_syntax"
+               for issue in report["configuration_issues"])
 
 
 for group in ("fail", "pass"):
@@ -235,7 +261,10 @@ for group in ("fail", "pass"):
             (repo / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = var.enabled }\n')
             native, _ = compare_iac(root, repo)
             assert any(r["rule_id"] == "AWS-0037" for r in native["findings"])
-            (repo / "variable.tf").write_text('variable "enabled" { default = !true }\n')
+            (repo / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = !var.enabled }\n')
+            native, _ = compare_iac(root, repo)
+            assert not any(r["rule_id"] == "AWS-0037" for r in native["findings"])
+            (repo / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = try(var.enabled, true) }\n')
             (repo / "Dockerfile").write_text("ARG BASE=alpine\nFROM $BASE\nUSER root\n")
             (repo / "other.Dockerfile").write_text("FROM scratch\nRUN apk add update\n")
             (repo / "arg.Dockerfile").write_text("FROM scratch\nARG DEMO_SECRET=one=two\n")

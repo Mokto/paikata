@@ -96,7 +96,7 @@ func (r *review) terraform(path string, data []byte) {
 		return
 	}
 	for _, block := range body.Blocks {
-		if block.Type == "resource" && len(block.Labels) == 2 && block.Labels[0] == "google_storage_bucket" && block.Body.Attributes["versioning"] != nil {
+		if invalidVersioning(block) {
 			r.Issues = append(r.Issues, issue{path, "terraform_versioning_block_required", block.TypeRange.Start.Line})
 		}
 	}

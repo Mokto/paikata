@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"path/filepath"
 	"strings"
 	"testing/fstest"
@@ -10,6 +11,7 @@ import (
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/terraform/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/terraform"
 	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/ext/typeexpr"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/owenrumney/squealer/pkg/squealer"
 	"github.com/zclconf/go-cty/cty"
@@ -62,6 +64,9 @@ func supported(kind string) bool {
 		"aws_s3_bucket_versioning",
 		"aws_secretsmanager_secret",
 		"aws_security_group",
+		"aws_security_group_rule",
+		"aws_vpc_security_group_ingress_rule",
+		"aws_vpc_security_group_egress_rule",
 		"aws_sns_topic",
 		"aws_sqs_queue",
 		"aws_subnet",
@@ -83,6 +88,8 @@ func supported(kind string) bool {
 		"azurerm_mssql_server_security_alert_policy",
 		"azurerm_mysql_server",
 		"azurerm_network_interface",
+		"azurerm_network_interface_security_group_association",
+		"azurerm_network_security_rule",
 		"azurerm_network_security_group",
 		"azurerm_network_watcher_flow_log",
 		"azurerm_postgresql_configuration",
@@ -125,6 +132,7 @@ func supported(kind string) bool {
 		"google_sql_database_instance",
 		"google_storage_bucket",
 		"google_storage_bucket_iam_member",
+		"google_storage_bucket_iam_binding",
 		"kubernetes_network_policy",
 		"nifcloud_db_instance",
 		"nifcloud_db_security_group",
@@ -159,23 +167,72 @@ func staticBody(body *hclsyntax.Body, depth int) bool {
 		if name == "policy" || name == "count" || name == "for_each" {
 			return false
 		}
-		if name == "network_interface_ids" && depth == 1 {
-			if list, ok := attr.Expr.(*hclsyntax.TupleConsExpr); ok && len(list.Exprs) == 1 {
-				if _, ref := list.Exprs[0].(*hclsyntax.ScopeTraversalExpr); ref {
-					continue
+		if !literal(attr.Expr, 0) && (depth == 0 || !expression(attr.Expr, 0)) {
+			return false
+		}
+	}
+	return true
+}
+
+func expression(expr hclsyntax.Expression, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	next := func(e hclsyntax.Expression) bool { return expression(e, depth+1) }
+	switch e := expr.(type) {
+	case *hclsyntax.ScopeTraversalExpr:
+		return len(e.Traversal) <= 5
+	case *hclsyntax.ParenthesesExpr:
+		return next(e.Expression)
+	case *hclsyntax.UnaryOpExpr:
+		return next(e.Val)
+	case *hclsyntax.BinaryOpExpr:
+		return next(e.LHS) && next(e.RHS)
+	case *hclsyntax.ConditionalExpr:
+		return next(e.Condition) && next(e.TrueResult) && next(e.FalseResult)
+	case *hclsyntax.TemplateWrapExpr:
+		return next(e.Wrapped)
+	case *hclsyntax.TemplateExpr:
+		if len(e.Parts) > 16 {
+			return false
+		}
+		for _, part := range e.Parts {
+			switch p := part.(type) {
+			case *hclsyntax.LiteralValueExpr:
+			case *hclsyntax.ScopeTraversalExpr:
+				if p.Traversal.RootName() != "var" && p.Traversal.RootName() != "each" && p.Traversal.RootName() != "count" {
+					return false
 				}
-			}
-		}
-		switch expr := attr.Expr.(type) {
-		case *hclsyntax.ScopeTraversalExpr:
-			if depth == 0 || len(expr.Traversal) > 3 {
+			default:
 				return false
 			}
+		}
+	case *hclsyntax.FunctionCallExpr:
+		switch e.Name {
+		case "lower", "upper", "trimspace", "length", "contains", "lookup", "tobool", "tonumber", "tostring", "coalesce":
 		default:
-			if !literal(attr.Expr, 0) {
+			return false
+		}
+		if e.ExpandFinal || len(e.Args) > 8 {
+			return false
+		}
+		for _, arg := range e.Args {
+			if !next(arg) {
 				return false
 			}
 		}
+	case *hclsyntax.TupleConsExpr:
+		for _, v := range e.Exprs {
+			if literal(v, depth+1) {
+				continue
+			}
+			ref, ok := v.(*hclsyntax.ScopeTraversalExpr)
+			if !ok || len(ref.Traversal) > 5 || ref.Traversal.RootName() == "local" {
+				return false
+			}
+		}
+	default:
+		return literal(expr, depth)
 	}
 	return true
 }
@@ -284,17 +341,50 @@ type moduleFS struct{ fstest.MapFS }
 func (moduleFS) String() string   { return "module" }
 func (moduleFS) GoString() string { return "module" }
 
-func terraformState(files fstest.MapFS, budget *int) []any {
-	dirs := map[string]bool{}
-	seen := map[string]bool{}
+func terraformInput(path string) bool {
+	switch filepath.Ext(path) {
+	case ".tf", ".tofu", ".tfvars":
+		return true
+	}
+	return false
+}
+
+// Only attest a complete syntax and structural review. On any issue the
+// normal manifest pass must still produce its diagnostics and suppressions.
+func reviewTerraform(files fstest.MapFS) map[string]*hclsyntax.Body {
+	bodies := make(map[string]*hclsyntax.Body, len(files))
 	for path, src := range files {
-		dir := filepath.Dir(path)
-		dirs[dir] = true
 		file, diags := hclsyntax.ParseConfig(src.Data, path, hcl.InitialPos)
 		if diags.HasErrors() {
 			return nil
 		}
 		body := file.Body.(*hclsyntax.Body)
+		for _, b := range body.Blocks {
+			if invalidVersioning(b) {
+				return nil
+			}
+		}
+		bodies[path] = body
+	}
+	return bodies
+}
+
+func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budget *int) []any {
+	dirs := map[string]bool{}
+	seen := map[string]bool{}
+	parents := map[string]string{}
+	calls := map[string]*hclsyntax.Body{}
+	required := map[string][]string{}
+	for path, body := range bodies {
+		if filepath.Ext(path) == ".tfvars" {
+			// Trivy only applies variable files explicitly passed via --tf-vars.
+			if len(body.Blocks) != 0 || !staticBody(body, 0) {
+				return nil
+			}
+			continue
+		}
+		dir := filepath.Dir(path)
+		dirs[dir] = true
 		if len(body.Attributes) != 0 {
 			return nil
 		}
@@ -303,9 +393,6 @@ func terraformState(files fstest.MapFS, budget *int) []any {
 			switch b.Type {
 			case "resource":
 				if len(b.Labels) != 2 || !supported(b.Labels[0]) || !hclsyntax.ValidIdentifier(b.Labels[1]) {
-					return nil
-				}
-				if b.Labels[0] == "google_storage_bucket" && b.Body.Attributes["versioning"] != nil {
 					return nil
 				}
 				depth = 1
@@ -329,11 +416,36 @@ func terraformState(files fstest.MapFS, budget *int) []any {
 					} else {
 						return nil
 					}
-					if copies < 0 || copies > 64 || len(src.Data)*copies > 1<<20 {
+					if copies < 0 || copies > 64 || len(files[path].Data)*copies > 1<<20 {
 						return nil
 					}
 					delete(b.Body.Attributes, name)
 				}
+			case "module":
+				source := b.Body.Attributes["source"]
+				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || source == nil || !literal(source.Expr, 0) || len(b.Body.Blocks) != 0 {
+					return nil
+				}
+				v, diags := source.Expr.Value(nil)
+				if diags.HasErrors() || v.Type() != cty.String {
+					return nil
+				}
+				name := v.AsString()
+				if !strings.HasPrefix(name, "./") && !strings.HasPrefix(name, "../") {
+					return nil
+				}
+				child := filepath.Join(dir, name)
+				if !fs.ValidPath(child) || calls[child] != nil {
+					return nil
+				}
+				parents[child] = dir
+				calls[child] = b.Body
+				depth = 1
+			case "output":
+				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || b.Body.Attributes["value"] == nil || len(b.Body.Blocks) != 0 {
+					return nil
+				}
+				depth = 1
 			case "terraform":
 				if len(b.Labels) != 0 {
 					return nil
@@ -345,21 +457,32 @@ func terraformState(files fstest.MapFS, budget *int) []any {
 				}
 			case "variable":
 				if t := b.Body.Attributes["type"]; t != nil {
-					switch hcl.ExprAsKeyword(t.Expr) {
-					case "string", "number", "bool":
-						delete(b.Body.Attributes, "type")
-					default:
+					ty, diags := typeexpr.TypeConstraint(t.Expr)
+					if diags.HasErrors() || !(ty.IsPrimitiveType() || ty.IsCollectionType() && ty.ElementType().IsPrimitiveType()) {
 						return nil
 					}
+					delete(b.Body.Attributes, "type")
 				}
-				if len(b.Labels) != 1 || b.Body.Attributes["default"] == nil || len(b.Body.Blocks) > 0 {
+				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || len(b.Body.Blocks) > 0 {
 					return nil
 				}
+				if b.Body.Attributes["default"] == nil {
+					required[dir] = append(required[dir], b.Labels[0])
+				}
 			case "locals":
+				for name := range b.Body.Attributes {
+					key := dir + "/locals." + name
+					if seen[key] {
+						return nil
+					}
+					seen[key] = true
+				}
+				depth = 1
 				if len(b.Labels) != 0 || len(b.Body.Blocks) > 0 {
 					return nil
 				}
 			case "provider":
+				depth = 1
 				if len(b.Labels) != 1 || b.Labels[0] != "aws" || len(b.Body.Blocks) != 0 {
 					return nil
 				}
@@ -376,27 +499,58 @@ func terraformState(files fstest.MapFS, budget *int) []any {
 			if *budget < 0 || seen[key] || !staticBody(b.Body, depth) {
 				return nil
 			}
-			seen[key] = true
+			if b.Type != "locals" {
+				seen[key] = true
+			}
 		}
 	}
 	if len(dirs) > 128 {
 		return nil
 	}
+	for dir, names := range required {
+		for _, name := range names {
+			if calls[dir] == nil || calls[dir].Attributes[name] == nil {
+				return nil
+			}
+		}
+	}
+	for child := range parents {
+		if !dirs[child] {
+			return nil
+		}
+		for dir, depth := child, 0; parents[dir] != ""; dir, depth = parents[dir], depth+1 {
+			if depth >= 4 {
+				return nil
+			}
+		}
+	}
 	ctx := context.Background()
 	var states []any
 	remaining := 250000
 	for dir := range dirs {
+		if calls[dir] != nil {
+			continue
+		}
 		p := parser.New(moduleFS{files}, "", parser.OptionWithDownloads(false), parser.OptionStopOnHCLError(true))
 		if p.ParseFS(ctx, dir) != nil {
 			return nil
 		}
 		modules, err := p.EvaluateAll(ctx)
-		if err != nil || len(modules) != 1 || len(modules[0].Ignores()) != 0 {
+		if err != nil || len(modules) == 0 {
 			return nil
 		}
-		for _, b := range modules.GetBlocks() {
-			if b.Type() == "resource" && !resolved(b) {
+		for _, module := range modules {
+			if !dirs[module.ModulePath()] || len(module.Ignores()) != 0 {
 				return nil
+			}
+			delete(dirs, module.ModulePath())
+			for _, b := range module.GetBlocks() {
+				switch b.Type() {
+				case "resource", "module", "locals", "output", "provider":
+					if !resolved(b) {
+						return nil
+					}
+				}
 			}
 		}
 		state := adapter.Adapt(modules).ToRego()
@@ -404,6 +558,9 @@ func terraformState(files fstest.MapFS, budget *int) []any {
 			return nil
 		}
 		states = append(states, state)
+	}
+	if len(dirs) != 0 {
+		return nil
 	}
 	return states
 }

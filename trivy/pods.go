@@ -182,7 +182,7 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 	}
 	if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") {
 		var docs []any
-		if strings.HasSuffix(path, ".tf") || strings.HasSuffix(path, ".tofu") {
+		if terraformInput(path) {
 			tf[path] = &fstest.MapFile{Data: data}
 			return nil
 		} else if !bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
@@ -285,7 +285,7 @@ func decodeConfigs(dir string) bool {
 	tf := fstest.MapFS{}
 	inputs := 0
 	for i, path := range paths {
-		if filepath.Ext(path) == ".tf" || filepath.Ext(path) == ".tofu" {
+		if terraformInput(path) {
 			inputs++
 		}
 		if remaining > 0 && budget > 0 {
@@ -293,8 +293,23 @@ func decodeConfigs(dir string) bool {
 		}
 	}
 	var states []any
+	reviewed := false
 	if len(tf) == inputs && inputs > 0 {
-		states = terraformState(tf, &budget)
+		if bodies := reviewTerraform(tf); bodies != nil {
+			reviewed = true
+			states = terraformState(tf, bodies, &budget)
+		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "rules": rules, "private": r.Private}) == nil
+	var metadata json.RawMessage
+	if states != nil {
+		metadata = rules
+	} else {
+		for _, docs := range files {
+			if docs != nil {
+				metadata = rules
+				break
+			}
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "reviewed_terraform": reviewed, "rules": metadata, "private": r.Private}) == nil
 }

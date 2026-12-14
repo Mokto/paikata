@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
 type check struct {
@@ -22,6 +23,10 @@ type review struct {
 	Private    map[string][]int
 	Incomplete bool
 	scanner    *rego.Scanner
+}
+
+func invalidVersioning(block *hclsyntax.Block) bool {
+	return block.Type == "resource" && len(block.Labels) == 2 && block.Labels[0] == "google_storage_bucket" && block.Body.Attributes["versioning"] != nil
 }
 
 func field(n *parser.ManifestNode, keys ...string) *parser.ManifestNode {

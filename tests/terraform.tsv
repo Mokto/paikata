@@ -51,11 +51,11 @@ aws	ec2	AWS-0029	CRITICAL	native	aws_instance	user_data,user_data_base64	PASS	VP
 aws	ec2	AWS-0099	LOW	native	aws_security_group	description	FAIL	VPC/flow log, groups/rules, volumes	add_description_to_security_group
 aws	ec2	AWS-0101	HIGH	native	aws_default_vpc	resource_type	PASS	VPC/flow log, groups/rules, volumes	no_default_vpc
 aws	ec2	AWS-0102	CRITICAL	native	aws_network_acl_rule	protocol,rule_action	PASS	VPC/flow log, groups/rules, volumes	no_excessive_port_access
-aws	ec2	AWS-0104	CRITICAL	native	aws_security_group	cidr_blocks	PASS	VPC/flow log, groups/rules, volumes	no_public_egress_sgr
+aws	ec2	AWS-0104	CRITICAL	native	aws_security_group,aws_security_group_rule,aws_vpc_security_group_egress_rule	cidr_blocks,ipv6_cidr_blocks,cidr_ipv4,cidr_ipv6,security_group_id	PASS	VPC/flow log, groups/rules, volumes	no_public_egress_sgr
 aws	ec2	AWS-0105	MEDIUM	native	aws_network_acl_rule	rule_action,protocol,egress,cidr_block,from_port,to_port	PASS	VPC/flow log, groups/rules, volumes	no_public_ingress_acl
-aws	ec2	AWS-0107	HIGH	native	aws_security_group	cidr_blocks	PASS	VPC/flow log, groups/rules, volumes	no_public_ingress_sgr
+aws	ec2	AWS-0107	HIGH	native	aws_security_group,aws_security_group_rule,aws_vpc_security_group_ingress_rule	cidr_blocks,ipv6_cidr_blocks,cidr_ipv4,cidr_ipv6,security_group_id	PASS	VPC/flow log, groups/rules, volumes	no_public_ingress_sgr
 aws	ec2	AWS-0122	HIGH	native	aws_launch_configuration	user_data,user_data_base64	PASS	VPC/flow log, groups/rules, volumes	no_sensitive_info
-aws	ec2	AWS-0124	LOW	native	aws_security_group	description	PASS	VPC/flow log, groups/rules, volumes	add_description_to_security_group_rule
+aws	ec2	AWS-0124	LOW	native	aws_security_group,aws_security_group_rule,aws_vpc_security_group_ingress_rule,aws_vpc_security_group_egress_rule	description,security_group_id	PASS	VPC/flow log, groups/rules, volumes	add_description_to_security_group_rule
 aws	ec2	AWS-0129	CRITICAL	fallback-only	aws_launch_template	user_data	-	template adapter differs from instances	as_no_secrets_in_user_data
 aws	ec2	AWS-0130	HIGH	native	aws_launch_configuration	http_tokens,metadata_options	FAIL	VPC/flow log, groups/rules, volumes	as_enforce_http_token_imds
 aws	ec2	AWS-0131	HIGH	native	aws_instance	ebs_block_device,encrypted,root_block_device	FAIL	VPC/flow log, groups/rules, volumes	enable_at_rest_encryption
@@ -189,7 +189,7 @@ azure	authorization	AZU-0052	MEDIUM	native	azurerm_role_definition	actions,permi
 azure	compute	AZU-0037	MEDIUM	native	azurerm_linux_virtual_machine	custom_data	PASS	network and firewall, VM and NIC	no_secrets_in_custom_data
 azure	compute	AZU-0038	HIGH	native	azurerm_managed_disk	enabled,encryption_settings	PASS	network and firewall, VM and NIC	enable_disk_encryption
 azure	compute	AZU-0039	HIGH	native	azurerm_linux_virtual_machine	disable_password_authentication	PASS	network and firewall, VM and NIC	disable_password_authentication
-azure	compute	AZU-0068	MEDIUM	native	azurerm_network_interface	network_interface_ids,network_security_group_id	PASS	network and firewall, VM and NIC	vm_not_attached_to_network
+azure	compute	AZU-0068	MEDIUM	native	azurerm_network_interface,azurerm_network_interface_security_group_association	network_interface_ids,network_security_group_id,network_interface_id	PASS	network and firewall, VM and NIC	vm_not_attached_to_network
 azure	container	AZU-0040	MEDIUM	native	azurerm_kubernetes_cluster	enabled,oms_agent	FAIL	cluster, network and add-ons	logging
 azure	container	AZU-0041	CRITICAL	native	azurerm_kubernetes_cluster	private_cluster_enabled,api_server_authorized_ip_ranges	FAIL	cluster, network and add-ons	limit_authorized_ips
 azure	container	AZU-0042	HIGH	native	azurerm_kubernetes_cluster	role_based_access_control_enabled	FAIL	cluster, network and add-ons	use_rbac_permissions
@@ -219,13 +219,13 @@ azure	keyvault	AZU-0017	LOW	native	azurerm_key_vault_secret	expiration_date	FAIL
 azure	monitor	AZU-0031	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	activity_log_retention_set
 azure	monitor	AZU-0032	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	capture_all_regions
 azure	monitor	AZU-0033	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	capture_all_activities
-azure	network	AZU-0047	CRITICAL	native	azurerm_network_security_group	access,direction,source_address_prefix	PASS	NIC, group/rules or subnets	no_public_ingress
-azure	network	AZU-0048	CRITICAL	native	azurerm_network_security_group	access,direction,protocol,destination_port_range,source_address_prefix	PASS	NIC, group/rules or subnets	disable_rdp_from_internet
+azure	network	AZU-0047	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	no_public_ingress
+azure	network	AZU-0048	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,protocol,destination_port_range,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	disable_rdp_from_internet
 azure	network	AZU-0049	LOW	native	azurerm_network_watcher_flow_log	days	FAIL	NIC, group/rules or subnets	retention_policy_set
-azure	network	AZU-0050	CRITICAL	native	azurerm_network_security_group	access,direction,protocol,destination_port_range,source_address_prefix	PASS	NIC, group/rules or subnets	ssh_blocked_from_internet
-azure	network	AZU-0051	CRITICAL	native	azurerm_network_security_group	access,direction,destination_address_prefix	PASS	NIC, group/rules or subnets	no_public_egress
+azure	network	AZU-0050	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,protocol,destination_port_range,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	ssh_blocked_from_internet
+azure	network	AZU-0051	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,destination_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	no_public_egress
 azure	network	AZU-0073	MEDIUM	native	azurerm_network_watcher_flow_log	enabled	FAIL	NIC, group/rules or subnets	network_watcher_flow_disabled
-azure	network	AZU-0074	HIGH	native	azurerm_network_security_group	access,direction,protocol,destination_port_range,source_address_prefix	PASS	NIC, group/rules or subnets	sensitive_port_exposed_to_network
+azure	network	AZU-0074	HIGH	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,protocol,destination_port_range,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	sensitive_port_exposed_to_network
 azure	network	AZU-0075	MEDIUM	native	azurerm_network_interface	ip_forwarding_enabled	PASS	NIC, group/rules or subnets	network_ip_forwarding_enabled
 azure	network	AZU-0076	MEDIUM	native	azurerm_network_interface	public_ip_address_id	PASS	NIC, group/rules or subnets	network_interface_public_ip
 azure	securitycenter	AZU-0044	MEDIUM	native	azurerm_security_center_contact	alert_notifications	FAIL	resource fields	alert_on_severe_notifications
@@ -331,7 +331,7 @@ google	sql	GCP-0023	MEDIUM	native	google_sql_database_instance	value	PASS	resour
 google	sql	GCP-0024	MEDIUM	native	google_sql_database_instance	backup_configuration,enabled	FAIL	resource fields	enable_backup
 google	sql	GCP-0025	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	pg_log_checkpoints
 google	sql	GCP-0026	HIGH	native	google_sql_database_instance	value	PASS	resource fields	mysql_no_local_infile
-google	storage	GCP-0001	HIGH	native	google_storage_bucket_iam_member	member	PASS	bucket, logging target and IAM members	no_public_access
+google	storage	GCP-0001	HIGH	native	google_storage_bucket_iam_member,google_storage_bucket_iam_binding	bucket,member,members	PASS	bucket, logging target and IAM members	no_public_access
 google	storage	GCP-0002	MEDIUM	native	google_storage_bucket	uniform_bucket_level_access	FAIL	bucket, logging target and IAM members	enable_ubla
 google	storage	GCP-0066	LOW	native	google_storage_bucket	default_kms_key_name,encryption	FAIL	bucket, logging target and IAM members	bucket_encryption_customer_key
 google	storage	GCP-0077	MEDIUM	native	google_storage_bucket	log_bucket,logging	PASS	bucket, logging target and IAM members	enable_bucket_logging

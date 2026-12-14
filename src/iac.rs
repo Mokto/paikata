@@ -63,13 +63,13 @@ pub(super) enum Plan {
     Native {
         paths: Vec<String>,
         mixed: bool,
-        manifests: bool,
+        manifests: usize,
     },
     Trivy,
 }
 
 fn terraform_input(path: &str) -> bool {
-    path.ends_with(".tf") || path.ends_with(".tofu")
+    path.ends_with(".tf") || path.ends_with(".tofu") || path.ends_with(".tfvars")
 }
 
 #[cfg(test)]
@@ -82,7 +82,8 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
     let mut mixed = false;
-    let mut manifests = false;
+    let mut manifests = 0;
+    let mut extensionless = false;
     let mut projects = BTreeSet::new();
     let mut entries = 0;
     let mut pending = vec![root.to_owned()];
@@ -119,7 +120,10 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             sast.observe(&entry, &lower, ext);
             // Match manifests.go even for JSON files excluded from native discovery.
-            manifests |= matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars");
+            manifests += usize::from(matches!(
+                ext,
+                "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars"
+            ));
             if matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
@@ -137,7 +141,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 || lower.ends_with(".tf.json")
                 || lower.ends_with(".tfvars.json")
                 || lower.ends_with(".tofu.json")
-                || lower == "modules.json"
+                || matches!(lower.as_str(), "modules.json" | "tfplan")
             {
                 terraform_inputs += 1;
             }
@@ -149,7 +153,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                     ))
             {
                 mixed = true;
-            } else if docker || matches!(ext, "yaml" | "yml" | "tf" | "tofu") {
+            } else if docker || matches!(ext, "yaml" | "yml" | "tf" | "tofu" | "tfvars") {
                 let path = entry.path();
                 let Some(relative) = path.strip_prefix(root)?.to_str() else {
                     return Ok((Plan::Trivy, Sast::all()));
@@ -163,18 +167,17 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 } else {
                     paths.push(relative.to_owned());
                 }
+            } else if ext.is_empty()
+                && !matches!(
+                    lower.as_str(),
+                    "inventory" | "group_vars" | "host_vars" | "roles" | "playbooks" | "tfplan"
+                )
+            {
+                extensionless = true;
             } else if matches!(lower.as_str(), "ansible.cfg" | "notes.txt")
                 || matches!(
                     ext,
-                    "" | "tfvars"
-                        | "tfplan"
-                        | "json"
-                        | "tpl"
-                        | "helmignore"
-                        | "tar"
-                        | "tgz"
-                        | "gz"
-                        | "ini"
+                    "" | "tfplan" | "json" | "tpl" | "helmignore" | "tar" | "tgz" | "gz" | "ini"
                 )
             {
                 mixed = true;
@@ -190,11 +193,20 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             }))
             && !Path::new(p).ancestors().any(|dir| projects.contains(dir))
     });
-    if paths.iter().filter(|p| terraform_input(p)).count() != terraform_inputs {
+    if paths.iter().filter(|p| terraform_input(p)).count() != terraform_inputs
+        || (terraform_inputs != 0
+            && !paths
+                .iter()
+                .any(|p| p.ends_with(".tf") || p.ends_with(".tofu")))
+    {
         paths.retain(|p| !terraform_input(p));
         mixed = true;
     }
-    mixed |= paths.len() != count;
+    // Extensionless files (e.g. LICENSE) can feed Ansible, but cannot start
+    // an Ansible project without a project marker or YAML playbook.
+    mixed |= paths.len() != count
+        || (extensionless
+            && (terraform_inputs == 0 || paths.len() != terraform_inputs || !projects.is_empty()));
     let plan = if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
@@ -250,12 +262,19 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
             Plan::Native { mixed: false, .. }
         ));
         if name == "main.tf" {
+            fs::write(dir.join("LICENSE"), "").unwrap();
             fs::write(dir.join("other.tf"), "").unwrap();
             assert!(
-                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: true } if paths.len() == 2)
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths.len() == 2)
             );
+            fs::write(dir.join("example.tfvars"), "enabled = false").unwrap();
+            assert!(
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 4 } if paths.len() == 3)
+            );
+            fs::remove_file(dir.join("example.tfvars")).unwrap();
             for extra in [
-                "example.tfvars",
+                "example.tfvars.json",
+                "tfplan",
                 "other.tf.json",
                 "override.tf",
                 "example.tofu.json",
@@ -266,18 +285,22 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
                 assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
                 fs::remove_file(dir.join(extra)).unwrap();
             }
+            fs::write(dir.join("inventory"), "").unwrap();
+            assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+            fs::remove_file(dir.join("inventory")).unwrap();
+            fs::remove_file(dir.join("LICENSE")).unwrap();
             fs::remove_file(dir.join("other.tf")).unwrap();
         }
         fs::remove_file(file).unwrap();
     }
     fs::write(dir.join("pod.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: true } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 2 } if paths == ["nested/pod.yaml"])
     );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
     fs::write(root.path().join("*.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, manifests: true } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, manifests: 3 } if paths == ["nested/pod.yaml"])
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
@@ -327,11 +350,13 @@ type Hit = (u16, String, Option<u64>);
 struct Decoded {
     files: Vec<Option<Vec<Value>>>,
     terraform: Option<Vec<Value>>,
+    #[serde(default)]
+    reviewed_terraform: bool,
     rules: Value,
     private: BTreeMap<String, BTreeSet<u64>>,
 }
 
-fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>)> {
+fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>, usize)> {
     ensure!(
         !std::env::vars_os()
             .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_")
@@ -348,9 +373,15 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     ensure!(data.files.len() == paths.len());
     let mut findings = Vec::new();
     let mut handled = Vec::new();
+    let reviewed = if data.reviewed_terraform {
+        paths.iter().filter(|p| terraform_input(p)).count()
+    } else {
+        0
+    };
     if let Some(states) = data.terraform
         && let Ok(hits) = terraform::checks(&states)
     {
+        ensure!(reviewed > 0);
         for (path, id, resource, line) in hits {
             ensure!(terraform_input(&path) && paths.binary_search(&path).is_ok());
             findings.push(finding(
@@ -384,7 +415,7 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     findings.sort_by(|a, b| a.file.cmp(&b.file));
     let mut findings = finish(ctx, findings);
     filter_private(&mut findings, &data.private);
-    Ok((findings, handled))
+    Ok((findings, handled, reviewed))
 }
 
 pub(super) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
@@ -397,16 +428,17 @@ pub(super) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         } => (paths, mixed, manifests),
         Plan::Trivy => return fallback(ctx, report, &[], true),
     };
-    if !manifests
+    if manifests == 0
         && let [path] = paths.as_slice()
         && docker::requires_trivy(Path::new(&ctx.input), path).unwrap_or(true)
     {
         return fallback(ctx, report, &[], false);
     }
     let count = paths.len();
-    let Ok((native, handled)) = native(ctx, paths) else {
-        return fallback(ctx, report, &[], manifests);
+    let Ok((native, handled, reviewed)) = native(ctx, paths) else {
+        return fallback(ctx, report, &[], manifests != 0);
     };
+    let needs_review = manifests != reviewed;
     if !mixed && handled.len() == count {
         report.findings.extend(native);
         return Ok(());
@@ -418,14 +450,14 @@ pub(super) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         .map(|p| ctx.input.len() + p.len() + 33)
         .sum::<usize>();
     if handled.is_empty() || !literal(&ctx.input) || bytes > 128 * 1024 {
-        return fallback(ctx, report, &[], manifests);
+        return fallback(ctx, report, &[], needs_review);
     }
     let skip: Vec<_> = handled
         .iter()
         .map(|p| format!("{}/{p}", ctx.input))
         .collect();
     report.findings.extend(native);
-    fallback(ctx, report, &skip, manifests)
+    fallback(ctx, report, &skip, needs_review)
 }
 
 fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool) -> Result<()> {

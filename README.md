@@ -764,14 +764,24 @@ Terraform's `path.cwd` evaluates to a fixed virtual `/.paikata` in all modes.
 Otherwise temporary directory names can change findings, for example when
 a bucket name derives from the working directory.
 
-The native path accepts nested blocks, literal lists/maps, known variable
-defaults and locals, simple references, literal `count` and literal map
-`for_each` (up to 64 instances per declaration). It limits processing to 128
-directories and 250,000 normalized nodes. Unknown resources, module calls,
-data blocks, unsupported expressions, overrides, ignore directives, extra
-variable files, JSON configurations, plans and ambiguous relationships send
-**all** Terraform files to Trivy together. A native ID does not imply support
-for every resource variant. Neither path validates a provider schema.
+The native path handles nested blocks, known variables and locals, typed
+collections of primitives, outputs, references, conditionals, negation,
+simple interpolation and selected pure functions such as `lookup` and
+`lower`. Literal `count` and literal map `for_each` support up to 64 instances
+per declaration. A literal `./` or `../` module source must resolve inside
+the scanned files. Each child directory can have one caller, up to four
+levels deep. Children are evaluated with their caller's inputs, not scanned
+again as standalone roots. The limits are 128 directories and 250,000
+normalized nodes.
+
+Literal HCL `.tfvars` files are syntax checked, **not applied as overrides**.
+This matches pinned Trivy without `--tf-vars`, including for `terraform.tfvars`.
+A file cannot supply an otherwise missing required variable. Unknown resources,
+remote, missing, cyclic or reused modules, data blocks, unsupported expressions,
+override files, ignore directives, JSON configurations, plans and ambiguous
+relationships send **all** Terraform files to Trivy together. A native ID does
+not imply support for every resource variant. Neither path validates a provider
+schema.
 
 In mixed repositories, Rust handles supported files and Trivy scans the
 original tree excluding only those files. If any document or instruction
@@ -782,9 +792,12 @@ Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 skip lists, cached policy bundles and decoder process failures can send the
 whole tree to Trivy.
 
-When Trivy runs, `paikata-trivy` also reviews YAML, JSON, `.tf`, `.tofu`
-and `.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries). A Dockerfile
-fallback skips this process only if discovery found no such files. With a
+When Trivy runs, `paikata-trivy` reviews YAML, JSON, `.tf`, `.tofu` and
+`.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
+This second pass is skipped when there are no such files or the decoder
+already checked every one for Terraform syntax and structure without issues.
+A parse error, unread file or invalid bucket versioning assignment keeps
+the diagnostic pass. With a
 single Dockerfile candidate and no manifests, a heredoc marker or variable
 base image can send the file straight to Trivy without starting the decoder.
 Failed configuration scans or reviews mark `iac` incomplete without discarding
@@ -1267,7 +1280,9 @@ modern `oci_*`. There is no Alibaba Terraform adapter in this pin.
 
 The [offline measurements](tests/terraform-performance.md) cover small and
 large inputs, all ten providers, mixed IaC, fallback and three public
-snapshots. The public snapshots still required full Terraform fallback.
+snapshots. All three required fallback. The [follow-up measurements](tests/terraform-performance.md#fallback-follow-up)
+also cover a public S3 backend example, local modules and the cost of
+configurations that still need Trivy.
 
 The matrix lists representative resources, inputs and joins, not a provider
 schema. `omitted` is the pinned verdict on the [defaults corpus](fixtures/terraform/defaults),
