@@ -1,0 +1,208 @@
+"""Score frozen npm manifest pairs without installing packages or executing project code."""
+
+import csv
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+from urllib.request import urlopen
+
+
+pairs = {
+    "library": ("mdn/express-locallibrary-tutorial", "a95e1e0d989f7bb61d2b49316a45e54d43150042",
+                "4ea58b36dbf8963fbb6be5158cf0d7ed3e6ba0b679f503c6ff92e4035d3f2986",
+                "98d8fef0e83a98364952283a8cd3f0456c048457e9b5aea2bedf0c78c04b1f54"),
+    "getting-started": ("heroku/node-js-getting-started", "bf257f0c228dabe5c3ea340d4553a767a540e615",
+                        "a7986ad5cac1dd4eef83bdacfdd25cd1193e1d6c4bdc123984d77f81354466d0",
+                        "5683ac317030e9a63229afb198adfdb4bfd903c321ce1def35f5285d1e4394cf"),
+    "desktop": ("electron/electron-quick-start", "e142c370b73e9f293114fd4e3c8b9bba4cca7c56",
+                "dbb470a839abaf4d0d41f32c4d57dd880aad955181d3d3871cab3a65fcca0177",
+                "f1689fb589944a40db4f07a448a2f378f94287678961658b5601d9543f0477f9"),
+}
+controls = {
+    "caret": ("^4.19.2", "in_range"),
+    "exact": ("4.19.2", "manifest_change_required"),
+    "tilde": ("~4.19.2", "manifest_change_required"),
+    "wildcard": ("4.x", "unknown"),
+}
+
+
+def single(folder, name, version, declaration=None):
+    folder.mkdir()
+    root = {"name": "fixture", "version": "1.0.0", "dependencies": {name: declaration or version}}
+    url = f"https://registry.npmjs.org/{name}/-/{name.split('/')[-1]}-{version}.tgz"
+    packages = {"": root, f"node_modules/{name}": {"version": version, "resolved": url}}
+    (folder / "package-lock.json").write_text(json.dumps(dict(lockfileVersion=3, packages=packages)))
+    if declaration:
+        (folder / "package.json").write_text(json.dumps(root))
+
+
+def prepare(repo, cache):
+    direct = {}
+    for key, (project, revision, *digests) in pairs.items():
+        folder = repo / key
+        folder.mkdir()
+        for name, digest in zip(("package.json", "package-lock.json"), digests, strict=True):
+            url = f"https://raw.githubusercontent.com/{project}/{revision}/{name}"
+            with ((cache / key / name).open("rb") if cache else urlopen(url, timeout=30)) as stream:
+                data = stream.read(256 * 1024)
+            if hashlib.sha256(data).hexdigest() != digest:
+                sys.exit(f"{key}: unexpected {name} checksum")
+            (folder / name).write_bytes(data)
+        manifest = json.loads((folder / "package.json").read_bytes())
+        packages = json.loads((folder / "package-lock.json").read_bytes())["packages"]
+        for section in ("dependencies", "devDependencies"):
+            for name, spec in manifest.get(section, {}).items():
+                assert packages[""][section][name] == spec
+                installed = packages[f"node_modules/{name}"]["version"]
+                direct[key, name, installed] = spec
+    for key, (spec, _) in controls.items():
+        single(repo / key, "express", "4.19.2", spec)
+    return direct
+
+
+def scan(mode, path, out):
+    subprocess.run(["wip-sec", mode, path, "--offline", "--target", "sample", "--out", out],
+                   check=True, timeout=180, capture_output=True)
+    report = json.loads((out / "findings.json").read_bytes())
+    assert not report["failed_scopes"], report["failed_scopes"]
+    sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
+    rows = {}
+    for row, result in zip(report["findings"], sarif["results"], strict=True):
+        if row["scope"] == "deps:sample":
+            assert row["fingerprint"] == result["partialFingerprints"]["wipSec/v1"]
+            assert row.get("upgrade") == result["properties"].get("upgrade")
+            assert row["fingerprint"] not in rows
+            rows[row["fingerprint"]] = row
+    return rows
+
+
+def native(command, codes):
+    p = subprocess.run(command, timeout=120, capture_output=True)
+    if p.returncode not in codes or p.stderr:
+        sys.exit(f"{command[0]}: incomplete independent check")
+    return json.loads(p.stdout)
+
+
+def verify(folder, proposals, installed):
+    folder.mkdir()
+    targets = {(name, target) for (name, _), target in proposals.items()}
+    requested = set(proposals) | targets
+    for i, (name, version) in enumerate(sorted(requested)):
+        single(folder / str(i), name, version)
+    trivy = native(["trivy", "fs", "--quiet", "--disable-telemetry", "--skip-version-check", "--ignorefile",
+                    "/dev/null", "--offline-scan", "--skip-db-update", "--skip-java-db-update", "--scanners",
+                    "vuln", "--format", "json", "--list-all-pkgs=true", folder], [0])
+    osv = native(["osv-scanner", "scan", "source", "--offline", "--no-resolve", "--no-ignore", "--all-packages",
+                  "--config", "/dev/null", "--verbosity", "error", "--format", "json", "--recursive", folder], [0, 1])
+    trivy_hits, osv_hits = {}, {}
+    for row in trivy["Results"]:
+        assert row["Type"] == "npm"
+        pkg, = row["Packages"]
+        key = pkg["Name"], pkg["Version"]
+        assert key not in trivy_hits
+        trivy_hits[key] = {v["VulnerabilityID"] for v in row.get("Vulnerabilities", [])}
+    for row in osv["results"]:
+        entry, = row["packages"]
+        pkg = entry["package"]
+        key = pkg["name"], pkg["version"]
+        assert pkg["ecosystem"] == "npm" and key not in osv_hits
+        osv_hits[key] = set()
+        for vuln in entry.get("vulnerabilities", []):
+            osv_hits[key].add(vuln["id"])
+            osv_hits[key].update(vuln.get("aliases", []))
+    for hits in (trivy_hits, osv_hits):
+        assert hits.keys() == requested and any(hits.values()), "Missing native inventory or positive control"
+        assert not any(hits[key] for key in targets), "Candidate still has advisory matches"
+    for key in proposals:
+        assert installed[key] <= trivy_hits[key] | osv_hits[key], "Installed advisory not reproduced"
+    return sorted(f"{name}@{version}" for name, version in targets)
+
+
+def number(version):
+    assert re.fullmatch(r"\d+\.\d+\.\d+", version)
+    return tuple(map(int, version.split(".")))
+
+
+def score(root, cache):
+    repo = root / "repo"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    direct = prepare(repo, cache)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "snapshot"], cwd=repo, check=True)
+    source = scan("scan", repo, root / "source")
+    recheck = scan("sbom", root / "source/sbom.cdx.json", root / "check")
+    assert source.keys() == recheck.keys()
+    groups = defaultdict(list)
+    installed = defaultdict(set)
+    for fingerprint, row in source.items():
+        pair, file = row["file"].split("/")
+        assert file == "package-lock.json"
+        key = row["package"], row["installed_version"]
+        groups[pair, *key].append(row)
+        installed[key].add(row["rule_id"])
+        saved = recheck[fingerprint]
+        comparable = dict(row)
+        comparable.pop("reachability", None)
+        if "upgrade" in row:
+            comparable["upgrade"] = dict(row["upgrade"])
+            if comparable["upgrade"].pop("manifest_compatibility") != "unknown":
+                assert saved["remediation"].startswith("Check the declared range")
+                assert comparable["remediation"].split(" Candidate: ", 1)[1] == saved["remediation"].split(" Candidate: ", 1)[1]
+                comparable["remediation"] = saved["remediation"]
+        assert comparable == saved, "Source-free finding changed"
+    with Path(__file__).with_suffix(".tsv").open() as stream:
+        reviewed = {(r["pair"], r["package"], r["installed"], r["target"]): r["parents_accept"]
+                    for r in csv.DictReader(stream, delimiter="\t")}
+    counts = defaultdict(Counter)
+    advice = {}
+    for group, rows in groups.items():
+        pair, name, version = group
+        section = "synthetic" if pair in controls else "direct" if group in direct else "transitive"
+        counts[section]["affected"] += 1
+        upgrade = rows[0].get("upgrade")
+        assert all(r.get("upgrade") == upgrade for r in rows)
+        key = name, version
+        target = upgrade["version"] if upgrade else None
+        assert advice.setdefault(key, target) == target, "Inconsistent target across lockfiles"
+        if not upgrade:
+            counts[section]["withheld"] += 1
+            continue
+        assert upgrade["advisories"] == len(installed[key])
+        old, new = number(version), number(target)
+        assert new > old and new[0] == old[0] and (old[0] or new[1] == old[1] != 0)
+        expected = "unknown"
+        if section == "synthetic":
+            expected = controls[pair][1]
+        elif section == "direct":
+            assert old[0] and direct[group].startswith(("^", "~"))
+            edit = direct[group].startswith("~") and old[1] != new[1]
+            expected = "manifest_change_required" if edit else "in_range"
+        assert upgrade["manifest_compatibility"] == expected, f"{pair}: review compatibility"
+        counts[section][expected] += 1
+        if section != "synthetic":
+            fits = reviewed.get((*group, target))
+            counts[section][{None: "unreviewed", "yes": "fits_parents", "no": "blocked_by_parent"}[fits]] += 1
+    for pair in ["library", "getting-started", *controls]:
+        rows = groups[pair, "express", "4.19.2"]
+        assert any("GHSA-qw6h-vgh9-j6wx" in r["ids"] for r in rows)
+        assert number(rows[0]["upgrade"]["version"]) >= (4, 20, 0)
+    rows = groups["library", "mongoose", "8.4.1"]
+    assert any("GHSA-m7xq-9374-9rvx" in r["ids"] for r in rows)
+    if "upgrade" in rows[0]:
+        assert number(rows[0]["upgrade"]["version"]) >= (8, 8, 3)
+    rows = groups["desktop", "electron", "30.0.9"]
+    assert any("GHSA-vmqv-hx8q-j7mg" in r["ids"] for r in rows) and "upgrade" not in rows[0]
+    proposals = {key: target for key, target in advice.items() if target}
+    targets = verify(root / "verify", proposals, installed)
+    return dict(counts=counts, proposed_coordinates=len(proposals), verified_targets=targets)
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        print(json.dumps(score(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None), sort_keys=True))

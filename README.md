@@ -1586,6 +1586,10 @@ never run upstream code. An incomplete scan is not a negative result.
   Paikata's supplementary inventory. Check 15 reviewed advisory controls
   separately on source scans and SBOM rechecks. Two controls are unscored
   because unversioned requirements leave coverage incomplete.
+- [npm upgrade scorecard](tests/remediation.md) checks three pinned teaching
+  projects' manifest pairs and four synthetic declarations. It separates
+  advisory clearance, publication and acceptance by the currently locked
+  parents. A clean package recheck does not establish that an upgrade fits.
 - [Dependency usage evidence](tests/usage/README.md) measures package calls
   separately from advisory-listed calls in Go, npm, Python and Rust. The
   first run used 18 whole upstream files and 32 original controls.

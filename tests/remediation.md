@@ -1,0 +1,61 @@
+# npm upgrade scorecard
+
+On three historical npm manifest pairs, Paikata proposed upgrades for **27 of 39** affected package occurrences. All 19 distinct proposed releases were published and cleared both advisory feeds. Only **17 of the 27** fit all current parent constraints. The other ten require changing at least one parent or its dependency constraints. This is a small, deliberately selected regression panel, not an estimate of how many upgrades will work in production.
+
+## Protocol frozen before scoring
+
+Freeze the scanner at [98e015b](https://github.com/Mokto/paikata/commit/98e015b57db284786724df2f985f63d1614fa0ca). Use the exact `package.json` and `package-lock.json` pairs from three historical teaching projects, not source trees or installed packages. The [runner](remediation.py) pins both file hashes per project. These are the last lockfile revisions before June 2024, selected for small size, lockfile v2/v3 and different direct dependencies. They are not current project assessments.
+
+| Pair | Upstream | Licence | Reviewed direct controls |
+| --- | --- | --- | --- |
+| library | [MDN local library](https://github.com/mdn/express-locallibrary-tutorial/tree/a95e1e0d989f7bb61d2b49316a45e54d43150042) | CC0-1.0 | Express 4.19.2, Mongoose 8.4.1 |
+| getting-started | [Heroku Node](https://github.com/heroku/node-js-getting-started/tree/bf257f0c228dabe5c3ea340d4553a767a540e615) | Unlicense | Express 4.19.2 |
+| desktop | [Electron quick start](https://github.com/electron/electron-quick-start/tree/e142c370b73e9f293114fd4e3c8b9bba4cca7c56) | CC0-1.0 | Electron 30.0.9 |
+
+- Count one affected package per lockfile, name and installed version, not one per advisory. Require the same recommendation or abstention across all its findings. Track direct and indirect separately. A withheld suggestion is not evidence that no fix exists. An incomplete scan is not a successful abstention.
+- Original label (one withdrawal, adjudicated below): require both Express advisories [GHSA-qw6h-vgh9-j6wx](https://github.com/advisories/GHSA-qw6h-vgh9-j6wx) and [GHSA-pj86-cfqh-vqx6](https://github.com/advisories/GHSA-pj86-cfqh-vqx6). A candidate in major 4 must reach **4.22.0**, not just 4.20.0. For Mongoose, [GHSA-m7xq-9374-9rvx](https://github.com/advisories/GHSA-m7xq-9374-9rvx) requires at least **8.8.3** on major 8. These are lower bounds, not claims that the boundary is safe. For Electron, [GHSA-vmqv-hx8q-j7mg](https://github.com/advisories/GHSA-vmqv-hx8q-j7mg) covers every 30.x release. Expect no same-major recommendation.
+- Evaluate the complete direct declaration set, not just the named positives. On these pairs, every stable direct installation has a positive major and a caret declaration except MDN's two tildes (`debug`, `http-errors`), which must stay in the same minor. The exact prerelease Pug pin is ineligible. A transitive package must not claim compatibility with a direct declaration. No source-free report can establish manifest compatibility.
+- Separately pair the same Express 4.19.2 installation with `^4.19.2` (in range), `4.19.2` and `~4.19.2` (edit required), and `4.x` (accepted by npm, unsupported by Paikata: expect unknown). Do not count unknown as a negative. These controls are synthetic, not four more projects.
+- Independently rebuild one-package lockfiles for installed controls and proposed releases. Run both native scanners directly, offline, with all advisories including unfixed ones. Require evidence that both readers saw each version, installed matches reproduce, and neither feed reports **any** advisory on a target. This checks consistency using the same databases, not independent feed accuracy. Separately check proposed releases against public npm publication metadata. No registry query is part of scanner execution.
+
+## First measurement and review
+
+Linux arm64, scanner revision above, [frozen Trivy and npm OSV databases](usage/README.md#reproduction), December 2026. The test only reads the six pinned JSON files and inert synthetic manifests. It never installs dependencies, runs project code, regenerates a lockfile or tests a build.
+
+| Historical cases | Affected | Suggested | Withheld | All current parents accept | At least one parent excludes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct | 7 | 5 | 2 | 5 | 0 |
+| Transitive | 32 | 22 | 10 | 12 | 10 |
+| Total | 39 | 27 | 12 | 17 | 10 |
+
+- **Label correction, not a scanner fix.** The original Express check failed: the scanner proposed 4.20.0, not 4.22.0. GitHub [withdrew GHSA-pj86-cfqh-vqx6](https://github.com/advisories/GHSA-pj86-cfqh-vqx6) on 2025-12-02. Exclude that advisory from active requirements rather than count it as a miss. Keep the 4.20.0 floor for GHSA-qw6h-vgh9-j6wx. This is one repeated labeling error across two historical and four synthetic declarations. The scanner did not change.
+- **Manifest judgments.** All five historical direct suggestions were in range. Paikata abstained on all 22 transitive constraints. On the four separate Express controls, it reported one in range, two requiring edits and one unknown, as expected. Source-free rechecks reproduced the findings without compatibility or reachability evidence. The first comparison also caught the source-specific prefix of the remediation text; the runner now checks for generic advice on recheck and compares the candidate text separately.
+- **Grouped fixes.** The eleven Mongoose advisories shared 8.24.10, well beyond the first reviewed boundary. Electron and the prerelease Pug installation had no direct suggestion. Of the 27 suggestions, repeated coordinates reduce to 19 distinct installed-to-target pairs. The four synthetic controls add no new target.
+- **Parent constraints.** Express 4.19.2 pins `body-parser`, `path-to-regexp`, `qs` and `serve-static` in both web projects. Those eight suggestions cannot be applied in isolation. The other two conflict with tilde ranges on `on-headers` and `validator` in the library project. These are not incorrect scanner compatibility claims: the scanner reported unknown. A parent upgrade could change those constraints. Passing this check does not prove that the entire new dependency graph resolves, is free of other advisories, or works at runtime.
+
+### Post-measurement evidence
+
+[Reviewed targets](remediation.tsv) record the historical pair, exact installed and proposed versions, npm publication date and whether all incoming ranges accept that release. These observations were made **after** collecting predictions, not used to select the inputs. The offline runner only credits an exact match; a new suggestion is `unreviewed`, not a compatibility failure or a verified publication. Do not refresh these observations automatically when feeds change.
+
+To audit the observations, read the public npm registry metadata for each reviewed name. Check `versions[target].version` and the date of `time[target]`. In the first measurement all 19 had both. With npm's Arborist 9.9.2, use `loadVirtual()` on each isolated pair (offline, scripts disabled), not an install or a resolution. For every inventory node matching the exact package and installed version, inspect every `edgesIn` entry. Require at least one incoming edge per node, valid edges, and a valid range accepting the installed version. Check the target against **every** such range with node-semver 7.8.5 `satisfies`. Missing or ambiguous evidence cannot establish acceptance. These tools are not scanner dependencies.
+
+## Reproduction
+
+Run `python3 /tests/remediation.py` in a scanner image with warm Trivy and npm OSV databases to download the checksummed pairs. For isolated replay, place the two original files under each of `$PAIRS/{library,getting-started,desktop}/` using the pinned revisions above. From the repository root:
+
+```sh
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$OSV_SNAPSHOT:/osv:ro" \
+  -v "$PWD/tests:/tests:ro" -v "$PAIRS:/pairs:ro" \
+  --entrypoint python3 "$IMAGE" /tests/remediation.py /pairs
+```
+
+The runner rejects partial reports, missing coordinates, contradictory grouped suggestions, compatibility disagreements, lost installed matches and residual advisories. The native verification uses fresh lockfiles, not the planner's candidate SBOM or index predictions. Do not pool source and inventory results as independent measurements.
+
+## Unscored successor
+
+Before evaluating these pairs, freeze a new disjoint reserve. Do not fetch them in the runner or score them during development.
+
+- [VS Code Hello World](https://github.com/microsoft/vscode-extension-samples/tree/f4e09a3b7bce2604b93be118f9e006ef808e1ae9/helloworld-sample)
+- [Octokit REST](https://github.com/octokit/rest.js/tree/bc41b700870420f814d3ea4db7f1390c360ceaf2)
