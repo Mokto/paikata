@@ -237,9 +237,9 @@ are baked into the image; [refresh snapshots separately](#offline-worker-snapsho
   The workflow refuses to move commit or version tags to another digest.
 - `latest` follows the signed tip of `main`. Don't deploy `candidate`; it
   is a temporary staging tag used before signature verification.
-- After the main build passes, pushing a stable Git tag such as `v1.2.3`
-  adds image tags `v1.2.3` and `1.2.3` to that same signed index, without
-  rebuilding it or changing `latest`. A tag on an unpublished commit fails.
+- A stable Git tag such as `v1.2.3` adds image tags `v1.2.3` and `1.2.3`
+  to that same signed index, without rebuilding it or changing `latest`.
+  A tag on an unpublished commit fails.
 
 Use the index digest in the publish job summary for hosted workers. Verify
 it against the expected main commit before rolling out a new worker pool:
@@ -255,6 +255,25 @@ docker pull "$image"
 
 This publishes a scanner image, not a deployment to customer infrastructure.
 The package owner controls GHCR visibility separately from repository visibility.
+
+### Releases
+
+After CI publishes the signed image for the tip of `main`,
+[Release Please](release-please-config.json) opens or updates a release PR.
+Use conventional commit titles on `main` (including squash merges): `feat:`
+for features, `fix:` for fixes, `perf:` for performance improvements and
+`feat!:` for a breaking feature change.
+
+The release PR updates `Cargo.toml`, `Cargo.lock`, the release manifest and
+`CHANGELOG.md`. Review and merge it to approve the release. Once CI publishes
+the signed image for that merge, Release Please creates a GitHub Release and
+a `vMAJOR.MINOR.PATCH` tag, which triggers the image promotion above.
+
+Before enabling releases, set the Actions repository secret
+`RELEASE_PLEASE_TOKEN` to a fine-grained token scoped to this repository with
+read/write access to Contents, Pull requests and Issues. The default
+`GITHUB_TOKEN` would not trigger the tag workflow. The Release Please job runs
+only after successful publication on `main`, never on a pull request or tag.
 
 ## Local scans
 

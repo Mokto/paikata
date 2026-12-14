@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+cargo metadata --locked --offline --no-deps --format-version 1 |
+    jq -e --slurpfile config release-please-config.json --slurpfile manifest .release-please-manifest.json '
+        .packages[0] as $crate |
+        $config[0].packages["."] as $release |
+        $release["release-type"] == "rust" and
+        $release["package-name"] == $crate.name and
+        $manifest[0]["."] == $crate.version and
+        $config[0]["include-component-in-tag"] == false
+    ' >/dev/null
+
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export IMAGE=ghcr.io/example/scanner GITHUB_REPOSITORY=example/scanner
