@@ -19,7 +19,7 @@ This is a small, deliberately selected sample, **not an estimate of production a
 
 `package_call` and `affected_call` both predict package use by call. Only `affected_call` predicts a listed call. `imported` predicts neither. Unknown +/− split `unknown` by the actual label; they are not TN or FN. Precision is TP/(TP+FP). Recall is TP/(TP+FN+Unknown +), so abstaining cannot inflate it. Empty denominators give `null`.
 
-Each language gets a separate offline scan. Failed scopes invalidate that language. A missing or duplicate match on manifest, package, version and advisory ID/alias, or absent evidence, makes the case incomplete. Incomplete cases enter neither matrix. The runner exits unsuccessfully on incomplete coverage, a wrong file, line or affected symbol, or any change to the [observed evidence](baseline.json). Review changes individually, including improvements.
+Each language gets a separate offline scan. Failed scopes invalidate that language. A missing or duplicate match on manifest, package, version and advisory ID/alias, or absent evidence, makes the case incomplete. Incomplete cases enter neither matrix. The runner exits unsuccessfully on incomplete coverage, a wrong file, line or affected symbol, or any change to the [current regression expectations](baseline.json). Review changes individually, including improvements.
 
 ## Corpus and label review
 
@@ -41,11 +41,13 @@ Review decisions and observed gaps:
 - The Go dot import binds the unqualified call, but the scanner reported only an import. All five express-jwt files use `var` bindings and returned `unknown`.
 - Python's conditional import and call share a branch, so the binding is unambiguous. Rust's function-local `use` and direct calls inside `println!` arguments also count. All three cases returned `unknown`.
 
+**Development results after tuning:** The same 50 cases now yield 32/32 package calls and 19/19 listed calls. The four express-jwt test files call `sign` and gained only package evidence. The other five gaps gained listed calls. The five remaining unknowns are negative controls, not misses. The table above preserves the [first observations](https://github.com/Mokto/paikata/blob/662f1f8b298e865f58522f4ceef12258d9db1284/tests/usage/baseline.json).
+
 **Split discipline:** The published 50 cases are now development/regression data. Do not report improvements from tuning on them as fresh held-out results. [Reserve v1](reserve.json) is a separate, public but unscored set of 20 original controls on four different packages. The runner checks its checksum and disjointness but never materializes or scans it. Before evaluating a frozen future scanner, freeze a successor reserve. Retire any case inspected for tuning to development before scoring. Do not regenerate labels from predictions.
 
 ## Reproduction
 
-To recompute the table from the original observations without scanners, databases or downloads, run from the repository root:
+To reproduce the first measurement (including its expectations), use [the benchmark at 662f1f8](https://github.com/Mokto/paikata/tree/662f1f8b298e865f58522f4ceef12258d9db1284/tests/usage) with the pinned image below. On that revision the following recomputes the original table without scanners, databases or downloads. On later revisions it scores the reviewed development expectations:
 
 ```sh
 (cd tests/usage && python3 -B - <<'PY'
@@ -61,7 +63,7 @@ PY
 )
 ```
 
-For a fresh measurement, run `./tests/docker-parity.sh` or use the following from the repository root with [warm read-only snapshots](../../README.md#offline-worker-snapshots). The runner fetches the six pinned archives only if no directory is supplied. For network isolation, populate `$ARCHIVES` with `https://codeload.github.com/<repository>/tar.gz/<revision>` saved as `<archive-key>.tar.gz` using the `archives` table in `corpus.json`.
+For a fresh measurement, run `./tests/docker-parity.sh` or substitute the matching scanner image in the following command from the repository root with [warm read-only snapshots](../../README.md#offline-worker-snapshots). The runner fetches the six pinned archives only if no directory is supplied. For network isolation, populate `$ARCHIVES` with `https://codeload.github.com/<repository>/tar.gz/<revision>` saved as `<archive-key>.tar.gz` using the `archives` table in `corpus.json`.
 
 ```sh
 image=ghcr.io/mokto/paikata@sha256:d61cb4905f2c12043c4963e9b29256df4ee97f16c9ea77f4743f64250549c91e

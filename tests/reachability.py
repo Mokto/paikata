@@ -47,13 +47,13 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
             '[[package]]\nname = "ammonia"\nversion = "2.0.0"\n'
             'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
 
-    (repo / "app/main.py").write_text("from yaml import full_load as read\nimport numpy as np\n"
-                                      "read('PRIVATE_SENTINEL')\nnp.load(data)\n")
+    (repo / "app/main.py").write_text("from yaml import full_load as read\nif enabled:\n"
+                                      "    import numpy as np\n    np.load(data)\nread('PRIVATE_SENTINEL')\n")
     (repo / "other/main.py").write_text("import yaml\nyaml.safe_load(data)\nimport numpy\n")
     (repo / "unused/yaml.py").write_text("def full_load(data): return data\n")
     (repo / "unused/main.py").write_text("import yaml\nyaml.full_load(data)\n")
-    (repo / "app/lib.rs").write_text('use ammonia::clean as tidy;\nfn f(){ tidy("PRIVATE_SENTINEL"); }\n')
-    (repo / "other/lib.rs").write_text('fn f(){ ammonia::is_html("fixture"); }\n')
+    (repo / "app/lib.rs").write_text('fn f(){ use ammonia::clean as tidy;\n tidy("PRIVATE_SENTINEL"); }\n')
+    (repo / "other/lib.rs").write_text('fn f(){ println!("{}", ammonia::is_html("fixture")); }\n')
     (repo / "unused/lib.rs").write_text('mod ammonia {}\nfn f(){ ammonia::clean("fixture"); }\n')
     (repo / "app/more.js").write_text('import merge from "lodash/merge.js";\n'
                                       'import { defaultsDeep, omit } from "lodash";\n'
@@ -65,8 +65,8 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     (nested / "package-lock.json").write_bytes(Path("/fixtures/transitive/package-lock.json").read_bytes())
     (nested / "index.js").write_text('const lib = require("lodash"); lib.template();')
     (repo / "app/main.go").write_text('''package app
-import token "github.com/golang-jwt/jwt/v4"
-func use() { token.Parse("PRIVATE_SENTINEL", nil) }
+import . "github.com/golang-jwt/jwt/v4"
+func use() { Parse("PRIVATE_SENTINEL", nil) }
 ''')
     (repo / "app/view.tsx").write_text('''import { template as render } from "lodash";
 export const view = () => <div>{render("PRIVATE_SENTINEL")}</div>;
@@ -81,7 +81,11 @@ export interface Select {
 new Function(second)
 """
     overloads.write_text(source)
-    (repo / "other/lib.cjs").write_text('const lib = require("lodash"); lib.zip();')
+    (repo / "other/lib.cjs").write_text('var lib = require("lodash"); lib.zip();')
+    (repo / "other/dot.go").write_text('''package other
+import . "github.com/golang-jwt/jwt/v4"
+func test() { Other() }
+''')
     (repo / "other/lib.go").write_text('''package other
 import "github.com/golang-jwt/jwt/v4"
 func use(jwt client) { jwt.Parse() }
@@ -150,7 +154,7 @@ const s = 'require("lodash").template()';
         assert cases["app/package-lock.json", advisory] == dict(
             level="affected_call", symbol=symbol, file="app/more.js", line=line)
     for manifest, advisory, symbol, source, line, other in [
-        ("requirements.txt", "GHSA-8q59-q68h-6hv4", "full_load", "main.py", 3, "package_call"),
+        ("requirements.txt", "GHSA-8q59-q68h-6hv4", "full_load", "main.py", 5, "package_call"),
         ("requirements.txt", "GHSA-9fq2-x9r6-wfmf", "load", "main.py", 4, "imported"),
         ("Cargo.lock", "RUSTSEC-2019-0001", "clean", "lib.rs", 2, "package_call"),
     ]:
@@ -162,11 +166,15 @@ const s = 'require("lodash").template()';
 
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
     subprocess.run(["git", "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)
+    subprocess.run(["wip-sec", "run", "acme/demo", sha, "--bundle", root / "demo.bundle",
+                    "--offline", "--out", root / "hosted"], check=True)
     request = dict(id="demo", repository="acme/demo", commit=sha)
     worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
                             input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
     assert json.loads(worker.stdout.splitlines()[1]) == {"id": "demo", "status": "complete"}
-    assert (root / "jobs/demo/findings.sarif").read_bytes() == (out / "findings.sarif").read_bytes()
+    for folder in (root / "hosted", root / "jobs/demo"):
+        assert (folder / "findings.sarif").read_bytes() == (out / "findings.sarif").read_bytes()
+        assert json.loads((folder / "findings.json").read_bytes())["findings"] == report["findings"]
 
     subprocess.run(["wip-sec", "sbom", out / "sbom.cdx.json", "--offline", "--target", "acme/demo",
                     "--out", root / "recheck"], check=True)

@@ -803,17 +803,23 @@ The original finding stays on the manifest. For example:
 Tree-sitter parses source locally. It never loads an imported package, runs
 a build or resolves a dependency online. For Go, Paikata uses exact import
 paths and package functions in OSV's `ecosystem_specific.imports` for one
-matching affected block. It doesn't resolve receiver methods. For JavaScript
-and TypeScript it handles static ES imports and top-level literal CommonJS
-`const` bindings.
+matching affected block. With a single dot import it only attributes an
+unqualified call if OSV lists the symbol for that exact import path and
+there is no competing binding. It doesn't resolve receiver methods.
+JavaScript and TypeScript support static ES imports and top-level literal
+CommonJS `const` and `var` bindings. Calls through `var` must follow the
+initializer and the binding must not be reassigned or shadowed.
 [Reviewed mappings](src/reachability.rs) cover selected lodash family,
 validator and jsonwebtoken advisories, including direct lodash subpath
 imports. Unmapped calls stay at package level.
 
 Python supports static imports, aliases and named imports, including
-function-local imports. Selected advisories name PyYAML's `full_load` and
-NumPy's `load`. Rust supports crate-qualified calls, top-level `use` paths,
-aliases and simple grouped imports. It matches free functions from OSV's
+function-local imports. An import inside a conditional branch only supports
+later calls within that branch. Selected advisories name PyYAML's `full_load`
+and NumPy's `load`. Rust supports crate-qualified calls, top-level and
+block-local `use` paths, aliases and simple grouped imports. It recognizes
+direct qualified calls in arguments to standard formatting macros such as
+`println!`, without expanding macros. It matches free functions from OSV's
 RustSec `ecosystem_specific.affects.functions` on a single matching affected
 block. That list doesn't establish function-specific version ranges.
 Neither language resolves dynamic loading, re-exports or a full module graph.

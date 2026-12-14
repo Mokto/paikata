@@ -150,6 +150,20 @@ fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: syntax:
     };
     loop {
         if let Some(indices) = packages.get(name) {
+            // A dot import doesn't tell us which unqualified calls belong to this package.
+            if usage.dot
+                && !indices.iter().any(|&i| {
+                    rows[i]
+                        .reachability
+                        .as_ref()
+                        .unwrap()
+                        .symbols
+                        .get(path)
+                        .is_some_and(|names| names.contains(usage.call.unwrap()))
+                })
+            {
+                return;
+            }
             for &i in indices {
                 let row = &mut rows[i];
                 let current = row.reachability.as_mut().unwrap();
