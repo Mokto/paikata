@@ -75,9 +75,8 @@ const s = 'require("lodash").template()';
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "static imports"], cwd=repo, check=True)
-    plain = scan(root / "plain")
     out = root / "source"
-    report = scan(out, "--reachability", "--metrics")
+    report = scan(out, "--metrics")
     assert not report["failed_scopes"], report["failed_scopes"]
     assert overloads.read_text() == source
     assert recovered(report) == [1, 7]
@@ -91,11 +90,10 @@ const s = 'require("lodash").template()';
     for row in report["findings"]:
         if row["scope"] != "deps:acme/demo":
             continue
-        evidence = row.pop("reachability")
+        evidence = row["reachability"]
         assert evidence == props[row["fingerprint"]]["reachability"]
         for advisory in row["ids"]:
             cases[row["file"], advisory] = evidence
-    assert plain == report, "opt-in evidence changed another finding field"
     go, js = "GO-2024-3250", "GHSA-35jh-r3h4-6jhm"
     assert cases["app/go.mod", go] == dict(level="affected_call", symbol="Parse", file="app/main.go", line=3)
     assert cases["app/go.mod", "GO-2025-3553"]["level"] == "package_call"
@@ -109,18 +107,20 @@ const s = 'require("lodash").template()';
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
     subprocess.run(["git", "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)
     request = dict(id="demo", repository="acme/demo", commit=sha)
-    worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs",
-                             "--reachability"], input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
+    worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
+                            input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
     assert json.loads(worker.stdout.splitlines()[1]) == {"id": "demo", "status": "complete"}
     assert (root / "jobs/demo/findings.sarif").read_bytes() == (out / "findings.sarif").read_bytes()
 
-    unsupported = subprocess.run(["wip-sec", "sbom", out / "sbom.cdx.json", "--reachability", "--offline",
-                                  "--out", root / "recheck"], capture_output=True)
-    assert unsupported.returncode and b"--reachability requires" in unsupported.stderr
+    subprocess.run(["wip-sec", "sbom", out / "sbom.cdx.json", "--offline", "--target", "acme/demo",
+                    "--out", root / "recheck"], check=True)
+    recheck = json.loads((root / "recheck/findings.json").read_text())
+    assert not recheck["failed_scopes"] and recheck["findings"]
+    assert all("reachability" not in row for row in recheck["findings"])
     (repo / "app/incomplete.js").write_text("import {")
     (repo / "app/incomplete.ts").write_text(source + "const broken = {")
     (repo / "unused/external.ts").symlink_to(repo / "app/view.tsx")
-    partial = scan(root / "partial", "--reachability")
+    partial = scan(root / "partial")
     assert "reachability:acme/demo" in partial["failed_scopes"]
     assert "sast:acme/demo" in partial["failed_scopes"]
     assert recovered(partial) == [1, 7]

@@ -380,7 +380,13 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 continue;
             }
             if let std::collections::btree_map::Entry::Vacant(slot) = scan.alerts.entry(key) {
-                match alerts(entry, ctx.cli.reachability) {
+                match alerts(
+                    entry,
+                    matches!(
+                        ctx.cli.command,
+                        crate::Mode::Scan { .. } | crate::Mode::Run(_)
+                    ),
+                ) {
                     Ok(found) => {
                         slot.insert(found);
                     }

@@ -65,12 +65,11 @@ def measure(mode, root, requests):
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
     env = {**os.environ, "TMPDIR": str(scratch)}
-    flags = ["--metrics"] + (["--reachability"] if args.reachability else [])
     begin = time.monotonic()
     if mode == "warm":
         worker = subprocess.Popen(
             ["wip-sec", "worker", args.owner, "--bundles", root / "bundles", "--out", output,
-             "--max-jobs", str(len(requests)), *flags], env=env,
+             "--max-jobs", str(len(requests)), "--metrics"], env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=subprocess.DEVNULL)
     try:
         if worker:
@@ -91,7 +90,7 @@ def measure(mode, root, requests):
             else:
                 result = subprocess.run(
                     ["wip-sec", "run", req["repository"], req["commit"], "--bundle",
-                     root / "bundles" / (req["id"] + ".bundle"), "--offline", "--out", folder, *flags],
+                     root / "bundles" / (req["id"] + ".bundle"), "--offline", "--out", folder, "--metrics"],
                     env=env, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
                 if result.returncode:
                     raise RuntimeError(f"one-shot job {i} failed")
@@ -146,7 +145,6 @@ parser.add_argument("owner")
 parser.add_argument("--repo", nargs=3, metavar=("NAME", "COMMIT", "BUNDLE"), action="append", required=True)
 parser.add_argument("--repeat", type=int, default=10)
 parser.add_argument("--mode", choices=["both", "cold", "warm"], default="both")
-parser.add_argument("--reachability", action="store_true")
 args = parser.parse_args()
 if not 1 <= args.repeat * len(args.repo) <= 10000:
     parser.error("use 1 to 10000 jobs per mode")

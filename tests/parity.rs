@@ -83,6 +83,10 @@ fn package_findings(rows: &[Value]) -> Vec<Value> {
             )
         })
         .cloned()
+        .map(|mut row| {
+            row.as_object_mut().unwrap().remove("reachability");
+            row
+        })
         .collect()
 }
 
@@ -208,6 +212,7 @@ fn recorded_findings_survive_job_boundaries() {
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
     let lodash = scan.iter().find(|f| f["scope"] == "deps:fixture").unwrap();
+    assert_eq!(lodash["reachability"], json!({"level":"unknown"}));
     assert_eq!(
         lodash["dependency"],
         json!({"kind":"direct","path":["lodash@4.17.10"]})

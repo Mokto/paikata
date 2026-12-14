@@ -50,9 +50,6 @@ struct Cli {
     ignore_unfixed: bool,
     #[arg(long, global = true)]
     offline: bool,
-    /// Add static Go and JavaScript/TypeScript usage evidence to dependency findings.
-    #[arg(long, global = true)]
-    reachability: bool,
     /// Write Prometheus job metrics and, in worker mode, cumulative counters.
     #[arg(long, global = true)]
     metrics: bool,
@@ -231,9 +228,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             sbom::packages(ctx, report, 0, Some(scan)),
         )
     });
-    if ctx.cli.reachability {
-        check(&reachability::Usage, ctx, report);
-    }
+    check(&reachability::Usage, ctx, report);
     report.findings.splice(
         findings..findings,
         code.findings.into_iter().chain(iac.findings),
@@ -256,14 +251,6 @@ fn fixture() -> Context<'static> {
 
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
-    ensure!(
-        !cli.reachability
-            || matches!(
-                cli.command,
-                Mode::Scan { .. } | Mode::Run(_) | Mode::Worker(_)
-            ),
-        "--reachability requires scan, run or worker"
-    );
     let started = std::time::Instant::now();
     if let Some(name) = &cli.target {
         ensure!(

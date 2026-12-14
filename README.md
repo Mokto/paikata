@@ -636,13 +636,8 @@ in the path. Don't set the parent to the affected package's version.
 
 ### Static dependency reachability
 
-Add `--reachability` to `scan`, `run` or the `worker` startup command. For example:
-
-```sh
-wip-sec scan ./checkout --offline --reachability --out reports/job-42
-```
-
-For Go and npm dependency findings, JSON `reachability` and SARIF
+`scan`, `run` and `worker` automatically check static usage for Go and npm
+dependency findings. JSON `reachability` and SARIF
 `properties.reachability` show the strongest evidence found for that advisory.
 The original finding stays on the manifest. For example:
 
@@ -928,8 +923,8 @@ jobs per mode. The default compares fresh `run` processes with a single warm
 worker. The driver checks byte-identical JSON and SARIF for each revision
 across repetitions and modes, then removes each job's reports. A failed
 request, partial scan, OOM kill or changed report fails the benchmark. No
-findings or repository metadata are printed. Add `--reachability` to include
-the optional static usage pass. The driver enables `--metrics` in both modes.
+findings or repository metadata are printed. The driver enables `--metrics`
+in both modes.
 
 For a 1,000-job endurance run, use the two `--repo` arguments above with
 `--mode warm --repeat 500`. Only the benchmark raises `--max-jobs` to the

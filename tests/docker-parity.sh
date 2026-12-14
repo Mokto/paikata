@@ -103,6 +103,8 @@ for manifest, dependency in {
         assert any("@fixture/parent@1.0.0" in r["remediation"] for r in rows)
 assert any(r["scope"] == "malware:fixture" and r["dependency"]["kind"] == "direct" for r in local.values())
 packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "license:fixture", "eol:fixture"}}
+for row in packages.values():
+    row.pop("reachability", None)
 compare(packages, results("recheck"), "run -> sbom")
 assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
