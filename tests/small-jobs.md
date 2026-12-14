@@ -426,3 +426,71 @@ All 492 timed scans completed. JSON and SARIF digests matched per input
 across builds, one-shot runs and workers. Separate local scans matched
 across builds. The malformed TypeScript and nine-file overload controls
 remained incomplete and were excluded from timings.
+
+## Bounded native script selection
+
+Baseline `46b2547`, same offline interleaved Linux arm64 setup with 3 CPUs
+and 3 GiB per container. Vue core and Query use the same public snapshots
+as above. Reused the 100-script and 129-match bundles from the per-file
+experiment. The other synthetic bundles have one commit, alternating JS
+and TS under `src/`: every tenth file has one dynamic constructor, the rest
+are direct HTTPS requests with verification enabled. Mixed inputs replace
+one request per ten files with an aliased namespace call. The byte-budget
+case pads each of 160 scripts with 7,950 spaces.
+
+Rust counts all scripts independently of the 1,024 paths it can keep.
+Files are evaluated smallest first. Partial groups retain at most 128
+literal exclusions, or 16 above 320 scripts. In a separate Opengrep probe
+on 1,200 tiny scripts, one run with 1,024 exclusions took 1,091 ms versus
+109 ms with none. The cost of comparing the scan tree against long lists
+can outweigh the parsing avoided. Above 320 scripts even 128 exclusions
+would still leave more than 192 targets for Opengrep.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache, not RSS.
+Cold means one-shot.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 scripts | warm | 10 | 82 → 80 | 87 → 101 | 180 → 177 | 2 → 2 | 0 → 0 | 264 → 269 | 193 → 187 |
+| 100 scripts | cold | 10 | 81 → 81 | 91 → 86 | 174 → 174 | 2 → 2 | 0 → 0 | — | 96 → 84 |
+| 129 matches | warm | 10 | 95 → 87 | 125 → 93 | 270 → 256 | 85 → 77 | 0 → 0 | 252 → 256 | 202 → 205 |
+| 129 matches | cold | 10 | 100 → 89 | 107 → 106 | 281 → 264 | 89 → 79 | 0 → 0 | — | 108 → 111 |
+| 129 scripts | warm | 10 | 113 → 100 | 551 → 156 | 320 → 213 | 99 → 2 | 0 → 0 | 440 → 345 | 203 → 178 |
+| 129 scripts | cold | 10 | 131 → 121 | 143 → 127 | 367 → 250 | 108 → 2 | 0 → 0 | — | 113 → 75 |
+| 256 scripts | warm | 10 | 283 → 127 | 331 → 157 | 426 → 272 | 263 → 4 | 0 → 1 | 310 → 411 | 222 → 188 |
+| 256 scripts | cold | 10 | 245 → 101 | 312 → 134 | 346 → 216 | 232 → 3 | 0 → 0 | — | 121 → 80 |
+| 1,000 scripts | warm | 10 | 375 → 130 | 388 → 152 | 573 → 273 | 345 → 12 | 0 → 2 | 272 → 272 | 282 → 207 |
+| 1,000 scripts | cold | 10 | 310 → 113 | 363 → 116 | 486 → 240 | 285 → 9 | 0 → 1 | — | 180 → 86 |
+| 1,025 scripts | warm | 10 | 342 → 346 | 386 → 387 | 519 → 531 | 314 → 317 | 0 → 2 | 246 → 280 | 435 → 290 |
+| 1,025 scripts | cold | 10 | 364 → 368 | 383 → 374 | 544 → 555 | 339 → 340 | 0 → 2 | — | 181 → 178 |
+| 250 mixed | warm | 10 | 247 → 113 | 256 → 120 | 321 → 299 | 232 → 100 | 0 → 0 | 274 → 262 | 254 → 200 |
+| 250 mixed | cold | 10 | 245 → 108 | 254 → 122 | 312 → 286 | 231 → 97 | 0 → 0 | — | 123 → 109 |
+| 500 mixed | warm | 10 | 247 → 254 | 251 → 257 | 368 → 373 | 227 → 236 | 0 → 1 | 248 → 250 | 252 → 233 |
+| 500 mixed | cold | 10 | 246 → 255 | 271 → 313 | 371 → 373 | 228 → 237 | 0 → 1 | — | 156 → 151 |
+| Byte budget | warm | 10 | 298 → 293 | 316 → 299 | 457 → 359 | 284 → 275 | 0 → 0 | 241 → 256 | 351 → 193 |
+| Byte budget | cold | 10 | 296 → 285 | 351 → 296 | 457 → 358 | 283 → 270 | 0 → 0 | — | 235 → 224 |
+| Vue core | warm | 4 | 1290 → 1243 | 1441 → 1283 | 3019 → 2956 | 1197 → 1148 | 93 → 96 | 249 → 255 | 530 → 461 |
+| Vue core | cold | 4 | 1504 → 1561 | 1633 → 2288 | 3752 → 3809 | 1407 → 1462 | 666 → 690 | — | 350 → 337 |
+| Query | warm | 4 | 2663 → 2756 | 3170 → 3309 | 6527 → 6634 | 2245 → 2351 | 659 → 654 | 286 → 285 | 684 → 800 |
+| Query | cold | 4 | 3254 → 3207 | 3308 → 3770 | 7940 → 8110 | 2763 → 2749 | 1485 → 1598 | — | 611 → 631 |
+
+The 1,000-script warm median fell from 375 to 130 ms. Opengrep did not
+launch. With 250 mixed scripts it parsed 122 instead of 250 and the job
+fell from 247 to 113 ms. The crossover remains visible: 1,025 scripts
+kept 16 native exclusions, but warm latency rose 4 ms and CPU rose 12 ms.
+The 500-script mixed case was 7 ms slower warm. On 100 scripts the median
+was similar but p95 rose from 87 to 101 ms.
+
+In separate `--time` runs the sets of scripts Opengrep parsed were identical
+on both public snapshots. Vue had three exclusions, but Opengrep already
+skipped parsing those files (131 parsed before and after). Query has links
+and kept full fallback (185 parsed). Vue's cold median rose 57 ms. Query's
+warm median rose 93 ms and peak memory rose 116 MiB. The synthetic gains
+do not demonstrate faster parsing on these repositories.
+
+All 392 timed scans completed with identical JSON and SARIF digests per
+input across builds, one-shot runs and workers. Separate local scans matched
+across builds. A malformed script kept the same partial report alongside
+150 supported scripts. The repair control completed without excluding
+temporary copies from the retry. Neither control was timed.
