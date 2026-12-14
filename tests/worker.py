@@ -1,8 +1,10 @@
 """Exercise the bundle worker inside the offline Linux scanner image."""
 
 import argparse
+import ctypes
 import json
 import os
+import select
 import shutil
 import signal
 import statistics
@@ -11,6 +13,28 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
+
+
+def check_config_reads():
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        (root / "Dockerfile").write_text("FROM scratch\nUSER root\n")
+        libc = ctypes.CDLL(None)
+        fd = libc.inotify_init()
+        assert fd >= 0
+        try:
+            in_open = 0x20
+            for name in ("example.ts", "example.exe", "Cargo.lock"):
+                source = root / name
+                source.write_text("fixture\n")
+                assert libc.inotify_add_watch(fd, os.fsencode(source), in_open) >= 0
+            lines = subprocess.check_output(["paikata-trivy"], input=json.dumps(work) + "\n", text=True)
+            ready, report = map(json.loads, lines.splitlines())
+            assert ready == "ready"
+            assert any(r["Target"] == "Dockerfile" and r.get("Misconfigurations") for r in report["Results"])
+            assert not select.select([fd], [], [], 0)[0], "config helper opened a non-config file"
+        finally:
+            os.close(fd)
 
 
 def bundle(name, source):
@@ -64,6 +88,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--repeat", type=int, default=1)
 args = parser.parse_args()
 assert args.repeat > 0
+check_config_reads()
 with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     bundles = root / "bundles"
