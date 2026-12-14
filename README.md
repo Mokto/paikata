@@ -1066,14 +1066,20 @@ When upgrading Opengrep, check its filename and interpreter matching against
 
 [Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
 rules for a small Git checkout. It checks syntax with Tree-sitter and uses
-the pinned rules' required substrings before examining direct, single-line
-calls, constructors and assignments with simple arguments. Candidate files
-must be at the root or directly under `src`, `lib` or `app`. The limits are
-128 scripts, 256 KiB per script, 1 MiB total, 128 matches and 100 ms.
-Unsupported syntax, uncertain targeting, custom ignore files, Opengrep
-environment overrides or changed rules send the **whole language group**
-to Opengrep. No provisional matches are kept. Other languages still use
-Opengrep. Before changing the rule digest, compare both paths with
+the pinned rules' required substrings before examining calls, constructors
+and assignments at the root or directly under `src`, `lib` or `app`. Supported
+forms include nested calls, simple functions and callbacks, and default,
+namespace or `const` + `require` imports of `https` and `tls` under their
+original names, including the `node:` prefix.
+
+Files with unsupported constructs (including aliases and indirect options),
+parse errors or more than 256 KiB go to Opengrep. Rust discards any tentative
+matches from those files. In mixed scans only fully evaluated scripts are
+excluded by literal paths anchored at the scan root. Uncertain discovery,
+custom ignore files, Opengrep environment overrides, changed policies or
+exceeding the group budget (128 scripts, 1 MiB, 128 matches, 100 ms) keep
+the whole group in Opengrep. Other languages still use Opengrep. Before
+changing the rule digest, compare both paths with
 [the policy fixtures](tests/coverage.py).
 
 For TypeScript interfaces with consecutive generic call signatures, Opengrep

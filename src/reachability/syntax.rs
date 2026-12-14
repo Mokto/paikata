@@ -38,7 +38,7 @@ fn literal(s: &str) -> Option<&str> {
         .then_some(value)
 }
 
-fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
+pub(crate) fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
     let declaration = n.parent()?;
     if declaration.parent()?.kind() != "program"
         || !matches!(declaration.child(0)?.kind(), "const" | "var")

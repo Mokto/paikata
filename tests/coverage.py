@@ -477,6 +477,7 @@ probe = root / "opengrep"
 probe.write_text(f"""#!/bin/sh
 set -eu
 cp "$3" "{root}/selected.yaml"
+if [ ! -f "{root}/args" ]; then printf '%s\\n' "$@" > "{root}/args"; fi
 if [ "$FULL" = 1 ]; then
     shift 3
     exec opengrep scan --config /rules.yaml "$@"
@@ -486,15 +487,18 @@ exec /usr/local/bin/opengrep "$@"
 probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False):
+def compare_rules(languages, failed=False, excluded=()):
     selected = root / "selected.yaml"
     for mode in ("selected", "full"):
         selected.unlink(missing_ok=True)
+        (root / "args").unlink(missing_ok=True)
         env = {"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected" else {"OPENGREP_BIN": str(probe)}
         subprocess.run(["wip-sec", "scan", tiny, "--offline", "--out", root / mode], check=True,
                        env={**os.environ, **env, "FULL": str(int(mode == "full"))})
         if mode == "selected":
             if languages:
+                args = (root / "args").read_text().splitlines()
+                assert [args[i + 1] for i, arg in enumerate(args) if arg == "--exclude"] == sorted(excluded)
                 assert yaml.safe_load(selected.read_text())["rules"] == [
                     rule for rule in rules if languages.intersection(rule["languages"])]
             else:
@@ -529,17 +533,42 @@ for group in ("flagged", "control"):
 (tiny / "src/repeat.ts").write_text(
     'new Function(first); new Function(second)\n\n'
     'const agent = new https.Agent({minVersion: "TLSv1", rejectUnauthorized: false})\n')
+(tiny / "src/http.js").write_text("""import https from 'node:https';
+const tls = require('tls');
+export function fetch(url) {
+  return https.get(url, {rejectUnauthorized:false}, () => {
+    tls.connect(443, {rejectUnauthorized:false});
+    new Function(new Function(source));
+  });
+}
+""")
+(tiny / "nested.ts").write_text("""import * as https from 'https';
+export const open = (url: string) => https.request(
+  url, {rejectUnauthorized:false}, cb
+);
+const agent = new https.Agent({minVersion: "TLSv1.2", rejectUnauthorized:true});
+""")
 assert compare_rules(set()) == js_rules
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
 assert compare_rules({"dockerfile"}) == js_rules | {"docker-mutable-base"}
 (tiny / "Dockerfile").unlink()
+native = ["/" + p.relative_to(tiny).as_posix() for p in tiny.rglob("*") if p.suffix in (".ts", ".js")]
+(tiny / "other/src").mkdir(parents=True)
+(tiny / "other/src/repeat.ts").write_text("new Function(unrelated)\n")
+(tiny / "a[1].js").write_text("new Function(brackets)\n")
 extra = tiny / "extra.ts"
-extra.write_text("const opts = {rejectUnauthorized: false}; https.get(url, opts)\n")
-compare_rules({"javascript"})
+extra.write_text("new Function(first); const opts = {rejectUnauthorized: false}; https.get(url, opts)\n")
+compare_rules({"javascript"}, excluded=native)
+extra.write_text("import * as h from 'https'; h.get(url, {rejectUnauthorized: false})\n")
+compare_rules({"javascript"}, excluded=native)
+extra.write_text("const build = (x = new Function(first)) => new Function(second)\n")
+(tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
+assert compare_rules({"javascript", "dockerfile"}, excluded=native) == js_rules | {"docker-mutable-base"}
+(tiny / "Dockerfile").unlink()
 extra.write_text("const broken = ;\nnew Function(first)\n")
-assert compare_rules({"javascript"}, failed=True) == js_rules
+assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
 extra.write_text("const FunctionFoo = ;\n")
-assert compare_rules({"javascript"}, failed=True) == js_rules
+assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
 extra.unlink()
 (tiny / ".semgrepignore").write_text("*.js\n")
 compare_rules({lang for rule in rules for lang in rule["languages"]})

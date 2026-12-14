@@ -90,6 +90,7 @@ export interface Select {
 new Function(second)
 """
     overloads.write_text(source)
+    (repo / "z-last.js").write_text("export const compile = (code) => new Function(code);\n")
     second = repo / "other/overloads.ts"
     second.write_text("\n" + source)
     (repo / "other/lib.cjs").write_text('var lib = require("lodash"); lib.zip();')
