@@ -25,6 +25,7 @@ def run(*args, code=0, failed=None, **env):
     assert len(doc["findings"]) == len(sarif_run["results"])
     for row, item in zip(doc["findings"], sarif_run["results"]):
         assert item["partialFingerprints"]["wipSec/v1"] == row["fingerprint"]
+        assert item["properties"]["issue_id"] == row["issue_id"] and row["issue_id"]
         assert row["remediation"] and row["remediation"] == item["properties"]["remediation"]
     return doc
 
@@ -37,22 +38,28 @@ def cloud(kind, data, **kwargs):
 def exports():
     cases = [
         ("aws-rds", "DBInstances", "DBInstanceArn",
-         {"StorageEncrypted": True, "DeletionProtection": True}, ["encryption", "deletion"]),
+         {"StorageEncrypted": True, "DeletionProtection": True, "PubliclyAccessible": False},
+         ["encryption", "deletion", "public-endpoint"]),
         ("aws-ebs", "Volumes", "VolumeId", {"Encrypted": True}, ["encryption"]),
         ("azure-storage", "value", "id",
          {"properties": {"supportsHttpsTrafficOnly": True, "allowSharedKeyAccess": False,
-                         "allowBlobPublicAccess": False}}, ["https", "shared-key", "blob-public"]),
+                         "allowBlobPublicAccess": False, "publicNetworkAccess": "Disabled",
+                         "networkAcls": {"defaultAction": "Deny"}}},
+         ["https", "shared-key", "blob-public", "public-network"]),
         ("azure-vault", "value", "id",
          {"properties": {"enablePurgeProtection": True, "enableRbacAuthorization": True}}, ["purge", "rbac"]),
         ("gcp-bucket", "items", "selfLink",
          {"iamConfiguration": {"uniformBucketLevelAccess": {"enabled": True}}, "versioning": {"enabled": True}},
          ["uniform", "versioning"]),
         ("gcp-sql", "items", "selfLink",
-         {"settings": {"backupConfiguration": {"enabled": True}, "deletionProtectionEnabled": True}},
-         ["backups", "deletion"]),
+         {"settings": {"backupConfiguration": {"enabled": True}, "deletionProtectionEnabled": True,
+                       "ipConfiguration": {"ipv4Enabled": False}}},
+         ["backups", "deletion", "public-ipv4"]),
     ]
 
     def invert(obj):
+        if isinstance(obj, str):
+            return {"Disabled": "Enabled", "Deny": "Allow"}[obj]
         return not obj if isinstance(obj, bool) else {k: invert(v) for k, v in obj.items()}
 
     for kind, field, key, good, suffixes in cases:
@@ -65,12 +72,45 @@ def exports():
         assert [f["rule_id"] for f in doc["findings"]] == [kind + "-" + s for s in suffixes]
         assert all(f"/{field}/1/" in f["detail"] for f in doc["findings"])
         again = cloud(kind, {field: [bad, good]})
-        assert [f["fingerprint"] for f in doc["findings"]] == [f["fingerprint"] for f in again["findings"]]
+        for original, moved in zip(doc["findings"], again["findings"], strict=True):
+            assert original["fingerprint"] == moved["fingerprint"]
+            assert original["issue_id"] == moved["issue_id"]
         partial = cloud(kind, {field: [bad, {}, bad]}, failed=f"cloud-{kind}:fixture")
         assert partial["findings"] == again["findings"]
+        page = {"aws-rds": "Marker", "azure-storage": "nextLink", "gcp-sql": "nextPageToken"}.get(kind)
+        if page:
+            paged = cloud(kind, {field: [bad], page: "SENTINEL"}, failed=f"cloud-{kind}:fixture")
+            assert paged["findings"] == again["findings"]
+            pair = cloud(kind, {field: [bad, bad | {key: "SENTINEL-b"}]})
+            assert len({f["fingerprint"] for f in pair["findings"]}) == 2 * len(suffixes)
+            assert len({f["issue_id"] for f in pair["findings"]}) == len(suffixes)
+
+    for complete, network in [
+        (True, {"publicNetworkAccess": "Disabled"}),
+        (True, {"publicNetworkAccess": "Disabled", "networkAcls": {"defaultAction": "Allow"}}),
+        (True, {"publicNetworkAccess": "Enabled", "networkAcls": {"defaultAction": "Deny"}}),
+        (False, {}),
+        (False, {"publicNetworkAccess": "Enabled"}),
+        (False, {"publicNetworkAccess": "SecuredByPerimeter", "networkAcls": {"defaultAction": "Allow"}}),
+        (False, {"publicNetworkAccess": "Enabled", "networkAcls": {"defaultAction": "SENTINEL"}}),
+    ]:
+        props = dict(supportsHttpsTrafficOnly=True, allowSharedKeyAccess=True, allowBlobPublicAccess=False, **network)
+        doc = cloud("azure-storage", {"value": [{"id": "SENTINEL", "properties": props}]},
+                    failed=None if complete else "cloud-azure-storage:fixture")
+        assert doc["cloud"]["checks"] == (4 if complete else 3)
+        assert [f["rule_id"] for f in doc["findings"]] == ["azure-storage-shared-key"]
+    for config in ({}, {"ipConfiguration": {"ipv4Enabled": "true"}}):
+        settings = dict(backupConfiguration={"enabled": True}, deletionProtectionEnabled=True, **config)
+        doc = cloud("gcp-sql", {"items": [{"selfLink": "SENTINEL", "settings": settings}]},
+                    failed="cloud-gcp-sql:fixture")
+        assert doc["cloud"]["checks"] == 2 and not doc["findings"]
     scope = "cloud-aws-rds:fixture"
     for data in ({}, {"DBInstances": []}, {"DBInstances": [None]}, {"DBInstances": [{"DBInstanceArn": 123}]}):
         assert not cloud("aws-rds", data, failed=scope)["findings"]
+    instance = dict(DBInstanceArn="SENTINEL", StorageEncrypted=True, DeletionProtection=True)
+    for endpoint in ({}, {"PubliclyAccessible": "false"}):
+        doc = cloud("aws-rds", {"DBInstances": [instance | endpoint]}, failed=scope)
+        assert doc["cloud"]["checks"] == 2 and not doc["findings"]
     mixed = {"DBInstances": [{"DBInstanceArn": "SENTINEL", "StorageEncrypted": "true", "DeletionProtection": False}]}
     assert len(cloud("aws-rds", mixed, failed=scope)["findings"]) == 1
     member = dict(DBInstanceArn="SENTINEL", DBClusterIdentifier="cluster",
@@ -86,7 +126,7 @@ def exports():
     run("cloud", "aws-ebs", "alias", failed="cloud-aws-ebs:fixture")
     Path("export.json").write_text("{")
     run("cloud", "aws-ebs", "export.json", failed="cloud-aws-ebs:fixture")
-    print("Cloud: six resource families, 12 paired controls, partial coverage and identity checks")
+    print("Cloud: six resource families, 15 paired controls, partial coverage and identity checks")
 
 
 def provenance():
