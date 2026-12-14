@@ -1,5 +1,5 @@
---- a/matcher.go
-+++ b/matcher.go
+--- a/enricher/vulnmatch/osvlocal/matcher.go
++++ b/enricher/vulnmatch/osvlocal/matcher.go
 @@ -22,4 +22,5 @@
  	"path"
 
@@ -18,8 +18,8 @@
 +	return VulnerabilitiesAffectingPackage(candidates, pkg), nil
  }
 
---- a/zip.go
-+++ b/zip.go
+--- a/enricher/vulnmatch/osvlocal/zip.go
++++ b/enricher/vulnmatch/osvlocal/zip.go
 @@ -49,4 +49,5 @@
  	// the vulnerabilities that are loaded into this database
  	Vulnerabilities []*osvpb.Vulnerability
@@ -43,3 +43,17 @@
 +	}
  	return db, nil
  }
+--- a/extractor/filesystem/language/rust/cargolock/cargolock.go
++++ b/extractor/filesystem/language/rust/cargolock/cargolock.go
+@@ -29,3 +29,4 @@
+ 	"github.com/google/osv-scalibr/extractor/filesystem/internal/commitextractor"
++	"github.com/google/osv-scalibr/extractor/filesystem/osv"
+ 	"github.com/google/osv-scalibr/inventory"
+ 	"github.com/google/osv-scalibr/plugin"
+@@ -119,3 +120,6 @@
+ 			},
+ 		})
++		if lockPackage.Source == "registry+https://github.com/rust-lang/crates.io-index" {
++			packages[i].Metadata = &osv.DepGroupMetadata{DepGroupVals: []string{"paikata:crates.io"}}
++		}
+ 	}

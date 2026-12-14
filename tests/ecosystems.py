@@ -134,6 +134,52 @@ def commit(repo):
                     "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
 
 
+def check_cargo_supplements(root):
+    repo = root / "cargo"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    for name in ("a", "b"):
+        folder = repo / name
+        folder.mkdir()
+        (folder / "Cargo.toml").write_text(
+            '[package]\nname = "demo"\nversion = "1.0.0"\n[dev-dependencies]\nremove_dir_all = "0.5.3"\n')
+        (folder / "Cargo.lock").write_text(
+            'version = 3\n[[package]]\nname = "demo"\nversion = "1.0.0"\n'
+            'dependencies = ["remove_dir_all", "local_only", "private_crate"]\n'
+            '[[package]]\nname = "remove_dir_all"\nversion = "0.5.3"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+            '[[package]]\nname = "local_only"\nversion = "1.0.0"\n'
+            '[[package]]\nname = "private_crate"\nversion = "1.0.0"\n'
+            'source = "registry+https://example.invalid/crates.io-index"\n')
+    commit(repo)
+    for mode in ("scan", "sbom"):
+        out = root / f"cargo-{mode}"
+        subprocess.run(["wip-sec", mode, repo, "--offline", "--target", "cargo", "--out", out], check=True)
+        report = json.loads((out / "findings.json").read_bytes())
+        assert not report["failed_scopes"]
+        path = out / "sbom.cdx.json"
+        urls = [c.get("purl") for c in json.loads(path.read_bytes())["components"]]
+        assert urls.count("pkg:cargo/remove_dir_all@0.5.3") == 1
+        assert not {"pkg:cargo/local_only@1.0.0", "pkg:cargo/private_crate@1.0.0"}.intersection(urls)
+        if mode == "scan":
+            expected = [f for f in report["findings"] if f["scope"] == "deps:cargo"]
+            for row in expected:
+                row.pop("reachability", None)
+            assert [f["file"] for f in expected if "RUSTSEC-2023-0018" in f["ids"]] == [
+                "a/Cargo.lock", "b/Cargo.lock"]
+    for missing in (False, True):
+        env = {**os.environ, "OSV_SCANNER_BIN": str(root / "absent")} if missing else os.environ
+        out = root / "cargo-recheck"
+        subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "cargo", "--out", out],
+                       check=True, env=env)
+        report = json.loads((out / "findings.json").read_bytes())
+        if missing:
+            assert "deps:cargo" in report["failed_scopes"]
+            assert any(f["tool"] == "trivy" and "GHSA-mc8h-8q98-g5hr" in f["ids"] for f in report["findings"])
+        else:
+            assert not report["failed_scopes"]
+            assert report["findings"] == expected
+
+
 def run(command, path, out, **env):
     subprocess.run(["wip-sec", command, path, "--target", "languages", "--out", out, *sys.argv[1:]],
                    env={**os.environ, **env}, check=True)
@@ -174,6 +220,7 @@ with tempfile.TemporaryDirectory() as working:
                                 stdout=subprocess.DEVNULL)
         sys.exit(0 if result.returncode in (0, 1) else result.returncode)
     check_boundaries(root)
+    check_cargo_supplements(root)
     run("sbom", path, root / "external")
     commit(repo)
     local = run("scan", repo, root / "local")

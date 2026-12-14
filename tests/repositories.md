@@ -45,6 +45,20 @@ Source and recheck each matched all six positives, with no false positives among
 
 The original Gunicorn declarations now produce one versionless CycloneDX library per snapshot. Source scans and rechecks both diagnose `unresolved_python_version`. Rechecks now keep `deps` incomplete; they still retain the older snapshot's Flask match. The two controls remain unscored and the exact-version totals above do not change.
 
+## Cargo portability after the first measurement
+
+On the same six development snapshots, standard CycloneDX names and versions
+now cover **880/880** coordinates, up from 819. Both Cargo inventories have
+a package URL for every registry coordinate (103 and 111). The two local
+workspace members in each remain outside the denominator. The 61 additions
+are not new advisory detections: Paikata already checked those packages
+through its supplementary metadata.
+
+The runner now compares all Cargo dependency findings between source and
+recheck except source-only reachability. This catches an extra unlocated
+Trivy result for a development dependency that the original named controls
+would not detect. The original measurements above remain unchanged.
+
 ## Reproduction
 
 Run `python3 /tests/repositories.py` in the scanner image with warm databases to download the six checksummed archives. For an isolated run, save each `https://codeload.github.com/<project>/tar.gz/<revision>` as `$ARCHIVES/<snapshot>.tgz` using the table in [the runner](repositories.py). From the repository root:
