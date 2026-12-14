@@ -1444,10 +1444,10 @@ Small samples and demo repositories aren't production estimates.
 
 ### External accuracy scorecards
 
-The Docker suite also runs four checksum-pinned benchmarks. Run each script
+The Docker suite also runs five checksum-pinned benchmarks. Run each script
 with Python 3.11+ in a worker with warm databases to get the full JSON
 scorecard. For network-isolated runs, pass the pinned tar.gz as a positional
-argument (a directory of archives for usage evidence). Scans are offline and
+argument (a directory of archives for usage evidence or whole repositories). Scans are offline and
 never run upstream code. An incomplete scan is not a negative result.
 
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
@@ -1473,6 +1473,11 @@ never run upstream code. An incomplete scan is not a negative result.
   Requests snippets using reviewed call-line labels, not Ruff's diagnostics.
   The conditional NumPy fallback now resolves to package evidence only.
   These measure static package calls, not affected functions or exploitability.
+- [Whole teaching repositories](tests/repositories.md) compare 880 package/version
+  entries from six complete source snapshots with CycloneDX components and
+  Paikata's supplementary inventory. Check 15 reviewed advisory controls
+  separately on source scans and SBOM rechecks. Two controls are unscored
+  because the original scan was incomplete, even though its recheck succeeded.
 - [Dependency usage evidence](tests/usage/README.md) measures package calls
   separately from advisory-listed calls in Go, npm, Python and Rust. The
   first run used 18 whole upstream files and 32 original controls.
