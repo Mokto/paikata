@@ -368,7 +368,7 @@ type Hit = (u16, String, Option<u64>);
 #[derive(serde::Deserialize)]
 struct Configuration {
     paths: Vec<String>,
-    state: Value,
+    states: Vec<Value>,
 }
 
 #[derive(serde::Deserialize)]
@@ -377,11 +377,19 @@ struct Decoded {
     terraform: Option<Vec<Configuration>>,
     #[serde(default)]
     reviewed_terraform: bool,
+    #[cfg(test)]
+    #[serde(default)]
+    terraform_fallback: BTreeMap<String, usize>,
     rules: Value,
     private: BTreeMap<String, BTreeSet<u64>>,
 }
 
 fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>, usize)> {
+    let data = decode(ctx, &paths)?;
+    evaluate(ctx, paths, data)
+}
+
+fn decode(ctx: &Context, paths: &[String]) -> Result<Decoded> {
     ensure!(
         !std::env::vars_os()
             .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_")
@@ -396,6 +404,14 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     cmd.arg(&ctx.input).stdin(input);
     let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
     ensure!(data.files.len() == paths.len());
+    Ok(data)
+}
+
+fn evaluate(
+    ctx: &Context,
+    paths: Vec<String>,
+    data: Decoded,
+) -> Result<(Vec<Finding>, Vec<String>, usize)> {
     let mut findings = Vec::new();
     let mut handled = Vec::new();
     let reviewed = if data.reviewed_terraform {
@@ -403,12 +419,18 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     } else {
         0
     };
-    for config in data.terraform.into_iter().flatten() {
-        ensure!(config.state.is_object() && !config.paths.is_empty());
-        let Ok(hits) = terraform::checks(&config.state, &data.rules) else {
-            continue;
-        };
-        ensure!(reviewed > 0 && config.paths.is_sorted() && findings.len() + hits.len() <= 250_000);
+    'configuration: for config in data.terraform.into_iter().flatten() {
+        ensure!(!config.states.is_empty() && !config.paths.is_empty());
+        let mut hits = Vec::new();
+        for state in config.states {
+            ensure!(state.is_object());
+            let Ok(root) = terraform::checks(&state, &data.rules) else {
+                continue 'configuration;
+            };
+            ensure!(findings.len() + hits.len() + root.len() <= 250_000);
+            hits.extend(root);
+        }
+        ensure!(reviewed > 0 && config.paths.is_sorted());
         for path in &config.paths {
             ensure!(terraform_input(path) && paths.binary_search(path).is_ok());
         }

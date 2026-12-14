@@ -318,3 +318,90 @@ There is no uniform fallback speedup or memory reduction.
 | publicazure | 706/796 → 574/604 | 691/773 → 560/578 | 1456/1762 → 1509/1552 | 778 → 375 | 312 → 330 | 4/267 → 4/269 |
 | publicgcp | 298/311 → 298/316 | 171/191 → 165/176 | 671/741 → 680/691 | 359 → 383 | 250 → 252 | 4/219 → 4/245 |
 | publicaws | 1093/1208 → 964/1017 | 1075/1194 → 942/996 | 2354/2727 → 2500/2659 | 397 → 395 | 262 → 295 | 4/276 → 4/271 |
+
+## Shared modules and root outputs
+
+Baseline `31dd08a` (merged #56) → candidate on the same revision. Same
+12 inputs as [independent configurations](#independent-configurations),
+plus two HashiCorp Education snapshots ([dependencies](https://github.com/hashicorp-education/learn-terraform-dependencies/tree/436091a824458d9a280e1c3aa9bb23fc53a78874)
+and [expressions](https://github.com/hashicorp-education/learn-terraform-expressions/tree/824d07a1bb99d31f2b3a4408709609619bf47ac6))
+and [shared + nested](../fixtures/terraform/expressions/shared). The latter
+has two roots, three calls to one child and an independent configuration
+combining resource and dynamic block iteration.
+
+**Coverage.** A separate offline source scan recorded the actual Trivy
+configuration calls and exclusions. Of 15 inputs, fully native went from
+8 to 11, partial stayed at 1 and full fallback went from 6 to 3. Counting
+connected local modules together, native coverage rose from 19 to 24 of
+44 configurations and from 52 to 67 of 262 Terraform files (20% → 26%).
+These are selected development cases, not an estimate of population coverage.
+
+| Input | Native configurations | Native files | First blocking checks on remaining files |
+| --- | ---: | ---: | --- |
+| Eight already-native controls | 18/18 | 48/48 | None |
+| Dynamic credentials | 1 → 2 of 12 | 4 → 8 of 48 | Provider 20, data 12, resource 4, expression 4 |
+| Dependencies | 0 → 1 of 1 | 0 → 4 of 4 | None |
+| Expressions | 0 → 1 of 1 | 0 → 3 of 3 | None |
+| Shared + nested | 0 → 2 of 2 | 0 → 4 of 4 | None |
+| Public AWS | 0/4 | 0/105 | File functions prevent a safe split |
+| Public Azure | 0/1 | 0/30 | Unsupported expressions in the shared configuration |
+| Public GCP | 0/5 | 0/20 | Expression 13, resource 4, module source 3 |
+
+**Measurement.** All **540 jobs** completed without partial scopes or
+cgroup OOMs and matched both report digests across repeats, images and
+modes. Nine cold bundle jobs and nine warm jobs per image per input,
+baseline first, on shared Linux arm64 Docker with 3 CPUs, 3 GiB, networking
+disabled, identical read-only snapshots per pair and single-commit bundles
+(no full history). p95 is the slowest of nine. CPU sums job cgroup CPU;
+peak is cgroup memory including cache, not process RSS. Idle RSS shows
+sampled worker/helper maxima between jobs. Startup was measured once per
+worker, separately from job latency: median/p95 across 15 workers per image
+was 395/612 → 406/581 ms.
+
+**Trade-offs.** The two tutorials and shared fixture avoided cold Trivy
+startup. Warm dependencies still regressed 98 → 124 ms despite less IaC
+time. The small control's cold median was unchanged but p95 rose 115 → 132 ms.
+Full fallback still uses Trivy. Its object merge now avoids sorting keys and
+copying a temporary map. Azure improved in both modes; AWS cold and GCP in
+both modes regressed. Neither the shared host nor these sample sizes support
+a general speedup or a capacity estimate.
+
+### Cold jobs after #56
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| small | 108/115 → 108/132 | 19/22 → 20/26 | 319/346 → 339/357 | 111 → 103 |
+| large | 159/170 → 151/174 | 42/52 → 42/44 | 418/439 → 418/440 | 129 → 135 |
+| mixed | 155/185 → 152/176 | 46/47 → 44/51 | 443/472 → 441/463 | 129 → 131 |
+| all | 159/178 → 147/170 | 46/71 → 46/51 | 452/476 → 449/464 | 130 → 131 |
+| API Gateway | 122/156 → 133/154 | 23/27 → 24/29 | 378/496 → 402/418 | 116 → 107 |
+| iteration | 132/146 → 121/152 | 24/29 → 23/26 | 394/410 → 371/385 | 101 → 105 |
+| split | 171/191 → 190/217 | 48/51 → 54/64 | 449/458 → 508/525 | 132 → 138 |
+| provider versioning | 121/136 → 119/147 | 20/26 → 22/24 | 365/385 → 354/363 | 104 → 105 |
+| dynamic credentials | 543/611 → 544/674 | 526/563 → 523/656 | 1012/1100 → 1026/1224 | 141 → 144 |
+| publicazure | 1170/1238 → 885/1063 | 1130/1218 → 868/1049 | 2514/2705 → 1944/2264 | 421 → 215 |
+| publicgcp | 693/801 → 826/959 | 676/785 → 794/911 | 1382/1543 → 1711/1848 | 256 → 326 |
+| publicaws | 1614/2136 → 1796/2256 | 1585/2107 → 1759/2221 | 3776/4980 → 4126/5169 | 304 → 291 |
+| dependencies | 725/824 → 112/157 | 712/802 → 23/31 | 1267/1475 → 340/439 | 142 → 130 |
+| expressions | 754/893 → 211/320 | 740/876 → 38/55 | 1366/1541 → 606/828 | 233 → 133 |
+| shared + nested | 728/784 → 184/225 | 714/770 → 32/70 | 1286/1384 → 517/658 | 151 → 100 |
+
+### Warm jobs after #56
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB | Startup ms | Idle RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 110/115 → 111/126 | 19/26 → 22/28 | 330/365 → 318/359 | 202 → 199 | 341 → 314 | 5/161 → 5/166 |
+| large | 158/167 → 169/182 | 40/55 → 43/47 | 401/412 → 430/461 | 219 → 250 | 356 → 387 | 5/164 → 5/198 |
+| mixed | 154/172 → 142/166 | 43/51 → 41/45 | 426/455 → 411/445 | 260 → 223 | 356 → 376 | 5/201 → 5/169 |
+| all | 161/171 → 150/178 | 49/54 → 45/56 | 445/485 → 409/470 | 223 → 250 | 367 → 360 | 5/167 → 5/200 |
+| API Gateway | 134/154 → 143/158 | 23/27 → 24/27 | 402/423 → 410/427 | 270 → 227 | 423 → 469 | 5/197 → 5/182 |
+| iteration | 110/134 → 114/128 | 22/25 → 21/29 | 346/371 → 332/378 | 197 → 228 | 425 → 406 | 5/168 → 5/200 |
+| split | 192/202 → 180/197 | 50/82 → 44/52 | 489/522 → 446/466 | 237 → 257 | 446 → 392 | 5/171 → 5/200 |
+| provider versioning | 117/134 → 119/130 | 21/29 → 21/23 | 360/391 → 349/358 | 200 → 214 | 394 → 358 | 5/175 → 5/188 |
+| dynamic credentials | 197/224 → 187/219 | 137/165 → 123/141 | 582/656 → 543/638 | 248 → 241 | 411 → 426 | 5/223 → 5/210 |
+| publicazure | 696/789 → 660/702 | 679/768 → 642/678 | 1847/2047 → 1677/1823 | 304 → 309 | 327 → 450 | 5/270 → 5/268 |
+| publicgcp | 340/414 → 405/436 | 291/329 → 355/386 | 958/1014 → 1118/1242 | 429 → 383 | 395 → 493 | 5/242 → 5/234 |
+| publicaws | 1858/2406 → 1487/2398 | 1821/2372 → 1457/2312 | 4881/5683 → 3863/6152 | 629 → 403 | 568 → 581 | 5/270 → 5/270 |
+| dependencies | 98/104 → 124/143 | 27/37 → 24/29 | 308/320 → 371/392 | 218 → 193 | 342 → 294 | 5/191 → 5/166 |
+| expressions | 181/193 → 156/166 | 50/79 → 26/29 | 496/566 → 422/468 | 233 → 216 | 515 → 503 | 5/209 → 5/164 |
+| shared + nested | 182/206 → 155/161 | 84/112 → 28/34 | 521/631 → 431/457 | 217 → 228 | 612 → 422 | 5/196 → 5/185 |

@@ -235,6 +235,8 @@ with tempfile.TemporaryDirectory() as work:
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
         policies = {r["rule_id"] for r in rows if r["scope"].startswith("iac:") and r["file"].startswith("modules/fail/")}
         assert len(policies) == 320, len(policies)
+        assert Counter(r["rule_id"] for r in rows if r["file"].startswith("modules/expressions/shared/")) == {
+            "AWS-0026": 2, "AWS-0027": 2, "AWS-0037": 1, "AWS-0107": 2}
         assert [(r["file"], r["line"]) for r in rows if r["rule_id"] == "AWS-0346"] == [
             ("fallback/policy.tf", 2), ("modules/fail/services.tf", 113), ("modules/fail/services.tf", 122)]
         assert [r["file"] for r in rows if r["rule_id"] == "AWS-0344"] == [

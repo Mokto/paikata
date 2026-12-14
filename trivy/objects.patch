@@ -1,0 +1,29 @@
+--- a/context.go
++++ b/context.go
+@@ -3,3 +3,2 @@
+ import (
+-	"maps"
+ 	"strings"
+@@ -122,8 +121,10 @@
+-	output := make(map[string]cty.Value)
+-
+-	maps.Copy(output, a.AsValueMap())
+-	b.ForEachElement(func(key, val cty.Value) (stop bool) {
+-		k := key.AsString()
++	// Object merge is per key. Avoid sorting both inputs and copying a temporary map.
++	output := make(map[string]cty.Value, max(a.LengthInt(), b.LengthInt()))
++	for k := range a.Type().AttributeTypes() {
++		output[k] = a.GetAttr(k)
++	}
++	for k := range b.Type().AttributeTypes() {
++		val := b.GetAttr(k)
+ 		old := output[k]
+ 		if old.IsKnown() && isNotEmptyObject(old) && isNotEmptyObject(val) {
+ 			output[k] = mergeObjects(old, val)
+@@ -132,5 +133,4 @@
+ 		}
+-		return false
+-	})
++	}
+ 	return cty.ObjectVal(output).WithMarks(aMarks, bMarks)
+ }
