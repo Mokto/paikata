@@ -62,6 +62,23 @@ fn empty(v: &Value) -> bool {
         .is_none_or(|m| m.keys().all(|k| k == "__defsec_metadata"))
 }
 
+// Reject possible matches for both ConfigMap policies, including identifiers in free text.
+fn plain_config(text: &str) -> bool {
+    if !text.is_ascii() || text.bytes().any(|b| b.is_ascii_digit() || b == b'@') {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    ![
+        "pass", "pword", "secret", "key", "pswrd", "token", "pwd", "username", "email", "phone",
+        "iban",
+    ]
+    .iter()
+    .any(|word| lower.contains(word))
+        && !text
+            .split(['\n', ':'])
+            .any(|s| s.len() >= 3 && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'<'))
+}
+
 const INHERITED: [&str; 6] = [
     "runAsGroup",
     "runAsNonRoot",
@@ -120,6 +137,87 @@ fn evaluate<'a>(
         | ("autoscaling/v2", "HorizontalPodAutoscaler")
         | ("policy/v1" | "policy/v1beta1", "PodDisruptionBudget") => return Ok(()),
         ("networking.k8s.io/v1", "Ingress") if !present(outer, "ingressClassName") => return Ok(()),
+        ("admissionregistration.k8s.io/v1alpha1", "InitializerConfiguration")
+            if !list(doc, "initializers")?.is_empty() =>
+        {
+            return Ok(());
+        }
+        ("monitoring.coreos.com/v1", "ServiceMonitor" | "PrometheusRule")
+        | ("apiregistration.k8s.io/v1", "APIService")
+        | ("policy/v1beta1", "PodSecurityPolicy") => {
+            ensure!(outer.is_object());
+            return Ok(());
+        }
+        ("v1", "ConfigMap") => {
+            ensure!(doc["data"].as_object().is_some_and(|data| {
+                data.iter().all(|(k, v)| {
+                    k == "__defsec_metadata"
+                        || (plain_config(k) && v.as_str().is_some_and(plain_config))
+                })
+            }));
+            return Ok(());
+        }
+        ("rbac.authorization.k8s.io/v1", "RoleBinding" | "ClusterRoleBinding") => {
+            for subject in list(doc, "subjects")? {
+                ensure!(!required(subject, "name")?.starts_with("system:"));
+            }
+            check(
+                111,
+                meta,
+                matches!(
+                    required(&doc["roleRef"], "name")?,
+                    "cluster-admin" | "admin" | "edit"
+                ),
+            );
+            return Ok(());
+        }
+        ("rbac.authorization.k8s.io/v1", "Role" | "ClusterRole") => {
+            let cluster = kind == "ClusterRole";
+            let mut locations = BTreeSet::new();
+            for rule in list(doc, "rules")? {
+                let resources = list(rule, "resources")?;
+                let verbs = list(rule, "verbs")?;
+                ensure!(!resources.is_empty() && !verbs.is_empty());
+                ensure!(line(rule).is_some_and(|n| locations.insert(n)));
+                let grants = |verb: &str| verbs.iter().any(|v| v == verb);
+                let covers = |resource: &str| resources.iter().any(|r| r == resource);
+                if resources.iter().all(|r| r == "*") {
+                    check(
+                        44,
+                        rule,
+                        grants("*") && list(rule, "apiGroups")?.iter().any(|g| g == "*"),
+                    );
+                } else {
+                    ensure!(
+                        verbs
+                            .iter()
+                            .all(|v| matches!(v.as_str(), Some("get" | "list" | "watch" | "use")))
+                    );
+                    check(
+                        if cluster { 41 } else { 113 },
+                        rule,
+                        covers("secrets") && verbs.iter().any(|v| v != "use"),
+                    );
+                    check(47, rule, covers("nodes/proxy") && grants("get"));
+                }
+                let broad = [
+                    "create",
+                    "update",
+                    "delete",
+                    "deletecollection",
+                    "impersonate",
+                    "*",
+                    "list",
+                    "get",
+                ];
+                check(
+                    if cluster { 46 } else { 112 },
+                    rule,
+                    covers("*") && broad.into_iter().any(grants),
+                );
+            }
+            return Ok(());
+        }
         ("v1", "Service") => {
             ensure!(line(outer).is_some());
             unlocated(
