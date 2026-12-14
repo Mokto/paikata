@@ -62,8 +62,10 @@ case "${0##*/}:$1" in
     opengrep:scan)
         if [ -f "$last/large.py" ]; then
             test "$5" = 2
+            test "$OCAMLRUNPARAM" = "s=4000000"
         elif [ ! -f "$last/package.json" ] && [ ! -d "$last/reports" ]; then
             test "$5" = 1
+            test -z "${OCAMLRUNPARAM+x}"
         fi
         result=sast ;;
     osv-scanner:scan)

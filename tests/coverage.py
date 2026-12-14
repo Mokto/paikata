@@ -485,6 +485,7 @@ set -eu
 cp "$3" "{root}/selected.yaml"
 if [ ! -f "{root}/args" ]; then printf '%s\\n' "$@" > "{root}/args"; fi
 if [ "$FULL" = 1 ]; then
+    test -z "$OCAMLRUNPARAM"
     shift 5
     exec opengrep scan --config /rules.yaml --jobs 3 "$@"
 fi
@@ -498,7 +499,8 @@ def compare_rules(languages, failed=False, excluded=(), jobs=1):
     for mode in ("selected", "full"):
         selected.unlink(missing_ok=True)
         (root / "args").unlink(missing_ok=True)
-        env = {"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected" else {"OPENGREP_BIN": str(probe)}
+        env = ({"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected"
+               else {"OPENGREP_BIN": str(probe), "OCAMLRUNPARAM": ""})
         subprocess.run(["wip-sec", "scan", tiny, "--offline", "--out", root / mode], check=True,
                        env={**os.environ, **env, "PAIKATA_WORKER_CPUS": "3", "FULL": str(int(mode == "full"))})
         if mode == "selected":
@@ -611,6 +613,8 @@ for folder in ("test", "tests", "testsuite", "vendor", "build", "dist", "node_mo
     other.mkdir(parents=True)
     (other / "make.ts").write_text(alias if folder.startswith("another/") else "new Function(other);\n")
 (api / "split.ts").write_text("const make = ready ? fallback : new\nFunction;\n")
+(api / "named.ts").write_text("import { get as fetch } from 'https';\nfetch(url, {rejectUnauthorized:false});\n")
+(api / "literal.js").write_text("new Function('import { example }');\n")
 (api / "skip.min.js").write_text("new Function(ignored);\n")
 (api / "lookalike.d.ts").write_text("new Function(other);\n")
 (api / "uncertain.ts").write_text("new Function(first); const f = wrap(new Function(second), ...args);\n")
@@ -618,7 +622,7 @@ assert compare_rules({"javascript"}, excluded=native) == nested_rules
 (api / "reserved.js").write_text("new Function(await);\n")
 (api / "binding.js").write_text("const enum = new Function(src);\n")
 assert compare_rules({"javascript"}, excluded=native, failed=True) == nested_rules
-(api / "broken.ts").write_text("const FunctionFoo = ;\nnew Function(last);\n")
+(api / "broken.ts").write_text("import{ helper } from 'example';\nconst FunctionFoo = ;\nnew Function(last);\n")
 assert compare_rules({"javascript"}, excluded=native, failed=True) == nested_rules
 (api / ".opengrepignore").write_text("make.ts\n")
 compare_rules(all_languages, failed=True, jobs=3)

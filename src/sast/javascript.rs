@@ -162,11 +162,13 @@ fn analyze(
     .iter()
     .any(|token| src.contains(token));
     // Reserve scarce exclusions in large mixed scans for files Opengrep would parse.
-    ensure!(relevant || !parsed_only);
-    let tree = crate::reachability::tree(src, ext, deadline)?;
     if !relevant {
+        ensure!(!parsed_only);
+        crate::reachability::tree(src, ext, deadline)?;
         return Ok(vec![]);
     }
+    // Named imports always need Opengrep's alias resolution. A false alarm only falls back.
+    ensure!(!src.contains("import {") && !src.contains("import{"));
     // --no-git-ignore still applies Opengrep's built-in directory exclusions.
     for dir in relative.parent().context("missing parent")? {
         let name = dir.to_str().context("invalid directory")?;
@@ -179,6 +181,7 @@ fn analyze(
     ensure!(!path.ends_with(".min.js") && !path.ends_with(".d.ts"));
     ensure!(src.is_ascii() && !src.contains(['\\', '\r']));
 
+    let tree = crate::reachability::tree(src, ext, deadline)?;
     let mut matches = Vec::new();
     visit(tree.root_node(), src, 0, &mut matches).context("unsupported script")?;
     Ok(matches)

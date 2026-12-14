@@ -1105,13 +1105,23 @@ JavaScript, TypeScript, Ruby, C# and Java bytes count twice in this estimate.
 Larger or uncertain workloads use the CPU budget, capped at 16 jobs. These
 thresholds affect scheduling only, not the files or policies scanned.
 
+For parallel scans Paikata starts Opengrep with the same 4,000,000-word
+minor heap that [Opengrep 2.1 sets on each parsing domain](https://github.com/opengrep/opengrep/blob/v2.1.0/libs/parallelism/Domainslib_.ml).
+This reduces [garbage collections during parsing](tests/small-jobs.md#opengrep-parser-heap)
+without changing rules or parser selection. It is not a memory cap.
+Single-job scans and repairs keep the runtime defaults. An existing
+`OCAMLRUNPARAM` or `CAMLRUNPARAM` in the scanner environment takes precedence.
+
 [Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
-rules in a Git checkout. It checks syntax with Tree-sitter and uses
-the pinned rules' required substrings before examining calls, constructors
+rules in a Git checkout. It checks the pinned rules' required substrings
+and uses Tree-sitter to examine calls, constructors
 and assignments, including in nested sources such as `packages/web/src/api`.
-For scripts containing those substrings, Rust leaves directories with dots,
-leading underscores or Opengrep's built-in exclusions (such as `tests` and
-`vendor`) to Opengrep, even with `--no-git-ignore`.
+For scripts containing those substrings, Rust checks for known fallback
+cases before building a syntax tree. For example, `import {` or `import{`
+sends the entire file to Opengrep for alias resolution, even if the text
+was in a string. Directories with dots, leading underscores or Opengrep's
+built-in exclusions (such as `tests` and `vendor`) also stay with Opengrep,
+even with `--no-git-ignore`.
 
 Supported forms include calls inside simple wrappers, arrays, ternaries,
 parameter defaults, callbacks, simple TypeScript annotations and

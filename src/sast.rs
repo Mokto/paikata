@@ -300,6 +300,12 @@ fn scan<'a>(
     excluded: &[String],
 ) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
+    if jobs > 1
+        && std::env::var_os("OCAMLRUNPARAM").is_none()
+        && std::env::var_os("CAMLRUNPARAM").is_none()
+    {
+        cmd.env("OCAMLRUNPARAM", "s=4000000");
+    }
     cmd.env("OPENGREP_SEND_METRICS", "off")
         .env("SEMGREP_SEND_METRICS", "off")
         .args(["scan", "--config"])
