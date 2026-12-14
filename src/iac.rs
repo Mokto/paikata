@@ -226,8 +226,13 @@ pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
 }
 
 fn fallback(ctx: &Context, report: &mut Report) -> Result<()> {
+    let config = config(ctx).map(|rows| report.findings.extend(rows));
+    review(ctx, report)?;
+    config
+}
+
+fn review(ctx: &Context, report: &mut Report) -> Result<()> {
     let findings = &mut report.findings;
-    let config = config(ctx).map(|rows| findings.extend(rows));
     let mut cmd = tool::binary("paikata-trivy");
     crate::deps::tune_trivy(&mut cmd);
     cmd.args(["manifests", &ctx.input]);
@@ -268,7 +273,7 @@ fn fallback(ctx: &Context, report: &mut Report) -> Result<()> {
     findings.extend(finish(ctx, deployments));
     report.configuration_issues = data.issues;
     anyhow::ensure!(!data.incomplete, crate::Reason::ExtractionFailed);
-    config
+    Ok(())
 }
 
 fn config(ctx: &Context) -> Result<Vec<Finding>> {

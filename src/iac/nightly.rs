@@ -1,9 +1,188 @@
-use super::{Plan, plan, pods};
+use super::{Context, Finding, Plan, list, plan, pods, required, results, tool};
 use anyhow::{Result, ensure};
-use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    fmt::Write,
+    fs,
+    path::PathBuf,
+};
+
+struct Snapshot {
+    version: String,
+    catalog: BTreeSet<String>,
+    observed: BTreeSet<String>,
+    targets: BTreeSet<String>,
+    findings: Vec<Finding>,
+}
+
+fn catalog(key: &str) -> Result<BTreeSet<String>> {
+    let mut ids = BTreeSet::new();
+    for entry in fs::read_dir(env::var(key)?)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_str().unwrap();
+        ensure!(entry.file_type()?.is_file());
+        if !name.ends_with(".rego") || name.ends_with("_test.rego") {
+            continue;
+        }
+        ensure!(ids.len() < 2000 && entry.metadata()?.len() <= 1 << 20);
+        let policy = fs::read_to_string(entry.path())?;
+        let id = policy
+            .lines()
+            .find_map(|s| s.strip_prefix("#   id: "))
+            .ok_or_else(|| anyhow::anyhow!("missing Kubernetes rule ID"))?;
+        ensure!(
+            !id.is_empty()
+                && id.len() <= 64
+                && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        );
+        ensure!(ids.insert(id.to_owned()));
+    }
+    ensure!(!ids.is_empty());
+    Ok(ids)
+}
+
+fn snapshot(ctx: &Context, binary: &str, policies: &str) -> Result<Snapshot> {
+    let info: Value = tool::json(
+        tool::binary(binary).args(["version", "--format", "json"]),
+        15,
+        &[0],
+    )?;
+    let version = required(&info, "Version")?.to_owned();
+    ensure!(version.len() <= 32 && version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+    let data: Value = tool::json(
+        tool::binary(binary).args([
+            "config",
+            "--quiet",
+            "--disable-telemetry",
+            "--skip-version-check",
+            "--ignorefile",
+            "/dev/null",
+            "--skip-check-update",
+            "--cache-backend",
+            "memory",
+            "--misconfig-scanners",
+            "kubernetes",
+            "--include-non-failures",
+            "--format",
+            "json",
+            &ctx.input,
+        ]),
+        ctx.cli.timeout,
+        &[0],
+    )?;
+    let mut observed = BTreeSet::new();
+    let mut targets = BTreeSet::new();
+    for row in results(&data)? {
+        targets.insert(required(row, "Target")?.to_owned());
+        for check in list(row, "Misconfigurations")? {
+            let id = required(check, "ID")?;
+            ensure!(id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
+            ensure!(matches!(check["Status"].as_str(), Some("PASS" | "FAIL")));
+            observed.insert(id.to_owned());
+        }
+    }
+    ensure!(!observed.is_empty(), "empty Kubernetes rule inventory");
+    Ok(Snapshot {
+        version,
+        catalog: catalog(policies)?,
+        observed,
+        targets,
+        findings: super::parse(ctx, &data)?,
+    })
+}
+
+fn compare(body: &mut String, title: &str, actual: &[Finding], expected: &[Finding]) -> Result<()> {
+    let index = |rows: &[Finding]| -> Result<BTreeMap<_, _>> {
+        let mut map = BTreeMap::new();
+        for row in rows {
+            let mut fields = serde_json::to_value(row)?;
+            fields.as_object_mut().unwrap().remove("line");
+            ensure!(
+                map.insert(row.fingerprint.clone(), (fields, row.line))
+                    .is_none()
+            );
+        }
+        Ok(map)
+    };
+    let actual = index(actual)?;
+    let expected = index(expected)?;
+    let mut changes = BTreeMap::<&str, [usize; 4]>::new();
+    for (key, (row, line)) in &expected {
+        let category = match actual.get(key) {
+            None => 0,
+            Some((other, _)) if other != row => 2,
+            Some((_, start)) if start != line => 1,
+            _ => continue,
+        };
+        changes.entry(required(row, "rule_id")?).or_default()[category] += 1;
+    }
+    for (key, (row, _)) in &actual {
+        if !expected.contains_key(key) {
+            changes.entry(required(row, "rule_id")?).or_default()[3] += 1;
+        }
+    }
+    writeln!(
+        body,
+        "\n### {title}\n\n{} vs {} findings. {} rules differ.",
+        actual.len(),
+        expected.len(),
+        changes.len()
+    )?;
+    if !changes.is_empty() {
+        writeln!(
+            body,
+            "\n| Rule | Missing | Line only | Other changes | Extra |\n| --- | ---: | ---: | ---: | ---: |"
+        )?;
+        let mut totals = [0; 4];
+        for (rule, counts) in changes {
+            for (sum, n) in totals.iter_mut().zip(counts) {
+                *sum += n;
+            }
+            let [missing, line, changed, extra] = counts;
+            writeln!(
+                body,
+                "| `{rule}` | {missing} | {line} | {changed} | {extra} |"
+            )?;
+        }
+        let [missing, line, changed, extra] = totals;
+        writeln!(
+            body,
+            "| **Total** | {missing} | {line} | {changed} | {extra} |"
+        )?;
+    }
+    Ok(())
+}
 
 #[test]
-#[ignore = "requires kubernetes/examples, pinned Trivy and the paikata-trivy helper"]
+fn equal_counts_do_not_hide_drift() -> Result<()> {
+    let finding = |key: &str, line| Finding {
+        fingerprint: key.into(),
+        rule_id: "KSV-0001".into(),
+        line: Some(line),
+        ..Default::default()
+    };
+    let mut changed = finding("metadata", 1);
+    changed.title = "Updated title".into();
+    let mut body = String::new();
+    compare(
+        &mut body,
+        "fixture",
+        &[finding("old", 1), finding("same", 2), changed],
+        &[
+            finding("new", 1),
+            finding("same", 3),
+            finding("metadata", 2),
+        ],
+    )?;
+    assert!(body.contains("| `KSV-0001` | 1 | 1 | 1 | 1 |"));
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires kubernetes/examples, trivy, trivy-latest and paikata-trivy"]
 fn kubernetes_fallbacks() -> Result<()> {
     let root = PathBuf::from(env::var("KUBE_EXAMPLES")?);
     let revision = env::var("EXAMPLES_SHA")?;
@@ -29,10 +208,11 @@ fn kubernetes_fallbacks() -> Result<()> {
         "native Pod scanner unavailable"
     );
 
+    let samples = tempfile::tempdir()?;
     let supported = tempfile::tempdir()?;
     let mut pending = vec![root.clone()];
     let mut gaps = BTreeMap::<String, Vec<String>>::new();
-    let mut total = 0;
+    let mut files = BTreeSet::new();
     while let Some(folder) = pending.pop() {
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
@@ -60,13 +240,21 @@ fn kubernetes_fallbacks() -> Result<()> {
             if !body.lines().any(|s| s.starts_with("apiVersion:")) {
                 continue;
             }
-            total += 1;
-            ensure!(total <= 2000);
             let relative = path.strip_prefix(&root)?.to_str().unwrap();
+            files.insert(relative.to_owned());
+            ensure!(files.len() <= 2000);
+            ensure!(
+                relative
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+            );
+            let sample = samples.path().join(relative);
+            fs::create_dir_all(sample.parent().unwrap())?;
+            fs::write(&sample, &body)?;
             if probe(relative, &body)? {
                 let copy = supported.path().join(relative);
                 fs::create_dir_all(copy.parent().unwrap())?;
-                fs::write(copy, body)?;
+                fs::hard_link(sample, copy)?;
                 continue;
             }
             let kind = if kinds.next().is_some() {
@@ -79,16 +267,12 @@ fn kubernetes_fallbacks() -> Result<()> {
             } else {
                 "Other"
             };
-            ensure!(
-                relative
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
-            );
             gaps.entry(kind.to_owned())
                 .or_default()
                 .push(relative.to_owned());
         }
     }
+    let total = files.len();
     ensure!(
         total > 0 && probe("control.yaml", control)?,
         "empty corpus or unavailable scanner"
@@ -96,7 +280,24 @@ fn kubernetes_fallbacks() -> Result<()> {
     let Plan::Pods(paths) = plan(supported.path())? else {
         anyhow::bail!("no native Kubernetes examples");
     };
+    ctx.input = samples.path().to_str().unwrap().to_owned();
+    let pinned = snapshot(&ctx, "trivy", "PINNED_CHECKS")?;
+    let latest = snapshot(&ctx, "trivy-latest", "LATEST_CHECKS")?;
+    let common: BTreeSet<_> = pinned.targets.intersection(&latest.targets).collect();
+    ensure!(pinned.targets.is_subset(&files) && latest.targets.is_subset(&files));
+    ensure!(!common.is_empty(), "no comparable Kubernetes files");
+    let split = |findings: Vec<Finding>| -> (Vec<_>, Vec<_>) {
+        findings
+            .into_iter()
+            .filter(|f| f.file.as_ref().is_some_and(|p| common.contains(p)))
+            .partition(|f| paths.binary_search(f.file.as_ref().unwrap()).is_ok())
+    };
+    let (_, pinned_other) = split(pinned.findings);
+    let (latest_native, latest_other) = split(latest.findings);
     ctx.input = supported.path().to_str().unwrap().to_owned();
+    let mut stable = crate::Report::new();
+    stable.findings = latest_native;
+    super::review(&ctx, &mut stable)?;
     let mut native = crate::Report::new();
     native.findings = pods::scan(&ctx, paths)?;
     let mut reference = crate::Report::new();
@@ -104,17 +305,96 @@ fn kubernetes_fallbacks() -> Result<()> {
     let expected = tempfile::tempdir()?;
     native.write(dir.path())?;
     reference.write(expected.path())?;
+    let mut parity = true;
     for name in ["findings.json", "findings.sarif"] {
-        ensure!(
-            fs::read(dir.path().join(name))? == fs::read(expected.path().join(name))?,
-            "native Kubernetes examples differ from Trivy in {name}"
-        );
+        parity &= fs::read(dir.path().join(name))? == fs::read(expected.path().join(name))?;
     }
     let count: usize = gaps.values().map(Vec::len).sum();
     let source = "https://github.com/kubernetes/examples";
+    let examples = |paths: &[String]| {
+        paths
+            .iter()
+            .take(3)
+            .map(|p| format!("[`{p}`]({source}/blob/{revision}/{p})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
     let mut report = format!(
-        "**{count} of {total}** public [Kubernetes examples]({source}/tree/{revision}) would use full Trivy instead of native Rust. Files are tested separately, including archived examples. Mixed trees can also trigger fallback.\n\nNative examples produced byte-identical JSON and SARIF to forced Trivy fallback.\n"
+        "**Pinned Trivy {} · Latest stable [Trivy {}](https://github.com/aquasecurity/trivy/releases/tag/v{})**\n\n[Public Kubernetes examples]({source}/tree/{revision}): {total} files including archived examples. {} native; {count} require full Trivy. {} files lack a result from one or both versions and are excluded from latest comparisons, not counted as clean.\n\nNative JSON and SARIF vs pinned fallback: **{}**.\n",
+        pinned.version,
+        latest.version,
+        latest.version,
+        total - count,
+        total - common.len(),
+        if parity { "byte-identical" } else { "MISMATCH" }
     );
+    for (label, targets) in [("Pinned", &pinned.targets), ("Latest", &latest.targets)] {
+        let absent: Vec<_> = files.difference(targets).cloned().collect();
+        if !absent.is_empty() {
+            writeln!(
+                report,
+                "\n{label}: no result for {} files, including {}.",
+                absent.len(),
+                examples(&absent)
+            )?;
+        }
+    }
+    writeln!(
+        report,
+        "\n### Kubernetes rule IDs\n\nThe catalog includes policies not exercised by these examples. Observed IDs include passing checks.\n\n| Scope | Pinned | Latest | Latest only | Pinned only |\n| --- | ---: | ---: | --- | --- |"
+    )?;
+    let difference = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
+        let ids = a.difference(b).cloned().collect::<Vec<_>>().join(", ");
+        if ids.is_empty() {
+            "none".to_owned()
+        } else {
+            ids
+        }
+    };
+    for (label, a, b) in [
+        ("Policy catalog", &pinned.catalog, &latest.catalog),
+        ("Observed", &pinned.observed, &latest.observed),
+    ] {
+        writeln!(
+            report,
+            "| {label} | {} | {} | {} | {} |",
+            a.len(),
+            b.len(),
+            difference(b, a),
+            difference(a, b)
+        )?;
+    }
+    writeln!(
+        report,
+        "\nMissing and extra are relative to the second scanner. Changed means the same fingerprint has different fields, including locations."
+    )?;
+    if !parity {
+        compare(
+            &mut report,
+            "Rust vs pinned Trivy",
+            &native.findings,
+            &reference.findings,
+        )?;
+    }
+    native
+        .findings
+        .retain(|f| f.file.as_ref().is_some_and(|p| common.contains(p)));
+    compare(
+        &mut report,
+        "Rust vs latest Trivy · native files",
+        &native.findings,
+        &stable.findings,
+    )?;
+    compare(
+        &mut report,
+        "Pinned vs latest Trivy · fallback files",
+        &pinned_other,
+        &latest_other,
+    )?;
+    writeln!(
+        report,
+        "\n### Native coverage gaps\n\n**{count} of {total}** files require full Trivy. This does not imply missing findings. Mixed trees can also trigger fallback."
+    )?;
     if count > 0 {
         writeln!(
             report,
@@ -124,17 +404,17 @@ fn kubernetes_fallbacks() -> Result<()> {
         rows.sort_by_key(|(_, files)| std::cmp::Reverse(files.len()));
         for (kind, mut files) in rows {
             files.sort_by_key(|path| (path.starts_with("_archived/"), path.clone()));
-            let examples = files
-                .iter()
-                .take(3)
-                .map(|p| format!("[`{p}`]({source}/blob/{revision}/{p})"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            writeln!(report, "| {kind} | {} | {examples} |", files.len())?;
+            writeln!(
+                report,
+                "| {kind} | {} | {} |",
+                files.len(),
+                examples(&files)
+            )?;
         }
     }
     ensure!(report.len() < 60_000);
-    let result = serde_json::json!({"count":count, "body":report});
+    let result = serde_json::json!({"body":report});
     fs::write(env::var("FALLBACK_REPORT")?, serde_json::to_vec(&result)?)?;
+    ensure!(parity, "native reports differ from pinned Trivy");
     Ok(())
 }

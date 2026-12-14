@@ -32,6 +32,37 @@ jobs:
           docker cp "$container:/usr/local/bin/trivy" "$RUNNER_TEMP/reference/trivy"
           docker rm "$container"
           echo "$RUNNER_TEMP/reference" >> "$GITHUB_PATH"
+      - name: Verify the latest stable Trivy release
+        working-directory: ${{ runner.temp }}/reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/aquasecurity/trivy/releases/latest > release.json
+          tag=$(jq -er 'select(.draft == false and .prerelease == false) | .tag_name' release.json)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          asset="trivy_${tag#v}_Linux-64bit.tar.gz"
+          digest=$(jq -er --arg name "$asset" '.assets[] | select(.name == $name) | .digest' release.json)
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          curl --proto '=https' -fsSL --retry 3 --max-time 120 --max-filesize 209715200 \
+            "https://github.com/aquasecurity/trivy/releases/download/$tag/$asset" -o latest.tar.gz
+          echo "${digest#sha256:}  latest.tar.gz" | sha256sum -c -
+          tar -xOzf latest.tar.gz trivy > trivy-latest
+          chmod +x trivy-latest
+      - name: Resolve each binary's Kubernetes policies by Go module checksum
+        working-directory: ${{ runner.temp }}/reference
+        run: |
+          set -euo pipefail
+          module=github.com/aquasecurity/trivy-checks
+          for binary in trivy trivy-latest; do
+            read -r version sum < <(go version -m "./$binary" | awk -v m="$module" '$1 == "dep" && $2 == m {print $3, $4}')
+            [[ $version =~ ^v[0-9][0-9a-zA-Z.+-]+$ && $sum == h1:* ]]
+            go mod download -json "$module@$version" > module.json
+            dir=$(jq -er --arg sum "$sum" 'select(.Sum == $sum) | .Dir' module.json)
+            key=PINNED_CHECKS
+            if [[ $binary == trivy-latest ]]; then key=LATEST_CHECKS; fi
+            echo "$key=$dir/checks/kubernetes" >> "$GITHUB_ENV"
+          done
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         id: examples
         with:
@@ -39,7 +70,6 @@ jobs:
           path: examples
           persist-credentials: false
       - name: Probe public manifests
-        id: audit
         env:
           EXAMPLES_SHA: ${{ steps.examples.outputs.commit }}
           KUBE_EXAMPLES: ${{ github.workspace }}/examples
@@ -47,15 +77,44 @@ jobs:
           FALLBACK_REPORT: ${{ runner.temp }}/fallbacks.json
         run: |
           cargo test --locked --bin wip-sec iac::nightly::kubernetes_fallbacks -- --ignored --exact
+      - name: Export coverage and drift even on a pinned parity failure
+        if: ${{ !cancelled() }}
+        id: audit
+        env:
+          FALLBACK_REPORT: ${{ runner.temp }}/fallbacks.json
+        run: |
+          test -s "$FALLBACK_REPORT" || exit 1
           jq -er .body "$FALLBACK_REPORT" >> "$GITHUB_STEP_SUMMARY"
           echo "report=$(jq -c . "$FALLBACK_REPORT")" >> "$GITHUB_OUTPUT"
 
   issue:
     needs: audit
+    if: always() && github.repository == 'Mokto/paikata' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       issues: write
-    uses: ./.github/workflows/coverage-issue.yml
-    with:
-      marker: kubernetes-rust-coverage
-      title: Kubernetes configurations falling back to Trivy
-      report: ${{ needs.audit.outputs.report }}
+    steps:
+      - name: Keep the parity tracker open and pinned
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.audit.outputs.report }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/issues/22"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          marker='<!-- paikata:parity-report -->'
+          header="[Latest audit]($run) · scanner \`$GITHUB_SHA\`"
+          if [[ -n $REPORT ]]; then
+            content=$(jq -er .body <<< "$REPORT")
+          else
+            header+=$'\n\n**Audit incomplete.** Current coverage is unknown. Previous report follows.'
+            content=$(gh api "$endpoint" | jq -r --arg marker "$marker" '.body | split($marker) | last | ltrimstr("\n")')
+          fi
+          body="$header"$'\n\n'"$marker"$'\n'"$content"
+          gh api -X PATCH "$endpoint" -f state=open -f body="$body" --silent
+          pinned=$(gh issue view 22 --json isPinned --jq .isPinned)
+          if [[ $pinned == false ]]; then
+            gh issue pin 22
+          fi
