@@ -95,26 +95,33 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Keep the parity tracker open and pinned
+      - name: Close on verified parity or reopen and pin the same tracker
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           REPORT: ${{ needs.audit.outputs.report }}
+          AUDIT: ${{ needs.audit.result }}
         run: |
           set -euo pipefail
           endpoint="repos/$GITHUB_REPOSITORY/issues/22"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           marker='<!-- paikata:parity-report -->'
           header="[Latest audit]($run) · scanner \`$GITHUB_SHA\`"
+          state=open
           if [[ -n $REPORT ]]; then
             content=$(jq -er .body <<< "$REPORT")
+            if [[ $AUDIT == success ]] && jq -e '.matched == true' <<< "$REPORT" >/dev/null; then
+              state=closed
+            fi
           else
             header+=$'\n\n**Audit incomplete.** Current coverage is unknown. Previous report follows.'
             content=$(gh api "$endpoint" | jq -r --arg marker "$marker" '.body | split($marker) | last | ltrimstr("\n")')
           fi
           body="$header"$'\n\n'"$marker"$'\n'"$content"
-          gh api -X PATCH "$endpoint" -f state=open -f body="$body" --silent
+          gh api -X PATCH "$endpoint" -f state="$state" -f body="$body" --silent
           pinned=$(gh issue view 22 --json isPinned --jq .isPinned)
-          if [[ $pinned == false ]]; then
+          if [[ $state == open && $pinned == false ]]; then
             gh issue pin 22
+          elif [[ $state == closed && $pinned == true ]]; then
+            gh issue unpin 22
           fi

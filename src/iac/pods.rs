@@ -8,12 +8,12 @@ use std::{
 
 #[derive(serde::Deserialize)]
 struct Decoded {
-    files: Vec<Vec<Value>>,
+    files: Vec<Option<Vec<Value>>>,
     rules: Value,
     private: BTreeMap<String, BTreeSet<u64>>,
 }
 
-pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<Vec<Finding>> {
+pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>)> {
     ensure!(
         !env::vars_os()
             .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_")
@@ -29,12 +29,16 @@ pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<Vec<Finding>> {
     let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
     ensure!(data.files.len() == paths.len());
     let mut findings = Vec::new();
-    for (docs, path) in data.files.iter().zip(paths) {
+    let mut handled = Vec::new();
+    'files: for (docs, path) in data.files.iter().zip(paths) {
+        let Some(docs) = docs else { continue };
         ensure!(!docs.is_empty());
         let mut hits = Vec::new();
         let mut unlocated = BTreeSet::new();
         for doc in docs {
-            evaluate(doc, &mut hits, &mut unlocated)?;
+            if evaluate(doc, &mut hits, &mut unlocated).is_err() {
+                continue 'files;
+            }
             ensure!(findings.len() + hits.len() + unlocated.len() <= 250_000);
         }
         hits.extend(unlocated.into_iter().map(|(id, ..)| (id, None)));
@@ -43,10 +47,11 @@ pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<Vec<Finding>> {
             let rule = &data.rules[format!("KSV-{id:04}")];
             findings.push(finding(ctx, rule, "iac", &path, "", line)?);
         }
+        handled.push(path);
     }
     let mut findings = super::finish(ctx, findings);
     super::filter_private(&mut findings, &data.private);
-    Ok(findings)
+    Ok((findings, handled))
 }
 
 fn line(v: &Value) -> Option<u64> {

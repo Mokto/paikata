@@ -146,10 +146,10 @@ impl Trivy {
     }
 }
 
-pub fn config(ctx: &Context) -> Result<Value> {
+pub fn config(ctx: &Context, skip: &[String]) -> Result<Value> {
     // Only the trusted run child inherits the private socket. Scanner subprocesses get /dev/null.
     let mut socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
-    writeln!(socket, "{}", serde_json::to_string(&ctx.input)?)?;
+    writeln!(socket, "{}", json!({"root": ctx.input, "skip": skip}))?;
     let data = line(&mut BufReader::new(socket), 64 * 1024 * 1024)?;
     Ok(serde_json::from_slice(&data)?)
 }

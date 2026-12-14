@@ -94,7 +94,12 @@ fn snapshot(ctx: &Context, binary: &str, policies: &str) -> Result<Snapshot> {
     })
 }
 
-fn compare(body: &mut String, title: &str, actual: &[Finding], expected: &[Finding]) -> Result<()> {
+fn compare(
+    body: &mut String,
+    title: &str,
+    actual: &[Finding],
+    expected: &[Finding],
+) -> Result<bool> {
     let index = |rows: &[Finding]| -> Result<BTreeMap<_, _>> {
         let mut map = BTreeMap::new();
         for row in rows {
@@ -131,7 +136,8 @@ fn compare(body: &mut String, title: &str, actual: &[Finding], expected: &[Findi
         expected.len(),
         changes.len()
     )?;
-    if !changes.is_empty() {
+    let matches = changes.is_empty();
+    if !matches {
         writeln!(
             body,
             "\n| Rule | Missing | Line only | Other changes | Extra |\n| --- | ---: | ---: | ---: | ---: |"
@@ -153,7 +159,7 @@ fn compare(body: &mut String, title: &str, actual: &[Finding], expected: &[Findi
             "| **Total** | {missing} | {line} | {changed} | {extra} |"
         )?;
     }
-    Ok(())
+    Ok(matches)
 }
 
 #[test]
@@ -167,7 +173,7 @@ fn equal_counts_do_not_hide_drift() -> Result<()> {
     let mut changed = finding("metadata", 1);
     changed.title = "Updated title".into();
     let mut body = String::new();
-    compare(
+    let matches = compare(
         &mut body,
         "fixture",
         &[finding("old", 1), finding("same", 2), changed],
@@ -177,6 +183,8 @@ fn equal_counts_do_not_hide_drift() -> Result<()> {
             finding("metadata", 2),
         ],
     )?;
+    assert!(!matches);
+    assert!(compare(&mut body, "same", &[], &[])?);
     assert!(body.contains("| `KSV-0001` | 1 | 1 | 1 | 1 |"));
     Ok(())
 }
@@ -195,7 +203,9 @@ fn kubernetes_fallbacks() -> Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(&path, body)?;
         let supported = match plan(dir.path())? {
-            Plan::Pods(paths) => pods::scan(&ctx, paths).is_ok(),
+            Plan::Pods { paths, .. } => {
+                pods::scan(&ctx, paths).is_ok_and(|(_, handled)| handled.len() == 1)
+            }
             Plan::Trivy => false,
             Plan::Skip => anyhow::bail!("manifest was not discovered"),
         };
@@ -277,7 +287,11 @@ fn kubernetes_fallbacks() -> Result<()> {
         total > 0 && probe("control.yaml", control)?,
         "empty corpus or unavailable scanner"
     );
-    let Plan::Pods(paths) = plan(supported.path())? else {
+    let Plan::Pods {
+        paths,
+        mixed: false,
+    } = plan(supported.path())?
+    else {
         anyhow::bail!("no native Kubernetes examples");
     };
     ctx.input = samples.path().to_str().unwrap().to_owned();
@@ -305,9 +319,11 @@ fn kubernetes_fallbacks() -> Result<()> {
     stable.findings = latest_native;
     super::review(&ctx, &mut stable)?;
     let mut native = crate::Report::new();
-    native.findings = pods::scan(&ctx, paths)?;
+    let (findings, handled) = pods::scan(&ctx, paths.clone())?;
+    ensure!(handled == paths, "incomplete native batch");
+    native.findings = findings;
     let mut reference = crate::Report::new();
-    super::fallback(&ctx, &mut reference)?;
+    super::fallback(&ctx, &mut reference, &[])?;
     let expected = tempfile::tempdir()?;
     native.write(dir.path())?;
     reference.write(expected.path())?;
@@ -393,13 +409,13 @@ fn kubernetes_fallbacks() -> Result<()> {
     native
         .findings
         .retain(|f| f.file.as_ref().is_some_and(|p| common.contains(p)));
-    compare(
+    let native_match = compare(
         &mut report,
         "Rust vs latest Trivy · native files",
         &native.findings,
         &stable.findings,
     )?;
-    compare(
+    let fallback_match = compare(
         &mut report,
         "Pinned vs latest Trivy · fallback files",
         &pinned_other,
@@ -427,7 +443,17 @@ fn kubernetes_fallbacks() -> Result<()> {
         }
     }
     ensure!(report.len() < 60_000);
-    let result = serde_json::json!({"body":report});
+    let matched = parity
+        && native_match
+        && fallback_match
+        && pinned.catalog == latest.catalog
+        && pinned.observed == latest.observed
+        && pinned.targets == latest.targets
+        && latest.targets.iter().eq(paths.iter())
+        && files
+            .difference(&latest.targets)
+            .all(|p| invalid.contains(p));
+    let result = serde_json::json!({"body":report, "matched":matched});
     fs::write(env::var("FALLBACK_REPORT")?, serde_json::to_vec(&result)?)?;
     ensure!(parity, "native reports differ from pinned Trivy");
     Ok(())

@@ -128,6 +128,70 @@ func strictManifest(data []byte, node *parser.ManifestNode) bool {
 	return yaml.UnmarshalStrict(data, target) == nil
 }
 
+var separator = regexp.MustCompile(`(?m:^---\r?\n)`)
+
+func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) []any {
+	info, err := root.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
+		return nil
+	}
+	file, err := root.Open(path)
+	if err != nil {
+		return nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
+	file.Close()
+	*remaining -= len(data)
+	if err != nil || *remaining < 0 || len(data) > 1<<20 || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeKubernetes) {
+		return nil
+	}
+	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || bytes.Contains(data, []byte("__defsec_metadata")) ||
+		(strings.Contains("/"+path, "/templates/") && bytes.Contains(data, []byte("{{"))) {
+		return nil
+	}
+	parts := separator.Split(string(data), *budget+2)
+	if parts[0] == "" {
+		parts = parts[1:]
+	}
+	*budget -= len(parts)
+	if *budget < 0 || len(parts) == 0 {
+		return nil
+	}
+	for _, part := range parts {
+		var doc yamlv3.Node
+		decoder := yamlv3.NewDecoder(strings.NewReader(part))
+		if decoder.Decode(&doc) != nil || !unambiguous(&doc) || decoder.Decode(&doc) != io.EOF {
+			return nil
+		}
+	}
+	docs, err := parser.Parse(context.Background(), bytes.NewReader(data), "")
+	if err != nil || len(docs) != len(parts) {
+		return nil
+	}
+	manifests := make([]any, len(docs))
+	for i, doc := range docs {
+		if !strictManifest([]byte(parts[i]), doc.Content) {
+			return nil
+		}
+		if spec, known := podSpec(doc.Content); known {
+			r.private(path, spec)
+		}
+		if field(doc.Content, "kind").Value == "Secret" {
+			// Annotations can contain a complete last-applied Secret.
+			meta := map[string]any{}
+			for _, key := range []string{"name", "namespace"} {
+				if value := field(doc.Content, "metadata", key); value != nil {
+					meta[key] = value.Value
+				}
+			}
+			manifests[i] = map[string]any{"kind": "Secret", "apiVersion": field(doc.Content, "apiVersion").Value, "metadata": meta}
+		} else {
+			manifests[i] = doc.ToRego()
+		}
+	}
+	return manifests
+}
+
 // Runs in the per-job sandbox, never inside the persistent Rego process.
 func decodePods(dir string) bool {
 	cacheDir := os.Getenv("TRIVY_CACHE_DIR")
@@ -150,70 +214,13 @@ func decodePods(dir string) bool {
 	}
 	defer root.Close()
 	r := review{Private: map[string][]int{}}
-	var files [][]any
-	remaining := 8 << 20
-	separator := regexp.MustCompile(`(?m:^---\r?\n)`)
-	budget := 8192
-	for _, path := range paths {
-		info, err := root.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
-			return false
+	files := make([][]any, len(paths))
+	remaining, budget := 8<<20, 8192
+	for i, path := range paths {
+		if remaining <= 0 || budget <= 0 {
+			break
 		}
-		file, err := root.Open(path)
-		if err != nil {
-			return false
-		}
-		data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
-		file.Close()
-		remaining -= len(data)
-		if err != nil || remaining < 0 || len(data) > 1<<20 || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeKubernetes) {
-			return false
-		}
-		if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || bytes.Contains(data, []byte("__defsec_metadata")) ||
-			(strings.Contains("/"+path, "/templates/") && bytes.Contains(data, []byte("{{"))) {
-			return false
-		}
-		parts := separator.Split(string(data), budget+2)
-		if parts[0] == "" {
-			parts = parts[1:]
-		}
-		budget -= len(parts)
-		if budget < 0 || len(parts) == 0 {
-			return false
-		}
-		for _, part := range parts {
-			var doc yamlv3.Node
-			decoder := yamlv3.NewDecoder(strings.NewReader(part))
-			if decoder.Decode(&doc) != nil || !unambiguous(&doc) || decoder.Decode(&doc) != io.EOF {
-				return false
-			}
-		}
-		docs, err := parser.Parse(context.Background(), bytes.NewReader(data), "")
-		if err != nil || len(docs) != len(parts) {
-			return false
-		}
-		manifests := make([]any, len(docs))
-		for i, doc := range docs {
-			if !strictManifest([]byte(parts[i]), doc.Content) {
-				return false
-			}
-			if spec, known := podSpec(doc.Content); known {
-				r.private(path, spec)
-			}
-			if field(doc.Content, "kind").Value == "Secret" {
-				// Annotations can contain a complete last-applied Secret.
-				meta := map[string]any{}
-				for _, key := range []string{"name", "namespace"} {
-					if value := field(doc.Content, "metadata", key); value != nil {
-						meta[key] = value.Value
-					}
-				}
-				manifests[i] = map[string]any{"kind": "Secret", "apiVersion": field(doc.Content, "apiVersion").Value, "metadata": meta}
-			} else {
-				manifests[i] = doc.ToRego()
-			}
-		}
-		files = append(files, manifests)
+		files[i] = r.decodeFile(root, path, &remaining, &budget)
 	}
 	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem, "checks/kubernetes")
 	if err != nil {

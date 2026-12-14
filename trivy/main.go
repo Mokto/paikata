@@ -26,7 +26,7 @@ import (
 	"github.com/aquasecurity/trivy/pkg/vulnerability"
 )
 
-func inspect(path string, policies *rego.Scanner) (types.Report, error) {
+func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, error) {
 	ctx := context.Background()
 	c := cache.NewMemoryCache()
 	defer c.Close()
@@ -37,6 +37,7 @@ func inspect(path string, policies *rego.Scanner) (types.Report, error) {
 			analyzer.TypeExecutable, analyzer.TypeRpmArchive,
 		}),
 		DisabledHandlers:     []ftypes.HandlerType{ftypes.UnpackagedPostHandler},
+		WalkerOption:         walker.Option{SkipFiles: skip},
 		Parallel:             5,
 		Offline:              true,
 		NoProgress:           true,
@@ -91,12 +92,16 @@ func main() {
 		return
 	}
 	in := bufio.NewScanner(os.Stdin)
+	in.Buffer(nil, 256<<10)
 	for in.Scan() {
-		var path string
-		if json.Unmarshal(in.Bytes(), &path) != nil || !filepath.IsAbs(path) {
+		var request struct {
+			Root string
+			Skip []string
+		}
+		if json.Unmarshal(in.Bytes(), &request) != nil || !filepath.IsAbs(request.Root) {
 			os.Exit(1)
 		}
-		report, err := inspect(path, policies)
+		report, err := inspect(request.Root, request.Skip, policies)
 		if err != nil || out.Encode(report) != nil {
 			os.Exit(1)
 		}

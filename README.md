@@ -688,14 +688,19 @@ Reports keep Trivy IDs, locations and fingerprints. Trivy 0.77 counts document
 separators in file locations and leaves checks without a source range unlocated.
 This doesn't replace versioned `psa` or change live cluster scans.
 
-Other configuration formats, unsupported documents, ambiguous input,
-cached policy bundles and decoder failures fall back to full Trivy
-for the whole tree. On this path the per-job helper also reviews YAML, JSON,
-`.tf` and `.tofu` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
-A helper failure or exceeded limit marks `iac` incomplete without discarding
-Trivy results. The fast path is bounded to 8,192 documents, 1 MiB per file,
-8 MiB total and 64 containers per Pod. Run `tests/kubernetes.py` in the
-scanner image to compare JSON and SARIF byte for byte with Trivy.
+In mixed repositories, Rust handles supported YAML files and Trivy scans
+the original tree excluding only those files. If any document in a file
+needs Trivy, the entire file goes to Trivy. Helm charts and detected Ansible
+projects stay together. The native path is bounded to 8,192 documents, 1 MiB
+per file, 8 MiB total and 64 containers per Pod. Unsafe exclusions, oversized
+skip lists, cached policy bundles and decoder process failures can send the
+whole tree to Trivy.
+
+Whenever Trivy runs, the per-job helper also reviews YAML, JSON, `.tf` and
+`.tofu` files (16 MiB per file, 128 MiB total, 500,000 tree entries). Failed
+configuration scans or reviews mark `iac` incomplete without discarding
+independent findings. Run `tests/kubernetes.py` in the scanner image to
+compare JSON and SARIF byte for byte with forced full Trivy.
 
 Trivy converts its package report to CycloneDX without rescanning the tree.
 If conversion fails, Paikata requests a fresh inventory instead. SBOM rechecks
@@ -1105,8 +1110,11 @@ behavioral parity. Files missing a result from either version are counted
 separately, not treated as clean. The tracker distinguishes invalid Kubernetes
 syntax reported by the manifest decoder from unexplained omissions.
 
-Default-branch runs update [the pinned tracker](https://github.com/Mokto/paikata/issues/22)
-even at zero gaps. An incomplete audit marks the previous report stale.
+Default-branch runs close and unpin [the tracker](https://github.com/Mokto/paikata/issues/22)
+when the rule inventories and findings match, pinned reports are byte-identical
+and Rust covers every file with a Trivy result. Only confirmed syntax errors
+may lack results from both versions. Drift or unexplained gaps reopen and pin
+the same issue. An incomplete audit keeps it open and marks the last report stale.
 Pinned parity failures still fail the job; latest-release drift is advisory
 and never changes the production pin. Manual runs on other branches only
 produce a job summary. The audit uses no customer data.

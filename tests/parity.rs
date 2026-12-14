@@ -230,6 +230,13 @@ fn recorded_findings_survive_job_boundaries() {
     fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
+    for file in ["native.yaml", "other.yaml"] {
+        fs::write(root.join("checkout").join(file), "").unwrap();
+    }
+    assert_eq!(replay(root, "mixed", &["scan", "checkout"], &[]), scan);
+    for file in ["native.yaml", "other.yaml"] {
+        fs::remove_file(root.join("checkout").join(file)).unwrap();
+    }
     let lodash = scan.iter().find(|f| f["scope"] == "deps:fixture").unwrap();
     assert_eq!(lodash["reachability"], json!({"level":"unknown"}));
     assert_eq!(
