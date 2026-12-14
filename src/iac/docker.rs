@@ -2,6 +2,20 @@ use super::{Hit, Value, list, required};
 use anyhow::{Result, bail, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(super) fn requires_trivy(root: &std::path::Path, path: &str) -> Result<bool> {
+    let root = root.canonicalize()?;
+    let file = root.join(path);
+    ensure!(file.canonicalize()? == file);
+    let data = crate::evidence(&file, 1 << 20)?;
+    let source = std::str::from_utf8(&data)?;
+    Ok(source.contains("<<")
+        || source.lines().any(|line| {
+            let mut words = line.split_ascii_whitespace();
+            words.next().is_some_and(|s| s.eq_ignore_ascii_case("from"))
+                && words.next().is_some_and(|base| base.contains('$'))
+        }))
+}
+
 pub(super) fn checks(commands: &[Value]) -> Result<Vec<Hit>> {
     let mut hits = Vec::new();
     let mut aliases = BTreeMap::new();

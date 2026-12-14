@@ -59,7 +59,11 @@ fn literal(path: &str) -> bool {
 // Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
 enum Plan {
     Skip,
-    Native { paths: Vec<String>, mixed: bool },
+    Native {
+        paths: Vec<String>,
+        mixed: bool,
+        manifests: bool,
+    },
     Trivy,
 }
 
@@ -67,6 +71,7 @@ fn plan(root: &Path) -> Result<Plan> {
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
     let mut mixed = false;
+    let mut manifests = false;
     let mut projects = BTreeSet::new();
     let mut entries = 0;
     let mut pending = vec![root.to_owned()];
@@ -99,6 +104,10 @@ fn plan(root: &Path) -> Result<Plan> {
             let Some(name) = name.to_str().filter(|s| s.is_ascii()) else {
                 return Ok(Plan::Trivy);
             };
+            let lower = name.to_ascii_lowercase();
+            let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
+            // Match manifests.go even for JSON files excluded from native discovery.
+            manifests |= matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu");
             if matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
@@ -106,8 +115,6 @@ fn plan(root: &Path) -> Result<Plan> {
             {
                 continue;
             }
-            let lower = name.to_ascii_lowercase();
-            let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg" | "inventory") {
                 projects.insert(dir.strip_prefix(root)?.to_owned());
             }
@@ -177,7 +184,11 @@ fn plan(root: &Path) -> Result<Plan> {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
         paths.sort_unstable();
-        Plan::Native { paths, mixed }
+        Plan::Native {
+            paths,
+            mixed,
+            manifests,
+        }
     })
 }
 
@@ -227,12 +238,12 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     }
     fs::write(dir.join("pod.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: true } if paths == ["nested/pod.yaml"])
     );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
     fs::write(root.path().join("*.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, manifests: true } if paths == ["nested/pod.yaml"])
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
@@ -295,9 +306,9 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     let mut input = tempfile::tempfile()?;
     tool::write_input(&mut input, &paths)?;
     input.rewind()?;
-    let mut cmd = tool::binary("paikata-trivy");
+    let mut cmd = tool::binary("paikata-decode");
     crate::deps::tune_go(&mut cmd);
-    cmd.args(["decode", &ctx.input]).stdin(input);
+    cmd.arg(&ctx.input).stdin(input);
     let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
     ensure!(data.files.len() == paths.len());
     let mut findings = Vec::new();
@@ -325,14 +336,24 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
 }
 
 pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
-    let (paths, mixed) = match plan(Path::new(&ctx.input)) {
+    let (paths, mixed, manifests) = match plan(Path::new(&ctx.input)) {
         Ok(Plan::Skip) => return Ok(()),
-        Ok(Plan::Native { paths, mixed }) => (paths, mixed),
-        _ => return fallback(ctx, report, &[]),
+        Ok(Plan::Native {
+            paths,
+            mixed,
+            manifests,
+        }) => (paths, mixed, manifests),
+        _ => return fallback(ctx, report, &[], true),
     };
+    if !manifests
+        && let [path] = paths.as_slice()
+        && docker::requires_trivy(Path::new(&ctx.input), path).unwrap_or(true)
+    {
+        return fallback(ctx, report, &[], false);
+    }
     let count = paths.len();
     let Ok((native, handled)) = native(ctx, paths) else {
-        return fallback(ctx, report, &[]);
+        return fallback(ctx, report, &[], manifests);
     };
     if !mixed && handled.len() == count {
         report.findings.extend(native);
@@ -345,24 +366,26 @@ pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
         .map(|p| ctx.input.len() + p.len() + 33)
         .sum::<usize>();
     if handled.is_empty() || !literal(&ctx.input) || bytes > 128 * 1024 {
-        return fallback(ctx, report, &[]);
+        return fallback(ctx, report, &[], manifests);
     }
     let skip: Vec<_> = handled
         .iter()
         .map(|p| format!("{}/{p}", ctx.input))
         .collect();
     report.findings.extend(native);
-    fallback(ctx, report, &skip)
+    fallback(ctx, report, &skip, manifests)
 }
 
-fn fallback(ctx: &Context, report: &mut Report, skip: &[String]) -> Result<()> {
+fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool) -> Result<()> {
     let config = config(ctx, skip).map(|rows| {
         report.findings.extend(rows);
         if !skip.is_empty() {
             report.findings.sort_by(|a, b| a.file.cmp(&b.file));
         }
     });
-    review(ctx, report)?;
+    if manifests {
+        review(ctx, report)?;
+    }
     config
 }
 

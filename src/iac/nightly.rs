@@ -360,6 +360,7 @@ fn docker_and_terraform() -> Result<()> {
         let Plan::Native {
             paths,
             mixed: false,
+            ..
         } = plan(&root)?
         else {
             anyhow::bail!("non-native fixture plan");
@@ -369,7 +370,7 @@ fn docker_and_terraform() -> Result<()> {
         let mut actual = crate::Report::new();
         actual.findings = findings;
         let mut reference = crate::Report::new();
-        super::fallback(&ctx, &mut reference, &[])?;
+        super::fallback(&ctx, &mut reference, &[], true)?;
         ensure!(identical(&actual, &reference)?, "pinned fixture parity");
         for (binary, key) in [
             ("trivy", "PINNED_CHECKS"),
@@ -405,7 +406,7 @@ fn docker_and_terraform() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires kubernetes/examples, trivy, trivy-latest and paikata-trivy"]
+#[ignore = "requires kubernetes/examples, both Trivy releases, paikata-trivy and paikata-decode"]
 fn kubernetes_fallbacks() -> Result<()> {
     let root = PathBuf::from(env::var("KUBE_EXAMPLES")?);
     let revision = env::var("EXAMPLES_SHA")?;
@@ -505,6 +506,7 @@ fn kubernetes_fallbacks() -> Result<()> {
     let Plan::Native {
         paths,
         mixed: false,
+        ..
     } = plan(supported.path())?
     else {
         anyhow::bail!("no native Kubernetes examples");
@@ -544,7 +546,7 @@ fn kubernetes_fallbacks() -> Result<()> {
     ensure!(handled == paths, "incomplete native batch");
     native.findings = findings;
     let mut reference = crate::Report::new();
-    super::fallback(&ctx, &mut reference, &[])?;
+    super::fallback(&ctx, &mut reference, &[], true)?;
     let parity = identical(&native, &reference)?;
     let mut actual = crate::Report::new();
     super::scan(&fixtures, &mut actual)?;

@@ -207,6 +207,23 @@ for group in ("fail", "pass"):
             compare_iac(root, repo, partial=[r for r in rows if r["file"] == "duplicate.Dockerfile"])
             fallback, _ = compare_iac(root, repo, mixed=True)
             assert any(r["rule_id"] == "AWS-0037" for r in fallback["findings"])
+            (repo / "variable.tf").unlink()
+            (repo / "main.tf").unlink()
+            helper = root / "paikata-trivy"
+            helper.write_text(f'#!/bin/sh\necho "$1" >> "{root}/calls"\nexec "{shutil.which("paikata-trivy")}" "$@"\n')
+            helper.chmod(0o700)
+            for path in repo.glob("*.Dockerfile"):
+                path.unlink()
+            decoder = root / "paikata-decode"
+            decoder.write_text('#!/bin/sh\necho decode >> "' + str(root / "calls") + '"\nexit 2\n')
+            decoder.chmod(0o700)
+            docker_only, _ = compare_iac(root, repo, mixed=True)
+            assert any(r["rule_id"] == "DS-0002" for r in docker_only["findings"])
+            assert not (root / "calls").exists()
+            decoder.unlink()
+            (repo / "package.json").write_text("{}")
+            compare_iac(root, repo, mixed=True)
+            assert (root / "calls").read_text().splitlines() == ["manifests"]
 
 
 with tempfile.TemporaryDirectory() as working:
@@ -313,7 +330,7 @@ spec:
     (repo / "secret.yaml").write_text("apiVersion: v1\nkind: Secret\n"
                                       "metadata: {name: demo, annotations: {copy: SENTINEL}}\n"
                                       "stringData: {demo: SENTINEL}\n")
-    decoded = subprocess.run(["paikata-trivy", "decode", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
+    decoded = subprocess.run(["paikata-decode", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
     assert b"SENTINEL" not in decoded.stdout + decoded.stderr
     rbac = "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: demo}\nrules:\n"
     role = rbac + """- {apiGroups: [''], resources: [secrets, nodes/proxy], verbs: [get]}
