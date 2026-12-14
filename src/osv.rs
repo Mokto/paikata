@@ -249,7 +249,14 @@ fn alerts(entry: Entry, reachability: bool) -> Result<Vec<Alert>> {
             aliases.extend(v.aliases.iter().cloned());
             let key = &entry.package.key;
             if reachability && matches!(key.ecosystem.as_str(), "Go" | "crates.io") {
-                crate::reachability::symbols(&mut symbols, &v.affected, &key.ecosystem, &key.name);
+                crate::reachability::symbols(
+                    &mut symbols,
+                    &v.affected,
+                    &key.ecosystem,
+                    &key.name,
+                    &v.id,
+                    &key.version,
+                );
             }
             for affected in &v.affected {
                 if affected["package"]["ecosystem"] != entry.package.key.ecosystem

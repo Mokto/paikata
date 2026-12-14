@@ -43,7 +43,13 @@ Review decisions and observed gaps:
 
 **Development results after tuning:** The same 50 cases now yield 32/32 package calls and 19/19 listed calls. The four express-jwt test files call `sign` and gained only package evidence. The other five gaps gained listed calls. The five remaining unknowns are negative controls, not misses. The table above preserves the [first observations](https://github.com/Mokto/paikata/blob/662f1f8b298e865f58522f4ceef12258d9db1284/tests/usage/baseline.json).
 
-**Split discipline:** The published 50 cases are now development/regression data. Do not report improvements from tuning on them as fresh held-out results. [Reserve v1](reserve.json) is a separate, public but unscored set of 20 original controls on four different packages. The runner checks its checksum and disjointness but never materializes or scans it. Before evaluating a frozen future scanner, freeze a successor reserve. Retire any case inspected for tuning to development before scoring. Do not regenerate labels from predictions.
+## First reserve evaluation
+
+After freezing the scanner and [replacement reserve](reserve.json), we evaluated the [original reserve](https://github.com/Mokto/paikata/blob/9537bf657dc14fcdc4cdfbeb782e8628caa0b300/tests/usage/reserve.json) without tuning. All four languages had five synthetic cases each: package calls 3 TP / 2 TN, listed calls 2 TP / 3 TN, no FP, FN, unknown or incomplete results. That's 12/12 package calls and 8/8 listed calls, not an estimate of real-world coverage.
+
+**Location review: 19/20 matched the frozen labels.** The Go `constant` control marked line 4, the closing parenthesis. The import path and reported location are on line 3. Only this label was corrected in the [regression copy](evaluation.json); no scanner change followed the evaluation. The scorecard reports this split separately under `<language>/evaluation`.
+
+**Split discipline:** All 70 evaluated cases are now development/regression data. Do not report improvements from tuning on them as fresh held-out results. [Reserve v2](reserve.json) is a separate, public but unscored set of 20 original controls on four different packages. The runner checks its checksum and disjointness but never materializes or scans it. Before evaluating a frozen future scanner, freeze a successor reserve. Retire any case inspected for tuning to development before scoring. Do not regenerate labels from predictions.
 
 ## Reproduction
 

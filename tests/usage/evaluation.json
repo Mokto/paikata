@@ -1,0 +1,43 @@
+{
+  "archives": {},
+  "go": {
+    "package": "golang.org/x/text", "version": "0.3.7", "advisory": "GO-2022-1059",
+    "cases": {
+      "preference": {"source": "package locale\nimport tags \"golang.org/x/text/language\"\nfunc choose(s string) {\n    if s != \"\" { tags.ParseAcceptLanguage(s) }\n}", "imports": [2], "listed": {"ParseAcceptLanguage": [4]}},
+      "identifier": {"source": "package locale\nimport \"golang.org/x/text/language\"\nvar lang = language.Make(\"da\")", "imports": [2], "calls": [3]},
+      "args": {"source": "package locale\nimport L \"golang.org/x/text/language\"\nfunc match(m L.Matcher, args []string) {\n    L.MatchStrings(m, args...)\n}", "imports": [2], "listed": {"MatchStrings": [4]}},
+      "constant": {"source": "package locale\nimport (\n    id \"golang.org/x/text/language\"\n)\nvar preferred = id.English", "imports": [3]},
+      "replacement": {"source": "package locale\nimport \"golang.org/x/text/language\"\nvar fallback = language.French\nfunc read() {\n    language := struct{MatchStrings func()}{func(){}}\n    language.MatchStrings()\n}", "imports": [2]}
+    }
+  },
+  "npm": {
+    "package": "lodash-es", "version": "4.17.15", "advisory": "GHSA-p6mc-m468-83gw",
+    "cases": {
+      "group": {"source": "import {get, setWith as put} from 'lodash-es';\nexport function attach(row, key, value) {\n  put(row, key, value);\n  return get(row, key);\n}", "imports": [1], "calls": [4], "listed": {"setWith": [3]}},
+      "join": {"source": "import * as helpers from 'lodash-es';\nexport const columns = names => helpers.zip(names);", "imports": [1], "calls": [2]},
+      "default": {"source": "import collate from 'lodash-es/zipObjectDeep.js';\nconst join = (keys, values) =>\n    collate(keys, values);", "imports": [1], "listed": {"zipObjectDeep": [3]}},
+      "assigned": {"source": "import {updateWith} from 'lodash-es';\nconst options = {updateWith};", "imports": [1]},
+      "parameter": {"source": "import {pick} from 'lodash-es';\nexport function walk(rows) { return rows.map(pick => pick()); }", "imports": [1]}
+    }
+  },
+  "python": {
+    "package": "pyyaml", "version": "5.2", "advisory": "GHSA-8q59-q68h-6hv4",
+    "cases": {
+      "group": {"source": "from yaml import (safe_dump, full_load as unpack)\n\ndef convert(text):\n    return safe_dump(unpack(text))", "imports": [1], "calls": [4], "listed": {"full_load": [4]}},
+      "output": {"source": "import yaml as output\n\ndef save(stream, doc):\n    output.safe_dump(doc, stream)", "imports": [1], "calls": [4]},
+      "reader": {"source": "def read_all(streams):\n    import yaml as documents\n    return [documents.full_load(item) for item in streams]", "imports": [2], "listed": {"full_load": [3]}},
+      "lookup": {"source": "import yaml as io_yaml\nloaders = {'.yaml': io_yaml.full_load}", "imports": [1]},
+      "binding": {"source": "from yaml import full_load as build\n\ndef dispatch(fn, item):\n    build = fn\n    return build(item)", "imports": [1]}
+    }
+  },
+  "rust": {
+    "package": "shlex", "version": "1.1.0", "advisory": "RUSTSEC-2024-0006",
+    "cases": {
+      "format": {"source": "use shlex as tokens;\nfn display(value: &str) -> String {\n    tokens::quote(value).into_owned()\n}", "imports": [1], "listed": {"quote": [3]}},
+      "split": {"source": "fn parts(s: &str) -> Option<Vec<String>> {\n    shlex::split(s)\n}", "calls": [2]},
+      "group": {"source": "use shlex::{split, join as stitch};\nfn roundtrip(s: &str) -> String {\n    let words = split(s).unwrap_or_default();\n    stitch(words.iter().map(String::as_str))\n}", "imports": [1], "calls": [3], "listed": {"join": [4]}},
+      "export": {"source": "pub use shlex::quote as render_word;", "imports": [1]},
+      "binding": {"source": "use shlex::join;\nfn format() {\n    let join = || String::new();\n    let _ = join();\n}", "imports": [1]}
+    }
+  }
+}

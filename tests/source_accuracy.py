@@ -181,8 +181,8 @@ scores["all"] = score(total)
 calls = {name: usage_score(name, usage, report) for name in packages}
 print(json.dumps(dict(revision=revision, cases=total.total(), seconds=round(elapsed, 3), usage=calls,
                       scores=scores, disagreements=disagreements), indent=2, sort_keys=True))
-if (calls["numpy"]["cases"], calls["requests"]["cases"]) != (78, 16) or calls["requests"]["disagreements"] or (
-        set(calls["numpy"]["disagreements"]) - {"FN numpy/numpy2-deprecation.md:11"}):
+if (calls["numpy"]["cases"], calls["requests"]["cases"]) != (78, 16) or any(
+        result["disagreements"] for result in calls.values()):
     sys.exit("Review usage benchmark disagreements")
 if total.total() != 116 or total["TP"] + total["FN"] != 56 or disagreements:
     sys.exit("Review source benchmark disagreements")
