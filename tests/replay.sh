@@ -60,7 +60,7 @@ case "${0##*/}:$1" in
         test "$GOMAXPROCS" = 2
         result=$1 ;;
     opengrep:scan)
-        if [ -f "$last/native.yaml" ]; then
+        if [ -f "$last/large.py" ]; then
             test "$5" = 2
         elif [ ! -f "$last/package.json" ] && [ ! -d "$last/reports" ]; then
             test "$5" = 1

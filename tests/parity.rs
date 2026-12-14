@@ -235,6 +235,10 @@ fn recorded_findings_survive_job_boundaries() {
         fs::write(root.join("checkout").join(file), "").unwrap();
     }
     assert_eq!(replay(root, "mixed", &["scan", "checkout"], &[]), scan);
+    let large = root.join("checkout/large.py");
+    fs::write(&large, vec![b' '; 64 * 1024]).unwrap();
+    assert_eq!(replay(root, "parallel", &["scan", "checkout"], &[]), scan);
+    fs::remove_file(large).unwrap();
     for file in ["native.yaml", "other.yaml"] {
         fs::remove_file(root.join("checkout").join(file)).unwrap();
     }
