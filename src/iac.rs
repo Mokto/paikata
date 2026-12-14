@@ -231,12 +231,16 @@ fn fallback(ctx: &Context, report: &mut Report) -> Result<()> {
     config
 }
 
-fn review(ctx: &Context, report: &mut Report) -> Result<()> {
-    let findings = &mut report.findings;
+fn manifests(ctx: &Context) -> Result<Review> {
     let mut cmd = tool::binary("paikata-trivy");
     crate::deps::tune_trivy(&mut cmd);
     cmd.args(["manifests", &ctx.input]);
-    let data: Review = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+    tool::json(&mut cmd, ctx.cli.timeout, &[0])
+}
+
+fn review(ctx: &Context, report: &mut Report) -> Result<()> {
+    let findings = &mut report.findings;
+    let data = manifests(ctx)?;
     let mut deployments = Vec::new();
     for row in &data.checks {
         deployments.push(finding(

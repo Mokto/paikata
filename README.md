@@ -70,7 +70,7 @@ reports and deleting job storage.
 
 Use `worker` when you have repeated jobs for **one tenant and GitHub owner**
 and can supply offline bundles. Keep the process running between jobs. It
-starts a private `paikata-trivy` subprocess, compiles Trivy 0.74.0's Rego
+starts a private `paikata-trivy` subprocess, compiles Trivy 0.77.0's Rego
 policies once and waits for work on stdin. Each request gets a fresh Rust
 `run` child, checkout, scratch space, home, report directory and Trivy
 artifact cache. Dependency, inventory and upgrade checks still use the
@@ -665,10 +665,18 @@ Source scans skip configuration analysis when discovery finds no potential
 infrastructure files. `scan`, `run` and `worker` can evaluate the pinned
 Trivy checks in Rust for single- or multi-document Kubernetes YAML:
 `v1` Pods, Services and ReplicationControllers; `apps/v1` Deployments,
-DaemonSets, ReplicaSets and StatefulSets; and `batch/v1` Jobs and CronJobs.
-A short-lived `paikata-trivy` process uses Trivy's parser and embedded rule
-metadata. Reports keep Trivy IDs, locations and fingerprints. This doesn't
-replace versioned `psa` or change live cluster scans.
+DaemonSets, ReplicaSets and StatefulSets; `extensions/v1beta1` DaemonSets;
+and `batch/v1` Jobs and CronJobs. The same path accepts `v1` Endpoints,
+Namespaces, PersistentVolumes, PersistentVolumeClaims, Secrets and
+ServiceAccounts, `storage.k8s.io` StorageClasses and `policy` PodDisruptionBudgets
+(both `v1` and `v1beta1`), `autoscaling/v2` HorizontalPodAutoscalers and
+`networking.k8s.io/v1` Ingresses without `ingressClassName`.
+
+A short-lived `paikata-trivy` process validates the schemas and uses Trivy's
+parser and embedded rule metadata. Reports keep Trivy IDs, locations and
+fingerprints. Trivy 0.77 counts document separators in file locations and
+leaves checks without a source range unlocated. This doesn't replace
+versioned `psa` or change live cluster scans.
 
 Other configuration formats, unsupported documents, ambiguous input,
 cached policy bundles and decoder failures fall back to full Trivy
@@ -903,7 +911,7 @@ still run separately with the same rules and redaction.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
-| deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
+| deps, license | [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
 | provenance | Paikata and OpenSSL 3 · Apache-2.0 for OpenSSL | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
@@ -1084,7 +1092,8 @@ by rule. It compares Kubernetes rule IDs in each binary's `trivy-checks`
 module, verified against the embedded Go module checksum, separately from
 IDs observed in passing and failing checks. An ID match alone does not prove
 behavioral parity. Files missing a result from either version are counted
-separately, not treated as clean.
+separately, not treated as clean. The tracker distinguishes invalid Kubernetes
+syntax reported by the manifest decoder from unexplained omissions.
 
 Default-branch runs update [the pinned tracker](https://github.com/Mokto/paikata/issues/22)
 even at zero gaps. An incomplete audit marks the previous report stale.

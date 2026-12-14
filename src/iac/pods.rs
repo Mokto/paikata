@@ -32,10 +32,12 @@ pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<Vec<Finding>> {
     for (docs, path) in data.files.iter().zip(paths) {
         ensure!(!docs.is_empty());
         let mut hits = Vec::new();
+        let mut unlocated = BTreeSet::new();
         for doc in docs {
-            evaluate(doc, &mut hits)?;
-            ensure!(findings.len() + hits.len() <= 250_000);
+            evaluate(doc, &mut hits, &mut unlocated)?;
+            ensure!(findings.len() + hits.len() + unlocated.len() <= 250_000);
         }
+        hits.extend(unlocated.into_iter().map(|(id, ..)| (id, None)));
         hits.sort_unstable();
         for (id, line) in hits {
             let rule = &data.rules[format!("KSV-{id:04}")];
@@ -69,28 +71,60 @@ const INHERITED: [&str; 6] = [
     "windowsOptions",
 ];
 
-fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
+fn evaluate<'a>(
+    doc: &'a Value,
+    hits: &mut Vec<(u16, Option<u64>)>,
+    unlocated: &mut BTreeSet<(u16, &'a str, &'a str, &'a str, &'a str)>,
+) -> Result<()> {
     let meta = &doc["metadata"];
     let outer = &doc["spec"];
     let namespace = meta["namespace"].as_str().unwrap_or("default");
-    ensure!(meta.get("namespace").is_none_or(Value::is_string) && namespace != "kube-system");
-    required(meta, "name")?;
-    ensure!(line(outer).is_some());
-    let offset = doc["__defsec_metadata"]["offset"]
-        .as_u64()
-        .ok_or(crate::Reason::ExtractionFailed)?;
-    let mut check = |id, cause: &Value, failed: bool| {
+    ensure!(meta.get("namespace").is_none_or(Value::is_string));
+    let resource = required(meta, "name")?;
+    let kind = required(doc, "kind")?;
+    // Trivy collapses identical messages without a source range within each file.
+    let mut unlocated = |id, container: &'a str, failed| {
         if failed {
-            // Trivy adds the document offset even to results without a cause location.
-            let start = offset + line(cause).unwrap_or_default();
-            hits.push((id, (start > 0).then_some(start)))
+            unlocated.insert((id, kind, namespace, resource, container));
         }
     };
-    let pod = match (required(doc, "apiVersion")?, required(doc, "kind")?) {
+    let mut check = |id, cause: &Value, failed: bool| {
+        if failed {
+            hits.push((id, line(cause)))
+        }
+    };
+    let labels = &meta["labels"];
+    let core = labels["tier"] == "control-plane"
+        && outer["priorityClassName"] == "system-node-critical"
+        && matches!(
+            labels["component"].as_str(),
+            Some("kube-apiserver" | "etcd" | "kube-controller-manager" | "kube-scheduler")
+        );
+    check(
+        37,
+        outer,
+        namespace == "kube-system" && outer.is_object() && !core,
+    );
+    let pod = match (required(doc, "apiVersion")?, kind) {
+        // These strictly decoded kinds have no further applicable checks in Trivy 0.77.
+        (
+            "v1",
+            "Endpoints"
+            | "Namespace"
+            | "PersistentVolume"
+            | "PersistentVolumeClaim"
+            | "Secret"
+            | "ServiceAccount",
+        )
+        | ("storage.k8s.io/v1" | "storage.k8s.io/v1beta1", "StorageClass")
+        | ("autoscaling/v2", "HorizontalPodAutoscaler")
+        | ("policy/v1" | "policy/v1beta1", "PodDisruptionBudget") => return Ok(()),
+        ("networking.k8s.io/v1", "Ingress") if !present(outer, "ingressClassName") => return Ok(()),
         ("v1", "Service") => {
-            check(
+            ensure!(line(outer).is_some());
+            unlocated(
                 108,
-                &Value::Null,
+                "",
                 present(outer, "externalName") || !list(outer, "externalIPs")?.is_empty(),
             );
             return Ok(());
@@ -98,10 +132,12 @@ fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
         ("v1", "Pod") => doc,
         ("v1", "ReplicationController")
         | ("apps/v1", "Deployment" | "DaemonSet" | "ReplicaSet" | "StatefulSet")
+        | ("extensions/v1beta1", "DaemonSet")
         | ("batch/v1", "Job") => &outer["template"],
         ("batch/v1", "CronJob") => &outer["jobTemplate"]["spec"]["template"],
         _ => anyhow::bail!("unsupported manifest"),
     };
+    ensure!(line(outer).is_some());
     for m in [meta, &pod["metadata"]] {
         ensure!(
             !m["name"].as_str().is_some_and(|s| s.contains("tiller"))
@@ -170,7 +206,8 @@ fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
         let nested = |key: &str, field: &str| sc[key].get(field).unwrap_or(&security[key][field]);
         let caps = &sc["capabilities"];
         let add = list(caps, "add")?;
-        let drop_all = list(caps, "drop")?
+        let drop = list(caps, "drop")?;
+        let drop_all = drop
             .iter()
             .any(|v| v.as_str().is_some_and(|s| s.eq_ignore_ascii_case("ALL")));
         let resources = &c["resources"];
@@ -194,7 +231,7 @@ fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
         check(1, c, sc["allowPrivilegeEscalation"] != false);
         check(2, c, apparmor.is_some_and(|a| a != "runtime/default"));
         check(3, c, !drop_all);
-        check(4, c, !present(caps, "drop"));
+        check(4, c, drop.is_empty());
         check(5, c, add.iter().any(|v| v == "SYS_ADMIN"));
         check(11, c, !present(&resources["limits"], "cpu"));
         check(
@@ -239,7 +276,7 @@ fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
             drop_all && add.iter().any(|v| v != "NET_BIND_SERVICE"),
         );
         check(118, c, !inherited && empty(sc));
-        check(119, &Value::Null, add.iter().any(|v| v == "NET_RAW"));
+        unlocated(119, name, add.iter().any(|v| v == "NET_RAW"));
         if add.iter().any(|v| v == "SYS_MODULE") {
             modules.push(c);
         }
@@ -348,14 +385,14 @@ fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
     );
     check(105, security, security["runAsUser"] == 0);
     check(110, meta, namespace == "default");
-    check(
+    unlocated(
         116,
-        &Value::Null,
+        "",
         security["runAsGroup"] == 0
             || security["fsGroup"] == 0
             || list(security, "supplementalGroups")?.iter().any(|v| v == 0),
     );
-    check(117, &Value::Null, privileged_port);
+    unlocated(117, "", privileged_port);
     check(118, spec, empty(security));
     check(
         121,
