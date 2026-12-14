@@ -774,6 +774,19 @@ Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
 The summary reports scan time and case counts, not real-world precision or
 recall. The generated examples are never built or executed.
 
+### Nightly Kubernetes coverage
+
+The [nightly audit](.github/workflows/kubernetes-fallbacks.yml) probes
+public YAML files from `kubernetes/examples`, including archived examples,
+one at a time. It selects files with top-level `apiVersion:` and `kind:`
+lines. The Rust scanner decides whether it needs full Trivy. This measures
+fallback, not security findings or repository-wide performance.
+
+The default branch maintains one GitHub issue with counts by kind and
+links to the sampled revision. It closes the issue at zero and reopens it
+if gaps return. Manual runs on other branches only produce a job summary.
+No customer repositories, credentials or scan reports are used.
+
 ### Offline performance
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker

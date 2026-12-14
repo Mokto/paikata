@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod nightly;
 mod pods;
 
 use crate::{
