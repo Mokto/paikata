@@ -1070,10 +1070,21 @@ The audit then scans the supported files together and requires byte-identical
 JSON and SARIF from Rust and forced Trivy fallback. The fallback count
 measures native coverage, not missing findings or repository-wide performance.
 
-The default branch maintains one GitHub issue with counts by kind and
-links to the sampled revision. It closes the issue at zero and reopens it
-if gaps return. Manual runs on other branches only produce a job summary.
-No customer repositories, credentials or scan reports are used.
+The audit verifies the latest stable Trivy release archive against GitHub's
+SHA-256 digest. It compares Rust with that release on native files and the
+pinned CLI with that release on fallback files. Both use embedded checks.
+The report separates missing, extra, location-only and other changed findings
+by rule. It compares Kubernetes rule IDs in each binary's `trivy-checks`
+module, verified against the embedded Go module checksum, separately from
+IDs observed in passing and failing checks. An ID match alone does not prove
+behavioral parity. Files missing a result from either version are counted
+separately, not treated as clean.
+
+Default-branch runs update [the pinned tracker](https://github.com/Mokto/paikata/issues/22)
+even at zero gaps. An incomplete audit marks the previous report stale.
+Pinned parity failures still fail the job; latest-release drift is advisory
+and never changes the production pin. Manual runs on other branches only
+produce a job summary. The audit uses no customer data.
 
 ### Offline performance
 
