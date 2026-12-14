@@ -217,6 +217,9 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         }
         (failures, sbom::packages(ctx, report, 0, Some(scan)))
     });
+    ctx.cli.timed("remediation", || {
+        upgrade::check_manifests(ctx, &mut report.findings)
+    });
     check(&reachability::Usage, ctx, report);
     // Alias resolution can remove Trivy duplicates; insert before the remaining OSV-only rows.
     let findings = report.findings.partition_point(|f| f.tool == "trivy");

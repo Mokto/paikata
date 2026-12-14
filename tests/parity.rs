@@ -100,6 +100,9 @@ fn package_findings(rows: &[Value]) -> Vec<Value> {
         .cloned()
         .map(|mut row| {
             row.as_object_mut().unwrap().remove("reachability");
+            if let Some(upgrade) = row.get_mut("upgrade").and_then(Value::as_object_mut) {
+                upgrade.remove("manifest_compatibility");
+            }
             row
         })
         .collect()
@@ -234,7 +237,7 @@ fn recorded_findings_survive_job_boundaries() {
     );
     assert_eq!(
         lodash["upgrade"],
-        json!({"version":"4.17.21","advisories":3})
+        json!({"version":"4.17.21","advisories":3,"manifest_compatibility":"unknown"})
     );
     assert!(lodash["remediation"].as_str().unwrap().contains("4.17.21"));
     assert!(
@@ -242,6 +245,46 @@ fn recorded_findings_survive_job_boundaries() {
             .filter(|f| f["scope"] == "deps:fixture")
             .all(|f| f["upgrade"] == lodash["upgrade"])
     );
+    let manifest = root.join("checkout/package.json");
+    let lock = root.join("checkout/package-lock.json");
+    for (range, status, guidance) in [
+        ("^4.17.10", "in_range", "declared range accepts"),
+        (
+            "4.17.10",
+            "manifest_change_required",
+            "Change the declared range",
+        ),
+    ] {
+        let declarations = json!({"dependencies":{"lodash":range}});
+        fs::write(&manifest, declarations.to_string()).unwrap();
+        fs::write(
+            &lock,
+            json!({"lockfileVersion":3, "packages":{
+                "":declarations, "node_modules/lodash":{"version":"4.17.10"}
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let mut rows = replay(root, status, &["scan", "checkout"], &[]);
+        for (row, original) in rows.iter_mut().zip(&scan) {
+            if row["scope"] == "deps:fixture" {
+                assert_eq!(row["upgrade"]["manifest_compatibility"], status);
+                assert!(row["remediation"].as_str().unwrap().contains(guidance));
+                row["upgrade"]["manifest_compatibility"] = json!("unknown");
+                row["remediation"] = original["remediation"].clone();
+            }
+        }
+        assert_eq!(rows, scan);
+        let recheck = replay(
+            root,
+            &format!("check-{status}"),
+            &["sbom", &format!("{status}/sbom.cdx.json")],
+            &[],
+        );
+        assert_eq!(recheck, package_findings(&scan));
+    }
+    fs::remove_file(manifest).unwrap();
+    fs::remove_file(lock).unwrap();
     fs::write(root.join("fail-upgrade"), "").unwrap();
     let partial = replay(
         root,
