@@ -399,16 +399,30 @@ account data, infer access from IAM or establish what is deployed now.
 
 | Kind | Collection and resource identity | Explicit settings assessed |
 | --- | --- | --- |
-| `aws-rds` | DescribeDBInstances: `DBInstances[].DBInstanceArn` | Storage encryption, standalone instance deletion protection |
+| `aws-rds` | DescribeDBInstances: `DBInstances[].DBInstanceArn` | Storage encryption, standalone instance deletion protection, public endpoint setting |
 | `aws-ebs` | DescribeVolumes: `Volumes[].VolumeId` | Volume encryption |
-| `azure-storage` | ARM Storage Accounts list: `value[].id` | HTTPS-only, shared key and anonymous blob access options |
+| `azure-storage` | ARM Storage Accounts list: `value[].id` | HTTPS-only, shared key, anonymous blob access and public network defaults |
 | `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection and Azure RBAC |
 | `gcp-bucket` | Cloud Storage JSON API: `items[].selfLink` | Uniform bucket-level access and versioning |
-| `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups and deletion protection |
+| `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups, deletion protection and public IPv4 |
+
+The following checks flag explicit network settings, not successful access:
+
+- [RDS API 2014-10-31](https://docs.aws.amazon.com/AmazonRDS/latest/APIReference/API_DBInstance.html):
+  `PubliclyAccessible: true` configures a public endpoint. Security groups
+  and routing can still block traffic.
+- [Azure Storage ARM 2024-01-01](https://learn.microsoft.com/en-us/rest/api/storagerp/storage-accounts/list?view=rest-storagerp-2024-01-01):
+  `properties.publicNetworkAccess: Enabled` with
+  `properties.networkAcls.defaultAction: Allow` permits public network traffic
+  by default. `Disabled` or `Enabled` with `Deny` passes this check. A network
+  security perimeter or missing required setting leaves it unknown.
+- [Cloud SQL Admin v1](https://cloud.google.com/sql/docs/mysql/admin-api/rest/v1/instances):
+  `settings.ipConfiguration.ipv4Enabled: true` assigns a public IP; authorized
+  networks and database authentication are separate.
 
 Reports include a `cloud` summary (kind, identified resources and evaluated
 settings). Findings point to the JSON field by array position. Resource IDs
-contribute to fingerprints but aren't printed. Missing or non-boolean
+contribute to fingerprints but aren't printed. Missing or malformed
 settings, duplicate identities, empty or malformed collections and continuation
 tokens mark `cloud-<kind>:<target>` incomplete without discarding independent
 checks. RDS cluster deletion protection and Cloud SQL replica backups need

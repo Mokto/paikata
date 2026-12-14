@@ -55,6 +55,12 @@ impl Kind {
                     true,
                     "Enable deletion protection for persistent standalone instances.",
                 ),
+                (
+                    "aws-rds-public-endpoint",
+                    "/PubliclyAccessible",
+                    false,
+                    "Prefer private connectivity and disable public accessibility. Check security groups and routing separately.",
+                ),
             ],
             Self::AwsEbs => &[(
                 "aws-ebs-encryption",
@@ -80,6 +86,12 @@ impl Kind {
                     "/properties/allowBlobPublicAccess",
                     false,
                     "Disable the account option for anonymous blob access unless intentionally publishing data.",
+                ),
+                (
+                    "azure-storage-public-network",
+                    "/properties/publicNetworkAccess",
+                    false,
+                    "Use private endpoints or restrict the storage firewall to selected networks. Check data permissions separately.",
                 ),
             ],
             Self::AzureVault => &[
@@ -122,6 +134,12 @@ impl Kind {
                     "/settings/deletionProtectionEnabled",
                     true,
                     "Enable Cloud SQL deletion protection for persistent instances.",
+                ),
+                (
+                    "gcp-sql-public-ipv4",
+                    "/settings/ipConfiguration/ipv4Enabled",
+                    false,
+                    "Migrate clients to private connectivity before disabling public IPv4. Review authorized networks and authentication separately.",
                 ),
             ],
         }
@@ -170,7 +188,27 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                 complete = false;
                 continue;
             }
-            let Some(actual) = row.pointer(field).and_then(Value::as_bool) else {
+            let setting = row.pointer(field);
+            let observed = if rule == "azure-storage-public-network" {
+                match (
+                    setting.and_then(Value::as_str),
+                    row.pointer("/properties/networkAcls/defaultAction")
+                        .and_then(Value::as_str),
+                ) {
+                    (Some("Disabled"), _) | (Some("Enabled"), Some("Deny")) => {
+                        Some((false, "restricted"))
+                    }
+                    (Some("Enabled"), Some("Allow")) => {
+                        Some((true, "Enabled and networkAcls.defaultAction is Allow"))
+                    }
+                    _ => None,
+                }
+            } else {
+                setting
+                    .and_then(Value::as_bool)
+                    .map(|b| (b, if b { "true" } else { "false" }))
+            };
+            let Some((actual, value)) = observed else {
                 complete = false;
                 continue;
             };
@@ -183,7 +221,7 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                         rule_id: rule.into(),
                         severity: Severity::Medium,
                         title: rule.replace('-', " "),
-                        detail: format!("/{list}/{index}{field} is {actual}. {advice}"),
+                        detail: format!("/{list}/{index}{field} is {value}. {advice}"),
                         ..Default::default()
                     }
                     .identify(id),
