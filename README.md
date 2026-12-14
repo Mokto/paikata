@@ -945,11 +945,13 @@ function-local imports. An import inside a conditional branch only supports
 later calls within that branch. For simple `from` imports with a single
 `ImportError` or `ModuleNotFoundError` fallback, both paths must bind the
 same names from the same package. Different exports or submodules support
-package evidence only. Selected advisories name PyYAML's `full_load`,
-[PyYAML's `load`](https://github.com/advisories/GHSA-rprw-h62v-c2w7)
-and NumPy's `load`.
+package evidence only. Reading a module with `getattr` doesn't invalidate
+a separate direct call or count as one. Selected advisories name PyYAML's `full_load`,
+[PyYAML's `load`](https://github.com/advisories/GHSA-rprw-h62v-c2w7),
+NumPy's `load` and [Pillow's `PIL.ImageFont.truetype`](https://github.com/advisories/GHSA-8ghj-p4vj-mr35)
+via a named import or module alias.
 
-Rust supports crate-qualified calls, top-level and
+Rust supports crate-qualified calls, explicit `extern crate` declarations, top-level and
 block-local `use` paths, aliases and simple grouped imports. It recognizes
 direct qualified calls in arguments to standard formatting macros such as
 `println!`, without expanding macros. It matches free functions from OSV's

@@ -61,8 +61,8 @@
   "python/evaluation/reader": ["affected_call", 3, "full_load"],
   "python/evaluation2/callback": ["imported", 1],
   "python/evaluation2/default": ["package_call", 2],
-  "python/evaluation2/module": ["package_call", 4],
-  "python/evaluation2/named": ["package_call", 4],
+  "python/evaluation2/module": ["affected_call", 4, "truetype"],
+  "python/evaluation2/named": ["affected_call", 4, "truetype"],
   "python/evaluation2/shadow": ["imported", 1],
   "python/inner": ["affected_call", 4, "load"],
   "python/local": ["unknown"],
@@ -75,7 +75,7 @@
   "python/scikit-learn/sklearn/datasets/olivetti_faces.py": ["package_call", 114],
   "python/scikit-learn/sklearn/datasets/species_distributions.py": ["affected_call", 243, "load"],
   "python/shadow": ["imported", 1],
-  "python/upstream/yaml/examples/yaml-highlight/yaml_hl.py": ["imported", 3],
+  "python/upstream/yaml/examples/yaml-highlight/yaml_hl.py": ["affected_call", 40, "full_load"],
   "python/upstream/yaml/tests/legacy_tests/test_appliance.py": ["unknown"],
   "python/upstream/yaml/tests/legacy_tests/test_input_output.py": ["affected_call", 9, "full_load"],
   "python/upstream/yaml/tests/legacy_tests/test_mark.py": ["package_call", 18],
@@ -100,6 +100,6 @@
   "rust/scoped": ["affected_call", 3, "username"],
   "rust/shadow": ["imported", 1],
   "rust/sqlx/sqlx-postgres/src/options/mod.rs": ["unknown"],
-  "rust/upstream/time/benches/precise_time_ns.rs": ["unknown"],
+  "rust/upstream/time/benches/precise_time_ns.rs": ["package_call", 11],
   "rust/whoami/examples/whoami-demo.rs": ["affected_call", 6, "realname"]
 }
