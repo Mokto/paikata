@@ -175,22 +175,23 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
 }
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
+    let mut credentials = Report::new();
     let mut code = Report::new();
     let mut iac = Report::new();
     let (failures, bom) = std::thread::scope(|scope| {
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
-        let config = scope.spawn(|| {
+        let policies = scope.spawn(|| {
             if let Err(error) = ctx.cli.timed("iac", || iac::scan(ctx, &mut iac)) {
                 eprintln!("infrastructure as code: incomplete");
                 iac.fail(ctx.scope("iac"), Reason::classify(&error));
             }
-        });
-        let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
-        let source = scope.spawn(|| {
-            check(&secrets::Tree, ctx, &mut code);
-            check(&history::History, ctx, &mut code);
             check(&sast::Sast, ctx, &mut code);
             check(&agent::Agent, ctx, &mut code);
+        });
+        let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
+        let secret_checks = scope.spawn(|| {
+            check(&secrets::Tree, ctx, &mut credentials);
+            check(&history::History, ctx, &mut credentials);
         });
         let inventory = ctx
             .cli
@@ -216,8 +217,8 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         }
         let scan = packages.join().unwrap();
         if !outside {
-            config.join().unwrap();
-            source.join().unwrap();
+            policies.join().unwrap();
+            secret_checks.join().unwrap();
             generate();
         }
         (failures, sbom::packages(ctx, report, 0, Some(scan)))
@@ -230,16 +231,26 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let findings = report.findings.partition_point(|f| f.tool == "trivy");
     report.findings.splice(
         findings..findings,
-        code.findings.into_iter().chain(iac.findings),
+        [credentials.findings, code.findings, iac.findings]
+            .into_iter()
+            .flatten(),
     );
     report.configuration_issues = iac.configuration_issues;
     report.diagnostics.splice(
         failures..failures,
-        code.diagnostics.into_iter().chain(iac.diagnostics),
+        [credentials.diagnostics, code.diagnostics, iac.diagnostics]
+            .into_iter()
+            .flatten(),
     );
     report.failed_scopes.splice(
         failures..failures,
-        code.failed_scopes.into_iter().chain(iac.failed_scopes),
+        [
+            credentials.failed_scopes,
+            code.failed_scopes,
+            iac.failed_scopes,
+        ]
+        .into_iter()
+        .flatten(),
     );
     bom
 }

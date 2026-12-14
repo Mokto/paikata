@@ -645,8 +645,10 @@ severity filter.
 
 Source jobs run up to four scanners at a time. Trivy configuration checks
 use a process-local memory cache and run alongside dependency analysis,
-OSV and code checks. Trivy commands that use vulnerability databases stay
-serialized. Report ordering doesn't depend on which scanner finishes first.
+OSV and credential checks. Source policy checks start after configuration
+checks, without waiting for Gitleaks. Trivy commands that use vulnerability
+databases stay serialized. Report ordering doesn't depend on which scanner
+finishes first.
 Workers detect the available CPUs before sandboxing, when the Linux cgroup
 quota is still visible. Gitleaks and the worker's Go tools default to that
 count for `GOMAXPROCS`; an explicit `GOMAXPROCS` takes precedence. OpenGrep
@@ -1074,6 +1076,9 @@ if gaps return. Manual runs on other branches only produce a job summary.
 No customer repositories, credentials or scan reports are used.
 
 ### Offline performance
+
+See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
+costs, scheduling trade-offs and report parity checks.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
 with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
