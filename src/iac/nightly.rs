@@ -695,7 +695,7 @@ fn terraform_matrix_covers_rust_rules() -> Result<()> {
     let inventory = terraform_inventory()?;
     let ids = inventory
         .values()
-        .filter(|r| r[4] == "native")
+        .filter(|r| matches!(r[4].as_str(), "native" | "adapter-blocked"))
         .map(|r| r[2].as_str())
         .collect::<BTreeSet<_>>();
     let implemented = include_str!("terraform.rs")
@@ -709,7 +709,7 @@ fn terraform_matrix_covers_rust_rules() -> Result<()> {
         })
         .collect::<BTreeSet<_>>();
     assert_eq!(ids, implemented);
-    ensure!(ids.len() >= 286);
+    ensure!(ids.len() >= 320);
     Ok(())
 }
 
@@ -726,11 +726,11 @@ fn terraform_parity() -> Result<()> {
         if row[4] == "native" {
             controls += 1;
         }
-        if row[4] == "fallback-only" {
+        if matches!(row[4].as_str(), "adapter-blocked" | "fallback-only") {
             gaps.push(row[2].as_str());
         }
     }
-    ensure!(controls >= 286);
+    ensure!(controls >= 319);
     for case in ["fail", "pass", "defaults", "expressions", "fallback"] {
         let root = if case == "fallback" {
             fs::canonicalize("fixtures/terraform-fallback")?
@@ -789,9 +789,13 @@ fn terraform_parity() -> Result<()> {
                     );
                 }
             }
-            for row in inventory.values().filter(|r| r[4] == "native") {
+            for row in inventory
+                .values()
+                .filter(|r| matches!(r[4].as_str(), "native" | "adapter-blocked"))
+            {
                 let id = row[2].as_str();
                 let expected = match case {
+                    "fail" if row[4] == "adapter-blocked" => "PASS",
                     "fail" => "FAIL",
                     "pass" => "PASS",
                     "defaults" => &row[7],
@@ -816,9 +820,9 @@ fn terraform_parity() -> Result<()> {
     println!("{report}");
     if let Some(path) = env::var_os("TERRAFORM_REPORT") {
         let summary = format!(
-            "**{controls} native IDs, {} fallback-only, {} total catalog entries.**\n\nFallback-only: {}.\n\n{report}",
-            gaps.len(),
+            "**{controls} native IDs with paired controls, {} total catalog entries.**\n\nMissing positive Terraform controls ({}): {}.\n\n{report}",
             inventory.len(),
+            gaps.len(),
             gaps.join(", ")
         );
         fs::write(

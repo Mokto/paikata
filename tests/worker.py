@@ -58,7 +58,7 @@ def bundle(name, source):
         shutil.copytree("/fixtures/terraform", tree / "modules")
         for directory in ("fallback", "another"):
             (tree / directory).mkdir()
-            (tree / directory / "main.tf").write_text('data "aws_ami" "image" { most_recent = true }\n')
+            (tree / directory / "main.tf").write_text('data "aws_ami" "image" { name_regex = basename(path.cwd) }\n')
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
     commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
@@ -230,8 +230,9 @@ with tempfile.TemporaryDirectory() as work:
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
         policies = {r["rule_id"] for r in rows if r["scope"].startswith("iac:") and r["file"].startswith("modules/fail/")}
-        assert len(policies) == 286, len(policies)
-        assert [r["file"] for r in rows if r["rule_id"] == "AWS-0344"] == ["another/main.tf", "fallback/main.tf"]
+        assert len(policies) == 319, len(policies)
+        assert [r["file"] for r in rows if r["rule_id"] == "AWS-0344"] == [
+            "another/main.tf", "fallback/main.tf", "modules/defaults/services.tf", "modules/fail/services.tf"]
         assert sum(r["file"] == "main.tf" and r["rule_id"] == "AWS-0037" for r in rows) == 1
         assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
         assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in rows

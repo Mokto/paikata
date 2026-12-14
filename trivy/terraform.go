@@ -23,9 +23,23 @@ import (
 
 func supported(kind string) bool {
 	switch kind {
-	case "aws_athena_database",
+	case "aws_alb",
+		"aws_alb_listener",
+		"aws_api_gateway_domain_name",
+		"aws_api_gateway_method",
+		"aws_api_gateway_method_settings",
+		"aws_api_gateway_resource",
+		"aws_api_gateway_rest_api",
+		"aws_api_gateway_stage",
+		"aws_apigatewayv2_api",
+		"aws_apigatewayv2_domain_name",
+		"aws_apigatewayv2_stage",
+		"aws_athena_database",
 		"aws_athena_workgroup",
+		"aws_cloudfront_distribution",
 		"aws_cloudtrail",
+		"aws_cloudwatch_log_delivery",
+		"aws_cloudwatch_log_delivery_source",
 		"aws_cloudwatch_log_group",
 		"aws_codebuild_project",
 		"aws_config_configuration_aggregator",
@@ -36,21 +50,38 @@ func supported(kind string) bool {
 		"aws_dynamodb_table",
 		"aws_ebs_volume",
 		"aws_ecr_repository",
+		"aws_ecr_repository_policy",
 		"aws_ecs_cluster",
+		"aws_ecs_task_definition",
 		"aws_efs_file_system",
 		"aws_eks_cluster",
 		"aws_elasticache_cluster",
 		"aws_elasticache_replication_group",
 		"aws_elasticache_security_group",
+		"aws_elb",
+		"aws_emr_security_configuration",
 		"aws_flow_log",
+		"aws_iam_access_key",
 		"aws_iam_account_password_policy",
+		"aws_iam_group",
+		"aws_iam_group_policy",
+		"aws_iam_group_policy_attachment",
+		"aws_iam_policy",
+		"aws_iam_role",
+		"aws_iam_role_policy",
+		"aws_iam_role_policy_attachment",
+		"aws_iam_user",
+		"aws_iam_user_policy",
+		"aws_iam_user_policy_attachment",
 		"aws_instance",
 		"aws_kinesis_stream",
 		"aws_kms_key",
 		"aws_lambda_function",
 		"aws_lambda_permission",
 		"aws_launch_configuration",
+		"aws_launch_template",
 		"aws_lb",
+		"aws_lb_listener",
 		"aws_mq_broker",
 		"aws_msk_cluster",
 		"aws_neptune_cluster",
@@ -73,6 +104,7 @@ func supported(kind string) bool {
 		"aws_vpc_security_group_egress_rule",
 		"aws_sns_topic",
 		"aws_sqs_queue",
+		"aws_sqs_queue_policy",
 		"aws_subnet",
 		"aws_vpc",
 		"aws_workspaces_workspace",
@@ -86,6 +118,7 @@ func supported(kind string) bool {
 		"azurerm_linux_virtual_machine",
 		"azurerm_linux_web_app",
 		"azurerm_managed_disk",
+		"azurerm_monitor_log_profile",
 		"azurerm_mssql_firewall_rule",
 		"azurerm_mssql_server",
 		"azurerm_mssql_server_extended_auditing_policy",
@@ -144,12 +177,17 @@ func supported(kind string) bool {
 		"nifcloud_db_instance",
 		"nifcloud_db_security_group",
 		"nifcloud_dns_record",
+		"nifcloud_elb",
+		"nifcloud_elb_listener",
 		"nifcloud_instance",
+		"nifcloud_load_balancer",
+		"nifcloud_load_balancer_listener",
 		"nifcloud_nas_instance",
 		"nifcloud_nas_security_group",
 		"nifcloud_router",
 		"nifcloud_security_group",
 		"nifcloud_security_group_rule",
+		"nifcloud_ssl_certificate",
 		"nifcloud_vpn_gateway",
 		"opc_compute_ip_address_reservation",
 		"openstack_compute_instance_v2",
@@ -172,7 +210,7 @@ func staticBody(body *hclsyntax.Body, depth int) bool {
 		}
 	}
 	for name, attr := range body.Attributes {
-		if name == "policy" || name == "count" || name == "for_each" {
+		if name == "count" || name == "for_each" || name == "source_policy_documents" || name == "override_policy_documents" {
 			return false
 		}
 		if !literal(attr.Expr, 0) && (depth == 0 || !expression(attr.Expr, 0)) {
@@ -218,7 +256,7 @@ func expression(expr hclsyntax.Expression, depth int) bool {
 	case *hclsyntax.FunctionCallExpr:
 		switch e.Name {
 		case "lower", "upper", "trimspace", "length", "contains", "lookup", "tobool", "tonumber", "tostring", "coalesce",
-			"keys", "values", "toset", "tomap", "tolist", "sort", "compact", "element", "alltrue", "anytrue":
+			"jsonencode", "keys", "values", "toset", "tomap", "tolist", "sort", "compact", "element", "alltrue", "anytrue":
 		default:
 			return false
 		}
@@ -323,7 +361,7 @@ func compact(data any, budget *int) bool {
 			return true
 		}
 		for key, item := range v {
-			if key == "userdata" || key == "customdata" {
+			if key == "userdata" || key == "customdata" || (key == "value" && v["name"] != nil && v["__defsec_metadata"] == nil) {
 				field, ok := item.(map[string]any)
 				if !ok {
 					return false
@@ -609,6 +647,13 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 				if len(b.Labels) != 2 || !supported(b.Labels[0]) || !hclsyntax.ValidIdentifier(b.Labels[1]) {
 					return nil
 				}
+				if b.Body.Attributes["policy"] != nil {
+					switch b.Labels[0] {
+					case "aws_iam_policy", "aws_iam_group_policy", "aws_iam_user_policy", "aws_iam_role_policy", "aws_ecr_repository_policy", "aws_sqs_queue", "aws_sqs_queue_policy":
+					default:
+						return nil
+					}
+				}
 				depth = 1
 				iteration := b.Body.Attributes["count"]
 				if each := b.Body.Attributes["for_each"]; each != nil {
@@ -645,15 +690,19 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 				}
 				b.Body.Blocks = slices.DeleteFunc(b.Body.Blocks, func(n *hclsyntax.Block) bool { return n.Type == "dynamic" })
 			case "data":
-				if len(b.Labels) != 2 || !hclsyntax.ValidIdentifier(b.Labels[1]) || len(b.Body.Blocks) != 0 {
+				if len(b.Labels) != 2 || !hclsyntax.ValidIdentifier(b.Labels[1]) {
 					return nil
 				}
 				switch b.Labels[0] {
+				case "aws_ami", "aws_iam_policy_document":
 				case "aws_caller_identity", "aws_region", "aws_partition", "aws_availability_zones", "google_storage_project_service_account", "azurerm_client_config":
-					depth = 1
+					if len(b.Body.Blocks) != 0 {
+						return nil
+					}
 				default:
 					return nil
 				}
+				depth = 1
 			case "module":
 				name := moduleSource(b)
 				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || len(b.Body.Blocks) != 0 ||

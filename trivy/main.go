@@ -27,6 +27,7 @@ import (
 	"github.com/aquasecurity/trivy/pkg/scan/local"
 	"github.com/aquasecurity/trivy/pkg/types"
 	"github.com/aquasecurity/trivy/pkg/vulnerability"
+	"github.com/open-policy-agent/opa/v1/ast"
 )
 
 func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, error) {
@@ -87,6 +88,40 @@ func metadata() bool {
 		}
 		if meta != nil && !meta.Deprecated && !strings.HasPrefix(meta.ID, "KCV-") {
 			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
+		}
+	}
+	const tls = "lib/cloud/aws_tls_policies.rego"
+	library, err := rego.LoadPoliciesFromDirs(checks.EmbeddedLibraryFileSystem, tls)
+	if err != nil {
+		return false
+	}
+	modules[tls] = library[tls]
+	// Keep provider enumerations tied to the exact checks embedded in Trivy.
+	for path, names := range map[string][]string{
+		tls: {"elb_secure_policies", "apigateway_secure_policies"},
+		"checks/cloud/azure/monitor/capture_all_regions.rego":      {"required_regions"},
+		"checks/cloud/nifcloud/network/use_secure_tls_policy.rego": {"outdated_sslpolicies"},
+	} {
+		module := modules[path]
+		if module == nil {
+			return false
+		}
+		for _, rule := range module.Rules {
+			name := string(rule.Head.Name)
+			if !slices.Contains(names, name) {
+				continue
+			}
+			entries, err := ast.JSON(rule.Head.Value.Value)
+			values, ok := entries.([]any)
+			if err != nil || !ok || len(values) == 0 {
+				return false
+			}
+			rules[name] = values
+		}
+		for _, name := range names {
+			if rules[name] == nil {
+				return false
+			}
 		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(rules) == nil

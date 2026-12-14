@@ -4,11 +4,13 @@ FROM ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79
 FROM zap AS opengrep
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
-      amd64) arch=x86; sha=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 ;; \
-      arm64) arch=aarch64; sha=3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092 ;; \
+      amd64) arch=x86; asset=791960319; sha=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 ;; \
+      arm64) arch=aarch64; asset=791960327; sha=3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092 ;; \
       *) exit 1 ;; \
     esac && \
-    curl -fsSL --retry 3 "https://github.com/opengrep/opengrep/releases/download/v2.1.0/opengrep_linux_$arch" -o /tmp/opengrep && \
+    (curl --proto '=https' -fsSL --retry 3 --max-time 180 "https://github.com/opengrep/opengrep/releases/download/v2.1.0/opengrep_linux_$arch" -o /tmp/opengrep || \
+     curl --proto '=https' -fsSL --retry 3 --max-time 180 -H 'Accept: application/octet-stream' \
+        "https://api.github.com/repos/opengrep/opengrep/releases/assets/$asset" -o /tmp/opengrep) && \
     echo "$sha  /tmp/opengrep" | sha256sum -c - && chmod 755 /tmp/opengrep
 
 FROM rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS build

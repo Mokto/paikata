@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory() as working:
                     "commit", "-qm", "policy controls"], cwd=repo, check=True)
     native, _ = compare_iac(root, repo)
     assert len({r["rule_id"] for r in native["findings"]
-                if r["scope"] == "iac:pods" and r["file"].startswith("fail/")}) == 286
+                if r["scope"] == "iac:pods" and r["file"].startswith("fail/")}) == 319
     expressions = [r for r in native["findings"]
                    if r["scope"] == "iac:pods" and r["file"].startswith("expressions/")]
     linked = [r for r in expressions if r["file"].startswith("expressions/linked/")]
@@ -205,6 +205,19 @@ with tempfile.TemporaryDirectory() as working:
     assert not any(r["rule_id"] == "AZU-0068" for r in linked)
     assert [r["file"] for r in linked if r["rule_id"] == "AWS-0037"] == [
         "expressions/linked/main.tf", "expressions/linked/storage/main.tf"]
+    services = Counter(r["rule_id"] for r in native["findings"]
+                       if r["scope"] == "iac:pods" and r["file"] == "fail/services.tf")
+    assert len(services) == 33 and services["AWS-0345"] == 2 and "AWS-0346" not in services
+    for name in ("findings.json", "findings.sarif"):
+        assert b"SYNTHETIC-DEMO" not in (root / "out" / name).read_bytes()
+    permissions = Counter(r["rule_id"] for r in expressions if r["file"].startswith("expressions/permissions/"))
+    assert permissions == {"AWS-0036": 2, "AWS-0097": 1, "AWS-0342": 1, "AWS-0345": 2}, permissions
+    decoded = subprocess.run(["paikata-decode", repo / "fail"], input=b'["aws.tf","services.tf"]',
+                             capture_output=True, check=True, timeout=5)
+    assert b"SYNTHETIC-DEMO" not in decoded.stdout
+    iam = json.loads(decoded.stdout)["terraform"][0]["state"]["aws"]["iam"]
+    policy = json.loads(iam["policies"][0]["document"]["value"])
+    assert policy["Statement"][2]["Resource"] == ["*"]
     iteration = Counter(r["rule_id"] for r in expressions if r["file"].startswith("expressions/iteration/"))
     assert iteration == {"AWS-0026": 1, "AWS-0027": 2, "AWS-0037": 1, "AWS-0107": 1}, iteration
     assert any(r["file"] == "expressions/azure/main.tf" and r["rule_id"] == "AZU-0075" for r in expressions)
@@ -221,7 +234,7 @@ with tempfile.TemporaryDirectory() as working:
     native_files = {p for p in (repo / "expressions").rglob("*") if p.is_file()}
     unrelated = {p for p in native_files if "linked" not in p.parts}
     for name, body, expected in [
-        ("extra.tf", 'resource "aws_api_gateway_stage" "example" {}', native_files),
+        ("extra.tf", 'resource "aws_api_gateway_stage" "example" { stage_name = basename(path.cwd) }', native_files),
         ("extra.tofu", 'resource "aws_efs_file_system" "other" { encrypted = var.unknown }', native_files),
         ("extra.tf", 'module "remote" { source = "https://example.invalid/module.zip" }', native_files),
         ("extra.tfvars", "encrypted = var.unknown", native_files),
@@ -231,12 +244,14 @@ with tempfile.TemporaryDirectory() as working:
         ("extra.tf", 'resource "aws_efs_file_system" "other" { encrypted = file("absent") }', set()),
         ("extra.tf", 'module "unknown" { source = var.directory }', set()),
         ("extra.tf", 'data "external" "ignored" { program = ["false"] }', native_files),
+        ("extra.tf", 'data "aws_iam_policy_document" "base" { source_policy_documents = [] }', native_files),
+        ("extra.tf", 'resource "aws_emr_security_configuration" "bad" { configuration = "not-json" }', native_files),
         ("extra.tf", 'resource "aws_efs_file_system" "other" { count = var.missing }', native_files),
         ("extra.tf", 'resource "aws_efs_file_system" "other" { count = 65 }', native_files),
         ("extra.tf", 'resource "aws_security_group" "other" {\n dynamic "ingress" { for_each = var.missing }\n}', native_files),
         ("extra.tf", 'resource "aws_efs_file_system" "other" { encrypted = data.aws_caller_identity.me.account_id }\n'
                      'data "aws_caller_identity" "me" {}', native_files),
-        ("expressions/linked/storage/other.tf", 'data "aws_ami" "image" { most_recent = true }', unrelated),
+        ("expressions/linked/storage/other.tf", 'data "aws_ami" "image" { name_regex = basename(path.cwd) }', unrelated),
         ("expressions/linked/storage/other.tf", '#trivy:ignore:AVD-AWS-0037\n'
             'resource "aws_efs_file_system" "ignored" { encrypted = false }', unrelated),
         ("expressions/linked/storage/other.tf", 'resource "aws_security_group" "other" {\n'
