@@ -127,24 +127,6 @@ def inventory(bom):
     return urls, packages, packages | extra
 
 
-def cargo_runtime(repo):
-    with (repo / "Cargo.lock").open("rb") as stream:
-        graph = {(p["name"], p["version"]): p.get("dependencies", [])
-                 for p in tomllib.load(stream)["package"]}
-    pending = []
-    for manifest in repo.rglob("Cargo.toml"):
-        with manifest.open("rb") as stream:
-            pending.extend(tomllib.load(stream)["dependencies"])
-    seen = set()
-    while pending:
-        label = pending.pop()
-        package, = [pair for pair in graph if label in (pair[0], " ".join(pair))]
-        if package not in seen:
-            seen.add(package)
-            pending.extend(graph[package])
-    return {("cargo", *pair) for pair in seen}
-
-
 def scan(mode, path, out):
     subprocess.run(["wip-sec", mode, path, "--target", "sample", "--offline", "--out", out],
                    check=True, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -190,13 +172,18 @@ def measure(key, cache, root):
         assert unresolved == [dict(type="library", name="gunicorn", purl="pkg:pypi/gunicorn")]
     urls, standard, found = inventory(bom)
     local = {("cargo", name, "0.1.0") for name in ("CLAiR", "CLAiR-testing")} if kind == "cargo" else set()
-    required = cargo_runtime(repo) if kind == "cargo" else expected
     recheck = scan("sbom", path, root / "recheck")
+    if kind == "cargo":
+        assert urls == expected | local
+        assert len([c for c in bom["components"] if c["type"] == "library"]) == len(urls)
+        dependencies = [{k: v for k, v in row.items() if k != "reachability"}
+                        for row in source["findings"] if row["scope"] == "deps:sample"]
+        assert dependencies == [row for row in recheck["findings"] if row["scope"] == "deps:sample"]
     assert not any("reachability" in row for row in recheck["findings"])
     failures = sorted(source["failed_scopes"])
     partial = bool(failures or expected - found)
     return dict(expected=count, purl=len(urls & expected), components=len(standard & expected),
-                missing_components=len(required - standard),
+                missing_components=len(expected - standard),
                 supplemented=len((found - standard) & expected), local=len(found & local),
                 missing=len(expected - found), unexpected=len(found - expected - local),
                 failed_scopes=failures, reasons=sorted({d["code"] for d in source["diagnostics"]}),

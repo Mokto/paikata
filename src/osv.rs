@@ -152,6 +152,8 @@ struct Extracted {
 struct Entry {
     package: Extracted,
     #[serde(default)]
+    dependency_groups: Vec<String>,
+    #[serde(default)]
     groups: Vec<Group>,
     #[serde(default)]
     vulnerabilities: Vec<Vulnerability>,
@@ -182,6 +184,7 @@ pub type Matches = BTreeMap<Package, Vec<Alert>>;
 pub struct Scan {
     files: BTreeMap<Package, BTreeSet<String>>,
     unresolved_pypi: BTreeSet<String>,
+    registry_crates: BTreeSet<Package>,
     alerts: Matches,
     explicit: bool,
     problems: BTreeSet<Reason>,
@@ -436,6 +439,20 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 continue;
             }
             if let Some(path) = &file {
+                if key.ecosystem == "crates.io"
+                    && std::path::Path::new(path).ends_with("Cargo.lock")
+                    && entry
+                        .dependency_groups
+                        .iter()
+                        .any(|g| g == "paikata:crates.io")
+                    && key
+                        .name
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+                    && semver::Version::parse(&key.version).is_ok()
+                {
+                    scan.registry_crates.insert(key.clone());
+                }
                 scan.files
                     .entry(key.clone())
                     .or_default()
@@ -529,8 +546,9 @@ const EXTRA: &str = "paikata:osv:package";
 fn catalog(
     ctx: &Context,
     bom: &Value,
-    problems: &mut BTreeSet<Reason>,
+    scan: &mut Scan,
 ) -> Result<BTreeMap<Package, BTreeSet<String>>> {
+    let problems = &mut scan.problems;
     let mut files = BTreeMap::<Package, BTreeSet<String>>::new();
     let mut refs = BTreeMap::new();
     let mut apps = Vec::new();
@@ -624,10 +642,11 @@ fn catalog(
             let (pkg, file): (Package, String) = serde_json::from_str(required(p, "value")?)?;
             let pkg = pkg.normalize();
             ensure!(pkg.valid(), "invalid package property");
-            files
-                .entry(pkg)
-                .or_default()
-                .insert(ctx.file(&file).context("invalid package path")?);
+            let file = ctx.file(&file).context("invalid package path")?;
+            if pkg.ecosystem == "crates.io" && files.get(&pkg).is_some_and(BTreeSet::is_empty) {
+                scan.registry_crates.insert(pkg.clone());
+            }
+            files.entry(pkg).or_default().insert(file);
         }
     }
     Ok(files)
@@ -658,6 +677,19 @@ fn supplement(
             changed = true;
         }
     }
+    for pkg in &scan.registry_crates {
+        if files.contains_key(pkg) {
+            continue;
+        }
+        let purl = format!("pkg:cargo/{}@{}", pkg.name, pkg.version.replace('+', "%2B"));
+        bom["components"]
+            .as_array_mut()
+            .context("missing components")?
+            .push(json!({
+                "type":"library", "name":pkg.name, "version":pkg.version, "purl":purl
+            }));
+        changed = true;
+    }
     for (pkg, paths) in &scan.files {
         for file in paths {
             if files.get(pkg).is_some_and(|paths| paths.contains(file)) {
@@ -678,7 +710,7 @@ fn supplement(
 
 pub fn inventory(ctx: &Context, bom: &mut Value) -> Result<()> {
     let mut scan = run(ctx, Input::Inventory, Ok(None))?;
-    let files = catalog(ctx, bom, &mut scan.problems)?;
+    let files = catalog(ctx, bom, &mut scan)?;
     supplement(bom, &scan, &files)?;
     if let Some(reason) = scan.problems.first() {
         return Err((*reason).into());
@@ -694,7 +726,7 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
         scan.malware = scan.problems.clone();
     }
     if let Some(bom) = bom {
-        if let Ok(files) = catalog(ctx, bom, &mut scan.problems) {
+        if let Ok(files) = catalog(ctx, bom, &mut scan) {
             if native
                 && supplement(bom, &scan, &files)
                     .and_then(|changed| {
@@ -790,6 +822,19 @@ impl Finding {
         }
     }
 
+    fn corroborate(&mut self, other: &Self) {
+        self.attribute(other.attribution());
+        self.severity = self.severity.max(other.severity);
+        if self.fixed_version.is_none() {
+            self.fixed_version.clone_from(&other.fixed_version);
+        }
+        for id in &other.ids {
+            if !self.ids.contains(id) {
+                self.ids.push(id.clone());
+            }
+        }
+    }
+
     fn attribute(&mut self, source: Attribution) {
         if self.sources.is_empty() {
             self.sources.push(self.attribution());
@@ -800,10 +845,13 @@ impl Finding {
     }
 }
 
-fn coalesce(rows: &mut Vec<Finding>, start: usize) {
+fn coalesce(rows: &mut Vec<Finding>, start: usize, redundant: &BTreeSet<usize>) {
     let mut seen = BTreeMap::new();
     let mut next = start;
     for i in start..rows.len() {
+        if redundant.contains(&i) {
+            continue;
+        }
         let row = &mut rows[i];
         if matches!(
             row.scope.split(':').next(),
@@ -828,18 +876,9 @@ fn coalesce(rows: &mut Vec<Finding>, start: usize) {
                 if (rank(&other), &other.rule_id) < (rank(first), &first.rule_id) {
                     std::mem::swap(first, &mut other);
                 }
-                first.attribute(other.attribution());
-                first.severity = first.severity.max(other.severity);
-                if first.fixed_version.is_none() {
-                    first.fixed_version = other.fixed_version;
-                }
+                first.corroborate(&other);
                 for source in other.sources {
                     first.attribute(source);
-                }
-                for id in other.ids {
-                    if !first.ids.contains(&id) {
-                        first.ids.push(id);
-                    }
                 }
                 if let Some(evidence) = other.reachability {
                     first.add_symbols(&evidence.symbols);
@@ -889,6 +928,7 @@ pub fn merge(
                 .push(i);
         }
     }
+    let mut redundant = BTreeSet::new();
     for (pkg, files) in scan.files {
         let Some(alerts) = scan.alerts.get(&pkg) else {
             continue;
@@ -905,6 +945,18 @@ pub fn merge(
                 // each occurrence independently instead of inventing a location.
                 Some(map) if file.is_none() => map.values().flatten().copied().collect(),
                 Some(map) => map.get(&file).cloned().unwrap_or_default(),
+            };
+            // Trivy rechecks flat Cargo components without the lockfile stored in EXTRA.
+            let flat = if !native
+                && kind == "deps"
+                && scan.registry_crates.contains(&pkg)
+                && file
+                    .as_deref()
+                    .is_some_and(|p| std::path::Path::new(p).ends_with("Cargo.lock"))
+            {
+                index.get(&pkg).and_then(|by_file| by_file.get(&None))
+            } else {
+                None
             };
             for alert in alerts {
                 let id = &alert.ids[0];
@@ -973,11 +1025,26 @@ pub fn merge(
                 if !malware {
                     finding.add_symbols(&alert.symbols);
                 }
+                if let Some(flat) = flat {
+                    for &i in flat {
+                        let other = &rows[i];
+                        if !equivalent(other, alert) {
+                            continue;
+                        }
+                        if other.severity != finding.severity
+                            || other.fixed_version != finding.fixed_version
+                            || other.ids.iter().any(|id| !finding.ids.contains(id))
+                        {
+                            finding.corroborate(other);
+                        }
+                        redundant.insert(i);
+                    }
+                }
                 rows.push(finding);
             }
         }
     }
-    coalesce(rows, start);
+    coalesce(rows, start, &redundant);
     if scan.explicit && scan.problems.is_empty() {
         scan.alerts
     } else {
@@ -1068,12 +1135,59 @@ mod tests {
                 rows.reverse();
             }
             rows.push(make("CVE-2020-8203", ghsa));
-            coalesce(&mut rows, 0);
+            coalesce(&mut rows, 0, &BTreeSet::new());
             assert_eq!(rows.len(), 2);
             assert_eq!(rows[0].fingerprint, primary);
             assert_eq!(rows[0].sources.len(), 2);
             assert_ne!(rows[0].issue_id, rows[1].issue_id);
         }
+    }
+
+    #[test]
+    fn flat_crate_alias_keeps_stronger_evidence_and_unmatched_advisories() {
+        let ctx = crate::fixture();
+        let pkg = Package::new("cargo", "example", "1.0.0").unwrap();
+        let mut scan = Scan::default();
+        scan.registry_crates.insert(pkg.clone());
+        scan.files
+            .insert(pkg.clone(), BTreeSet::from(["Cargo.lock".into()]));
+        scan.alerts.insert(
+            pkg,
+            vec![Alert {
+                ids: vec!["RUSTSEC-test".into(), "GHSA-shared".into()],
+                severity: Severity::Low,
+                fixes: BTreeSet::new(),
+                symbols: Default::default(),
+            }],
+        );
+        let mut report = Report::new();
+        for id in ["GHSA-shared", "GHSA-unrelated"] {
+            report.findings.push(
+                Finding {
+                    scope: ctx.scope("deps"),
+                    package: Some("example".into()),
+                    installed_version: Some("1.0.0".into()),
+                    ecosystem: Some("cargo"),
+                    rule_id: id.into(),
+                    ids: vec![id.into()],
+                    tool: "trivy".into(),
+                    severity: Severity::High,
+                    fixed_version: Some("1.0.1".into()),
+                    ..Default::default()
+                }
+                .identify("1.0.0"),
+            );
+        }
+        merge(&ctx, &mut report, 0, "deps", false, scan);
+        let [independent, merged] = report.findings.as_slice() else {
+            panic!()
+        };
+        assert_eq!(independent.rule_id, "GHSA-unrelated");
+        assert_eq!(merged.file.as_deref(), Some("Cargo.lock"));
+        assert_eq!(merged.rule_id, "RUSTSEC-test");
+        assert_eq!(merged.sources.len(), 2);
+        assert_eq!(merged.severity, Severity::High);
+        assert_eq!(merged.fixed_version.as_deref(), Some("1.0.1"));
     }
 
     #[test]

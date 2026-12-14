@@ -205,7 +205,9 @@ Scalibr streams archives and checks package names before decoding full
 advisories. The image [indexes decoded records by normalized package name](osv.patch)
 in memory for the lifetime of the OSV process. Scalibr still checks versions,
 ecosystems and aliases in archive order. Git queries use the full list because
-a repository can match independently of the package name.
+a repository can match independently of the package name. The same patch
+marks crates.io registry entries in OSV's dependency groups while parsing
+`Cargo.lock`. An unpatched OSV build lacks this source distinction.
 
 Hosted `run` jobs never refresh the Trivy or OSV databases, even when Git
 fetch needs network access. Refresh them separately and mount the snapshots
@@ -630,7 +632,11 @@ yields three fingerprints and one issue ID:
 Equivalent package reports merge only within the same scope and location,
 before assigning dependency paths and upgrade guidance. A flat inventory's
 package-only advisory can corroborate each matching occurrence, never
-combine different files. The primary Trivy fingerprint wins over OSV;
+combine different files. When a supplemental Cargo component produces a
+matching Trivy advisory without a file, keep the OSV lockfile occurrence
+and fingerprint. Record both sources if Trivy adds aliases or differs on
+severity or fixes. Keep unmatched Trivy advisories even if OSV failed.
+For matches at the same location the primary Trivy fingerprint wins over OSV;
 among equivalent records prefer the canonical rule ID, then lexical rule ID.
 `ids` retains aliases. When merged, `sources` records tool, rule ID, severity,
 reported fixes if available and any original occurrence fingerprint. A
@@ -884,6 +890,15 @@ When Trivy omits a language package or its manifest association, Paikata
 records its ecosystem, name, version and relative path in a
 `paikata:osv:package` metadata property for later rechecks. Other SBOM
 consumers may not read these properties. No advisory verdicts are cached.
+
+For crates.io packages in `Cargo.lock` missing from Trivy's components,
+the scanner also writes a standard CycloneDX library with its Cargo
+package URL. This includes development dependencies. The registry source
+must be explicit: a local workspace member, Git dependency or alternative
+registry does not qualify. Existing Trivy components are unchanged.
+One additional component can cover several lockfiles; the properties above
+retain their paths without inventing dependency edges.
+
 Warm the OSV snapshots for **all represented ecosystems**, including for
 offline image and SBOM jobs. Missing data can leave `deps` or `image`
 incomplete alongside valid findings. Inventory rechecks run OSV and Trivy

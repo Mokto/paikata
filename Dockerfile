@@ -45,7 +45,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go mod download -json github.com/google/osv-scalibr > /tmp/module && \
     grep -Fq 'h1:JvInAGwG9EFXHO5NzWkP49YnYFqkqWIXec9G28VfPKg=' /tmp/module && \
     cp -R "$(go list -m -f '{{.Dir}}' github.com/google/osv-scalibr)" scalibr && \
-    git apply --directory=scalibr/enricher/vulnmatch/osvlocal /osv.patch && \
+    git apply --directory=scalibr /osv.patch && \
     go mod edit -replace=github.com/google/osv-scalibr=./scalibr && \
     go build -mod=mod -trimpath -ldflags="-s -w \
       -X github.com/google/osv-scanner/v2/internal/version.OSVVersion=2.7.2-dev.430e768dd0f0 \
