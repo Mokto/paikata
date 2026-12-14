@@ -16,4 +16,5 @@
 !trivy/shared.go
 !trivy/pods.go
 !trivy/terraform.go
+!trivy/roots.patch
 !trivy/manifests.go

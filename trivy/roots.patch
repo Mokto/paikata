@@ -1,0 +1,63 @@
+--- a/scanner.go
++++ b/scanner.go
+@@ -7,8 +7,12 @@
+ 	"path"
+ 	"path/filepath"
++	"runtime"
++	"slices"
+ 	"sort"
+ 	"strings"
+ 	"sync"
+
++	"golang.org/x/sync/errgroup"
++
+ 	"github.com/aquasecurity/trivy/pkg/iac/rego"
+ 	"github.com/aquasecurity/trivy/pkg/iac/scan"
+@@ -108,28 +112,25 @@
+ 	}
+
+-	rootModules := make([]terraformRootModule, 0, len(rootDirs))
+-
+-	// parse all root module directories
+-	for _, dir := range rootDirs {
+-
+-		s.logger.Info("Scanning root module", log.FilePath(dir))
+-
+-		p := parser.New(target, "", s.parserOpt...)
+-
+-		if err := p.ParseFS(ctx, dir); err != nil {
+-			return nil, err
+-		}
+-
+-		modules, err := p.EvaluateAll(ctx)
+-		if err != nil {
+-			return nil, err
+-		}
+-
+-		rootModules = append(rootModules, terraformRootModule{
+-			rootPath: dir,
+-			childs:   modules,
+-			fsMap:    p.GetFilesystemMap(),
++	rootModules := make([]terraformRootModule, len(rootDirs))
++	// Parsers append options and build private contexts; keep policy evaluation in root order.
++	var group errgroup.Group
++	group.SetLimit(min(2, runtime.GOMAXPROCS(0)))
++	for i, dir := range rootDirs {
++		group.Go(func() error {
++			p := parser.New(target, "", slices.Clone(s.parserOpt)...)
++			if err := p.ParseFS(ctx, dir); err != nil {
++				return err
++			}
++			modules, err := p.EvaluateAll(ctx)
++			if err != nil {
++				return err
++			}
++			rootModules[i] = terraformRootModule{rootPath: dir, childs: modules, fsMap: p.GetFilesystemMap()}
++			return nil
+ 		})
+ 	}
++	if err := group.Wait(); err != nil {
++		return nil, err
++	}
+
+ 	for _, module := range rootModules {

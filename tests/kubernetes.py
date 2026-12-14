@@ -205,6 +205,9 @@ with tempfile.TemporaryDirectory() as working:
     assert not any(r["rule_id"] == "AZU-0068" for r in linked)
     assert [r["file"] for r in linked if r["rule_id"] == "AWS-0037"] == [
         "expressions/linked/main.tf", "expressions/linked/storage/main.tf"]
+    iteration = Counter(r["rule_id"] for r in expressions if r["file"].startswith("expressions/iteration/"))
+    assert iteration == {"AWS-0026": 1, "AWS-0027": 2, "AWS-0037": 1, "AWS-0107": 1}, iteration
+    assert any(r["file"] == "expressions/azure/main.tf" and r["rule_id"] == "AZU-0075" for r in expressions)
     for case in ["fail", "pass", "defaults"]:
         shutil.rmtree(repo / case)
     (repo / "LICENSE").write_text("Fixture")
@@ -215,27 +218,47 @@ with tempfile.TemporaryDirectory() as working:
                              capture_output=True, check=True, timeout=5)
     assert json.loads(decoded.stdout)["terraform"] is None
     cycle.unlink()
-    for name, body in [
-        ("extra.tf", 'resource "aws_api_gateway_stage" "example" {}'),
-        ("extra.tofu", 'resource "aws_efs_file_system" "other" { encrypted = var.unknown }'),
-        ("extra.tf", 'module "remote" { source = "https://example.invalid/module.zip" }'),
-        ("extra.tfvars", "encrypted = var.unknown"),
-        ("extra.tf", 'module "missing" { source = "./absent" }'),
-        ("extra.tf", 'module "escape" { source = "../outside" }'),
-        ("extra.tf", 'module "again" { source = "./expressions/linked/storage" }'),
-        ("extra.tf", 'resource "aws_efs_file_system" "other" { encrypted = file("absent") }'),
+    native_files = {p for p in (repo / "expressions").rglob("*") if p.is_file()}
+    unrelated = {p for p in native_files if "linked" not in p.parts}
+    for name, body, expected in [
+        ("extra.tf", 'resource "aws_api_gateway_stage" "example" {}', native_files),
+        ("extra.tofu", 'resource "aws_efs_file_system" "other" { encrypted = var.unknown }', native_files),
+        ("extra.tf", 'module "remote" { source = "https://example.invalid/module.zip" }', native_files),
+        ("extra.tfvars", "encrypted = var.unknown", native_files),
+        ("extra.tf", 'module "missing" { source = "./absent" }', set()),
+        ("extra.tf", 'module "escape" { source = "../outside" }', set()),
+        ("extra.tf", 'module "again" { source = "./expressions/linked/storage" }', unrelated),
+        ("extra.tf", 'resource "aws_efs_file_system" "other" { encrypted = file("absent") }', set()),
+        ("extra.tf", 'module "unknown" { source = var.directory }', set()),
+        ("extra.tf", 'data "external" "ignored" { program = ["false"] }', native_files),
+        ("extra.tf", 'resource "aws_efs_file_system" "other" { count = var.missing }', native_files),
+        ("extra.tf", 'resource "aws_efs_file_system" "other" { count = 65 }', native_files),
+        ("extra.tf", 'resource "aws_security_group" "other" {\n dynamic "ingress" { for_each = var.missing }\n}', native_files),
+        ("extra.tf", 'resource "aws_efs_file_system" "other" { encrypted = data.aws_caller_identity.me.account_id }\n'
+                     'data "aws_caller_identity" "me" {}', native_files),
+        ("expressions/linked/storage/other.tf", 'data "aws_ami" "image" { most_recent = true }', unrelated),
+        ("expressions/linked/storage/other.tf", '#trivy:ignore:AVD-AWS-0037\n'
+            'resource "aws_efs_file_system" "ignored" { encrypted = false }', unrelated),
+        ("expressions/linked/storage/other.tf", 'resource "aws_security_group" "other" {\n'
+            '  egress { cidr_blocks = ["0.0.0.0/1", "128.0.0.0/1"] }\n}', unrelated),
     ]:
         (repo / name).write_text(body + "\n")
         (root / "config-args").unlink(missing_ok=True)
         compare_iac(root, repo, mixed=True)
         assert not (root / "calls").exists()
-        assert not any(p.endswith((".tf", ".tofu", ".tfvars")) for p in (root / "config-args").read_text().splitlines())
+        args = (root / "config-args").read_text().splitlines()
+        skipped = {Path(p) for flag, p in zip(args, args[1:]) if flag == "--skip-files"}
+        assert skipped == expected, (body, skipped ^ expected)
         if name == "extra.tf" and "https://" in body:
             subprocess.run(["paikata-trivy", "config", "--skip-check-update", "--disable-telemetry",
                             "--quiet", "--format", "json", repo], stdout=subprocess.DEVNULL,
                            check=True, timeout=15, env={**os.environ, "TMPDIR": str(root)})
             assert not (root / ".aqua").exists()
         (repo / name).unlink()
+    decoded = subprocess.run(["paikata-decode", repo / "expressions/iteration"],
+                             input=b'["inputs.tf", "main.tf"]', capture_output=True, check=True, timeout=5,
+                             env={**os.environ, "TF_VAR_create": "false"})
+    assert json.loads(decoded.stdout)["terraform"] is None
     (repo / "broken.tfvars").write_text("enabled = [\n")
     compare_iac(root, repo, mixed=True, partial=expressions)
     assert (root / "calls").read_text().splitlines() == ["manifests"]

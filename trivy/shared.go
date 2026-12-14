@@ -1,10 +1,17 @@
 package main
 
 import (
+	"log/slog"
+
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
+
+func init() {
+	// Trivy's pre-CLI logger buffers records indefinitely and is not safe for concurrent parsers.
+	slog.SetDefault(slog.New(slog.DiscardHandler))
+}
 
 type check struct {
 	Path, ID, Title, Resolution, Severity string

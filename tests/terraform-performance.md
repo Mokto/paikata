@@ -195,3 +195,126 @@ These counts include synthetic controls, not a population estimate.
 | publicazure | 590/670 → 643/668 | 580/653 → 627/654 | 1234/1402 → 1361/1406 | 365 → 371 | 246 → 254 | 4/264 → 4/268 |
 | publicgcp | 299/354 → 298/305 | 161/184 → 175/227 | 661/685 → 671/697 | 363 → 350 | 246 → 247 | 4/231 → 4/226 |
 | publicaws | 1084/1143 → 1106/1148 | 1065/1122 → 1088/1128 | 2375/2584 → 2391/2565 | 398 → 403 | 247 → 254 | 4/272 → 4/271 |
+
+## Independent configurations
+
+Baseline `4cebf8a` (merged #42) → configuration grouping, bounded iteration
+and concurrent fallback. Same offline Linux arm64 setup as above: three CPUs,
+3 GiB, GOMAXPROCS=3, read-only snapshots, identical single-commit bundles
+without upstream history. No customer data. Nine jobs per input, mode and
+image, separate containers, baseline first. The harness recorded the expected
+report digests; all **432 jobs** completed without partial scopes or OOM.
+Both JSON and SARIF matched byte for byte across repetitions, images and
+modes. Separate local scans matched forced Trivy on all 12 inputs.
+
+**What ran natively.** CLI probes intercepted the helper's `config` arguments
+and counted exact exclusions. Full native coverage went from 4 to 6 inputs,
+partial from 0 to 2, and full fallback from 8 to 4. Trivy was still needed on
+6/12 inputs. The native path handled 31 → 49 of 251 Terraform/OpenTofu
+files. This sample includes purpose-built controls, not a population estimate.
+
+- **Iteration:** the [two-file fixture](../fixtures/terraform/expressions/iteration)
+  uses a region data block, computed count, a set of keys and dynamic ingress
+  rules. Both files now run natively. Cold job median fell 346 → 98 ms.
+- **Split:** the ten files of the large EFS control in ten independent
+  directories, plus a separate OpenTofu root with an AMI data source.
+  Only the latter requires Trivy. Warm median fell 664 → 254 ms, CPU
+  1,041 → 409 ms, retaining all 501 findings.
+- **Provider versioning:** the complete public HashiCorp Education
+  [provider tutorial](https://github.com/hashicorp-education/learn-terraform-provider-versioning/tree/bc330b505f0b4b20a5e437d78dacc15978c2d6e4)
+  now runs natively (2/2 files). Cold median fell 342 → 98 ms; warm median
+  was unchanged and warm p95 rose 96 → 136 ms.
+- **Dynamic credentials:** the complete public [multi-cloud tutorial](https://github.com/hashicorp-education/learn-terraform-dynamic-credentials/tree/d4051bd2bbebf6ef8f9eb8e8d84d696261aaf768)
+  now handles the four Azure infrastructure files natively. Trivy still
+  scanned the other 44 files. Warm wall time was essentially unchanged.
+- **API Gateway and the original three public repositories** still require
+  full Terraform fallback. The Azure examples share the same child, the GCP
+  roots include unsupported resources or remote calls, and AWS includes
+  file-reading functions. Do not attribute timing changes there to native
+  coverage.
+
+A CPU profile of 15 warm Trivy helper requests on the Azure snapshot put
+53% of samples under submodule evaluation. The examples feed generated IDs
+into repeated module evaluations. Raising the Go soft limit alone did not
+improve Azure latency, so it remains unchanged. The fallback now evaluates
+up to two roots concurrently, keeps policy evaluation ordered and discards
+deferred diagnostics rather than buffering them across jobs.
+
+**Variability and costs.** The host was shared with other workloads. Warm
+Azure wall median fell 1,438 → 991 ms but cold rose 1,080 → 1,370 ms. Warm
+AWS CPU rose 4,368 → 5,512 ms and small-job median rose 112 → 138 ms.
+Worker startup median across 12 workers per image was 362 → 368 ms,
+separate from warm jobs. p95 is the slowest of nine. Peak is cgroup memory
+including cache; idle RSS is the maximum sampled worker/helper pair between
+jobs, not peak process RSS. CPU is summed across the job's cgroup. Stages
+overlap. These runs do not establish production capacity.
+
+### Cold jobs after #42
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| small | 149/176 → 118/179 | 27/35 → 22/27 | 424/460 → 345/365 | 102 → 114 |
+| large | 273/291 → 246/274 | 45/53 → 39/49 | 440/552 → 401/426 | 175 → 160 |
+| mixed | 274/293 → 280/331 | 46/52 → 45/58 | 436/452 → 450/533 | 137 → 141 |
+| all | 261/286 → 256/279 | 44/62 → 44/52 | 432/480 → 422/430 | 134 → 132 |
+| API Gateway | 414/516 → 452/514 | 404/482 → 441/502 | 785/932 → 823/895 | 155 → 185 |
+| iteration | 346/378 → 98/118 | 339/371 → 19/23 | 673/702 → 295/323 | 136 → 106 |
+| split | 965/1071 → 404/459 | 954/1057 → 394/444 | 1390/1552 → 802/931 | 231 → 234 |
+| provider versioning | 342/464 → 98/108 | 334/456 → 30/69 | 659/1056 → 296/356 | 440 → 172 |
+| dynamic credentials | 358/386 → 352/371 | 345/376 → 342/360 | 708/744 → 712/758 | 223 → 221 |
+| publicazure | 1080/1598 → 1370/1734 | 1060/1578 → 1350/1710 | 1932/2775 → 3012/3805 | 248 → 240 |
+| publicgcp | 1053/1210 → 839/954 | 1032/1185 → 821/934 | 2013/2240 → 1704/1943 | 257 → 256 |
+| publicaws | 2343/2998 → 2105/2604 | 2310/2952 → 2076/2570 | 4538/5690 → 5000/6099 | 307 → 442 |
+
+### Warm jobs after #42
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB | Startup ms | Idle RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 112/128 → 138/163 | 21/28 → 25/32 | 340/360 → 383/432 | 198 → 212 | 395 → 417 | 4/168 → 4/170 |
+| large | 253/280 → 275/285 | 43/49 → 47/54 | 404/427 → 450/473 | 230 → 271 | 366 → 396 | 4/168 → 4/167 |
+| mixed | 260/287 → 254/290 | 44/52 → 43/46 | 435/453 → 414/438 | 226 → 228 | 402 → 383 | 4/164 → 4/169 |
+| all | 258/290 → 276/299 | 43/56 → 45/94 | 431/454 → 445/515 | 260 → 321 | 358 → 353 | 4/201 → 4/159 |
+| API Gateway | 96/104 → 91/114 | 24/43 → 28/33 | 294/299 → 278/290 | 199 → 207 | 281 → 294 | 4/173 → 4/178 |
+| iteration | 101/124 → 94/115 | 37/76 → 18/22 | 302/410 → 298/337 | 231 → 230 | 290 → 317 | 4/199 → 4/200 |
+| split | 664/700 → 254/287 | 653/688 → 49/61 | 1041/1072 → 409/452 | 294 → 255 | 277 → 349 | 4/236 → 4/174 |
+| provider versioning | 93/96 → 93/136 | 24/34 → 18/30 | 272/300 → 293/397 | 215 → 204 | 265 → 250 | 4/176 → 4/164 |
+| dynamic credentials | 251/300 → 250/283 | 67/101 → 64/82 | 414/465 → 390/443 | 271 → 286 | 247 → 262 | 4/230 → 4/240 |
+| publicazure | 1438/1548 → 991/1179 | 1411/1517 → 966/1154 | 2776/3011 → 2530/2925 | 413 → 601 | 570 → 663 | 4/269 → 4/270 |
+| publicgcp | 499/513 → 445/495 | 374/444 → 316/381 | 1281/1364 → 1076/1280 | 358 → 384 | 418 → 542 | 4/227 → 4/240 |
+| publicaws | 2097/2827 → 2153/2902 | 2067/2786 → 2080/2844 | 4368/6282 → 5512/7777 | 578 → 411 | 514 → 706 | 4/270 → 4/271 |
+
+### Checking run order
+
+Repeated the two size controls and four full fallbacks with the candidate
+first, otherwise unchanged. The tables still read baseline → candidate.
+All **216 additional jobs** completed and matched both report digests from
+the first run. Startup medians across six workers were 260 → 295 ms.
+
+Warm Azure improved in both orders (706 → 574 ms here), but cold Azure
+changed direction, as did warm AWS and the small control. AWS consumed more
+CPU in both modes in both runs. The large native control's warm median
+rose in both runs (239 → 251 ms here). Peak cgroup memory varied widely,
+including 778 → 375 MiB for warm Azure while idle helper RSS barely moved.
+There is no uniform fallback speedup or memory reduction.
+
+### Cold jobs, candidate first
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| small | 100/272 → 85/98 | 19/223 → 17/33 | 301/619 → 261/294 | 201 → 107 |
+| large | 271/308 → 282/301 | 42/67 → 42/56 | 410/535 → 425/470 | 152 → 208 |
+| API Gateway | 359/385 → 336/482 | 350/377 → 330/470 | 685/692 → 650/820 | 155 → 152 |
+| publicazure | 991/1164 → 755/802 | 979/1151 → 741/786 | 1718/1996 → 1702/1747 | 245 → 248 |
+| publicgcp | 501/549 → 504/548 | 488/534 → 492/534 | 1071/1112 → 1054/1124 | 264 → 495 |
+| publicaws | 1292/1534 → 1137/1394 | 1276/1516 → 1122/1373 | 2480/2835 → 2752/3281 | 305 → 303 |
+
+### Warm jobs, candidate first
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB | Startup ms | Idle RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 107/211 → 90/118 | 21/44 → 16/25 | 323/416 → 265/363 | 354 → 209 | 614 → 296 | 4/178 → 4/180 |
+| large | 239/248 → 251/286 | 32/40 → 39/41 | 329/392 → 356/401 | 264 → 323 | 258 → 363 | 4/167 → 4/185 |
+| API Gateway | 82/89 → 81/90 | 20/33 → 19/29 | 252/274 → 249/263 | 230 → 233 | 251 → 249 | 4/173 → 4/193 |
+| publicazure | 706/796 → 574/604 | 691/773 → 560/578 | 1456/1762 → 1509/1552 | 778 → 375 | 312 → 330 | 4/267 → 4/269 |
+| publicgcp | 298/311 → 298/316 | 171/191 → 165/176 | 671/741 → 680/691 | 359 → 383 | 250 → 252 | 4/219 → 4/245 |
+| publicaws | 1093/1208 → 964/1017 | 1075/1194 → 942/996 | 2354/2727 → 2500/2659 | 397 → 395 | 262 → 295 | 4/276 → 4/271 |
