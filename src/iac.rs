@@ -8,6 +8,7 @@ use crate::{
     Context, Finding, Report, Severity,
     deps::{list, results, trivy},
     report::required,
+    sast::Sast,
     tool,
 };
 use anyhow::{Result, ensure};
@@ -57,7 +58,7 @@ fn literal(path: &str) -> bool {
 }
 
 // Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
-enum Plan {
+pub(super) enum Plan {
     Skip,
     Native {
         paths: Vec<String>,
@@ -67,7 +68,13 @@ enum Plan {
     Trivy,
 }
 
+#[cfg(test)]
 fn plan(root: &Path) -> Result<Plan> {
+    discover(root).map(|(plan, _)| plan)
+}
+
+pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
+    let mut sast = Sast::default();
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
     let mut mixed = false;
@@ -80,7 +87,7 @@ fn plan(root: &Path) -> Result<Plan> {
             let entry = entry?;
             entries += 1;
             if entries > 500_000 {
-                return Ok(Plan::Trivy);
+                return Ok((Plan::Trivy, Sast::all()));
             }
             let ty = entry.file_type()?;
             if ty.is_dir() {
@@ -98,14 +105,15 @@ fn plan(root: &Path) -> Result<Plan> {
                 continue;
             }
             if !ty.is_file() {
-                return Ok(Plan::Trivy);
+                return Ok((Plan::Trivy, Sast::all()));
             }
             let name = entry.file_name();
             let Some(name) = name.to_str().filter(|s| s.is_ascii()) else {
-                return Ok(Plan::Trivy);
+                return Ok((Plan::Trivy, Sast::all()));
             };
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
+            sast.observe(&entry, &lower, ext);
             // Match manifests.go even for JSON files excluded from native discovery.
             manifests |= matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu");
             if matches!(
@@ -139,7 +147,7 @@ fn plan(root: &Path) -> Result<Plan> {
             } else if docker || matches!(ext, "yaml" | "yml" | "tf") {
                 let path = entry.path();
                 let Some(relative) = path.strip_prefix(root)?.to_str() else {
-                    return Ok(Plan::Trivy);
+                    return Ok((Plan::Trivy, Sast::all()));
                 };
                 if (!docker && !name.ends_with(&format!(".{ext}")))
                     || matches!(relative.split('/').next(), Some("proc" | "sys" | "dev"))
@@ -180,7 +188,7 @@ fn plan(root: &Path) -> Result<Plan> {
             && !Path::new(p).ancestors().any(|dir| projects.contains(dir))
     });
     mixed |= paths.len() != count;
-    Ok(if paths.is_empty() {
+    let plan = if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
         paths.sort_unstable();
@@ -189,7 +197,8 @@ fn plan(root: &Path) -> Result<Plan> {
             mixed,
             manifests,
         }
-    })
+    };
+    Ok((plan, sast))
 }
 
 #[test]
@@ -335,15 +344,15 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     Ok((findings, handled))
 }
 
-pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
-    let (paths, mixed, manifests) = match plan(Path::new(&ctx.input)) {
-        Ok(Plan::Skip) => return Ok(()),
-        Ok(Plan::Native {
+pub(super) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
+    let (paths, mixed, manifests) = match plan {
+        Plan::Skip => return Ok(()),
+        Plan::Native {
             paths,
             mixed,
             manifests,
-        }) => (paths, mixed, manifests),
-        _ => return fallback(ctx, report, &[], true),
+        } => (paths, mixed, manifests),
+        Plan::Trivy => return fallback(ctx, report, &[], true),
     };
     if !manifests
         && let [path] = paths.as_slice()

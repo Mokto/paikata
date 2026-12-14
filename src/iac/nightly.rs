@@ -549,7 +549,7 @@ fn kubernetes_fallbacks() -> Result<()> {
     super::fallback(&ctx, &mut reference, &[], true)?;
     let parity = identical(&native, &reference)?;
     let mut actual = crate::Report::new();
-    super::scan(&fixtures, &mut actual)?;
+    super::scan(&fixtures, &mut actual, plan(fixtures.input.as_ref())?)?;
     let mut expected = crate::Report::new();
     expected.findings = pinned.controls;
     let control_parity = identical(&actual, &expected)?;

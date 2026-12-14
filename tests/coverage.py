@@ -1,6 +1,7 @@
 """Paired static policy fixtures. Run inside the scanner image; never execute the samples."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -464,3 +465,52 @@ assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["fil
     ("bad.tf", "invalid_terraform_syntax"), ("bad.yaml", "invalid_kubernetes_syntax")}
 for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
     assert b"SENTINEL" not in data
+
+tiny = root / "tiny"
+tiny.mkdir()
+(tiny / "README.md").write_text("Example\n")
+subprocess.run(["git", "init", "-q", "--template=", tiny], check=True)
+subprocess.run(["git", "add", "."], cwd=tiny, check=True)
+subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "tiny"], cwd=tiny, check=True)
+probe = root / "probe"
+probe.write_text(f"""#!/bin/sh
+set -eu
+cp "$3" "{root}/selected.yaml"
+if [ "$FULL" = 1 ]; then
+    shift 3
+    exec opengrep scan --config /rules.yaml "$@"
+fi
+exec opengrep "$@"
+""")
+probe.chmod(0o700)
+
+
+def compare_rules(languages):
+    selected = root / "selected.yaml"
+    selected.unlink(missing_ok=True)
+    for mode in ("selected", "full"):
+        subprocess.run(["wip-sec", "scan", tiny, "--offline", "--out", root / mode], check=True,
+                       env={**os.environ, "OPENGREP_BIN": str(probe), "FULL": str(int(mode == "full"))})
+        if mode == "selected":
+            if not languages:
+                assert not selected.exists()
+                break
+            assert yaml.safe_load(selected.read_text())["rules"] == [
+                rule for rule in rules if languages.intersection(rule["languages"])]
+    report = json.loads((root / "selected/findings.json").read_bytes())
+    assert not report["failed_scopes"]
+    if languages:
+        for name in ("findings.json", "findings.sarif"):
+            assert (root / "selected" / name).read_bytes() == (root / "full" / name).read_bytes()
+    return {r["rule_id"] for r in report["findings"] if r["scope"] == "sast:tiny"}
+
+
+compare_rules(set())
+(tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
+(tiny / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = false }\n')
+assert "docker-mutable-base" in compare_rules({"dockerfile", "terraform"})
+script = tiny / "script"
+script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n")
+script.chmod(0o755)
+assert "python-requests-timeout" in compare_rules({lang for rule in rules for lang in rule["languages"]})
