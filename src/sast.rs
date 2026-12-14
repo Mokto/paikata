@@ -7,7 +7,91 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Sast;
+const RULES: &str = include_str!("../rules.yaml");
+
+// Superset of Opengrep 2.1's extensions and special filenames for our embedded rules.
+const GROUPS: &[(&str, &[&str])] = &[
+    ("csharp", &["cs", "ashx", "asmx"]),
+    ("dockerfile", &["dockerfile"]),
+    ("go", &["go"]),
+    ("java", &["java"]),
+    (
+        "javascript, typescript",
+        &["cjs", "js", "jsx", "mjs", "ts", "tsx", "cts", "mts"],
+    ),
+    ("json", &["json", "ipynb"]),
+    ("php", &["php", "tpl", "phtml"]),
+    ("python", &["py", "pyi"]),
+    ("ruby", &["rb"]),
+    ("rust", &["rs"]),
+    ("terraform", &["tf", "tfvars", "hcl"]),
+    ("yaml", &["yaml", "yml"]),
+];
+
+#[derive(Default)]
+pub struct Sast {
+    languages: BTreeSet<&'static str>,
+    targets: usize,
+}
+
+impl Sast {
+    pub fn all() -> Self {
+        Self {
+            languages: GROUPS.iter().map(|g| g.0).collect(),
+            targets: GROUPS.len(),
+        }
+    }
+
+    pub fn observe(&mut self, entry: &std::fs::DirEntry, name: &str, ext: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        if self.languages.len() == GROUPS.len() {
+            return;
+        }
+        // Extensionless executables (including dotfiles) may select a language by shebang.
+        if (!name.trim_start_matches('.').contains('.')
+            && !entry
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 == 0))
+            || matches!(name, ".semgrepignore" | ".opengrepignore")
+        {
+            *self = Self::all();
+            return;
+        }
+        let suffix = if name == "dockerfile" { name } else { ext };
+        if let Some(&(language, _)) = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix)) {
+            self.languages.insert(language);
+            self.targets += 1;
+        }
+    }
+
+    fn selected(&self) -> Option<String> {
+        // Only split the fixed layout of our embedded policy file. Unknown layouts use all rules.
+        let mut selected = String::new();
+        let mut chunks = RULES.split("\n  - ");
+        if chunks.next()? != "rules:" {
+            return None;
+        }
+        for chunk in chunks {
+            let rule = chunk.strip_prefix("id: ")?;
+            let languages = rule
+                .lines()
+                .nth(1)?
+                .strip_prefix("    languages: [")?
+                .strip_suffix(']')?;
+            if !GROUPS.iter().any(|g| g.0 == languages) {
+                return None;
+            }
+            if self.languages.contains(languages) {
+                if selected.is_empty() {
+                    selected.push_str("rules:");
+                }
+                selected.push_str("\n  - ");
+                selected.push_str(chunk);
+            }
+        }
+        Some(selected)
+    }
+}
 
 impl Analysis for Sast {
     fn name(&self) -> &'static str {
@@ -17,9 +101,19 @@ impl Analysis for Sast {
         &["sast"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        let selected = self.selected();
+        let config = selected.as_deref().unwrap_or(RULES);
+        if config.is_empty() {
+            return Ok(());
+        }
         let rules = tempfile::Builder::new().suffix(".yaml").tempfile()?;
-        std::fs::write(rules.path(), include_bytes!("../rules.yaml"))?;
-        let mut data = scan(rules.path(), Path::new(&ctx.input), ctx.cli.timeout)?;
+        std::fs::write(rules.path(), config)?;
+        let jobs = if self.targets <= 2 {
+            1
+        } else {
+            tool::parallelism().min(16)
+        };
+        let mut data = scan(rules.path(), Path::new(&ctx.input), ctx.cli.timeout, jobs)?;
         let status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
@@ -74,7 +168,7 @@ fn retry(ctx: &Context, rules: &Path, path: &str, deadline: Instant) -> Result<V
     std::fs::write(copy.path(), fixed)?;
     let remaining = deadline.saturating_duration_since(Instant::now());
     ensure!(!remaining.is_zero());
-    let mut report = scan(rules, copy.path(), remaining.as_secs().max(1))?;
+    let mut report = scan(rules, copy.path(), remaining.as_secs().max(1), 1)?;
     let name = copy.path().to_str().context("invalid temporary path")?;
     ensure!(
         report["errors"].as_array().is_some_and(Vec::is_empty)
@@ -93,14 +187,14 @@ fn retry(ctx: &Context, rules: &Path, path: &str, deadline: Instant) -> Result<V
     Ok(std::mem::take(rows))
 }
 
-fn scan(rules: &Path, input: &Path, timeout: u64) -> Result<Value> {
+fn scan(rules: &Path, input: &Path, timeout: u64, jobs: usize) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
     cmd.env("OPENGREP_SEND_METRICS", "off")
         .env("SEMGREP_SEND_METRICS", "off")
         .args(["scan", "--config"])
         .arg(rules)
         .arg("--jobs")
-        .arg(tool::parallelism().min(16).to_string())
+        .arg(jobs.to_string())
         .args([
             "--no-rewrite-rule-ids",
             "--disable-nosem",
@@ -138,6 +232,63 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
             .identify(&ordinal.to_string()))
         })
         .collect()
+}
+
+#[test]
+fn selects_complete_language_groups() -> Result<()> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let repo = tempfile::tempdir()?;
+    let select = || {
+        crate::iac::discover(repo.path())
+            .unwrap()
+            .1
+            .selected()
+            .unwrap()
+    };
+    fs::write(repo.path().join("README.md"), "")?;
+    assert_eq!(select(), "");
+    for (name, group) in [
+        ("App.ashx", "csharp"),
+        ("api.asmx", "csharp"),
+        ("Dockerfile", "dockerfile"),
+        ("build.dockerfile", "dockerfile"),
+        ("pkg.go", "go"),
+        ("App.java", "java"),
+        ("app.mts", "javascript, typescript"),
+        (".py", "python"),
+        ("api.pyi", "python"),
+        ("example.ipynb", "json"),
+        ("package-lock.json", "json"),
+        ("page.tpl", "php"),
+        ("main.rb", "ruby"),
+        ("lib.rs", "rust"),
+        ("terraform.tfvars", "terraform"),
+        ("inputs.hcl", "terraform"),
+        ("config.yml", "yaml"),
+    ] {
+        let path = repo.path().join(name);
+        fs::write(&path, "{}")?;
+        let config = select();
+        let languages: BTreeSet<_> = config
+            .lines()
+            .filter_map(|line| line.strip_prefix("    languages: "))
+            .collect();
+        assert_eq!(
+            languages,
+            BTreeSet::from([format!("[{group}]").as_str()]),
+            "{name}"
+        );
+        fs::remove_file(path)?;
+    }
+    let script = repo.path().join(".hook");
+    fs::write(&script, "#!/usr/bin/env python3\n")?;
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
+    assert_eq!(select(), RULES);
+    fs::remove_file(&script)?;
+    std::os::unix::fs::symlink("missing", repo.path().join("link"))?;
+    assert_eq!(select(), RULES);
+    Ok(())
 }
 
 #[test]

@@ -46,18 +46,19 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM go AS warm
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
-COPY trivy/*.go /
+COPY trivy/main.go trivy/shared.go trivy/pods.go trivy/manifests.go trivy/terraform.go /
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod download -json github.com/aquasecurity/trivy@v0.77.0 > /tmp/module && \
     grep -Fq 'h1:B3EW+sy125g++U1Qp6L4WUd1Yw4JKMM1KI7hQxH+oIA=' /tmp/module && \
     cd /go/pkg/mod/github.com/aquasecurity/trivy@v0.77.0 && \
     grep -Fq 'github.com/aquasecurity/trivy-checks v1.12.2-0.20261130103318-671ed08f30d4' go.mod && \
-    go run -mod=readonly -trimpath /catalog.go > /rules.json && \
     cp -R . /tmp/trivy && cd /tmp/trivy && \
     parser=pkg/iac/scanners/terraform/parser/parser.go && \
     sed -i '/^func New(moduleFS fs.FS, moduleSource string, opts ...Option) /a\        opts = append(opts, OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata"))' "$parser" && \
     grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
-    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /pods.go /manifests.go /terraform.go
+    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /shared.go /manifests.go && \
+    /paikata-trivy metadata > /rules.json && \
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-decode /pods.go /shared.go /terraform.go
 
 FROM osv AS psa
 WORKDIR /psa
@@ -75,7 +76,7 @@ COPY --from=gitleaks /usr/share/doc/libre2-dev/copyright /usr/share/doc/libre2/c
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=psa /paikata-psa /usr/local/bin/
-COPY --from=warm /paikata-trivy /usr/local/bin/
+COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
 COPY --from=build /wip-sec /usr/local/bin/
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/wip-sec"]

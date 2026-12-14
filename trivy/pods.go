@@ -13,7 +13,6 @@ import (
 	"testing/fstest"
 	"unicode/utf8"
 
-	"github.com/aquasecurity/trivy/pkg/cache"
 	"github.com/aquasecurity/trivy/pkg/iac/detection"
 	docker "github.com/aquasecurity/trivy/pkg/iac/scanners/dockerfile/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
@@ -249,10 +248,21 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 var rules json.RawMessage
 
 // Runs in the per-job sandbox, never inside the persistent Rego process.
+func main() {
+	if len(os.Args) != 2 || !decodeConfigs(os.Args[1]) {
+		os.Exit(1)
+	}
+}
+
 func decodeConfigs(dir string) bool {
 	cacheDir := os.Getenv("TRIVY_CACHE_DIR")
 	if cacheDir == "" {
-		cacheDir = cache.DefaultDir()
+		// Match Trivy's cache.DefaultDir without linking its filesystem scanners.
+		base, err := os.UserCacheDir()
+		if err != nil {
+			base = os.TempDir()
+		}
+		cacheDir = filepath.Join(base, "trivy")
 	}
 	if !filepath.IsAbs(cacheDir) {
 		return false

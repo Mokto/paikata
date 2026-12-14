@@ -30,7 +30,7 @@ case "${0##*/}:$1" in
         if /usr/bin/grep -q 'Vulnerabilities' "$last"; then exit 2; fi
         result=repo.cdx ;;
     paikata-trivy:manifests) echo '{"Checks":[],"Private":{},"Issues":[],"Incomplete":false}'; exit 0 ;;
-    paikata-trivy:decode)
+    paikata-decode:*)
         echo '{"files":[null,[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"rules":{},"private":{}}'
         exit 0 ;;
     paikata-trivy:config)
@@ -60,7 +60,12 @@ case "${0##*/}:$1" in
         test "$GOMAXPROCS" = 2
         result=$1 ;;
     opengrep:scan)
-        case " $* " in *" --jobs 2 "*) result=sast ;; *) exit 2 ;; esac ;;
+        if [ -f "$last/native.yaml" ]; then
+            test "$5" = 2
+        elif [ ! -f "$last/package.json" ] && [ ! -d "$last/reports" ]; then
+            test "$5" = 1
+        fi
+        result=sast ;;
     osv-scanner:scan)
         if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
         case "$last" in

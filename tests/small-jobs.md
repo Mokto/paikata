@@ -125,3 +125,48 @@ stable scope order and absence of either synthetic value in both formats.
   over `/usr/local/bin/gitleaks`. It is not a second shipping configuration.
 - Trivy DB SHA-256 `fb1a7a6d1478d85c70ba7d05ff578d9e9b5f090daa4b658e65b1d0257b4ff21e`;
   indexed npm OSV archive `fb22d26e62d1f55239403f7f5978b7b89bbca7791a85ce71a128cf17be408532`.
+
+## Opengrep language selection
+
+Compared with `a9c2416`, a small mixed Dockerfile/Terraform scan spent
+about half as long in Opengrep. On Spoon-Knife there were no applicable
+files. Avoiding Opengrep saved CPU, but other stages ran concurrently, so
+the job finished only 5 ms sooner. The larger repositories showed no
+consistent speedup.
+
+Warm workers, before → after. Times in ms; CPU and wall are job medians.
+Startup is separate. Peak is whole-container cgroup memory, including the
+driver and file cache, not RSS.
+
+| Input | Jobs/build | Rules (of 82) | Wall | CPU | SAST | Startup | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Dockerfile + EFS | 20 | 27 | 200 → 111 | 356 → 331 | 169 → 80 | 340 → 363 | 247 → 239 |
+| Dockerfile fallback | 20 | 3 | 104 → 105 | 325 → 318 | 84 → 77 | 355 → 410 | 228 → 223 |
+| Spoon-Knife | 20 | 0 | 132 → 127 | 392 → 286 | 109 → 0 | 528 → 445 | 323 → 181 |
+| Hello Git World | 10 | 18 | 183 → 184 | 517 → 537 | 117 → 115 | 449 → 428 | 284 → 231 |
+| Paikata | 10 | 67 | 506 → 486 | 1060 → 971 | 255 → 251 | 399 → 320 | 334 → 305 |
+| Vue core | 6 | 24 | 1575 → 1725 | 3777 → 4092 | 1346 → 1496 | 485 → 410 | 469 → 461 |
+| TanStack Query | 6 | 82 | 3114 → 3489 | 7769 → 8833 | 2210 → 2341 | 361 → 283 | 671 → 758 |
+
+The warm regressions on Vue and Query reversed when repeating ten jobs per
+build with the starting order swapped: 2156 → 2087 ms for Vue and
+4425 → 4221 ms for Query. Even Query, which kept the full rule set,
+varied substantially with host load.
+
+For the same number of one-shot scans the mixed median fell from 189 to
+113 ms. The Dockerfile fallback regressed from 490 to 523 ms; the IaC
+stage rose from 393 to 427 ms while SAST went from 82 to 81 ms.
+
+Shared Linux ARM64 host, two offline containers with 3 CPUs and 3 GiB
+each, identical read-only Trivy and indexed OSV data. Used [bundles.py](bundles.py)
+with a barrier before the timer to alternate individual jobs between builds,
+rotating which went first. All measured jobs completed and the JSON and
+SARIF hashes matched across builds and modes. The first Java preflight
+lacked a Maven snapshot and was excluded. These are local observations,
+not capacity estimates.
+
+The two synthetic bundles each have a single commit: one Dockerfile and
+a literal EFS resource, or one variable-base Dockerfile with a shell pipeline.
+Spoon-Knife (`d0dd1f6`) and Hello Git World (`ef7bebf`) have 3 and 26 commits
+in the benchmark bundles. Paikata has all 42 commits through `a9c2416`;
+Vue and Query are the single-commit snapshots above.

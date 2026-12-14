@@ -360,6 +360,7 @@ fn docker_and_terraform() -> Result<()> {
         let Plan::Native {
             paths,
             mixed: false,
+            ..
         } = plan(&root)?
         else {
             anyhow::bail!("non-native fixture plan");
@@ -369,7 +370,7 @@ fn docker_and_terraform() -> Result<()> {
         let mut actual = crate::Report::new();
         actual.findings = findings;
         let mut reference = crate::Report::new();
-        super::fallback(&ctx, &mut reference, &[])?;
+        super::fallback(&ctx, &mut reference, &[], true)?;
         ensure!(identical(&actual, &reference)?, "pinned fixture parity");
         for (binary, key) in [
             ("trivy", "PINNED_CHECKS"),
@@ -405,7 +406,7 @@ fn docker_and_terraform() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires kubernetes/examples, trivy, trivy-latest and paikata-trivy"]
+#[ignore = "requires kubernetes/examples, both Trivy releases, paikata-trivy and paikata-decode"]
 fn kubernetes_fallbacks() -> Result<()> {
     let root = PathBuf::from(env::var("KUBE_EXAMPLES")?);
     let revision = env::var("EXAMPLES_SHA")?;
@@ -505,6 +506,7 @@ fn kubernetes_fallbacks() -> Result<()> {
     let Plan::Native {
         paths,
         mixed: false,
+        ..
     } = plan(supported.path())?
     else {
         anyhow::bail!("no native Kubernetes examples");
@@ -544,10 +546,10 @@ fn kubernetes_fallbacks() -> Result<()> {
     ensure!(handled == paths, "incomplete native batch");
     native.findings = findings;
     let mut reference = crate::Report::new();
-    super::fallback(&ctx, &mut reference, &[])?;
+    super::fallback(&ctx, &mut reference, &[], true)?;
     let parity = identical(&native, &reference)?;
     let mut actual = crate::Report::new();
-    super::scan(&fixtures, &mut actual)?;
+    super::scan(&fixtures, &mut actual, plan(fixtures.input.as_ref())?)?;
     let mut expected = crate::Report::new();
     expected.findings = pinned.controls;
     let control_parity = identical(&actual, &expected)?;
@@ -712,7 +714,7 @@ fn terraform_matrix_covers_rust_rules() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires trivy, trivy-latest and paikata-trivy"]
+#[ignore = "requires trivy, trivy-latest, paikata-trivy and paikata-decode"]
 fn terraform_parity() -> Result<()> {
     let mut ctx = crate::fixture();
     let mut report = String::new();
@@ -739,6 +741,7 @@ fn terraform_parity() -> Result<()> {
         let Plan::Native {
             paths,
             mixed: false,
+            manifests: true,
         } = plan(&root)?
         else {
             anyhow::bail!("non-native Terraform fixture plan")
@@ -747,13 +750,13 @@ fn terraform_parity() -> Result<()> {
         let mut actual = crate::Report::new();
         if case == "fallback" {
             ensure!(handled.is_empty() && findings.is_empty());
-            super::scan(&ctx, &mut actual)?;
+            super::scan(&ctx, &mut actual, plan(&root)?)?;
             ensure!(actual.findings.iter().any(|f| f.rule_id == "AWS-0037"));
         } else {
             ensure!(paths == handled, "unexpected fallback in {case}");
             actual.findings = findings;
             let mut reference = crate::Report::new();
-            super::fallback(&ctx, &mut reference, &[])?;
+            super::fallback(&ctx, &mut reference, &[], true)?;
             matched &= identical(&actual, &reference)?;
         }
         for binary in ["trivy", "trivy-latest"] {

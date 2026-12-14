@@ -165,6 +165,7 @@ def compare_iac(root, repo, *, partial=None, mixed=False):
     on_config = f'printf "%s\\n" "$@" > "{root}/config-args"' if mixed else 'exit 2'
     trivy.write_text(f"""#!/bin/sh
 if [ "$1" = config ]; then {on_config}; fi
+if [ "$1" = manifests ]; then echo manifests >> "{root}/calls"; fi
 exec "{shutil.which("paikata-trivy")}" "$@"
 """)
     trivy.chmod(0o700)
@@ -242,6 +243,24 @@ for group in ("fail", "pass"):
             fallback, _ = compare_iac(root, repo, mixed=True)
             assert any(r["rule_id"] == "AWS-0037" for r in fallback["findings"])
             assert not any(p.endswith(".tf") for p in (root / "config-args").read_text().splitlines())
+            (repo / "variable.tf").unlink()
+            (repo / "main.tf").unlink()
+            (root / "calls").unlink(missing_ok=True)
+            for path in repo.glob("*.Dockerfile"):
+                path.unlink()
+            decoder = root / "paikata-decode"
+            decoder.write_text('#!/bin/sh\necho decode >> "' + str(root / "calls") + '"\nexit 2\n')
+            decoder.chmod(0o700)
+            docker_only, _ = compare_iac(root, repo, mixed=True)
+            assert any(r["rule_id"] == "DS-0002" for r in docker_only["findings"])
+            assert not (root / "calls").exists()
+            decoder.unlink()
+            for name, body in [("package.json", "{}"), ("extra.tfvars", "encrypted = true")]:
+                (repo / name).write_text(body)
+                compare_iac(root, repo, mixed=True)
+                assert (root / "calls").read_text().splitlines() == ["manifests"]
+                (root / "calls").unlink()
+                (repo / name).unlink()
 
 
 with tempfile.TemporaryDirectory() as working:
@@ -348,7 +367,7 @@ spec:
     (repo / "secret.yaml").write_text("apiVersion: v1\nkind: Secret\n"
                                       "metadata: {name: demo, annotations: {copy: SENTINEL}}\n"
                                       "stringData: {demo: SENTINEL}\n")
-    decoded = subprocess.run(["paikata-trivy", "decode", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
+    decoded = subprocess.run(["paikata-decode", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
     assert b"SENTINEL" not in decoded.stdout + decoded.stderr
     rbac = "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: demo}\nrules:\n"
     role = rbac + """- {apiGroups: [''], resources: [secrets, nodes/proxy], verbs: [get]}

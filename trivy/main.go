@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
+	checks "github.com/aquasecurity/trivy-checks"
 	db "github.com/aquasecurity/trivy-db/pkg/types"
 	"github.com/aquasecurity/trivy/pkg/cache"
 	"github.com/aquasecurity/trivy/pkg/commands"
@@ -71,6 +73,25 @@ func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, 
 	return types.Report{SchemaVersion: report.SchemaVersion, Results: report.Results}, err
 }
 
+func metadata() bool {
+	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem,
+		"checks/kubernetes", "checks/docker", "checks/cloud")
+	if err != nil {
+		return false
+	}
+	rules := map[string]any{}
+	for _, module := range modules {
+		meta, err := rego.MetadataFromAnnotations(module)
+		if err != nil {
+			return false
+		}
+		if meta != nil && !meta.Deprecated && !strings.HasPrefix(meta.ID, "KCV-") {
+			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
+		}
+	}
+	return json.NewEncoder(os.Stdout).Encode(rules) == nil
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		err := commands.Run(commands.NotifyContext(context.Background()))
@@ -80,8 +101,8 @@ func main() {
 		}
 		return
 	}
-	if len(os.Args) == 3 && os.Args[1] == "decode" {
-		if !decodeConfigs(os.Args[2]) {
+	if len(os.Args) == 2 && os.Args[1] == "metadata" {
+		if !metadata() {
 			os.Exit(1)
 		}
 		return

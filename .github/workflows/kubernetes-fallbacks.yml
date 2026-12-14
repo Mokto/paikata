@@ -28,6 +28,8 @@ jobs:
           docker build --target warm -t decoder .
           container=$(docker create decoder)
           docker cp "$container:/paikata-trivy" "$RUNNER_TEMP/paikata-trivy"
+          docker cp "$container:/paikata-decode" "$RUNNER_TEMP/paikata-decode"
+          echo "PAIKATA_DECODE_BIN=$RUNNER_TEMP/paikata-decode" >> "$GITHUB_ENV"
           docker rm "$container"
           container=$(docker create "$(docker build -q --target trivy .)")
           mkdir "$RUNNER_TEMP/reference"
