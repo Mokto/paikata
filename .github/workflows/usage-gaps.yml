@@ -1,0 +1,50 @@
+name: Dependency usage gaps
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: dependency-usage-gaps
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      report: ${{ steps.audit.outputs.report }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Measure dependency usage on the published corpus
+        id: audit
+        run: |
+          image="ghcr.io/mokto/paikata:sha-$GITHUB_SHA"
+          docker pull "$image" || docker build -t "$image" .
+          docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
+            -v "$PWD/tests:/tests:ro" --entrypoint sh "$image" -es > report.json <<'SH'
+          export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$(mktemp -d)"
+          trivy image --download-db-only >&2
+          python3 /tests/ecosystems.py --warm >&2
+          python3 /tests/usage/nightly.py
+          SH
+          repo="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          jq -ec --arg links "[Benchmark]($repo/tree/$GITHUB_SHA/tests/usage) · [Run]($repo/actions/runs/$GITHUB_RUN_ID)" \
+            '.body += "\n\n" + $links' report.json > issue.json
+          jq -er .body issue.json >> "$GITHUB_STEP_SUMMARY"
+          echo "report=$(jq -c . issue.json)" >> "$GITHUB_OUTPUT"
+
+  issue:
+    needs: audit
+    permissions:
+      issues: write
+    uses: ./.github/workflows/coverage-issue.yml
+    with:
+      marker: dependency-usage-gaps
+      title: Dependency usage evidence gaps
+      report: ${{ needs.audit.outputs.report }}

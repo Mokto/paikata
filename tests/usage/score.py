@@ -151,14 +151,14 @@ def score(cases, observed):
                 package_call=matrix(cases, observed, False), affected_call=matrix(cases, observed, True))
 
 
-def main():
+def measure(cache):
     reserve = json.loads(verified((here / "reserve.json").read_bytes(), reserve_sha))
     reserve_archives = reserve.pop("archives")
     assert not reserve_archives
     corpus = json.loads(verified((here / "corpus.json").read_bytes(), corpus_sha))
     archives = corpus.pop("archives")
     wanted = {name for suite in corpus.values() for name, case in suite["cases"].items() if "source" not in case}
-    files = sources(archives, wanted, Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+    files = sources(archives, wanted, cache)
     bodies = list(files.values()) + [(c["source"] + "\n").encode() for suite in corpus.values()
                                      for c in suite["cases"].values() if "source" in c]
     held = [(case["source"] + "\n").encode() for suite in reserve.values() for case in suite["cases"].values()]
@@ -180,10 +180,16 @@ def main():
             if not located(cases[name], evidence, source):
                 errors.append(key)
             results[key] = [evidence[k] for k in ("level", "line", "symbol") if k in evidence]
-    print(json.dumps(dict(corpus=corpus_sha, scores=scores, incomplete=incomplete,
-                          location_errors=errors, evidence=results), indent=2, sort_keys=True))
-    if incomplete or errors:
+    return corpus, dict(corpus=corpus_sha, scores=scores, incomplete=incomplete,
+                        location_errors=errors, evidence=results)
+
+
+def main():
+    _, result = measure(Path(sys.argv[1]) if len(sys.argv) > 1 else None)
+    print(json.dumps(result, indent=2, sort_keys=True))
+    if result["incomplete"] or result["location_errors"]:
         sys.exit("Incomplete usage benchmark or incorrect evidence locations")
+    results = result["evidence"]
     baseline = json.loads((here / "baseline.json").read_bytes())
     changed = [key for key in results.keys() | baseline.keys() if results.get(key) != baseline.get(key)]
     if changed:

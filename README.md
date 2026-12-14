@@ -1176,6 +1176,11 @@ never run upstream code. An incomplete scan is not a negative result.
   These 50 cases are now regression data. The Docker suite never scans the
   20 reserved cases. See the [scorecard](tests/usage/score.py) for per-language
   confusion matrices, abstentions, incomplete cases and location checks.
+  The [nightly audit](.github/workflows/usage-gaps.yml) rescans the published
+  cases against their labels and updates one GitHub issue with missed calls,
+  overclaims and incorrect evidence locations. It closes the issue at zero
+  gaps and reopens it if gaps return. Incomplete runs leave the last report
+  intact. Manual runs off the default branch only produce a job summary.
 - [Cargo boundaries](tests/advisories.py) derive two synthetic versions per
   [RustSec advisory](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b/crates)
   with one simple `>=` patch boundary, no unaffected ranges and a nonzero
