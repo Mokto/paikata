@@ -1,8 +1,10 @@
 """Exercise the bundle worker inside the offline Linux scanner image."""
 
 import argparse
+import ctypes
 import json
 import os
+import select
 import shutil
 import signal
 import statistics
@@ -11,6 +13,28 @@ import tempfile
 import time
 from collections import Counter
 from pathlib import Path
+
+
+def check_config_reads():
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        (root / "Dockerfile").write_text("FROM scratch\nUSER root\n")
+        libc = ctypes.CDLL(None)
+        fd = libc.inotify_init()
+        assert fd >= 0
+        try:
+            in_open = 0x20
+            for name in ("example.ts", "example.exe", "Cargo.lock"):
+                source = root / name
+                source.write_text("fixture\n")
+                assert libc.inotify_add_watch(fd, os.fsencode(source), in_open) >= 0
+            lines = subprocess.check_output(["paikata-trivy"], input=json.dumps(work) + "\n", text=True)
+            ready, report = map(json.loads, lines.splitlines())
+            assert ready == "ready"
+            assert any(r["Target"] == "Dockerfile" and r.get("Misconfigurations") for r in report["Results"])
+            assert not select.select([fd], [], [], 0)[0], "config helper opened a non-config file"
+        finally:
+            os.close(fd)
 
 
 def bundle(name, source):
@@ -22,9 +46,17 @@ def bundle(name, source):
         (tree / "Dockerfile").write_text("FROM scratch\nUSER 1000\n")
     (tree / "alias").symlink_to("Dockerfile")
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
+    commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+              "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
+    if not source:
+        previous = tree / "previous.yaml"
+        previous.write_text("password: " + dummy + "\n")
+        subprocess.run(["git", "add", previous.name], cwd=tree, check=True)
+        subprocess.run(commit, cwd=tree, check=True)
+        previous.unlink()
+        (tree / "current.yaml").write_text("# café\nclient_secret: " + dummy + "\n")
     subprocess.run(["git", "add", "."], cwd=tree, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                    "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], cwd=tree, check=True)
+    subprocess.run(commit, cwd=tree, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
     subprocess.run(["git", "bundle", "create", bundles / f"{name}.bundle", "HEAD"], cwd=tree, check=True)
     shutil.rmtree(tree)
@@ -64,6 +96,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--repeat", type=int, default=1)
 args = parser.parse_args()
 assert args.repeat > 0
+check_config_reads()
 with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     bundles = root / "bundles"
@@ -71,6 +104,7 @@ with tempfile.TemporaryDirectory() as work:
     reports = root / "reports"
     scratch = root / "scratch"
     scratch.mkdir()
+    dummy = "DummyA9JhxT4PmN1cYwQ"
     first, second = bundle("first", True), bundle("second", False)
     cold = []
     for req in [first] * args.repeat + [second]:
@@ -100,6 +134,13 @@ with tempfile.TemporaryDirectory() as work:
         compare(root / "first", reports / "first")
         submit(second, "complete")
         compare(root / "second", reports / "second")
+        for filename in ("findings.json", "findings.sarif"):
+            assert dummy.encode() not in (reports / "second" / filename).read_bytes()
+        rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
+        assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in rows
+                      if r["rule_id"] == "k8s-inline-credential") == [
+            ("history", "current.yaml", 2), ("history", "previous.yaml", 1), ("secrets", "current.yaml", 2)
+        ]
         submit(first, "failed")
         compare(root / "first", reports / "first")
         submit(dict(first, id="../first"), "failed", False)

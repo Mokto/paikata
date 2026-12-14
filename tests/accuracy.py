@@ -36,11 +36,13 @@ checks = {
         "ShareHost": [8, 9, 10], "WildcardRoles": [44, 45, 46, 112, "kube-rbac-wildcard"],
     },
     "terraform": {
+        "aws/EBSDefaultEncryption": ["terraform-aws-ebs-default-encryption"],
+        "aws/RDSInstanceDeletionProtection": ["terraform-aws-rds-deletion"],
         "aws/ECRImmutableTags": ["AWS-0031"],
         "aws/EFSEncryptionEnabled": ["AWS-0037"],
         "aws/KMSRotation": ["AWS-0065"],
         "aws/LBDeletionProtection": ["terraform-aws-load-balancer-deletion", "terraform-aws-load-balancer-default"],
-        "azure/AKSLocalAdminDisabled": ["terraform-azure-aks-local-accounts"],
+        "azure/AKSLocalAdminDisabled": ["terraform-azure-aks-local-accounts", "terraform-azure-aks-local-default"],
         "azure/StorageAccountsUseReplication": ["AZU-0058"],
         "gcp/BigQueryTableDeletionProtection": ["terraform-gcp-database-deletion"],
         "gcp/CloudStorageVersioningEnabled": ["GCP-0078"],
@@ -174,5 +176,5 @@ print(json.dumps(dict(revision=revision, cases=len(cases), skipped=skipped, seco
 
 baseline = set(Path(__file__).with_name("accuracy-baseline.txt").read_text().splitlines())
 regressions = set(disagreements) - baseline
-if len(cases) != 132 or scores["dockerfile+kubernetes"].total() != 102 or regressions:
+if len(cases) != 139 or scores["dockerfile+kubernetes"].total() != 102 or regressions:
     sys.exit(f"Review changes to the scored cases or new disagreements: {sorted(regressions)}")

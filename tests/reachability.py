@@ -1,0 +1,182 @@
+"""Synthetic package-use controls with real scanners. No fixture is executed."""
+
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+def recovered(data):
+    return sorted(r["line"] for r in data["findings"]
+                  if r["rule_id"] == "js-dynamic-function" and r["file"] == "app/overloads.ts")
+
+
+def scan(out, *args):
+    subprocess.run(["wip-sec", "scan", repo, "--offline", "--target", "acme/demo", "--out", out, *args],
+                   check=True)
+    return json.loads((out / "findings.json").read_text())
+
+
+with tempfile.TemporaryDirectory() as work:
+    root = Path(work)
+    repo = root / "repo"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    for project in ("app", "unused", "other"):
+        base = repo / project
+        base.mkdir()
+        (base / "go.mod").write_text(f"""module example.invalid/{project}
+
+go 1.22
+
+require github.com/golang-jwt/jwt/v4 v4.0.0
+""")
+        (base / "package-lock.json").write_text(json.dumps({
+            "name": project, "lockfileVersion": 3,
+            "packages": {"": {"dependencies": {"lodash": "4.17.10", "validator": "13.6.0"}},
+                         "node_modules/lodash": {"version": "4.17.10"},
+                         "node_modules/validator": {"version": "13.6.0"}},
+        }))
+        (base / "requirements.txt").write_text("PyYAML==5.3.1\nnumpy==1.16.0\n")
+        (base / "Cargo.toml").write_text(f'[package]\nname = "{project}"\nversion = "1.0.0"\n'
+                                        '[dependencies]\nammonia = "=2.0.0"\n')
+        (base / "Cargo.lock").write_text(
+            f'version = 3\n[[package]]\nname = "{project}"\nversion = "1.0.0"\ndependencies = ["ammonia"]\n'
+            '[[package]]\nname = "ammonia"\nversion = "2.0.0"\n'
+            'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+
+    (repo / "app/main.py").write_text("from yaml import full_load as read\nimport numpy as np\n"
+                                      "read('PRIVATE_SENTINEL')\nnp.load(data)\n")
+    (repo / "other/main.py").write_text("import yaml\nyaml.safe_load(data)\nimport numpy\n")
+    (repo / "unused/yaml.py").write_text("def full_load(data): return data\n")
+    (repo / "unused/main.py").write_text("import yaml\nyaml.full_load(data)\n")
+    (repo / "app/lib.rs").write_text('use ammonia::clean as tidy;\nfn f(){ tidy("PRIVATE_SENTINEL"); }\n')
+    (repo / "other/lib.rs").write_text('fn f(){ ammonia::is_html("fixture"); }\n')
+    (repo / "unused/lib.rs").write_text('mod ammonia {}\nfn f(){ ammonia::clean("fixture"); }\n')
+    (repo / "app/more.js").write_text('import merge from "lodash/merge.js";\n'
+                                      'import { defaultsDeep, omit } from "lodash";\n'
+                                      'import { isURL as check } from "validator";\n'
+                                      'merge(a, b);\n defaultsDeep(a, b);\n omit(a, keys);\n check(url);\n')
+
+    nested = repo / "app/nested"
+    nested.mkdir()
+    (nested / "package-lock.json").write_bytes(Path("/fixtures/transitive/package-lock.json").read_bytes())
+    (nested / "index.js").write_text('const lib = require("lodash"); lib.template();')
+    (repo / "app/main.go").write_text('''package app
+import token "github.com/golang-jwt/jwt/v4"
+func use() { token.Parse("PRIVATE_SENTINEL", nil) }
+''')
+    (repo / "app/view.tsx").write_text('''import { template as render } from "lodash";
+export const view = () => <div>{render("PRIVATE_SENTINEL")}</div>;
+''')
+    overloads = repo / "app/overloads.ts"
+    source = """new Function(first)
+export interface Select {
+  <T extends object, K extends keyof T>(value: T, keys: K[]): [Pick<T, K>, Omit<T, K>]
+
+  <T extends object, K extends Filter<keyof T>>(value: T, keys: K): [T, T]
+}
+new Function(second)
+"""
+    overloads.write_text(source)
+    (repo / "other/lib.cjs").write_text('const lib = require("lodash"); lib.zip();')
+    (repo / "other/lib.go").write_text('''package other
+import "github.com/golang-jwt/jwt/v4"
+func use(jwt client) { jwt.Parse() }
+''')
+    (repo / "unused/lib.ts").write_text('''import type { Template } from "lodash";
+// import { template } from "lodash";
+const s = 'require("lodash").template()';
+''')
+    for folder in ("node_modules", "vendor", "child"):
+        tree = repo / "unused" / folder
+        tree.mkdir()
+        (tree / "child.js").write_text('import _ from "lodash"; _.template();')
+        if folder == "child":
+            (tree / "package.json").write_text('{"name":"child"}')
+            (tree / "pyproject.toml").write_text('[project]\nname = "child"\n')
+            (tree / "child.py").write_text("import numpy\nnumpy.load(data)\n")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "static imports"], cwd=repo, check=True)
+    out = root / "source"
+    report = scan(out, "--metrics")
+    assert not report["failed_scopes"], report["failed_scopes"]
+    assert overloads.read_text() == source
+    assert recovered(report) == [1, 7]
+    assert 'stage="reachability"' in (out / "metrics.prom").read_text()
+    sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]["results"]
+    props = {r["partialFingerprints"]["wipSec/v1"]: r["properties"] for r in sarif}
+    for path in out.iterdir():
+        assert b"PRIVATE_SENTINEL" not in path.read_bytes()
+
+    occurrences = [r for r in report["findings"] if r.get("file") in {
+        "app/package-lock.json", "unused/package-lock.json", "other/package-lock.json"
+    } and "CVE-2019-10744" in r.get("ids", [])]
+    assert len(occurrences) == len({r["fingerprint"] for r in occurrences}) == 3
+    assert len({r["issue_id"] for r in occurrences}) == 1
+    for row in occurrences:
+        assert {s["tool"] for s in row["sources"]} == {"trivy", "osv-scanner"}
+        assert row["sources"] == props[row["fingerprint"]]["sources"]
+        assert row["dependency"]["kind"] == "direct" and row["remediation"]
+    cases = {}
+    for row in report["findings"]:
+        if row["scope"] != "deps:acme/demo":
+            continue
+        evidence = row["reachability"]
+        assert evidence == props[row["fingerprint"]]["reachability"]
+        for advisory in row["ids"]:
+            cases[row["file"], advisory] = evidence
+    go, js = "GO-2024-3250", "GHSA-35jh-r3h4-6jhm"
+    assert cases["app/go.mod", go] == dict(level="affected_call", symbol="Parse", file="app/main.go", line=3)
+    assert cases["app/go.mod", "GO-2025-3553"]["level"] == "package_call"
+    assert cases["app/package-lock.json", js] == dict(level="affected_call", symbol="template", file="app/view.tsx", line=2)
+    assert cases["app/package-lock.json", "GHSA-29mw-wpgm-hmr9"]["level"] == "package_call"
+    assert cases["other/package-lock.json", js]["level"] == "package_call"
+    assert cases["app/nested/package-lock.json", js] == {"level": "unknown"}
+    assert cases["other/go.mod", go]["level"] == "imported"
+    assert cases["unused/package-lock.json", js] == cases["unused/go.mod", go] == {"level": "unknown"}
+
+    for advisory, symbol, line in [
+        ("GHSA-4xc9-xhrj-v574", "merge", 4), ("GHSA-jf85-cpcp-j695", "defaultsDeep", 5),
+        ("GHSA-xxjr-mmjv-4gpg", "omit", 6), ("GHSA-9965-vmph-33xx", "isURL", 7),
+    ]:
+        assert cases["app/package-lock.json", advisory] == dict(
+            level="affected_call", symbol=symbol, file="app/more.js", line=line)
+    for manifest, advisory, symbol, source, line, other in [
+        ("requirements.txt", "GHSA-8q59-q68h-6hv4", "full_load", "main.py", 3, "package_call"),
+        ("requirements.txt", "GHSA-9fq2-x9r6-wfmf", "load", "main.py", 4, "imported"),
+        ("Cargo.lock", "RUSTSEC-2019-0001", "clean", "lib.rs", 2, "package_call"),
+    ]:
+        assert cases["app/" + manifest, advisory] == dict(
+            level="affected_call", symbol=symbol, file="app/" + source, line=line)
+        assert cases["other/" + manifest, advisory]["level"] == other
+        assert cases["unused/" + manifest, advisory] == {"level": "unknown"}
+    assert cases["app/Cargo.lock", "RUSTSEC-2021-0074"]["level"] == "package_call"
+
+    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    subprocess.run(["git", "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)
+    request = dict(id="demo", repository="acme/demo", commit=sha)
+    worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
+                            input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
+    assert json.loads(worker.stdout.splitlines()[1]) == {"id": "demo", "status": "complete"}
+    assert (root / "jobs/demo/findings.sarif").read_bytes() == (out / "findings.sarif").read_bytes()
+
+    subprocess.run(["wip-sec", "sbom", out / "sbom.cdx.json", "--offline", "--target", "acme/demo",
+                    "--out", root / "recheck"], check=True)
+    recheck = json.loads((root / "recheck/findings.json").read_text())
+    assert not recheck["failed_scopes"] and recheck["findings"]
+    assert all("reachability" not in row for row in recheck["findings"])
+    (repo / "app/incomplete.js").write_text("import {")
+    (repo / "app/incomplete.ts").write_text("const bad = ;\nnew Function(first);\n")
+    (repo / "app/incomplete.py").write_text("def f(:\n    pass\n")
+    (repo / "app/incomplete.rs").write_text("fn broken( {")
+    (repo / "unused/external.ts").symlink_to(repo / "app/view.tsx")
+    partial = scan(root / "partial")
+    assert "reachability:acme/demo" in partial["failed_scopes"]
+    assert "sast:acme/demo" in partial["failed_scopes"]
+    assert {d["code"] for d in partial["diagnostics"]} == {"extraction_failed"}
+    assert recovered(partial) == [1, 7]
+    assert any(r.get("reachability", {}).get("symbol") == "Parse" for r in partial["findings"])
+    assert all(r["reachability"]["level"] == "unknown" for r in partial["findings"]
+               if r.get("file") == "unused/package-lock.json" and "reachability" in r)
+    print("Reachability: source/worker parity, advisory-specific calls, import-only, unknown and partial controls")

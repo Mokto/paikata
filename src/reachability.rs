@@ -1,0 +1,486 @@
+mod syntax;
+pub(crate) use syntax::overloads;
+
+use crate::{Analysis, Context, Finding, dependency::Kind, evidence};
+use anyhow::{Result, ensure};
+use serde::Serialize;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+pub struct Usage;
+
+#[derive(Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Level {
+    #[default]
+    Unknown,
+    Imported,
+    PackageCall,
+    AffectedCall,
+}
+
+#[derive(Default, Serialize)]
+pub struct Evidence {
+    #[serde(skip)]
+    pub(crate) symbols: Symbols,
+    level: Level,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    symbol: Option<String>,
+}
+
+pub type Symbols = BTreeMap<String, BTreeSet<String>>;
+
+impl Finding {
+    pub fn add_symbols(&mut self, symbols: &Symbols) {
+        for (path, names) in symbols {
+            self.reachability
+                .get_or_insert_default()
+                .symbols
+                .entry(path.clone())
+                .or_default()
+                .extend(names.iter().cloned());
+        }
+    }
+}
+
+pub fn symbols(out: &mut Symbols, affected: &[serde_json::Value], ecosystem: &str, package: &str) {
+    let mut entries = affected
+        .iter()
+        .filter(|a| a["package"]["ecosystem"] == ecosystem && a["package"]["name"] == package);
+    let Some(entry) = entries.next() else { return };
+    // OSV matched the advisory, not a particular affected block with its own version range.
+    if entries.next().is_some() {
+        return;
+    }
+    if ecosystem == "crates.io" {
+        let krate = package.replace('-', "_");
+        for function in entry["ecosystem_specific"]["affects"]["functions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.as_str())
+        {
+            if let Some((root, name)) = function.split_once("::")
+                && root == krate
+                && !name.contains("::")
+            {
+                out.entry(krate.clone())
+                    .or_default()
+                    .insert(name.to_owned());
+            }
+        }
+        return;
+    }
+    for import in entry["ecosystem_specific"]["imports"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let (Some(path), Some(names)) = (import["path"].as_str(), import["symbols"].as_array()) {
+            out.entry(path.into()).or_default().extend(
+                names
+                    .iter()
+                    .filter_map(|s| s.as_str())
+                    .filter(|s| !s.contains('.'))
+                    .map(str::to_owned),
+            );
+        }
+    }
+}
+
+fn npm_symbol(package: &str, symbol: &str, ids: &[String]) -> bool {
+    ids.iter().any(|id| {
+        matches!(
+            (package, id.as_str(), symbol),
+            ("lodash" | "lodash-es", "GHSA-35jh-r3h4-6jhm", "template")
+                | (
+                    "lodash" | "lodash-es",
+                    "GHSA-29mw-wpgm-hmr9",
+                    "toNumber" | "trim" | "trimEnd"
+                )
+                | (
+                    "lodash" | "lodash-es",
+                    "GHSA-p6mc-m468-83gw",
+                    "setWith" | "updateWith" | "zipObjectDeep"
+                )
+                | (
+                    "lodash",
+                    "GHSA-4xc9-xhrj-v574",
+                    "defaultsDeep" | "merge" | "mergeWith"
+                )
+                | (
+                    "lodash" | "lodash-es" | "lodash-amd",
+                    "GHSA-jf85-cpcp-j695",
+                    "defaultsDeep"
+                )
+                | (
+                    "lodash" | "lodash-es" | "lodash-amd",
+                    "GHSA-xxjr-mmjv-4gpg",
+                    "unset" | "omit" | "pullAt"
+                )
+                | ("validator", "GHSA-9965-vmph-33xx", "isURL")
+                | (
+                    "jsonwebtoken",
+                    "GHSA-qwph-4952-7xr6" | "GHSA-27h2-hvpr-p74q",
+                    "verify"
+                )
+        )
+    })
+}
+
+type Packages = BTreeMap<String, Vec<usize>>;
+
+fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: syntax::Usage) {
+    let path = usage.module;
+    if path.split('/').any(|p| matches!(p, "" | "." | "..")) {
+        return;
+    }
+    let mut name = if file.extension().is_some_and(|ext| ext == "py") {
+        path.split('.').next().unwrap()
+    } else {
+        path
+    };
+    loop {
+        if let Some(indices) = packages.get(name) {
+            for &i in indices {
+                let row = &mut rows[i];
+                let current = row.reachability.as_mut().unwrap();
+                let affected = usage.call.and_then(|symbol| match row.ecosystem? {
+                    "npm" => {
+                        let export = if path == name {
+                            symbol
+                        } else if symbol == "default" && matches!(name, "lodash" | "lodash-es") {
+                            let subpath = &path[name.len() + 1..];
+                            subpath.strip_suffix(".js").unwrap_or(subpath)
+                        } else {
+                            return None;
+                        };
+                        npm_symbol(name, export, &row.ids).then_some(export)
+                    }
+                    "pypi" => row
+                        .ids
+                        .iter()
+                        .any(|id| {
+                            matches!(
+                                (path, id.as_str(), symbol),
+                                (
+                                    "yaml",
+                                    "GHSA-8q59-q68h-6hv4" | "PYSEC-2021-142",
+                                    "full_load"
+                                ) | ("numpy", "GHSA-9fq2-x9r6-wfmf", "load")
+                            )
+                        })
+                        .then_some(symbol),
+                    _ => current
+                        .symbols
+                        .get(path)?
+                        .contains(symbol)
+                        .then_some(symbol),
+                });
+                let level = match (affected, usage.call) {
+                    (Some(_), _) => Level::AffectedCall,
+                    (_, Some(_)) => Level::PackageCall,
+                    _ => Level::Imported,
+                };
+                if level > current.level {
+                    current.level = level;
+                    current.file = Some(file.to_string_lossy().into_owned());
+                    current.line = Some(usage.line);
+                    current.symbol = affected.map(str::to_owned);
+                }
+            }
+            return;
+        }
+        let Some((parent, _)) = name.rsplit_once('/') else {
+            return;
+        };
+        name = parent;
+    }
+}
+
+fn python_module(package: &str) -> String {
+    match package.to_ascii_lowercase().as_str() {
+        "pyyaml" => "yaml".into(),
+        "pillow" => "PIL".into(),
+        name => name.replace('-', "_"),
+    }
+}
+
+fn pins(src: &str) -> BTreeMap<String, &str> {
+    let mut pins = BTreeMap::new();
+    for line in src.lines() {
+        let line = line.split('#').next().unwrap().trim();
+        let name = line
+            .split(|c: char| !c.is_ascii_alphanumeric() && !"-_.".contains(c))
+            .next()
+            .unwrap();
+        if name.is_empty() {
+            continue;
+        }
+        let version = line[name.len()..]
+            .trim_start()
+            .strip_prefix("==")
+            .unwrap_or_default();
+        pins.entry(python_module(name))
+            .and_modify(|v| *v = "")
+            .or_insert(version.trim());
+    }
+    pins
+}
+
+impl Analysis for Usage {
+    fn name(&self) -> &'static str {
+        "dependency reachability"
+    }
+    fn prefixes(&self) -> &'static [&'static str] {
+        &["reachability"]
+    }
+    fn run(&self, ctx: &Context, rows: &mut Vec<Finding>) -> Result<()> {
+        let mut manifests = BTreeMap::<PathBuf, Packages>::new();
+        let scope = ctx.scope("deps");
+        for (i, row) in rows.iter_mut().enumerate() {
+            if row.scope != scope
+                || !matches!(row.ecosystem, Some("golang" | "npm" | "pypi" | "cargo"))
+            {
+                continue;
+            }
+            row.reachability.get_or_insert_default();
+            let (Some(file), Some(name)) = (&row.file, &row.package) else {
+                continue;
+            };
+            let kind = row.dependency.as_ref().map(|d| &d.kind);
+            let requirements =
+                row.ecosystem == Some("pypi") && Path::new(file).ends_with("requirements.txt");
+            if !matches!(kind, Some(Kind::Direct))
+                && (!requirements || matches!(kind, Some(Kind::Transitive)))
+            {
+                continue;
+            }
+            let module = match row.ecosystem {
+                Some("pypi") => python_module(name),
+                Some("cargo") => name.replace('-', "_"),
+                _ => name.clone(),
+            };
+            manifests
+                .entry(file.into())
+                .or_default()
+                .entry(module)
+                .or_default()
+                .push(i);
+        }
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+        let root = Path::new(&ctx.input);
+        let mut remaining = 128 * 1024 * 1024;
+        let mut complete = true;
+        let mut problem = crate::Reason::ExtractionFailed;
+        for (path, packages) in &mut manifests {
+            ensure!(Instant::now() < deadline, crate::Reason::Timeout);
+            let bytes;
+            let pins = if path.ends_with("requirements.txt") {
+                let file = root.join(path);
+                let read = || -> Result<_> {
+                    ensure!(file.starts_with(root) && file.canonicalize()? == file);
+                    evidence(&file, 1024 * 1024)
+                };
+                let Ok(input) = read() else {
+                    complete = false;
+                    packages.clear();
+                    continue;
+                };
+                bytes = input;
+                ensure!(
+                    bytes.len() as u64 <= remaining,
+                    crate::Reason::ResourceLimit
+                );
+                remaining -= bytes.len() as u64;
+                let Ok(src) = std::str::from_utf8(&bytes) else {
+                    complete = false;
+                    packages.clear();
+                    continue;
+                };
+                Some(pins(src))
+            } else {
+                None
+            };
+            packages.retain(|name, indices| {
+                let first = &rows[indices[0]];
+                let Some(version) = first.installed_version.as_deref() else {
+                    return false;
+                };
+                pins.as_ref()
+                    .is_none_or(|pins| pins.get(name) == Some(&version))
+                    && indices.iter().all(|&i| {
+                        rows[i].installed_version == first.installed_version
+                            && rows[i].package == first.package
+                    })
+            });
+        }
+        if manifests.values().all(Packages::is_empty) {
+            ensure!(complete, problem);
+            return Ok(());
+        }
+        let mut pending = vec![(PathBuf::new(), None, None, None, None)];
+        let mut entries_left = 250_000;
+        while let Some((dir, mut go, mut js, mut py, mut rust)) = pending.pop() {
+            ensure!(Instant::now() < deadline, crate::Reason::Timeout);
+            let mut entries = fs::read_dir(root.join(&dir))?
+                .take(entries_left + 1)
+                .collect::<std::io::Result<Vec<_>>>()?;
+            ensure!(entries.len() <= entries_left, crate::Reason::ResourceLimit);
+            entries_left -= entries.len();
+            entries.sort_by_cached_key(|e| e.file_name());
+            let has = |name: &str| {
+                entries
+                    .binary_search_by(|e| e.file_name().as_os_str().cmp(std::ffi::OsStr::new(name)))
+                    .is_ok()
+            };
+            if has("go.mod") {
+                go = manifests.get(&dir.join("go.mod"));
+            }
+            let select = |names: &[&str], boundary: &str, inherited| {
+                let mut locks = names.iter().filter(|name| has(name));
+                match locks.next() {
+                    Some(lock) if locks.next().is_none() => {
+                        manifests.get(&dir.join(lock)).filter(|p| !p.is_empty())
+                    }
+                    None if !has(boundary) => inherited,
+                    _ => None,
+                }
+            };
+            js = select(
+                &[
+                    "package-lock.json",
+                    "npm-shrinkwrap.json",
+                    "yarn.lock",
+                    "pnpm-lock.yaml",
+                    "bun.lock",
+                    "bun.lockb",
+                ],
+                "package.json",
+                js,
+            );
+            if has("setup.py") || has("setup.cfg") || has("Pipfile") {
+                py = None;
+            }
+            py = select(
+                &[
+                    "requirements.txt",
+                    "poetry.lock",
+                    "Pipfile.lock",
+                    "uv.lock",
+                    "pdm.lock",
+                ],
+                "pyproject.toml",
+                py,
+            );
+            rust = select(&["Cargo.lock"], "Cargo.toml", rust);
+            for entry in &entries {
+                let name = entry.file_name();
+                let kind = entry.file_type()?;
+                if kind.is_dir() {
+                    if !matches!(name.to_str(), Some(".git" | "node_modules" | "vendor")) {
+                        let child_py =
+                            if matches!(name.to_str(), Some(".venv" | "venv" | "__pycache__")) {
+                                None
+                            } else {
+                                py
+                            };
+                        let child_rust = if name == "target" { None } else { rust };
+                        pending.push((dir.join(name), go, js, child_py, child_rust));
+                    }
+                    continue;
+                }
+                let file = dir.join(name);
+                let Some(ext) = file.extension().and_then(|e| e.to_str()) else {
+                    continue;
+                };
+                let Some(packages) = (match ext {
+                    "go" => go,
+                    "py" => py,
+                    "rs" => rust,
+                    "js" | "jsx" | "ts" | "tsx" | "cjs" | "mjs" | "cts" | "mts" => js,
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                if !kind.is_file() || file.to_str().is_none() {
+                    complete = false;
+                    continue;
+                }
+                ensure!(Instant::now() < deadline, crate::Reason::Timeout);
+                let size = entry.metadata()?.len();
+                if size == 0 {
+                    continue;
+                }
+                if size > 1024 * 1024 {
+                    problem = crate::Reason::ResourceLimit;
+                    complete = false;
+                    continue;
+                }
+                ensure!(size <= remaining, crate::Reason::ResourceLimit);
+                remaining -= size;
+                let mut parsed = || -> Result<()> {
+                    let bytes = evidence(&entry.path(), 1024 * 1024)?;
+                    for usage in syntax::parse(std::str::from_utf8(&bytes)?, ext, deadline)? {
+                        if ext == "py" {
+                            let name = usage.module.split('.').next().unwrap();
+                            if has(name) || has(&format!("{name}.py")) {
+                                continue;
+                            }
+                        }
+                        record(rows, packages, &file, usage);
+                    }
+                    Ok(())
+                };
+                if parsed().is_err() {
+                    if Instant::now() >= deadline {
+                        return Err(crate::Reason::Timeout.into());
+                    }
+                    complete = false;
+                }
+            }
+        }
+        ensure!(complete, problem);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn affected_symbols_are_package_and_advisory_specific() {
+        let block = json!({
+            "package":{"name":"example.com/lib","ecosystem":"Go"},
+            "ecosystem_specific":{"imports":[{"path":"example.com/lib/sub","symbols":["Parse","Parser.Parse"]}]}
+        });
+        let mut names = Symbols::new();
+        symbols(&mut names, std::slice::from_ref(&block), "Go", "other");
+        symbols(
+            &mut names,
+            &[block.clone(), block.clone()],
+            "Go",
+            "example.com/lib",
+        );
+        assert!(names.is_empty());
+        symbols(&mut names, &[block], "Go", "example.com/lib");
+        assert_eq!(
+            names["example.com/lib/sub"],
+            BTreeSet::from(["Parse".into()])
+        );
+        let ids = ["GHSA-qwph-4952-7xr6".to_owned()];
+        assert!(npm_symbol("jsonwebtoken", "verify", &ids));
+        assert!(!npm_symbol("unrelated", "verify", &ids));
+        assert!(!npm_symbol("jsonwebtoken", "sign", &ids));
+    }
+}

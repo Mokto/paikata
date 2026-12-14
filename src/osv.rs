@@ -2,9 +2,9 @@ mod index;
 pub(crate) use index::forecast;
 
 use crate::{
-    Context, Finding, Report, Severity,
+    Context, Finding, Reason, Report, Severity,
     deps::list,
-    report::{required, write_json},
+    report::{Source as Attribution, required, write_json},
     tool,
 };
 use anyhow::{Context as _, Result, ensure};
@@ -41,6 +41,23 @@ pub struct Package {
 }
 
 impl Package {
+    pub fn identity(row: &Finding) -> [String; 3] {
+        let name = row.package.as_deref().unwrap_or_default();
+        let version = row.installed_version.as_deref().unwrap_or_default();
+        let pkg = row
+            .ecosystem
+            .and_then(|kind| Self::new(kind, name, version))
+            .unwrap_or_else(|| {
+                Self {
+                    ecosystem: row.package_type.clone().unwrap_or_default(),
+                    name: name.into(),
+                    version: version.into(),
+                }
+                .normalize()
+            });
+        [pkg.ecosystem, pkg.name, pkg.version]
+    }
+
     pub fn new(kind: &str, name: &str, version: &str) -> Option<Self> {
         let eco = TYPES.iter().find(|p| p.0 == kind)?.1;
         Some(
@@ -166,17 +183,25 @@ pub struct Scan {
     files: BTreeMap<Package, BTreeSet<String>>,
     alerts: Matches,
     explicit: bool,
-    incomplete: bool,
-    failed_scopes: Vec<String>,
+    problems: BTreeSet<Reason>,
+    malware: BTreeSet<Reason>,
+    sbom_failed: bool,
     needs_source: bool,
 }
 pub struct Alert {
     pub ids: Vec<String>,
     severity: Severity,
     pub fixes: BTreeSet<String>,
+    symbols: crate::reachability::Symbols,
 }
 
-fn alerts(entry: Entry) -> Result<Vec<Alert>> {
+impl Alert {
+    fn fixed_version(&self) -> Option<String> {
+        (!self.fixes.is_empty()).then(|| self.fixes.iter().cloned().collect::<Vec<_>>().join(", "))
+    }
+}
+
+fn alerts(entry: Entry, reachability: bool) -> Result<Vec<Alert>> {
     let mut groups = entry.groups;
     let mut vulns = BTreeMap::new();
     for vuln in entry.vulnerabilities {
@@ -184,7 +209,7 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
         if !groups.iter().any(|g| g.ids.contains(&vuln.id)) {
             groups.push(Group {
                 ids: vec![vuln.id.clone()],
-                aliases: vuln.aliases.clone(),
+                aliases: Vec::new(),
                 max_severity: String::new(),
             });
         }
@@ -192,7 +217,9 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
     }
     let mut out = Vec::new();
     for group in groups {
+        let mut aliases = group.aliases;
         let mut fixes = BTreeSet::new();
+        let mut symbols = crate::reachability::Symbols::new();
         ensure!(!group.ids.is_empty(), "empty OSV group");
         let mut ids = Vec::new();
         let mut severity = match group.max_severity.parse::<f64>() {
@@ -219,6 +246,11 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
             }
             severity = severity.max(Severity::parse(&v.database_specific["severity"]));
             ids.push(id);
+            aliases.extend(v.aliases.iter().cloned());
+            let key = &entry.package.key;
+            if reachability && matches!(key.ecosystem.as_str(), "Go" | "crates.io") {
+                crate::reachability::symbols(&mut symbols, &v.affected, &key.ecosystem, &key.name);
+            }
             for affected in &v.affected {
                 if affected["package"]["ecosystem"] != entry.package.key.ecosystem
                     || affected["package"]["name"]
@@ -244,8 +276,8 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
         }
         ids.sort();
         ids.sort_by_key(|s| (!s.starts_with("MAL-"), s.starts_with("GHSA-")));
-        for alias in group.aliases {
-            if !ids.contains(&alias) {
+        for alias in aliases {
+            if !alias.is_empty() && !ids.contains(&alias) {
                 ids.push(alias)
             }
         }
@@ -253,6 +285,7 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
             ids,
             severity,
             fixes,
+            symbols,
         });
     }
     Ok(out)
@@ -331,18 +364,36 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     // A partial OSV run with matches exits 1, just like a complete run with matches.
     let errors = tempfile::tempfile()?;
     cmd.stderr(errors.try_clone()?);
-    let (output, status) = tool::json_status::<Output>(&mut cmd, ctx.cli.timeout, &[0, 1, 127])?;
+    let result = tool::json_status::<Output>(&mut cmd, ctx.cli.timeout, &[0, 1, 127]);
+    let reason = tool::diagnose(errors)?;
+    let (output, status) = result.map_err(|error| {
+        if let Some(reason) = reason
+            && reason != Reason::InternalError
+            && Reason::classify(&error) != Reason::Timeout
+        {
+            return anyhow::Error::new(reason);
+        }
+        error
+    })?;
     let mut scan = Scan {
         explicit: matches!(input, Input::Packages(_)) && matches!(view, Ok(Some(_))),
-        incomplete: view.is_err() || status == 127 || errors.metadata()?.len() != 0,
         ..Default::default()
     };
+    if view.is_err() {
+        scan.problems.insert(Reason::MissingAdvisoryData);
+    }
+    if let Some(reason) = reason {
+        scan.problems.insert(reason);
+    } else if status == 127 {
+        scan.problems.insert(Reason::InternalError);
+    }
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
-            Some(
-                ctx.file(required(&row.source, "path")?)
-                    .context("invalid OSV path")?,
-            )
+            let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
+                scan.problems.insert(Reason::ExtractionFailed);
+                continue;
+            };
+            Some(path)
         } else {
             None
         };
@@ -360,7 +411,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 scan.needs_source = true;
             }
             if !key.valid() {
-                scan.incomplete = true;
+                scan.problems.insert(Reason::UnsupportedInput);
                 continue;
             }
             if let Some(path) = &file {
@@ -374,17 +425,28 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 continue;
             }
             if let std::collections::btree_map::Entry::Vacant(slot) = scan.alerts.entry(key) {
-                match alerts(entry) {
+                match alerts(
+                    entry,
+                    matches!(
+                        ctx.cli.command,
+                        crate::Mode::Scan { .. } | crate::Mode::Run(_)
+                    ),
+                ) {
                     Ok(found) => {
                         slot.insert(found);
                     }
-                    Err(_) => scan.incomplete = true,
+                    Err(_) => {
+                        scan.problems.insert(Reason::ExtractionFailed);
+                    }
                 }
             }
         }
     }
-    if let Input::Packages(keys) = input {
-        scan.incomplete |= keys.iter().any(|k| !scan.alerts.contains_key(k));
+    if let Input::Packages(keys) = input
+        && scan.problems.is_empty()
+        && keys.iter().any(|k| !scan.alerts.contains_key(k))
+    {
+        scan.problems.insert(Reason::ExtractionFailed);
     }
     Ok(scan)
 }
@@ -404,7 +466,7 @@ fn scan_source(ctx: &Context) -> Result<Scan> {
     if ctx.cli.cached_databases()
         && let Some(root) = index::root()
         && let Ok(inventory) = run(ctx, Input::Inventory, Ok(None))
-        && !inventory.incomplete
+        && inventory.problems.is_empty()
     {
         if inventory.files.is_empty() {
             return Ok(inventory);
@@ -418,22 +480,26 @@ fn scan_source(ctx: &Context) -> Result<Scan> {
         }
         let view = index::select(&root, inventory.files.keys());
         let mut matched = run(ctx, Input::Source, view)?;
-        matched.incomplete |= matched.files != inventory.files;
+        if matched.files != inventory.files && matched.problems.is_empty() {
+            matched.problems.insert(Reason::ExtractionFailed);
+        }
         return Ok(matched);
     }
     run(ctx, Input::Source, Ok(None))
 }
 
 pub fn source(ctx: &Context) -> Scan {
-    scan_source(ctx).unwrap_or_else(|_| Scan {
-        incomplete: true,
+    scan_source(ctx).unwrap_or_else(|error| Scan {
+        problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
     })
 }
 
 pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<BTreeMap<Package, Vec<Alert>>> {
     let scan = packages(ctx, keys)?;
-    ensure!(!scan.incomplete, "incomplete OSV lookup");
+    if let Some(reason) = scan.problems.first() {
+        return Err((*reason).into());
+    }
     Ok(scan.alerts)
 }
 
@@ -442,7 +508,7 @@ const EXTRA: &str = "paikata:osv:package";
 fn catalog(
     ctx: &Context,
     bom: &Value,
-    incomplete: &mut bool,
+    problems: &mut BTreeSet<Reason>,
 ) -> Result<BTreeMap<Package, BTreeSet<String>>> {
     let mut files = BTreeMap::<Package, BTreeSet<String>>::new();
     let mut refs = BTreeMap::new();
@@ -464,7 +530,7 @@ fn catalog(
         };
         let Some(version) = c["version"].as_str().filter(|s| !s.is_empty()) else {
             if c["type"] == "library" && c["purl"].as_str().is_some_and(|p| p.contains('@')) {
-                *incomplete = true;
+                problems.insert(Reason::ExtractionFailed);
             }
             continue;
         };
@@ -494,12 +560,12 @@ fn catalog(
                         | "golang-binary"
                 )
             {
-                *incomplete = true;
+                problems.insert(Reason::UnsupportedInput);
             }
             continue;
         };
         if !pkg.valid() {
-            *incomplete = true;
+            problems.insert(Reason::UnsupportedInput);
             continue;
         }
         files.entry(pkg.clone()).or_default();
@@ -568,9 +634,11 @@ fn supplement(
 
 pub fn inventory(ctx: &Context, bom: &mut Value) -> Result<()> {
     let mut scan = run(ctx, Input::Inventory, Ok(None))?;
-    let files = catalog(ctx, bom, &mut scan.incomplete)?;
+    let files = catalog(ctx, bom, &mut scan.problems)?;
     supplement(bom, &scan, &files)?;
-    ensure!(!scan.incomplete, "incomplete OSV inventory");
+    if let Some(reason) = scan.problems.first() {
+        return Err((*reason).into());
+    }
     Ok(())
 }
 
@@ -578,9 +646,11 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
     let native = source.is_some();
     let mut scan = source.unwrap_or_default();
     let pending_source = scan.alerts.len() < scan.files.len();
-    let source_incomplete = scan.incomplete;
+    if native {
+        scan.malware = scan.problems.clone();
+    }
     if let Some(bom) = bom {
-        if let Ok(files) = catalog(ctx, bom, &mut scan.incomplete) {
+        if let Ok(files) = catalog(ctx, bom, &mut scan.problems) {
             if native
                 && supplement(bom, &scan, &files)
                     .and_then(|changed| {
@@ -591,13 +661,13 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
                     })
                     .is_err()
             {
-                scan.failed_scopes.push(ctx.scope("sbom"));
+                scan.sbom_failed = true;
             }
             for (pkg, paths) in files {
                 scan.files.entry(pkg).or_default().extend(paths);
             }
         } else {
-            scan.incomplete = true;
+            scan.problems.insert(Reason::ExtractionFailed);
         }
     }
     let missing: BTreeSet<_> = scan
@@ -609,19 +679,135 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
     if !missing.is_empty() {
         match packages(ctx, &missing) {
             Ok(extra) => {
-                scan.incomplete |= extra.incomplete;
+                scan.problems.extend(extra.problems);
                 if !native {
                     scan.explicit = extra.explicit;
                 }
                 scan.alerts.extend(extra.alerts);
             }
-            Err(_) => scan.incomplete = true,
+            Err(error) => {
+                scan.problems.insert(Reason::classify(&error));
+            }
         }
     }
-    if native && (source_incomplete || (pending_source && scan.incomplete)) {
-        scan.failed_scopes.push(ctx.scope("malware"));
+    if native && pending_source {
+        scan.malware = scan.problems.clone();
     }
     scan
+}
+
+pub fn advisory<'a>(primary: &'a str, ids: &'a [String]) -> &'a str {
+    if primary.starts_with("MAL-") {
+        return primary;
+    }
+    for prefix in ["CVE-", "GHSA-"] {
+        let mut matches = ids.iter().filter(|id| id.starts_with(prefix));
+        if let Some(first) = matches.next() {
+            return if matches.all(|id| id == first) {
+                first
+            } else {
+                primary
+            };
+        }
+    }
+    primary
+}
+
+fn equivalent(row: &Finding, alert: &Alert) -> bool {
+    if !row.ids.iter().any(|id| {
+        (id == &row.rule_id
+            || id == &alert.ids[0]
+            || id.starts_with("CVE-")
+            || id.starts_with("GHSA-"))
+            && alert.ids.contains(id)
+    }) {
+        return false;
+    }
+    if row.rule_id == alert.ids[0] {
+        return true;
+    }
+    // A group or vendor bulletin can refer to several distinct CVEs.
+    let mut cves = row
+        .ids
+        .iter()
+        .chain(&alert.ids)
+        .filter(|id| id.starts_with("CVE-"));
+    cves.next().is_none_or(|first| cves.all(|id| id == first))
+}
+
+impl Finding {
+    fn attribution(&self) -> Attribution {
+        Attribution {
+            fingerprint: Some(self.fingerprint.clone()),
+            tool: self.tool.clone(),
+            rule_id: self.rule_id.clone(),
+            severity: self.severity,
+            fixed_version: self.fixed_version.clone(),
+        }
+    }
+
+    fn attribute(&mut self, source: Attribution) {
+        if self.sources.is_empty() {
+            self.sources.push(self.attribution());
+        }
+        if !self.sources.contains(&source) {
+            self.sources.push(source);
+        }
+    }
+}
+
+fn coalesce(rows: &mut Vec<Finding>, start: usize) {
+    let mut seen = BTreeMap::new();
+    let mut next = start;
+    for i in start..rows.len() {
+        let row = &mut rows[i];
+        if matches!(
+            row.scope.split(':').next(),
+            Some("deps" | "image" | "malware")
+        ) {
+            row.issue_id = row.issue();
+            let key = (
+                row.scope.clone(),
+                row.issue_id.clone(),
+                row.file.clone(),
+                row.line,
+            );
+            if let Some(&j) = seen.get(&key) {
+                let mut other = std::mem::take(row);
+                let first: &mut Finding = &mut rows[j];
+                let rank = |row: &Finding| {
+                    (
+                        row.tool != "trivy",
+                        row.rule_id != advisory(&row.rule_id, &row.ids),
+                    )
+                };
+                if (rank(&other), &other.rule_id) < (rank(first), &first.rule_id) {
+                    std::mem::swap(first, &mut other);
+                }
+                first.attribute(other.attribution());
+                first.severity = first.severity.max(other.severity);
+                if first.fixed_version.is_none() {
+                    first.fixed_version = other.fixed_version;
+                }
+                for source in other.sources {
+                    first.attribute(source);
+                }
+                for id in other.ids {
+                    if !first.ids.contains(&id) {
+                        first.ids.push(id);
+                    }
+                }
+                if let Some(evidence) = other.reachability {
+                    first.add_symbols(&evidence.symbols);
+                }
+                continue;
+            }
+            seen.insert(key, next);
+        }
+        rows.swap(next, i);
+        next += 1;
+    }
+    rows.truncate(next);
 }
 
 pub fn merge(
@@ -632,10 +818,17 @@ pub fn merge(
     native: bool,
     scan: Scan,
 ) -> Matches {
-    report.failed_scopes.extend(scan.failed_scopes);
-    if scan.incomplete && !report.failed_scopes.contains(&ctx.scope(kind)) {
+    if scan.sbom_failed {
+        report.fail(ctx.scope("sbom"), Reason::InternalError);
+    }
+    for reason in scan.malware {
+        report.fail(ctx.scope("malware"), reason);
+    }
+    if !scan.problems.is_empty() {
         eprintln!("OSV package coverage: incomplete");
-        report.failed_scopes.push(ctx.scope(kind));
+        for &reason in &scan.problems {
+            report.fail(ctx.scope(kind), reason);
+        }
     }
     let rows = &mut report.findings;
     let mut index = BTreeMap::<_, BTreeMap<Option<String>, Vec<usize>>>::new();
@@ -664,6 +857,8 @@ pub fn merge(
         for file in files {
             let existing = match index.get(&pkg) {
                 None => Vec::new(),
+                // A flat SBOM can have a Trivy language label but no OSV file. Enrich
+                // each occurrence independently instead of inventing a location.
                 Some(map) if file.is_none() => map.values().flatten().copied().collect(),
                 Some(map) => map.get(&file).cloned().unwrap_or_default(),
             };
@@ -676,12 +871,20 @@ pub fn merge(
                 let mut matched = false;
                 for &i in &existing {
                     let f = &mut rows[i];
-                    if f.ids.iter().any(|id| alert.ids.contains(id)) {
+                    if !malware && equivalent(f, alert) {
+                        f.attribute(Attribution {
+                            fingerprint: None,
+                            tool: "osv-scanner".into(),
+                            rule_id: id.clone(),
+                            severity: alert.severity,
+                            fixed_version: alert.fixed_version(),
+                        });
                         for alias in &alert.ids {
                             if !f.ids.contains(alias) {
                                 f.ids.push(alias.clone());
                             }
                         }
+                        f.add_symbols(&alert.symbols);
                         matched = true;
                     }
                 }
@@ -701,34 +904,37 @@ pub fn merge(
                 } else {
                     format!("{id} in {} {version}", pkg.name)
                 };
-                rows.push(
-                    Finding {
-                        scope: ctx.scope(if malware { "malware" } else { kind }),
-                        dependency: Some(Default::default()),
-                        tool: "osv-scanner".into(),
-                        severity: if malware {
-                            Severity::Critical
-                        } else {
-                            alert.severity
-                        },
-                        rule_id: id.clone(),
-                        ids: alert.ids.clone(),
-                        package: Some(pkg.name.clone()),
-                        installed_version: Some(version.clone()),
-                        fixed_version: (!alert.fixes.is_empty())
-                            .then(|| alert.fixes.iter().cloned().collect::<Vec<_>>().join(", ")),
-                        ecosystem: if malware { None } else { pkg.kind() },
-                        title: label,
-                        detail: format!("https://osv.dev/vulnerability/{id}"),
-                        file: file.clone(),
-                        ..Default::default()
-                    }
-                    .identify(&format!("{}:{version}", pkg.ecosystem)),
-                );
+                let mut finding = Finding {
+                    scope: ctx.scope(if malware { "malware" } else { kind }),
+                    dependency: Some(Default::default()),
+                    tool: "osv-scanner".into(),
+                    severity: if malware {
+                        Severity::Critical
+                    } else {
+                        alert.severity
+                    },
+                    rule_id: id.clone(),
+                    ids: alert.ids.clone(),
+                    package: Some(pkg.name.clone()),
+                    installed_version: Some(version.clone()),
+                    fixed_version: alert.fixed_version(),
+                    package_type: Some(pkg.ecosystem.clone()),
+                    ecosystem: if malware { None } else { pkg.kind() },
+                    title: label,
+                    detail: format!("https://osv.dev/vulnerability/{id}"),
+                    file: file.clone(),
+                    ..Default::default()
+                }
+                .identify(&format!("{}:{version}", pkg.ecosystem));
+                if !malware {
+                    finding.add_symbols(&alert.symbols);
+                }
+                rows.push(finding);
             }
         }
     }
-    if scan.explicit && !scan.incomplete {
+    coalesce(rows, start);
+    if scan.explicit && scan.problems.is_empty() {
         scan.alerts
     } else {
         Matches::new()
@@ -773,11 +979,57 @@ mod tests {
                 {"id":"notice","affected":[{"database_specific":{"informational":"unmaintained"}}]}
             ]
         });
-        let issues = alerts(serde_json::from_value(data).unwrap()).unwrap();
+        let issues = alerts(serde_json::from_value(data).unwrap(), false).unwrap();
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].ids, ["PYSEC-1", "GHSA-a", "CVE-1"]);
         assert_eq!(issues[0].severity, Severity::Critical);
         assert_eq!(issues[0].fixes, BTreeSet::from(["1.0.2".into()]));
+    }
+
+    #[test]
+    fn aliases_do_not_bridge_distinct_cves_or_change_the_primary_fingerprint() {
+        let cve = "CVE-2019-10744";
+        let ghsa = "GHSA-jf85-cpcp-j695";
+        let make = |rule: &str, alias: &str| {
+            Finding {
+                scope: "deps:repo".into(),
+                package: Some("lodash".into()),
+                installed_version: Some("4.17.10".into()),
+                file: Some("package-lock.json".into()),
+                ecosystem: Some("npm"),
+                tool: "trivy".into(),
+                rule_id: rule.into(),
+                ids: vec![rule.into(), alias.into()],
+                ..Default::default()
+            }
+            .identify("4.17.10")
+        };
+        let primary = make(cve, ghsa).fingerprint;
+        let mut image = make(cve, ghsa);
+        image.scope = "image:other".into();
+        assert_eq!(image.issue(), make(cve, ghsa).issue());
+        image.installed_version = Some("4.17.9".into());
+        assert_ne!(image.issue(), make(cve, ghsa).issue());
+        let conflict = make("CVE-2020-8203", ghsa);
+        let alert = Alert {
+            ids: vec![ghsa.into(), cve.into()],
+            severity: Severity::High,
+            fixes: BTreeSet::new(),
+            symbols: Default::default(),
+        };
+        assert!(!equivalent(&conflict, &alert));
+        for reverse in [true, false] {
+            let mut rows = vec![make(cve, ghsa), make(ghsa, cve)];
+            if reverse {
+                rows.reverse();
+            }
+            rows.push(make("CVE-2020-8203", ghsa));
+            coalesce(&mut rows, 0);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].fingerprint, primary);
+            assert_eq!(rows[0].sources.len(), 2);
+            assert_ne!(rows[0].issue_id, rows[1].issue_id);
+        }
     }
 
     #[test]
@@ -798,6 +1050,7 @@ mod tests {
                 vec![Alert {
                     ids: vec!["GHSA-test".into(), "CVE-2019-10744".into()],
                     severity: Severity::High,
+                    symbols: Default::default(),
                     fixes: BTreeSet::new(),
                 }],
             );
@@ -808,6 +1061,24 @@ mod tests {
         let rows = report.findings;
         assert_eq!(rows.len(), 5);
         assert_eq!(rows[0].fingerprint, before);
+        assert_eq!(
+            rows[0]
+                .sources
+                .iter()
+                .map(|s| s.tool.as_str())
+                .collect::<Vec<_>>(),
+            ["trivy", "osv-scanner"]
+        );
+        assert_eq!(
+            rows[0].issue_id,
+            "9ce2b5b8daa927f7af94d33bd20daf785d9de2c95c53751dbdba33c5872c160c"
+        );
+        for row in rows.iter().skip(2) {
+            assert_eq!(
+                rows[0].issue_id == row.issue_id,
+                row.ecosystem == Some("npm")
+            );
+        }
         assert!(rows[0].ids.contains(&"GHSA-test".to_string()));
         assert_eq!(
             rows.iter()

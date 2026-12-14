@@ -353,6 +353,48 @@ rules:
             skip_final_snapshot = true
             ...
           }
+  - id: terraform-aws-ebs-default-encryption
+    languages: [terraform]
+    severity: WARNING
+    message: Enable EBS encryption by default in this region for new volumes and snapshots.
+    pattern: |
+      resource "aws_ebs_encryption_by_default" $NAME {
+        ...
+        enabled = false
+        ...
+      }
+  - id: terraform-aws-rds-deletion
+    languages: [terraform]
+    severity: INFO
+    message: RDS deletion protection defaults to off. Enable it for long-lived databases.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              resource "aws_db_instance" $NAME {
+                ...
+              }
+          - pattern: |
+              resource "aws_rds_cluster" $NAME {
+                ...
+              }
+      - pattern-either:
+          - pattern: |
+              resource $TYPE $NAME {
+                ...
+                deletion_protection = false
+                ...
+              }
+          - patterns:
+              - pattern: |
+                  resource $TYPE $NAME {
+                    ...
+                  }
+              - pattern-not: |
+                  resource $TYPE $NAME {
+                    ...
+                    deletion_protection = $VALUE
+                    ...
+                  }
   - id: terraform-aws-s3-force-destroy
     languages: [terraform]
     severity: INFO
@@ -634,6 +676,21 @@ rules:
         local_account_disabled = false
         ...
       }
+  - id: terraform-azure-aks-local-default
+    languages: [terraform]
+    severity: INFO
+    message: AKS local accounts default to enabled. Configure Entra integration and disable local accounts.
+    patterns:
+      - pattern: |
+          resource "azurerm_kubernetes_cluster" $NAME {
+            ...
+          }
+      - pattern-not: |
+          resource "azurerm_kubernetes_cluster" $NAME {
+            ...
+            local_account_disabled = $VALUE
+            ...
+          }
   - id: terraform-gcp-dataset-removal
     languages: [terraform]
     severity: WARNING

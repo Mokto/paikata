@@ -151,10 +151,21 @@ with tempfile.TemporaryDirectory() as working:
         assert baseline == local, "Indexed and full OSV findings differ"
     run("sbom", repo, root / "inventory", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=str(root / "empty"))
     shutil.rmtree(repo)
+    for row in local.values():
+        row.pop("reachability", None)
     for source in ("local", "inventory"):
         checked = run("sbom", root / source / "sbom.cdx.json", root / "recheck")
         assert checked == local, f"Source-free {source} findings changed"
     print(f"{len(cases)} application ecosystems plus embedded Debian SBOMs; {len(local)} matching source and rechecked findings")
+
+    missing = root / "missing"
+    subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "missing", "--out", missing],
+                   check=True, env={**os.environ, "TRIVY_CACHE_DIR": str(root / "empty-trivy")})
+    partial = json.loads((missing / "findings.json").read_text())
+    assert {"deps:missing", "license:missing"} <= {
+        d["scope"] for d in partial["diagnostics"] if d["code"] == "missing_advisory_data"
+    }, partial["diagnostics"]
+    assert any(f["tool"] == "osv-scanner" for f in partial["findings"])
 
     debian = root / "debian"
     debian.mkdir()
@@ -165,8 +176,10 @@ with tempfile.TemporaryDirectory() as working:
                        check=True, env=env)
         partial = json.loads((root / mode / "findings.json").read_text())
         assert "deps:debian" in partial["failed_scopes"]
+        missing = {d["scope"] for d in partial["diagnostics"] if d["code"] == "missing_advisory_data"}
+        assert "deps:debian" in missing, partial["diagnostics"]
         if mode == "scan":
-            assert "malware:debian" in partial["failed_scopes"]
+            assert "malware:debian" in partial["failed_scopes"] and "malware:debian" in missing
 
     conan = root / "cpp"
     conan.mkdir()

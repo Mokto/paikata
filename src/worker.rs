@@ -81,7 +81,11 @@ fn prepare(cmd: &mut Command, work: &Path, read: &[&Path], write: &[&Path]) -> R
         .env("PATH", "/usr/local/bin:/usr/bin:/bin")
         .env("TMPDIR", work)
         .env("HOME", work);
-    for key in ["GOGC", "GOMEMLIMIT"] {
+    // Landlock hides the cgroup CPU quota from the job and its scanners.
+    let cpus = crate::tool::parallelism().to_string();
+    cmd.env("PAIKATA_WORKER_CPUS", &cpus)
+        .env("GOMAXPROCS", cpus);
+    for key in ["GOGC", "GOMEMLIMIT", "GOMAXPROCS"] {
         if let Some(value) = env::var_os(key) {
             cmd.env(key, value);
         }

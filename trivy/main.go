@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 
 	db "github.com/aquasecurity/trivy-db/pkg/types"
 	"github.com/aquasecurity/trivy/pkg/cache"
@@ -30,7 +31,12 @@ func inspect(path string, policies *rego.Scanner) (types.Report, error) {
 	c := cache.NewMemoryCache()
 	defer c.Close()
 	tree, err := fs.NewArtifact(path, c, walker.NewFS(), artifact.Option{
-		DisabledAnalyzers:    []analyzer.Type{analyzer.TypeYAML, analyzer.TypeJSON},
+		// MisconfigScanner filters results, not file analyzers. Match trivy config before walking the tree.
+		DisabledAnalyzers: slices.Concat(analyzer.TypeOSes, analyzer.TypeLanguages, []analyzer.Type{
+			analyzer.TypeYAML, analyzer.TypeJSON, analyzer.TypeLicenseFile, analyzer.TypeSecret,
+			analyzer.TypeExecutable, analyzer.TypeRpmArchive,
+		}),
+		DisabledHandlers:     []ftypes.HandlerType{ftypes.UnpackagedPostHandler},
 		Parallel:             5,
 		Offline:              true,
 		NoProgress:           true,

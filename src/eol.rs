@@ -9,12 +9,23 @@ pub struct Lifecycle<'a>(pub &'a Value);
 fn runtimes(bom: &Value) -> BTreeMap<&'static str, BTreeSet<String>> {
     let mut products = BTreeMap::new();
     let root = &bom["metadata"]["component"];
-    let components = bom["components"].as_array().into_iter().flatten().map(|c| {
-        (
-            c["name"].as_str().unwrap_or_default(),
-            c["version"].as_str().unwrap_or_default(),
-        )
-    });
+    let components = bom["components"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            // CycloneDX splits @types/node and other scoped npm packages into group and name.
+            if c["group"]
+                .as_str()
+                .is_some_and(|group| group.starts_with('@'))
+                && c["purl"]
+                    .as_str()
+                    .is_none_or(|url| url.starts_with("pkg:npm/"))
+            {
+                return None;
+            }
+            Some((c["name"].as_str()?, c["version"].as_str()?))
+        });
     let tags = root["properties"]
         .as_array()
         .into_iter()
@@ -117,15 +128,18 @@ impl Analysis for Lifecycle<'_> {
         &["eol"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let mut complete = true;
+        let mut problem = None;
         for (product, cycles) in runtimes(self.0) {
-            ensure!(!ctx.cli.offline, "no lifecycle feed offline");
-            let Ok(data) = tool::fetch(
+            ensure!(!ctx.cli.offline, crate::Reason::OfflineLookupDisabled);
+            let data = match tool::fetch(
                 &format!("https://endoflife.date/api/v1/products/{product}/"),
                 ctx.cli.timeout,
-            ) else {
-                complete = false;
-                continue;
+            ) {
+                Ok(data) => data,
+                Err(error) => {
+                    problem.get_or_insert(crate::Reason::classify(&error));
+                    continue;
+                }
             };
             for cycle in cycles {
                 match evaluate(
@@ -136,13 +150,24 @@ impl Analysis for Lifecycle<'_> {
                     OffsetDateTime::now_utc().date(),
                 ) {
                     Ok(result) => findings.extend(result),
-                    Err(_) => complete = false,
+                    Err(_) => {
+                        problem.get_or_insert(crate::Reason::ExtractionFailed);
+                    }
                 }
             }
         }
-        ensure!(complete, "incomplete lifecycle data");
-        Ok(())
+        problem.map_or(Ok(()), |reason| Err(reason.into()))
     }
+}
+
+#[test]
+fn scoped_npm_packages_are_not_runtimes() {
+    let bom = serde_json::json!({"components":[
+        {"group":"@types","name":"node","version":"22.1.0","purl":"pkg:npm/%40types/node@22.1.0"},
+        {"group":"@humanfs","name":"node","version":"0.16.0"},
+        {"name":"node","version":"20.1.0","purl":"pkg:npm/node@20.1.0"}
+    ]});
+    assert_eq!(runtimes(&bom)["nodejs"], BTreeSet::from(["20".to_owned()]));
 }
 
 #[test]

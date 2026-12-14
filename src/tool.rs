@@ -1,3 +1,4 @@
+use crate::Reason;
 use anyhow::{Result, bail, ensure};
 use serde_json::Value;
 use std::{
@@ -7,6 +8,15 @@ use std::{
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
+
+pub fn parallelism() -> usize {
+    env::var("PAIKATA_WORKER_CPUS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .or_else(|| std::thread::available_parallelism().ok())
+        .unwrap_or(std::num::NonZeroUsize::MIN)
+        .get()
+}
 
 pub fn binary(name: &str) -> Command {
     let var = format!(
@@ -46,7 +56,20 @@ pub fn run(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<std::fs::Fi
 
 pub fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std::fs::File, i32)> {
     let mut output = tempfile::tempfile()?;
-    let mut child = cmd.process_group(0).stdout(output.try_clone()?).spawn()?;
+    let mut child = cmd
+        .process_group(0)
+        .stdout(output.try_clone()?)
+        .spawn()
+        .map_err(|error| {
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) {
+                anyhow::Error::new(Reason::ToolUnavailable)
+            } else {
+                error.into()
+            }
+        })?;
     let start = Instant::now();
     let timeout = Duration::from_secs(seconds);
     #[cfg(target_os = "linux")]
@@ -68,7 +91,7 @@ pub fn run_status(cmd: &mut Command, seconds: u64, codes: &[i32]) -> Result<(std
                 libc::kill(-(child.id() as i32), libc::SIGKILL);
             }
             child.wait()?;
-            bail!("scanner timed out")
+            bail!(Reason::Timeout)
         }
         std::thread::sleep(delay.min(remaining));
         delay = (delay * 2).min(Duration::from_millis(50));
@@ -82,12 +105,76 @@ pub fn write_input(file: impl Write, data: &impl serde::Serialize) -> Result<()>
     Ok(())
 }
 
+pub fn diagnose(mut errors: std::fs::File) -> Result<Option<Reason>> {
+    if errors.metadata()?.len() == 0 {
+        return Ok(None);
+    }
+    errors.rewind()?;
+    let mut bytes = Vec::new();
+    errors.take(64 * 1024).read_to_end(&mut bytes)?;
+    bytes.make_ascii_lowercase();
+    let text = String::from_utf8_lossy(&bytes);
+    let mentions = |markers: &[&str]| markers.iter().any(|marker| text.contains(marker));
+    Ok(Some(
+        if mentions(&["context deadline exceeded", "timed out"]) {
+            Reason::Timeout
+        } else if mentions(&[
+            "out of memory",
+            "no space left on device",
+            "too many open files",
+            "cannot allocate memory",
+        ]) {
+            Reason::ResourceLimit
+        } else if mentions(&[
+            "could not load db for",
+            "no offline version of the osv database",
+            "unable to fetch osv database",
+            "failed to download vulnerability db",
+            "cannot skip downloading db",
+            "--skip-db-update cannot be specified on the first run",
+            "--skip-java-db-update cannot be specified on the first run",
+            "failed to initialize vulnerability db",
+            "failed to open db",
+        ]) {
+            Reason::MissingAdvisoryData
+        } else if mentions(&[
+            "unsupported ecosystem",
+            "unsupported format",
+            "unsupported input",
+        ]) {
+            Reason::UnsupportedInput
+        } else if mentions(&[
+            "extractor",
+            "failed to extract",
+            "failed to parse",
+            "error parsing",
+            "failed to decode",
+        ]) {
+            Reason::ExtractionFailed
+        } else {
+            Reason::InternalError
+        },
+    ))
+}
+
 pub fn json<T: serde::de::DeserializeOwned>(
     cmd: &mut Command,
     seconds: u64,
     codes: &[i32],
 ) -> Result<T> {
     Ok(json_status(cmd, seconds, codes)?.0)
+}
+
+pub fn advisory_json<T: serde::de::DeserializeOwned>(cmd: &mut Command, seconds: u64) -> Result<T> {
+    let errors = tempfile::tempfile()?;
+    cmd.stderr(errors.try_clone()?);
+    match json_status(cmd, seconds, &[0]) {
+        Ok((data, _)) => Ok(data),
+        Err(error) if Reason::classify(&error) == Reason::InternalError => {
+            Err(diagnose(errors)?.unwrap_or(Reason::InternalError).into())
+        }
+        Err(error) => Err(error),
+    }
 }
 
 pub fn json_status<T: serde::de::DeserializeOwned>(
@@ -125,6 +212,7 @@ pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
 
 #[test]
 fn rejects_timeout_and_bad_status() {
-    assert!(run(Command::new("sleep").arg("3"), 0, &[0]).is_err());
+    let timeout = run(Command::new("sleep").arg("3"), 0, &[0]).unwrap_err();
+    assert_eq!(Reason::classify(&timeout), Reason::Timeout);
     assert!(run(&mut Command::new("false"), 1, &[0]).is_err());
 }

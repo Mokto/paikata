@@ -134,8 +134,8 @@ pub fn check(ctx: &Context, kind: Kind, report: &mut Report) {
         resources: 0,
         checks: 0,
     };
-    if evaluate(ctx, &mut summary, &mut report.findings).is_err() {
-        report.failed_scopes.push(kind.scope(ctx));
+    if let Err(error) = evaluate(ctx, &mut summary, &mut report.findings) {
+        report.fail(kind.scope(ctx), crate::Reason::classify(&error));
     }
     report.cloud = Some(summary);
 }
@@ -145,7 +145,9 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
         serde_json::from_slice(&crate::evidence(Path::new(&ctx.input), 32 * 1024 * 1024)?)?;
     let kind = summary.kind;
     let (list, key) = kind.fields();
-    let rows = doc[list].as_array().context("missing collection")?;
+    let rows = doc[list]
+        .as_array()
+        .context(crate::Reason::UnsupportedInput)?;
     let mut complete = !rows.is_empty()
         && ["NextToken", "Marker", "nextLink", "nextPageToken"]
             .iter()
@@ -189,6 +191,6 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
             }
         }
     }
-    ensure!(complete, "incomplete export");
+    ensure!(complete, crate::Reason::ExtractionFailed);
     Ok(())
 }

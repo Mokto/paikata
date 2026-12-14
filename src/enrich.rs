@@ -55,14 +55,26 @@ pub fn apply(ctx: &Context, report: &mut Report) {
     );
     let known = catalog.as_ref().ok().and_then(|v| kev(v).ok());
     if known.is_none() {
-        report.failed_scopes.push(ctx.scope("kev"));
+        report.fail(
+            ctx.scope("kev"),
+            catalog
+                .as_ref()
+                .err()
+                .map_or(crate::Reason::ExtractionFailed, crate::Reason::classify),
+        );
     }
     let mut scores = BTreeMap::new();
     for batch in ids.chunks(50) {
         let url = format!("https://api.first.org/data/v1/epss?cve={}", batch.join(","));
         let response = tool::fetch(&url, ctx.cli.timeout);
         let Some(rows) = response.as_ref().ok().and_then(|v| epss(v).ok()) else {
-            report.failed_scopes.push(ctx.scope("epss"));
+            report.fail(
+                ctx.scope("epss"),
+                response
+                    .as_ref()
+                    .err()
+                    .map_or(crate::Reason::ExtractionFailed, crate::Reason::classify),
+            );
             break;
         };
         scores.extend(rows.into_iter().map(|(id, p)| (id.to_owned(), p)));

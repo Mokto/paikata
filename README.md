@@ -272,7 +272,7 @@ Use a fresh output directory per run. Prefer a separate mount outside the
 checkout to avoid scanning old reports. Only mount the checkout and required
 inputs. Do not mount the Docker socket. For a local image, use an archive.
 
-For a native install on macOS or Linux, install Rust with edition 2024 support,
+For a native install on macOS or Linux, install a C compiler and Rust 1.90 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
@@ -468,11 +468,18 @@ web, PSA, deployed, cloud, verify and inventory rechecks do not create an invent
 {
   "schema_version": 1,
   "findings": [],
-  "failed_scopes": ["history:my-project"]
+  "failed_scopes": ["malware:my-project"],
+  "diagnostics": [
+    {
+      "scope": "malware:my-project",
+      "code": "missing_advisory_data",
+      "message": "Required advisory data was unavailable. Refresh the advisory snapshot and verify its mount and ecosystem coverage."
+    }
+  ]
 }
 ```
 
-Each finding has a SHA-256 `fingerprint`, `scope` (`kind:target`), `title`,
+Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
 `dependency`, `upgrade`, `ids` (advisories and aliases), `file`, one-based
@@ -481,8 +488,12 @@ colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
-Fingerprints use scope, rule, package, path and issue-specific identity, not
-line text or severity. Repeated static or credential matches use occurrence
+#### Occurrences and issues
+
+Use `fingerprint` to reconcile individual occurrences, never `issue_id`.
+The original fingerprint is unchanged: lowercase SHA-256 of compact JSON
+`[scope, rule_id, package, file, discriminator]` (missing values are null).
+It doesn't include line text or severity. Repeated static or credential matches use occurrence
 order within a file and rule; inserting another match can change that order.
 Repeated Trivy configuration matches without distinct resource identifiers
 keep the first fingerprint and distinguish later occurrences in report order.
@@ -490,6 +501,75 @@ History also uses the commit. Gitleaks runs redacted; raw matches, secret
 values, commit messages and source snippets aren't copied to reports. Scanner
 output is not echoed. Treat package inventories, paths and resource names as
 sensitive operational data.
+
+Use `issue_id` for grouping **within a tenant and the intended project or
+asset selection**. It excludes the target, file, line, resource, ordinal,
+commit, wording, severity, fixes and remediation. The same issue can occur
+in multiple repositories. It is lowercase SHA-256 of the UTF-8 compact JSON
+array `["paikata/issue/v1", key]`, with these keys:
+
+| Finding | Key |
+| --- | --- |
+| Source or image vulnerability | `["vulnerability", [ecosystem, name, installed_version], advisory]` |
+| Malicious package | `["malware", [ecosystem, name, installed_version], MAL-ID]` |
+| Licence | `["license", rule_id, package]` (null package for a file-only licence) |
+| End of life | `["eol", product, release_cycle]` |
+| Current or historical credential | `["credential", tool, rule_id]` |
+| Static analysis, infrastructure, cluster, PSA, cloud, agent, provenance and web | `[scope_kind, tool, rule_id]` |
+
+Scope kind is the prefix before the first colon, including any policy
+level/version. For rule-based findings the issue groups violations of the
+same rule, not proven instances of the same root cause or the same secret.
+Neither identifier uses a credential value or a digest of one.
+
+Package coordinates use [OSV ecosystem names](src/osv.rs) where mapped,
+otherwise the reported package type or an empty string. Go drops a leading
+`v` from versions, PyPI names are lowercased with `_` and `.` mapped to
+`-`, NuGet names are lowercased and Debian uses its major suite from 7 on.
+Prefer a unique CVE, then a unique GHSA, otherwise the primary advisory ID.
+Conflicting IDs at the preferred level fall back to the primary ID. An
+updated feed can supply a previously unknown alias and change the grouping
+key; retain the occurrence fingerprint for continuity.
+
+For example, lodash 4.17.10 affected by CVE-2019-10744 in three lockfiles
+yields three fingerprints and one issue ID:
+`9ce2b5b8daa927f7af94d33bd20daf785d9de2c95c53751dbdba33c5872c160c`.
+Equivalent package reports merge only within the same scope and location,
+before assigning dependency paths and upgrade guidance. A flat inventory's
+package-only advisory can corroborate each matching occurrence, never
+combine different files. The primary Trivy fingerprint wins over OSV;
+among equivalent records prefer the canonical rule ID, then lexical rule ID.
+`ids` retains aliases. When merged, `sources` records tool, rule ID, severity,
+reported fixes if available and any original occurrence fingerprint. A
+corroborating advisory that never had its own occurrence has no fingerprint.
+SARIF keeps `partialFingerprints["wipSec/v1"]` and adds `issue_id`, `ids` and
+`sources` to result properties where applicable. No grouping is done across
+files, scopes or rule families.
+
+#### Incomplete coverage
+
+`diagnostics` is an array in JSON and SARIF run properties. Join by `scope`,
+not array index. Each failed scope has at least one entry; multiple distinct
+codes can apply. A complete report has an empty array. Older schema-1
+reports may lack the array and `issue_id`. Branch on the stable `code`, not
+the human-readable `message`. Messages come from a fixed catalogue, never
+from source, paths or subprocess output. The scope reuses the existing
+target, so keep target identifiers non-sensitive.
+
+| Code | Meaning |
+| --- | --- |
+| `missing_advisory_data` | Required feed or offline database unavailable |
+| `offline_lookup_disabled` | Offline operation prevents a required lifecycle lookup |
+| `unsupported_input` | Unsupported format, package coordinate or checkout |
+| `extraction_failed` | Input or tool output could not be fully read or parsed |
+| `timeout` | Analysis deadline exceeded |
+| `resource_limit` | Known input, memory, disk or file limit reached |
+| `tool_unavailable` | Required executable missing or not executable |
+| `internal_error` | Unclassified failure; do not infer an OOM or missing feed |
+
+OSV can return matches and an error together. Source matching covers both
+malware and vulnerabilities, so the same cause can affect both scopes.
+A worker killed before writing a report cannot diagnose its own failure.
 
 **A failed scope is unknown, never fixed.** Missing binaries, scanner failures,
 timeouts and malformed reports do not stop independent checks. Partial matches
@@ -505,6 +585,12 @@ Source jobs run up to four scanners at a time. Trivy configuration checks
 use a process-local memory cache and run alongside dependency analysis,
 OSV and code checks. Trivy commands that use vulnerability databases stay
 serialized. Report ordering doesn't depend on which scanner finishes first.
+Workers detect the available CPUs before sandboxing, when the Linux cgroup
+quota is still visible. Gitleaks and the worker's Go tools default to that
+count for `GOMAXPROCS`; an explicit `GOMAXPROCS` takes precedence. OpenGrep
+uses the detected count up to its usual 16 jobs. These are per-process
+limits, not a shared CPU budget.
+
 Budget memory for simultaneous processes. Unless you set `GOGC` or
 `GOMEMLIMIT`, Trivy filesystem and configuration scans use `GOGC=200` with
 a 200 MiB soft Go memory limit per process, not an RSS cap. No supported
@@ -628,6 +714,57 @@ original suggestion for **one advisory**, not a safe version across branches
 or other advisories. For transitive packages, start with the first dependency
 in the path. Don't set the parent to the affected package's version.
 
+### Static dependency reachability
+
+`scan`, `run` and `worker` automatically check static usage for Go, npm, PyPI and Cargo
+dependency findings. JSON `reachability` and SARIF
+`properties.reachability` show the strongest evidence found for that advisory.
+The original finding stays on the manifest. For example:
+
+```json
+{"level":"affected_call","file":"app/main.go","line":3,"symbol":"Parse"}
+```
+
+- `affected_call`: a direct call to a function named for this advisory.
+- `package_call`: a call through the imported package, without an affected
+  symbol match. A call to a different export does not clear an advisory.
+- `imported`: a literal import, without a resolved call.
+- `unknown`: no positive evidence, including ambiguous or indirect dependencies.
+
+Tree-sitter parses source locally. It never loads an imported package, runs
+a build or resolves a dependency online. For Go, Paikata uses exact import
+paths and package functions in OSV's `ecosystem_specific.imports` for one
+matching affected block. It doesn't resolve receiver methods. For JavaScript
+and TypeScript it handles static ES imports and top-level literal CommonJS
+`const` bindings.
+[Reviewed mappings](src/reachability.rs) cover selected lodash family,
+validator and jsonwebtoken advisories, including direct lodash subpath
+imports. Unmapped calls stay at package level.
+
+Python supports static imports, aliases and named imports, including
+function-local imports. Selected advisories name PyYAML's `full_load` and
+NumPy's `load`. Rust supports crate-qualified calls, top-level `use` paths,
+aliases and simple grouped imports. It matches free functions from OSV's
+RustSec `ecosystem_specific.affects.functions` on a single matching affected
+block. That list doesn't establish function-specific version ranges.
+Neither language resolves dynamic loading, re-exports or a full module graph.
+
+Candidates are direct dependencies in the enclosing module or lockfile,
+plus unambiguous exact `requirements.txt` pins where the relationship is
+unknown. Matching a pin does not relabel the dependency as direct.
+Nested manifests stop inheritance. Ambiguous JS lockfiles, dynamic imports,
+type-only imports and calls through uncertain bindings don't establish an
+affected call. Tests and dead code can contain calls. This is **not** an
+entry-point call graph, runtime observation or proof of exploitability.
+Evidence never changes severity, fingerprints, exit thresholds or whether a
+finding is reported. It isn't stored in CycloneDX or inferred on SBOM rechecks.
+
+The pass skips `.git`, `node_modules` and `vendor`. An unreadable, malformed,
+overly nested, symlinked or oversized candidate source file leaves
+`reachability:<target>` incomplete without discarding other findings. Limits:
+1 MiB per file, 128 MiB of source, 250,000 directory entries and at most
+600 seconds (or a shorter `--timeout`). `--metrics` records this stage separately.
+
 ### Grouped package upgrades
 
 An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a
@@ -666,6 +803,9 @@ severity or exit thresholds.
 Scanners run as separate executables. The Dockerfile pins the official
 multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
 uses the official standalone release, verified by architecture-specific SHA-256.
+The image builds Gitleaks from its pinned Go module with the upstream native
+RE2 option (`gore2regex,re2_cgo`). Both the working tree and Git history
+still run separately with the same rules and redaction.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
@@ -696,6 +836,14 @@ External tools and data retain their own licences.
 Opengrep pass. These findings use the `sast` scope, including the `terraform-*` rules.
 Trivy checks infrastructure separately under `iac`.
 
+For TypeScript interfaces with consecutive generic call signatures, Opengrep
+can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
+`.ts` files (1 MiB each) using temporary copies. It replaces one indentation
+byte with a semicolon only where Tree-sitter confirms two adjacent call
+signatures in the same interface. Paths, line numbers and offsets stay intact.
+The original findings remain, and `sast` stays incomplete unless Opengrep
+confirms it scanned each affected file without errors.
+
 | Source | Checks |
 | --- | --- |
 | GitHub Actions | Event interpolation, write-all and workflow-wide contents write access, persisted checkout credentials, mutable action, reusable workflow and Docker action references |
@@ -706,7 +854,7 @@ Trivy checks infrastructure separately under `iac`.
 | Dockerfile | Tagged or qualified base images without a SHA-256 digest, HTTP downloads and HTTPS `ADD` without a checksum |
 | npm | `*` and `latest` in dependencies and devDependencies, HTTP(S) downloads without an integrity field in package-lock and npm-shrinkwrap JSON |
 | Kubernetes YAML | RBAC wildcards, Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
-| AWS Terraform | RDS and EBS final snapshots, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
+| AWS Terraform | RDS and EBS final snapshots, regional EBS encryption defaults, RDS, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
 | Azure Terraform | Blob versioning, shared storage keys, registry admin accounts, SQL encryption, PostgreSQL backup redundancy and AKS local accounts |
 | Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE, Compute Engine, Cloud Run and projects |
 
@@ -860,17 +1008,34 @@ python3 /tests/bundles.py acme --repeat 10 \
   --repo web "$WEB_COMMIT" /inputs/web.bundle
 ```
 
-Each mode runs the given repositories in order for each repetition, up to
-100 jobs. The default compares fresh `run` processes with a single warm
-worker, checking byte-identical JSON and SARIF across repetitions and modes.
-A failed request, partial scan, OOM kill or changed report fails the benchmark.
-No findings or repository metadata are printed. Allow scratch space for one
-mode's reports. Timing includes local checkout and report writes, not remote
-fetch, container scheduling, cache preparation or comparison. The scorecard
-reports median, nearest-rank p95, throughput, startup and cgroup CPU seconds.
-The cgroup memory peak includes the driver, cache and report validation.
-Run `--mode cold` and `--mode warm` in separate fresh containers to isolate
-memory peaks. Small samples and demo repositories aren't production estimates.
+Each mode runs the repositories in order for each repetition, up to 10,000
+jobs per mode. The default compares fresh `run` processes with a single warm
+worker. The driver checks byte-identical JSON and SARIF for each revision
+across repetitions and modes, then removes each job's reports. A failed
+request, partial scan, OOM kill or changed report fails the benchmark. No
+findings or repository metadata are printed. The driver enables `--metrics`
+in both modes.
+
+For a 1,000-job endurance run, use the two `--repo` arguments above with
+`--mode warm --repeat 500`. Only the benchmark raises `--max-jobs` to the
+request count; the normal worker still retires after 100 requests. The driver
+checks that the same Trivy helper stays alive between jobs and that scratch
+is cleaned up. Runs of at least 100 jobs emit progress to stderr every 100
+requests and retain those windows in the final JSON. Idle RSS (bytes) and
+file descriptor counts are sampled between requests, not after retirement.
+Compare cgroup anonymous memory with file cache separately: an increasing
+cache alone doesn't establish a leak.
+
+Latency (median and nearest-rank p95/p99), throughput and CPU seconds cover
+job execution, including local checkout and report writes. Worker startup is
+separate. Wall time includes startup, validation and retirement. Neither
+measure includes remote fetch, container scheduling or database preparation.
+Stages overlap, so don't add their medians. To estimate CPU hours per 1,000
+scans of the same mix, divide `cpu_seconds` by `jobs` and then by 3.6.
+
+The cgroup peak includes the driver, bundles, cache and report validation. Run
+`--mode cold` and `--mode warm` in separate fresh containers to isolate peaks.
+Small samples and demo repositories aren't production estimates.
 
 ### External accuracy scorecards
 
@@ -883,7 +1048,7 @@ An incomplete scan is not a negative result.
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
   Dockerfile, Kubernetes and Terraform labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
   (Apache-2.0). The original 102 file cases remain a separate score. The
-  30 additional AWS, Azure and Google Cloud cases isolate one resource each,
+  37 additional AWS, Azure and Google Cloud cases isolate one resource each,
   using the upstream tests' literal pass/fail sets without executing them.
   Only mapped rules count for each family. The Dockerfile UpdateNotAlone
   failure fixture has a stray final `~` removed so it parses. Its instructions
@@ -899,6 +1064,10 @@ An incomplete scan is not a negative result.
   verification, timeouts and legacy TLS settings. Duplicate or misplaced
   hits fail the test. These are externally labelled regression examples
   used during development, not a held-out estimate of production accuracy.
+  The same test independently scores direct calls in 94 pinned NumPy and
+  Requests snippets using reviewed call-line labels, not Ruff's diagnostics.
+  One NumPy example with conditional fallback imports remains unresolved.
+  These measure static package calls, not affected functions or exploitability.
 - [Cargo boundaries](tests/advisories.py) derive two synthetic versions per
   [RustSec advisory](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b/crates)
   with one simple `>=` patch boundary, no unaffected ranges and a nonzero
@@ -908,7 +1077,9 @@ An incomplete scan is not a negative result.
   only the advisory that suggested the upgrade. It reports abstentions via
   flagged versus proposed counts. Trivy and OSV can share upstream data with
   RustSec, so this is a feed and remediation consistency check, **not** a
-  second independent precision estimate. Scores can change with the database.
+  second independent precision estimate. The same script checks 25 pairs
+  of listed and unlisted Rust calls against simple function bounds in that
+  archive. Scores can change with the database.
   The initial Trivy-only run had 188 TP, 271 TN, 2 FP and 85 FN. With both
   feeds, all 273 affected versions were detected. Three fixed boundaries
   still matched GitHub advisories. The test names these disagreements and

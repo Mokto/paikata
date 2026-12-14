@@ -16,6 +16,17 @@ fn findings(dir: &Path, failed: &[&str]) -> Vec<Value> {
     assert_eq!(report["failed_scopes"], json!(failed), "{}", dir.display());
     let run = &sarif["runs"][0];
     assert_eq!(run["properties"]["failed_scopes"], report["failed_scopes"]);
+    assert_eq!(run["properties"]["diagnostics"], report["diagnostics"]);
+    let diagnostics = report["diagnostics"].as_array().unwrap();
+    assert!(
+        failed
+            .iter()
+            .all(|scope| diagnostics.iter().any(|d| d["scope"] == *scope))
+    );
+    for d in diagnostics {
+        assert!(failed.contains(&d["scope"].as_str().unwrap()));
+        assert!(d["code"].is_string() && d["message"].is_string());
+    }
     let mut rows = report["findings"].as_array().unwrap().clone();
     let mut results = run["results"].as_array().unwrap().clone();
     rows.sort_by(|a, b| a["fingerprint"].as_str().cmp(&b["fingerprint"].as_str()));
@@ -37,6 +48,10 @@ fn findings(dir: &Path, failed: &[&str]) -> Vec<Value> {
             row["fingerprint"]
         );
         assert_eq!(result["properties"]["scope"], row["scope"]);
+        assert_eq!(row["issue_id"].as_str().unwrap().len(), 64);
+        for key in ["issue_id", "sources", "ids"] {
+            assert_eq!(result["properties"][key], row[key]);
+        }
         assert_eq!(result["properties"]["severity"], row["severity"]);
         assert!(row["remediation"].as_str().is_some_and(|s| !s.is_empty()));
         assert_eq!(result["properties"]["remediation"], row["remediation"]);
@@ -58,6 +73,7 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
     let out = root.join(name);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
     cmd.env_clear()
+        .env("PAIKATA_WORKER_CPUS", "2")
         .env("PATH", root)
         .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
         .current_dir(root)
@@ -82,6 +98,10 @@ fn package_findings(rows: &[Value]) -> Vec<Value> {
             )
         })
         .cloned()
+        .map(|mut row| {
+            row.as_object_mut().unwrap().remove("reachability");
+            row
+        })
         .collect()
 }
 
@@ -207,6 +227,7 @@ fn recorded_findings_survive_job_boundaries() {
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
     let lodash = scan.iter().find(|f| f["scope"] == "deps:fixture").unwrap();
+    assert_eq!(lodash["reachability"], json!({"level":"unknown"}));
     assert_eq!(
         lodash["dependency"],
         json!({"kind":"direct","path":["lodash@4.17.10"]})

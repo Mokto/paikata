@@ -83,15 +83,11 @@ pub fn packages(
     } else {
         osv::Matches::new()
     };
-    if ctx
-        .cli
-        .timed("remediation", || {
-            crate::upgrade::apply(ctx, &mut report.findings[start..], verified)
-        })
-        .is_err()
-    {
+    if let Err(error) = ctx.cli.timed("remediation", || {
+        crate::upgrade::apply(ctx, &mut report.findings[start..], verified)
+    }) {
         eprintln!("dependency upgrade verification: incomplete");
-        report.failed_scopes.push(ctx.scope("remediation"));
+        report.fail(ctx.scope("remediation"), crate::Reason::classify(&error));
     }
     if let Some(bom) = &inventory {
         ctx.cli.components(bom);
@@ -106,7 +102,7 @@ pub fn lifecycle(ctx: &Context, report: &mut Report, inventory: Option<Value>) {
     if let Some(bom) = inventory {
         check(&eol::Lifecycle(&bom), ctx, report);
     } else {
-        report.failed_scopes.push(ctx.scope("eol"));
+        report.fail(ctx.scope("eol"), crate::Reason::ExtractionFailed);
     }
 }
 
@@ -140,7 +136,7 @@ fn generate(ctx: &Context) -> Result<Value> {
     } else if image && ctx.cli.offline {
         cmd.args(["--image-src", "docker"]);
     }
-    let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
+    let v = tool::advisory_json(cmd.arg(&ctx.input), ctx.cli.timeout)?;
     validate(&v)?;
     Ok(v)
 }
@@ -167,17 +163,21 @@ impl Analysis for Inventory<'_> {
         } else {
             generate(ctx)?
         };
-        let mut complete = true;
+        let mut metadata = Ok(());
         if directory {
             let needs_labels = v["components"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
-            complete = crate::osv::inventory(ctx, &mut v).is_ok()
-                && (standalone.is_some() || !needs_labels);
+            metadata = crate::osv::inventory(ctx, &mut v).and_then(|_| {
+                ensure!(
+                    standalone.is_some() || !needs_labels,
+                    crate::Reason::ExtractionFailed
+                );
+                Ok(())
+            });
         }
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
-        ensure!(complete, "incomplete dependency metadata");
-        Ok(())
+        metadata
     }
 }
 
