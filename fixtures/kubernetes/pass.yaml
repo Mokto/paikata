@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: LimitRange
+metadata: {name: demo}
+spec:
+  limits:
+  - type: Container
+    min: {cpu: 100m}
+    max: {cpu: "2"}
+    default: {cpu: "1"}
+    defaultRequest: {cpu: 500m}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: demo}
+spec:
+  hard:
+    requests.cpu: "2"
+    limits.cpu: "4"
+    requests.memory: 1Gi
+    limits.memory: 2Gi
+---
+apiVersion: v1
+kind: NodeInfo
+metadata: {name: demo}
+type: master
+info:
+  kubeAPIServerSpecFilePermission: {values: [600]}
+  kubeAPIServerSpecFileOwnership: {values: [root:root]}
+  kubeControllerManagerSpecFilePermission: {values: [600]}
+  kubeControllerManagerSpecFileOwnership: {values: [root:root]}
+  kubeSchedulerSpecFilePermission: {values: [600]}
+  kubeSchedulerSpecFileOwnership: {values: [root:root]}
+  kubeEtcdSpecFilePermission: {values: [600]}
+  kubeEtcdSpecFileOwnership: {values: [root:root]}
+  containerNetworkInterfaceFilePermissions: {values: [600]}
+  containerNetworkInterfaceFileOwnership: {values: [root:root]}
+  etcdDataDirectoryPermissions: {values: [700]}
+  etcdDataDirectoryOwnership: {values: [etcd:etcd]}
+  adminConfFilePermissions: {values: [600]}
+  adminConfFileOwnership: {values: [root:root]}
+  schedulerConfFilePermissions: {values: [600]}
+  schedulerConfFileOwnership: {values: [root:root]}
+  controllerManagerConfFilePermissions: {values: [600]}
+  controllerManagerConfFileOwnership: {values: [root:root]}
+  kubePKIDirectoryFileOwnership: {values: [root:root]}
+  kubePKIKeyFilePermissions: {values: [600]}
+  kubernetesPKICertificateFilePermissions: {values: [600]}
+  kubeletServiceFilePermissions: {values: [600]}
+  kubeletServiceFileOwnership: {values: [root:root]}
+  kubeconfigFileExistsPermissions: {values: [600]}
+  kubeconfigFileExistsOwnership: {values: [root:root]}
+  kubeletConfFilePermissions: {values: [600]}
+  kubeletConfFileOwnership: {values: [root:root]}
+  certificateAuthoritiesFilePermissions: {values: [600]}
+  certificateAuthoritiesFileOwnership: {values: [root:root]}
+  kubeletConfigYamlConfigurationFilePermission: {values: [600]}
+  kubeletConfigYamlConfigurationFileOwnership: {values: [root:root]}
+  kubeletAnonymousAuthArgumentSet: {values: ["false"]}
+  kubeletAuthorizationModeArgumentSet: {values: [Webhook]}
+  kubeletClientCaFileArgumentSet: {values: [ca.crt]}
+  kubeletReadOnlyPortArgumentSet: {values: [0]}
+  kubeletProtectKernelDefaultsArgumentSet: {values: ["true"]}
+  kubeletMakeIptablesUtilChainsArgumentSet: {values: ["true"]}
+  kubeletStreamingConnectionIdleTimeoutArgumentSet: {values: [300]}
+  kubeletHostnameOverrideArgumentSet: {values: []}
+  kubeletEventQpsArgumentSet: {values: [5]}
+  kubeletTlsCertFileTlsArgumentSet: {values: [server.crt]}
+  kubeletTlsPrivateKeyFileArgumentSet: {values: [server.key]}
+  kubeletRotateCertificatesArgumentSet: {values: ["true"]}
+  kubeletRotateKubeletServerCertificateArgumentSet: {values: ["true"]}
+  kubeletOnlyUseStrongCryptographic: {values: [TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256]}
