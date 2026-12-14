@@ -494,3 +494,60 @@ input across builds, one-shot runs and workers. Separate local scans matched
 across builds. A malformed script kept the same partial report alongside
 150 supported scripts. The repair control completed without excluding
 temporary copies from the retry. Neither control was timed.
+
+## Nested script evaluation
+
+Compared with `93be666` (bounded selection), same offline interleaved Linux
+arm64 setup with 3 CPUs and 3 GiB per container. All inputs are single
+commits. Reused the shallow 100-script fixture and the Vue and Query
+snapshots above. The new fixtures alternate JS and TS under
+`packages/group-N/src/api` across five groups. Cases include typed
+declarations, simple wrappers, ternaries, arrays, default parameters,
+HTTPS calls and a dynamic constructor in the first of each ten files. Mixed bundles
+replace every tenth file, starting at the second, with an aliased
+namespace call.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache, not RSS.
+Cold means one-shot.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 shallow | warm | 10 | 89 → 94 | 105 → 98 | 201 → 196 | 2 → 2 | 0 → 0 | 283 → 289 | 202 → 176 |
+| 100 shallow | cold | 10 | 90 → 94 | 102 → 102 | 196 → 210 | 2 → 2 | 0 → 0 | — | 85 → 81 |
+| 4 nested | warm | 10 | 87 → 88 | 97 → 92 | 256 → 193 | 64 → 0 | 0 → 0 | 293 → 291 | 214 → 205 |
+| 4 nested | cold | 10 | 89 → 85 | 98 → 93 | 259 → 187 | 66 → 0 | 0 → 0 | — | 109 → 80 |
+| 100 nested | warm | 10 | 102 → 88 | 116 → 94 | 308 → 198 | 90 → 2 | 0 → 0 | 260 → 268 | 235 → 201 |
+| 100 nested | cold | 10 | 105 → 94 | 113 → 107 | 312 → 215 | 94 → 2 | 0 → 0 | — | 109 → 86 |
+| 250 nested | warm | 10 | 250 → 95 | 312 → 113 | 355 → 206 | 236 → 5 | 0 → 0 | 363 → 341 | 230 → 171 |
+| 250 nested | cold | 10 | 248 → 94 | 260 → 100 | 352 → 209 | 233 → 4 | 0 → 0 | — | 141 → 86 |
+| 500 nested | warm | 10 | 307 → 105 | 330 → 141 | 422 → 226 | 287 → 9 | 1 → 1 | 259 → 252 | 279 → 173 |
+| 500 nested | cold | 10 | 309 → 99 | 316 → 110 | 416 → 219 | 284 → 8 | 1 → 1 | — | 166 → 86 |
+| 250 mixed | warm | 10 | 254 → 138 | 260 → 169 | 367 → 336 | 239 → 123 | 1 → 0 | 259 → 285 | 250 → 230 |
+| 250 mixed | cold | 10 | 252 → 128 | 258 → 142 | 357 → 321 | 237 → 115 | 0 → 0 | — | 139 → 105 |
+| 500 mixed | warm | 10 | 308 → 313 | 326 → 319 | 420 → 425 | 286 → 290 | 1 → 1 | 256 → 247 | 256 → 246 |
+| 500 mixed | cold | 10 | 310 → 308 | 315 → 320 | 414 → 413 | 287 → 289 | 1 → 1 | — | 216 → 160 |
+| Vue core | warm | 4 | 1330 → 1333 | 1343 → 1453 | 3137 → 3224 | 1235 → 1228 | 117 → 81 | 256 → 258 | 509 → 456 |
+| Vue core | cold | 4 | 1414 → 1438 | 1456 → 1468 | 3600 → 3604 | 1317 → 1342 | 646 → 649 | — | 336 → 362 |
+| Query | warm | 4 | 2505 → 2442 | 2565 → 2450 | 6036 → 5981 | 2112 → 2051 | 608 → 589 | 272 → 259 | 734 → 650 |
+| Query | cold | 4 | 2574 → 2630 | 2609 → 2729 | 6368 → 6459 | 2182 → 2246 | 1210 → 1261 | — | 611 → 944 |
+
+Rust handled all 500 supported nested scripts without Opengrep. Warm
+median wall time fell from 307 to 105 ms and CPU from 422 to 226 ms.
+With 250 mixed scripts Opengrep parsed 122 instead of 250. At 500 mixed
+scripts the 16-exclusion cap left 484 to parse and warm latency rose 5 ms.
+The shallow control also cost 5 ms more warm despite unchanged SAST time.
+
+Neither public snapshot showed a reduction in parsing. In separate
+`--time` runs Vue dropped three exclusions for files Opengrep already
+prefiltered, leaving the same 131 scripts parsed. Query retained full
+fallback due to links and the same 185 parsed scripts. Vue used 87 ms
+more CPU warm. Query's warm median fell 63 ms but the cold median rose
+56 ms and the cold cgroup peak rose 333 MiB. Four samples per mode do
+not establish a speedup on either repository.
+
+All 312 timed scans completed with identical JSON and SARIF digests per
+input across builds, one-shot runs and workers. Separate local comparisons
+matched across builds. Forced full Opengrep matched on both public
+snapshots and on nested controls, including malformed TypeScript (still
+incomplete) and a successful overload repair. Neither control was timed.
