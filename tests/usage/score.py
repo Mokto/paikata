@@ -15,7 +15,7 @@ from urllib.request import urlopen
 here = Path(__file__).parent
 corpus_sha = "8348e0e3825a47136d0345becd03fd4ae08b58b6b0411beeb7f922575585924e"
 evaluation_sha = "b258ad23c7bf93cfe8ab3a492c5ae161b11b4fb035b9e3b3460c104b03e3cade"
-reserve_sha = "695d26f21d69a260bcd9a4105a4cd2453dcafdba4ce42631e9e0112347f9c361"
+reserve_sha = "b94e4197140417469c5ea518357710418a735a04fb6d831382fe7806049527c1"
 levels = ("unknown", "imported", "package_call", "affected_call")
 
 
