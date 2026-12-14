@@ -1099,9 +1099,9 @@ An incomplete scan is not a negative result.
   failure fixture has a stray final `~` removed so it parses. Its instructions
   and label are unchanged. Both the previous and current scanner detect it
   after this correction; this is not a detection improvement. Review new
-  [disagreements](tests/accuracy-baseline.txt) individually. For example,
-  dropping only NET_RAW isn't dropping all capabilities, and legacy seccomp
-  annotations aren't equivalent to setting a modern profile.
+  [disagreements](tests/accuracy-baseline.txt) individually. The
+  [case-by-case review](tests/accuracy-review.md) explains the seven false
+  positives and three misses against the pinned labels.
 - [Python policy fixtures](tests/source_accuracy.py) use five
   [Ruff Markdown tests](https://github.com/astral-sh/ruff/tree/bab77822f0922be81b6a7eb80601c5638b75a3aa/crates/ruff_linter/resources/mdtest/flake8-bandit)
   (MIT). Each call line or function default is scored against the upstream

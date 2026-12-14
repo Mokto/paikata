@@ -258,6 +258,7 @@ contexts = {
     "other.py": "requests.fixture(url, verify=False)\nhttpx.fake(verify=False)\nrequests.Session()",
     "settings/local.py": "SECURE_HSTS_SECONDS = 0\nSECURE_SSL_REDIRECT = False",
     "rbac.yaml": 'kind: Example\napiVersion: rbac.authorization.k8s.io/v1\nrules:\n  - verbs: ["*"]',
+    "protected.tf": 'resource "google_bigquery_table" "sample" {\n  dataset_id = "demo"\n  table_id = "events"\n}',
     "other.js": "client.get(url, {rejectUnauthorized: false})",
     ".github/workflows/other.yaml": step.replace("actions/checkout", "example/other") + "true",
 }
@@ -310,6 +311,15 @@ spec:
     - name: job
       image: example:1
 """
+sample("KSV-0001", "omitted.yaml", uid, uid + "      securityContext: {allowPrivilegeEscalation: false}")
+caps = uid + "      securityContext:\n        capabilities: "
+sample("KSV-0003", "drop.yaml", caps + "{drop: [NET_RAW]}", caps + "{drop: [ALL]}")
+sample("KSV-0005", "add.yaml", caps + "{add: [SYS_ADMIN]}", caps + "{add: [NET_BIND_SERVICE]}")
+sample("KSV-0020", "boundary.yaml", uid.replace("1001", "10000"), uid.replace("1001", "10001"))
+profile = uid.replace("runAsUser: 1001", "runAsUser: 1001, seccompProfile: {type: RuntimeDefault}")
+for rule, legacy in (("KSV-0030", "docker/default"), ("KSV-0104", "runtime/default")):
+    annotation = "annotations: {seccomp.security.alpha.kubernetes.io/pod: " + legacy + "}"
+    sample(rule, "seccomp.yaml", uid.replace("name: demo", "name: demo, " + annotation), profile)
 sample("KSV-0012", "inherited.yaml", uid.replace("runAsUser: 1001", "runAsUser: 0"), uid)
 sample("KSV-0012", "overridden.yaml", uid + "      securityContext: {runAsUser: 0}",
        uid + "      securityContext: {runAsUser: 1002}")
