@@ -695,7 +695,7 @@ fn terraform_matrix_covers_rust_rules() -> Result<()> {
     let inventory = terraform_inventory()?;
     let ids = inventory
         .values()
-        .filter(|r| matches!(r[4].as_str(), "native" | "adapter-blocked"))
+        .filter(|r| r[4] == "native")
         .map(|r| r[2].as_str())
         .collect::<BTreeSet<_>>();
     let implemented = include_str!("terraform.rs")
@@ -726,11 +726,11 @@ fn terraform_parity() -> Result<()> {
         if row[4] == "native" {
             controls += 1;
         }
-        if matches!(row[4].as_str(), "adapter-blocked" | "fallback-only") {
+        if row[4] == "fallback-only" {
             gaps.push(row[2].as_str());
         }
     }
-    ensure!(controls >= 319);
+    ensure!(controls >= 320);
     for case in ["fail", "pass", "defaults", "expressions", "fallback"] {
         let root = if case == "fallback" {
             fs::canonicalize("fixtures/terraform-fallback")?
@@ -760,9 +760,15 @@ fn terraform_parity() -> Result<()> {
         let mut reference = crate::Report::new();
         super::fallback(&ctx, &mut reference, &[], true)?;
         matched &= identical(&actual, &reference)?;
-        for binary in ["trivy", "trivy-latest"] {
+        let correction: Vec<_> = reference
+            .findings
+            .extract_if(.., |f| case == "fail" && f.rule_id == "AWS-0346")
+            .collect();
+        for binary in ["paikata-trivy", "trivy", "trivy-latest"] {
             let data = config(&ctx, binary, "terraform")?;
             let mut observed = BTreeMap::new();
+            let stock = binary != "paikata-trivy" && case == "fail";
+            let mut wildcard = None;
             for result in results(&data)? {
                 for check in list(result, "Misconfigurations")? {
                     let id = required(check, "ID")?;
@@ -775,6 +781,12 @@ fn terraform_parity() -> Result<()> {
                         required(check, "Severity")? == row[3],
                         "severity drift: {id}"
                     );
+                    if stock && id == "AWS-0346" {
+                        ensure!(
+                            status == "PASS" && wildcard.replace(check).is_none(),
+                            "{binary}: review the AWS-0346 adapter correction"
+                        );
+                    }
                     let prior = observed.entry(id).or_insert("PASS");
                     if status == "FAIL" {
                         *prior = status;
@@ -789,13 +801,10 @@ fn terraform_parity() -> Result<()> {
                     );
                 }
             }
-            for row in inventory
-                .values()
-                .filter(|r| matches!(r[4].as_str(), "native" | "adapter-blocked"))
-            {
+            for row in inventory.values().filter(|r| r[4] == "native") {
                 let id = row[2].as_str();
                 let expected = match case {
-                    "fail" if row[4] == "adapter-blocked" => "PASS",
+                    "fail" if stock && id == "AWS-0346" => "PASS",
                     "fail" => "FAIL",
                     "pass" => "PASS",
                     "defaults" => &row[7],
@@ -809,12 +818,27 @@ fn terraform_parity() -> Result<()> {
                     matched = false;
                 }
             }
-            matched &= compare(
-                &mut report,
-                &format!("{case}: Paikata vs {binary}"),
-                &actual.findings,
-                &super::parse(&ctx, &data)?,
-            )?;
+            let mut title = format!("{case}: Paikata vs {binary}");
+            let compared = if stock {
+                let rule = wildcard.ok_or_else(|| anyhow::anyhow!("missing AWS-0346 verdict"))?;
+                let hit = |resource, line| {
+                    super::finding(&ctx, rule, "iac", "services.tf", resource, Some(line))
+                };
+                matched &= compare(
+                    &mut report,
+                    &format!("AWS-0346: expected additions to {binary} (stock returns PASS)"),
+                    &correction,
+                    &[
+                        hit("aws_iam_policy.permissions", 113)?,
+                        hit("aws_iam_role_policy.worker", 122)?,
+                    ],
+                )?;
+                title.push_str(" excluding the two verified additions");
+                &reference.findings
+            } else {
+                &actual.findings
+            };
+            matched &= compare(&mut report, &title, compared, &super::parse(&ctx, &data)?)?;
         }
     }
     println!("{report}");
@@ -823,7 +847,11 @@ fn terraform_parity() -> Result<()> {
             "**{controls} native IDs with paired controls, {} total catalog entries.**\n\nMissing positive Terraform controls ({}): {}.\n\n{report}",
             inventory.len(),
             gaps.len(),
-            gaps.join(", ")
+            if gaps.is_empty() {
+                "none".into()
+            } else {
+                gaps.join(", ")
+            }
         );
         fs::write(
             path,

@@ -120,7 +120,7 @@ resource "aws_iam_role" "worker" { name = "worker" }
 resource "aws_iam_role_policy" "worker" {
   role = aws_iam_role.worker.name
   policy = jsonencode({ Statement = [{
-    Effect = "Allow", Action = ["s3:*", "s3:Put*", "s3:Get*"], Resource = "*"
+    Effect = "Allow", Action = ["s3:*", "s3:Put*", "s3:Get*"], Resource = ["*"]
   }] })
 }
 resource "aws_sqs_queue_policy" "messages" {

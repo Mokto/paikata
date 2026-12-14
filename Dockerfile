@@ -70,14 +70,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM go AS warm
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
-COPY trivy/main.go trivy/shared.go trivy/pods.go trivy/manifests.go trivy/terraform.go trivy/roots.patch /
+COPY trivy/main.go trivy/shared.go trivy/pods.go trivy/manifests.go trivy/terraform.go trivy/roots.patch trivy/iam.patch /
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod download -json github.com/aquasecurity/trivy@v0.77.0 > /tmp/module && \
     grep -Fq 'h1:B3EW+sy125g++U1Qp6L4WUd1Yw4JKMM1KI7hQxH+oIA=' /tmp/module && \
     cd /go/pkg/mod/github.com/aquasecurity/trivy@v0.77.0 && \
     grep -Fq 'github.com/aquasecurity/trivy-checks v1.12.2-0.20261130103318-671ed08f30d4' go.mod && \
     cp -R . /tmp/trivy && cd /tmp/trivy && \
-    git apply --directory=pkg/iac/scanners/terraform /roots.patch && \
+    git apply --directory=pkg/iac/scanners/terraform /roots.patch /iam.patch && \
     parser=pkg/iac/scanners/terraform/parser/parser.go && \
     sed -i '/^func New(moduleFS fs.FS, moduleSource string, opts ...Option) /a\        opts = append(opts, OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata"))' "$parser" && \
     grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
