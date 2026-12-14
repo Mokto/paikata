@@ -290,3 +290,65 @@ across builds, modes and repetitions. Separate local scans matched across
 builds. [Policy tests](coverage.py) compare both formats with forced full
 Opengrep and check fallback for indirect options, a malformed script and
 custom ignore rules.
+
+## Per-file JavaScript and TypeScript fallback
+
+Baseline `13b2460`, same offline interleaved Linux arm64 setup with 3 CPUs
+and 3 GiB per container. Web, Vue core and Query use the snapshots above.
+The other bundles each have one commit, alternating JS and TS under `src/`.
+They cycle through a default HTTPS import and request in a function, a TLS
+`require` with an arrow function, a clean namespace HTTPS agent and nested
+dynamic constructors. The fallback cases replace the first or every other
+script of 100 with an aliased namespace import. Repair adds one TypeScript
+overload file to four supported scripts.
+
+A separate probe observed no Opengrep launch for 2 and 100 scripts. With
+one alias, Opengrep received 99 literal exclusions and ran one job. With
+50 aliases it received 50 exclusions and still ran parallel jobs. With
+129 scripts it received no exclusions. Repair excluded the four native
+files from the first pass only. The retry still scanned the temporary copy.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache, not RSS.
+Cold means one-shot.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 scripts | warm | 10 | 89 → 87 | 98 → 96 | 266 → 196 | 68 → 0 | 0 → 0 | 356 → 284 | 362 → 169 |
+| 2 scripts | cold | 10 | 86 → 87 | 89 → 97 | 251 → 190 | 63 → 0 | 0 → 0 | — | 109 → 77 |
+| 100 scripts | warm | 10 | 250 → 90 | 257 → 102 | 323 → 203 | 237 → 2 | 0 → 0 | 277 → 280 | 247 → 186 |
+| 100 scripts | cold | 10 | 250 → 85 | 261 → 104 | 300 → 186 | 237 → 2 | 0 → 0 | — | 118 → 79 |
+| 1 fallback | warm | 10 | 248 → 86 | 266 → 94 | 297 → 256 | 238 → 71 | 0 → 0 | 266 → 264 | 193 → 211 |
+| 1 fallback | cold | 10 | 252 → 87 | 260 → 98 | 303 → 256 | 240 → 73 | 0 → 0 | — | 131 → 107 |
+| 50 fallbacks | warm | 10 | 254 → 251 | 265 → 264 | 298 → 296 | 244 → 238 | 0 → 0 | 245 → 274 | 232 → 194 |
+| 50 fallbacks | cold | 10 | 260 → 257 | 267 → 276 | 322 → 301 | 247 → 246 | 0 → 0 | — | 108 → 100 |
+| 129 scripts | warm | 10 | 258 → 263 | 266 → 267 | 317 → 317 | 241 → 247 | 0 → 0 | 252 → 257 | 212 → 233 |
+| 129 scripts | cold | 10 | 261 → 266 | 274 → 295 | 320 → 328 | 246 → 249 | 0 → 0 | — | 137 → 297 |
+| Repair | warm | 10 | 246 → 112 | 308 → 126 | 294 → 270 | 240 → 105 | 0 → 0 | 264 → 252 | 214 → 205 |
+| Repair | cold | 10 | 265 → 112 | 314 → 119 | 295 → 275 | 259 → 106 | 0 → 0 | — | 113 → 116 |
+| Web | warm | 10 | 213 → 204 | 243 → 246 | 430 → 430 | 202 → 197 | 40 → 40 | 266 → 248 | 464 → 221 |
+| Web | cold | 10 | 352 → 351 | 431 → 495 | 812 → 789 | 213 → 227 | 344 → 345 | — | 184 → 191 |
+| Vue core | warm | 4 | 1438 → 1432 | 1557 → 1493 | 3475 → 3323 | 1335 → 1328 | 113 → 128 | 279 → 266 | 447 → 435 |
+| Vue core | cold | 4 | 1520 → 1536 | 1604 → 2021 | 3846 → 3742 | 1421 → 1437 | 701 → 683 | — | 331 → 359 |
+| Query | warm | 4 | 2609 → 2542 | 2697 → 2604 | 6227 → 6136 | 2232 → 2158 | 641 → 622 | 266 → 271 | 715 → 638 |
+| Query | cold | 4 | 3028 → 2975 | 3084 → 3229 | 7371 → 7420 | 2612 → 2559 | 1467 → 1387 | — | 605 → 601 |
+
+The 100-script warm median fell from 250 to 90 ms, or 248 to 86 ms
+with one alias. The latter used 18 MiB more peak memory. With 50 aliases
+wall time barely changed. The 129-script control was 5 ms slower in both
+modes; its cold peak rose from 137 to 297 MiB despite taking the same
+fallback. Web and both public snapshots also had higher cold p95s. Vue and
+Query remain outside the file limit. These samples do not demonstrate a
+speedup on large repositories.
+
+All 312 timed scans completed and JSON and SARIF digests matched per input
+across builds, one-shot runs and workers. Separately, a malformed TypeScript
+file alongside six supported scripts kept the same partial status and
+findings on both builds. It was not timed.
+
+A separate one-shot probe forced one Opengrep job instead of three on
+these tiny files (six interleaved runs per setting, all complete, equal
+JSON and SARIF). Median SAST stage time fell from 187 to 70 ms with 50
+fallbacks and 244 to 106 ms with 129 scripts. These are stage times, not
+end-to-end gains. File count alone does not distinguish these inputs from
+large files, so the production parallelism threshold is unchanged.

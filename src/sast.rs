@@ -106,19 +106,22 @@ impl Analysis for Sast {
         &["sast"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let native = if self.languages.len() < GROUPS.len() && !self.scripts.is_empty() {
-            javascript::scan(ctx, &self.scripts).ok()
-        } else {
-            None
-        };
+        let (native, mut excluded) =
+            if self.languages.len() < GROUPS.len() && !self.scripts.is_empty() {
+                javascript::scan(ctx, &self.scripts).unwrap_or_default()
+            } else {
+                Default::default()
+            };
         let start = findings.len();
-        let selected = self.selected(native.is_some());
+        let all_scripts = !excluded.is_empty() && excluded.len() == self.scripts.len();
+        let selected = self.selected(all_scripts);
         let mut targets = self.targets;
-        if selected.is_some()
-            && let Some(matches) = native
-        {
-            targets -= self.scripts.len();
-            findings.extend(matches);
+        if selected.is_some() {
+            targets -= excluded.len();
+            findings.extend(native);
+        }
+        if all_scripts || selected.is_none() {
+            excluded.clear();
         }
         let config = selected.as_deref().unwrap_or(RULES);
         if config.is_empty() {
@@ -131,7 +134,15 @@ impl Analysis for Sast {
         } else {
             tool::parallelism().min(16)
         };
-        let mut data = scan(rules.path(), [Path::new(&ctx.input)], ctx.cli.timeout, jobs)?;
+        let mut data = scan(
+            rules.path(),
+            [Path::new(&ctx.input)],
+            ctx.cli.timeout,
+            jobs,
+            &excluded,
+        )?;
+        // Opengrep orders the initial matches by file. Recovered occurrences stay at the end.
+        let initial = findings.len() + data["results"].as_array().context("missing matches")?.len();
         let status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
@@ -174,7 +185,7 @@ impl Analysis for Sast {
         let merge = findings.len() > start;
         findings.extend(parse(ctx, &data)?);
         if merge {
-            findings[start..].sort_by(|a, b| a.file.cmp(&b.file));
+            findings[start..initial].sort_by(|a, b| a.file.cmp(&b.file));
         }
         ensure!(complete, crate::Reason::ExtractionFailed);
         Ok(())
@@ -219,6 +230,7 @@ fn retry<'a>(
         copies.iter().map(|(_, file)| file.path()),
         remaining.as_secs().max(1),
         1,
+        &[],
     )?;
     ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
     let scanned = report["paths"]["scanned"]
@@ -249,6 +261,7 @@ fn scan<'a>(
     inputs: impl IntoIterator<Item = &'a Path>,
     timeout: u64,
     jobs: usize,
+    excluded: &[String],
 ) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
     cmd.env("OPENGREP_SEND_METRICS", "off")
@@ -264,6 +277,11 @@ fn scan<'a>(
             "--quiet",
             "--json",
         ])
+        .args(
+            excluded
+                .iter()
+                .flat_map(|name| ["--exclude", name.as_str()]),
+        )
         .args(inputs);
     tool::json(&mut cmd, timeout, &[0])
 }
