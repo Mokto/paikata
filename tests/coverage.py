@@ -1,0 +1,396 @@
+"""Paired static policy fixtures. Run inside the scanner image; never execute the samples."""
+
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from collections import Counter
+from pathlib import Path
+
+import yaml
+
+
+def sample(rule, path, flagged, control):
+    for group, body in (("flagged", flagged), ("control", control)):
+        file = tree / group / rule / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        assert not file.exists(), file
+        file.write_text(body + "\n")
+        if group == "flagged":
+            expected[rule, file.relative_to(tree).as_posix()] += 1
+
+
+def terraform(rule, resource, setting, flagged, control):
+    def block(value):
+        return f'resource "{resource}" "sample" {{\n  {setting.replace("@", value)}\n}}'
+
+    sample(rule, f"{resource}.tf", block(flagged), block(control))
+
+
+scratch = tempfile.TemporaryDirectory()
+root = Path(scratch.name)
+tree = root / "repo"
+expected = Counter()
+workflow = ".github/workflows/check.yml"
+
+sample("actions-shell-event", workflow,
+       'run: echo "${{ github.event.issue.title }}"', 'run: echo "$TITLE"')
+sample("actions-script-event", workflow,
+       'script: console.log("${{ github.head_ref }}")', 'script: console.log(context.ref)')
+sample("actions-shell-event", "action.yaml", 'run: echo "${{ github.head_ref }}"', 'run: echo "$REF"')
+sample("actions-script-event", "action.yml", 'script: use("${{ github.head_ref }}")', 'script: use(context.ref)')
+sample("actions-write-all", workflow, "permissions: write-all", "permissions: read-all")
+sha = "a" * 40
+digest = "sha256:" + "b" * 64
+for file, action in [(workflow, "owner/repo/.github/workflows/release.yml"), ("action.yaml", "actions/checkout")]:
+    sample("actions-mutable-ref", file, f'uses: "{action}@v4"', f'uses: "{action}@{sha}"')
+sample("actions-mutable-container", workflow, "uses: docker://example/app:1",
+       "uses: docker://example/app@" + digest)
+sample("actions-workflow-write", workflow,
+       "permissions:\n  contents: write\n  issues: read\njobs:\n  build: {}",
+       "permissions:\n  contents: read\njobs:\n  publish:\n    permissions:\n      contents: write")
+sample("docker-mutable-base", "Dockerfile", "FROM registry.example:5000/app:v2 AS build\nFROM build",
+       f"FROM registry.example:5000/app:v2@{digest} AS build\nFROM build")
+sample("docker-mutable-base", "prod.Dockerfile", "FROM alpine:3.18", f"FROM alpine:3.18@{digest}")
+sample("docker-remote-add-checksum", "Dockerfile", "FROM scratch\nADD https://example.invalid/a /data",
+       f"FROM scratch\nADD --checksum={digest} https://example.invalid/a /data")
+entry = {"version": "1.2.3", "resolved": "https://registry.npmjs.org/demo/-/demo-1.2.3.tgz"}
+
+
+def lock(package):
+    return json.dumps({"name": "fixture", "lockfileVersion": 3, "packages": {"node_modules/demo": package}})
+
+
+for section, version in (("dependencies", "*"), ("devDependencies", "latest")):
+    sample("npm-floating-dependency", f"{section}/package.json",
+           json.dumps({section: {"demo": version, "other": "1.0.0"}}),
+           json.dumps({section: {"demo": "1.2.3"}, "peerDependencies": {"host": "*"}}))
+sample("npm-missing-integrity", "package-lock.json", lock(entry), lock(dict(entry, integrity="sha512-" + "A" * 86 + "==")))
+step = f"steps:\n  - uses: actions/checkout@{sha}\n    with:\n      fetch-depth: 0\n      persist-credentials: "
+sample("actions-checkout-credentials", workflow, step + "true", step + "false")
+
+sample("python-disabled-tls-check", "client.py",
+       "requests.get(url, verify=False, timeout=5)", "requests.get(url, verify=True, timeout=5)")
+sample("python-disabled-tls-check", "alias.py",
+       "import requests as rq\nrq.get(url, verify=False, timeout=1)",
+       "import requests as rq\nrq.get(url, verify=True, timeout=1)")
+sample("python-httpx-tls", "client.py",
+       "httpx.AsyncClient(verify=False)", "httpx.AsyncClient(verify=context)")
+sample("python-requests-timeout", "missing.py", "requests.get(url)", "requests.get(url, timeout=deadline)")
+sample("python-requests-timeout", "post.py", "requests.post(url, timeout=None)", "requests.post(url, **options)")
+sample("python-httpx-timeout", "client.py", "httpx.AsyncClient(timeout=None)", "httpx.AsyncClient()")
+sample("python-httpx-timeout", "request.py", "httpx.get(url, timeout=None)", "httpx.get(url)")
+sample("python-legacy-tls-protocol", "context.py",
+       "ssl.SSLContext(ssl.PROTOCOL_TLSv1_1)", "ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)")
+sample("python-legacy-tls-default", "version.py",
+       "def connect(ctx, version=ssl.PROTOCOL_TLSv1): pass", "def connect(ctx, version=None): pass")
+sample("python-openssl-legacy-method", "openssl.py",
+       "OpenSSL.SSL.Context(OpenSSL.SSL.TLSv1_METHOD)", "OpenSSL.SSL.Context(OpenSSL.SSL.TLS_CLIENT_METHOD)")
+sample("python-implicit-tls-version", "context.py",
+       "ssl.wrap_socket(sock)", "ssl.wrap_socket(sock, ssl_version=ssl.PROTOCOL_TLSv1_2)")
+sample("django-production-hsts", "settings/production.py", "SECURE_HSTS_SECONDS = 0", "SECURE_HSTS_SECONDS = 600")
+sample("django-production-redirect", "settings/production.py", "SECURE_SSL_REDIRECT = False", "SECURE_SSL_REDIRECT = True")
+sample("dotnet-cookie-httponly", "Options.cs", "options.Cookie.HttpOnly = false;", "options.Cookie.HttpOnly = true;")
+sample("go-legacy-tls-minimum", "minimum.go",
+       "package example\nvar c = tls.Config{MinVersion: tls.VersionTLS11}",
+       "package example\nvar c = tls.Config{MinVersion: tls.VersionTLS12}")
+sample("docker-remote-http-add", "Dockerfile",
+       "FROM scratch\nADD http://example.invalid/a /data", "FROM scratch\nADD local.tar /data")
+sample("python-unverified-context", "client.py",
+       "ssl._create_unverified_context()", "ssl.create_default_context()")
+sample("python-urllib3-tls", "client.py",
+       "urllib3.PoolManager(cert_reqs=ssl.CERT_NONE)", "urllib3.PoolManager(cert_reqs=ssl.CERT_REQUIRED)")
+sample("python-urllib3-tls", "pool.py",
+       'urllib3.PoolManager(cert_reqs="CERT_NONE")', 'urllib3.PoolManager(cert_reqs="CERT_REQUIRED")')
+sample("django-session-cookie-secure", "settings.py",
+       "SESSION_COOKIE_SECURE = False", "SESSION_COOKIE_SECURE = True")
+sample("django-session-cookie-httponly", "settings.py",
+       "SESSION_COOKIE_HTTPONLY = False", "SESSION_COOKIE_HTTPONLY = True")
+sample("django-csrf-cookie-secure", "settings/production.py",
+       "CSRF_COOKIE_SECURE = False", "CSRF_COOKIE_SECURE = True")
+sample("django-production-debug", "settings/production.py", "DEBUG = True", "DEBUG = False")
+sample("flask-session-cookie-secure", "app.py",
+       'app.config["SESSION_COOKIE_SECURE"] = False', 'app.config["SESSION_COOKIE_SECURE"] = True')
+sample("flask-session-cookie-httponly", "app.py",
+       'app.config["SESSION_COOKIE_HTTPONLY"] = False', 'app.config["SESSION_COOKIE_HTTPONLY"] = True')
+sample("go-disabled-tls-check", "client.go",
+       "package example\nvar c = tls.Config{InsecureSkipVerify: true}",
+       "package example\nvar c = tls.Config{InsecureSkipVerify: false}")
+
+for ext in ("js", "ts"):
+    sample("node-https-legacy-minimum", f"agent.{ext}",
+           'new https.Agent({minVersion: "TLSv1.1"})', 'new https.Agent({minVersion: "TLSv1.2"})')
+    sample("node-https-request-tls", f"get.{ext}",
+           "https.get(url, {rejectUnauthorized: false}, cb)", "https.get(url, {rejectUnauthorized: true}, cb)")
+    sample("js-dynamic-function", f"code.{ext}", "new Function(body)", "new Formatter(body)")
+    sample("node-global-tls", f"client.{ext}",
+           'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"', 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "1"')
+    sample("node-https-agent-tls", f"agent.{ext}",
+           "new https.Agent({keepAlive: true, rejectUnauthorized: false})",
+           "new https.Agent({keepAlive: true, rejectUnauthorized: true})")
+    sample("node-tls-client", f"socket.{ext}",
+           "tls.connect(443, {rejectUnauthorized: false})", "tls.connect(443, {rejectUnauthorized: true})")
+
+sample("rust-reqwest-certificates", "client.rs",
+       "fn main() { builder.danger_accept_invalid_certs(true); }",
+       "fn main() { builder.danger_accept_invalid_certs(false); }")
+sample("rust-reqwest-hostnames", "client.rs",
+       "fn main() { builder.danger_accept_invalid_hostnames(true); }",
+       "fn main() { builder.danger_accept_invalid_hostnames(false); }")
+sample("ruby-openssl-peer", "client.rb",
+       "http.verify_mode = OpenSSL::SSL::VERIFY_NONE", "http.verify_mode = OpenSSL::SSL::VERIFY_PEER")
+sample("rails-production-ssl", "config/environments/production.rb",
+       "config.force_ssl = false", "config.force_ssl = true")
+for value in ("0", "false"):
+    sample("php-curl-peer", f"peer-{value}.php",
+           f"<?php curl_setopt($client, CURLOPT_SSL_VERIFYPEER, {value});",
+           "<?php curl_setopt($client, CURLOPT_SSL_VERIFYPEER, true);")
+    sample("php-curl-host", f"host-{value}.php",
+           f"<?php curl_setopt($client, CURLOPT_SSL_VERIFYHOST, {value});",
+           "<?php curl_setopt($client, CURLOPT_SSL_VERIFYHOST, 2);")
+sample("dotnet-cookie-secure", "Cookies.cs",
+       "options.Cookie.SecurePolicy = CookieSecurePolicy.None;",
+       "options.Cookie.SecurePolicy = CookieSecurePolicy.Always;")
+sample("dotnet-https-metadata", "Settings.cs",
+       "options.RequireHttpsMetadata = false;", "options.RequireHttpsMetadata = true;")
+sample("java-android-webview-debug", "View.java",
+       "class View { void init() { android.webkit.WebView.setWebContentsDebuggingEnabled(true); } }",
+       "class View { void init() { android.webkit.WebView.setWebContentsDebuggingEnabled(false); } }")
+sample("java-android-webview-mixed-content", "View.java",
+       "class View { void init() { view.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW); } }",
+       "class View { void init() { view.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW); } }")
+
+for db in ("aws_db_instance", "aws_rds_cluster"):
+    terraform("terraform-aws-rds-final-snapshot", db, "skip_final_snapshot = @", "true", "false")
+terraform("terraform-aws-s3-force-destroy", "aws_s3_bucket", "force_destroy = @", "true", "false")
+terraform("terraform-aws-ecr-force-delete", "aws_ecr_repository", "force_delete = @", "true", "false")
+terraform("terraform-aws-dynamodb-deletion", "aws_dynamodb_table", "deletion_protection_enabled = @", "false", "true")
+terraform("terraform-azure-blob-versioning", "azurerm_storage_account",
+          "blob_properties {\n    versioning_enabled = @\n  }", "false", "true")
+terraform("terraform-azure-registry-admin", "azurerm_container_registry", "admin_enabled = @", "true", "false")
+terraform("terraform-azure-sql-encryption", "azurerm_mssql_database",
+          "transparent_data_encryption_enabled = @", "false", "true")
+terraform("terraform-gcp-bucket-force-destroy", "google_storage_bucket", "force_destroy = @", "true", "false")
+for db in ("google_sql_database_instance", "google_bigquery_table"):
+    terraform("terraform-gcp-database-deletion", db, "deletion_protection = @", "false", "true")
+terraform("terraform-gcp-cluster-deletion", "google_container_cluster", "deletion_protection = @", "false", "true")
+terraform("terraform-gcp-project-deletion", "google_project", 'deletion_policy = "@"', "DELETE", "PREVENT")
+
+terraform("terraform-aws-backup-vault-removal", "aws_backup_vault", "force_destroy = @", "true", "false")
+terraform("terraform-aws-ebs-final-snapshot", "aws_ebs_volume", "final_snapshot = @", "false", "true")
+for lb in ("aws_lb", "aws_alb"):
+    terraform("terraform-aws-load-balancer-deletion", lb, "enable_deletion_protection = @", "false", "true")
+    terraform("terraform-aws-load-balancer-default", lb, "@", 'name = "web"', "enable_deletion_protection = var.protect")
+terraform("terraform-azure-storage-shared-key", "azurerm_storage_account", "shared_access_key_enabled = @", "true", "false")
+terraform("terraform-azure-postgres-regional-backup", "azurerm_postgresql_flexible_server",
+          "geo_redundant_backup_enabled = @", "false", "true")
+terraform("terraform-azure-aks-local-accounts", "azurerm_kubernetes_cluster", "local_account_disabled = @", "false", "true")
+terraform("terraform-gcp-dataset-removal", "google_bigquery_dataset", "delete_contents_on_destroy = @", "true", "false")
+terraform("terraform-gcp-instance-deletion", "google_compute_instance", "deletion_protection = @", "false", "true")
+terraform("terraform-gcp-cloud-run-deletion", "google_cloud_run_v2_service", "deletion_protection = @", "false", "true")
+
+
+def resource(rule, version, kind, field, flagged, control):
+    header = f"apiVersion: {version}\nkind: {kind}\nmetadata:\n  name: sample\n"
+    sample(rule, kind + ".yaml", header + field + flagged, header + field + control)
+
+
+for kind in ("Deployment", "DaemonSet", "StatefulSet"):
+    resource("kube-no-rollout-history", "apps/v1", kind, "spec:\n  revisionHistoryLimit: ", "0", "3")
+for action, key in (("scale-down", "whenScaled"), ("removal", "whenDeleted")):
+    resource(f"kube-stateful-{action}-storage", "apps/v1", "StatefulSet",
+             f"spec:\n  persistentVolumeClaimRetentionPolicy:\n    {key}: ", "Delete", "Retain")
+resource("kube-disruption-budget-empty", "policy/v1", "PodDisruptionBudget", "spec:\n  minAvailable: ", "0", "1")
+sample("kube-disruption-budget-empty", "percent.yaml",
+       'kind: PodDisruptionBudget\nspec:\n  maxUnavailable: "100%"',
+       'kind: PodDisruptionBudget\nspec:\n  maxUnavailable: "20%"')
+resource("kube-cronjob-no-failure-history", "batch/v1", "CronJob", "spec:\n  failedJobsHistoryLimit: ", "0", "2")
+resource("kube-configmap-mutable-version", "v1", "ConfigMap", "immutable: ", "false", "true")
+
+for field in ("containers", "initContainers", "ephemeralContainers"):
+    spec = f"""kind: Pod
+spec:
+  {field}:
+    - name: main
+      image: example:1
+      securityContext:
+        runAsNonRoot: VALUE
+  securityContext:
+    runAsNonRoot: true"""
+    sample("kube-pod-nonroot-override", field + ".yaml", spec.replace("VALUE", "false"), spec.replace("VALUE", "true"))
+volume = "kind: Pod\nspec:\n  volumes:\n    - name: data\n      "
+sample("kube-pod-legacy-cephfs", "pod.yaml", volume + "cephfs: {}", volume + "persistentVolumeClaim: {claimName: data}")
+
+for field, kind in [("apiGroups", "Role"), ("resources", "ClusterRole"), ("verbs", "Role")]:
+    role = f"""kind: {kind}
+apiVersion: rbac.authorization.k8s.io/v1
+metadata:
+  name: example
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list"]"""
+    key = next(line for line in role.splitlines() if field + ":" in line)
+    sample("kube-rbac-wildcard", field + ".yaml", role.replace(key, key[:-1] + ', "*"]'), role)
+
+rules = yaml.safe_load(Path("/rules.yaml").read_text())["rules"]
+assert Counter(r["id"] for r in rules) == Counter(set(rule for rule, _ in expected)), "missing or duplicate rules"
+levels = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
+severities = {r["id"]: levels[r["severity"]] for r in rules}
+sast_count = len(expected)
+
+contexts = {
+    "settings/development.py": "DEBUG = True",
+    "config/environments/test.rb": "config.force_ssl = false",
+    "action.yml": "uses: ./local/action",
+    "Dockerfile": "FROM scratch AS base\nFROM base",
+    "package-lock.json": lock(dict(entry, resolved="file:../workspace/demo")),
+    "config.yaml": 'permissions: write-all\nrun: echo "${{ github.event.issue.title }}"\nscript: "${{ github.head_ref }}"',
+    "other.py": "requests.fixture(url, verify=False)\nhttpx.fake(verify=False)\nrequests.Session()",
+    "settings/local.py": "SECURE_HSTS_SECONDS = 0\nSECURE_SSL_REDIRECT = False",
+    "rbac.yaml": 'kind: Example\napiVersion: rbac.authorization.k8s.io/v1\nrules:\n  - verbs: ["*"]',
+    "other.js": "client.get(url, {rejectUnauthorized: false})",
+    ".github/workflows/other.yaml": step.replace("actions/checkout", "example/other") + "true",
+}
+for filename, body in contexts.items():
+    file = tree / "control" / filename
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(body + "\n")
+
+terraform("AWS-0031", "aws_ecr_repository", 'image_tag_mutability = "@"', "MUTABLE", "IMMUTABLE")
+terraform("AWS-0034", "aws_ecs_cluster",
+          'setting {\n    name = "containerInsights"\n    value = "@"\n  }', "disabled", "enabled")
+terraform("AWS-0037", "aws_efs_file_system", "encrypted = @", "false", "true")
+terraform("AWS-0065", "aws_kms_key", "enable_key_rotation = @", "false", "true")
+terraform("AZU-0016", "azurerm_key_vault",
+          "soft_delete_retention_days = 7\n  purge_protection_enabled = @", "false", "true")
+terraform("AZU-0058", "azurerm_storage_account", 'account_replication_type = "@"', "LRS", "GRS")
+terraform("AZU-0061", "azurerm_storage_account", "infrastructure_encryption_enabled = @", "false", "true")
+terraform("GCP-0024", "google_sql_database_instance",
+          "settings {\n    backup_configuration {\n      enabled = @\n    }\n  }", "false", "true")
+terraform("GCP-0041", "google_compute_instance",
+          "shielded_instance_config {\n    enable_vtpm = @\n  }", "false", "true")
+terraform("GCP-0078", "google_storage_bucket", "versioning {\n    enabled = @\n  }", "false", "true")
+
+sample("DS-0002", "Dockerfile", "FROM scratch\nUSER root", "FROM scratch\nUSER 1000")
+stack = """AWSTemplateFormatVersion: "2010-09-09"
+Resources:
+  Storage:
+    Type: AWS::EFS::FileSystem
+    Properties:
+      Encrypted: """
+sample("AWS-0037", "stack.yaml", stack + "false", stack + "true")
+
+pod = """apiVersion: v1
+kind: Pod
+metadata:
+  name: fixture
+spec:
+  containers:
+    - name: job
+      image: example:1
+      securityContext:
+        allowPrivilegeEscalation: """
+sample("KSV-0001", "pod.yaml", pod + "true", pod + "false")
+uid = """apiVersion: v1
+kind: Pod
+metadata: {name: demo}
+spec:
+  securityContext: {runAsUser: 1001}
+  containers:
+    - name: job
+      image: example:1
+"""
+sample("KSV-0012", "inherited.yaml", uid.replace("runAsUser: 1001", "runAsUser: 0"), uid)
+sample("KSV-0012", "overridden.yaml", uid + "      securityContext: {runAsUser: 0}",
+       uid + "      securityContext: {runAsUser: 1002}")
+template = pod + "{{ .Values.escalation }}"
+sample("KSV-0001", "chart/templates/pod.yaml", template, template)
+for group, value in (("flagged", "true"), ("control", "false")):
+    chart = tree / group / "KSV-0001/chart"
+    (chart / "Chart.yaml").write_text("apiVersion: v2\nname: example\nversion: 0.1.0\n")
+    (chart / "values.yaml").write_text(f"escalation: {value}\n")
+
+with tempfile.TemporaryDirectory() as work:
+    inputs = Path(work)
+    unsafe = uid.replace("runAsUser: 1001", "runAsUser: 0")
+    manifests = {
+        "positive.yaml": uid,
+        "mixed.yaml": uid + "---\n" + unsafe,
+        "init.yaml": uid + "  initContainers:\n    - name: init\n      securityContext: {runAsUser: 0}",
+        "debug.yaml": uid + "  ephemeralContainers:\n    - name: debug\n      securityContext: {runAsUser: 0}",
+        "unknown.yaml": uid + "---\nkind: Unknown",
+        "invalid.yaml": uid + "---\n[",
+        "duplicate.yaml": uid + "  containers: []",
+        "missing.yaml": uid.replace("runAsUser: 1001", ""),
+    }
+    for path, body in manifests.items():
+        (inputs / path).write_text(body)
+    (inputs / "link.yaml").symlink_to("positive.yaml")
+    safe = subprocess.check_output(["paikata-psa", "nonroot", inputs], text=True,
+                                   input=json.dumps([*manifests, "link.yaml", "../positive.yaml"]))
+    assert json.loads(safe) == ["positive.yaml"], safe
+
+agent_configs = {
+    ".mcp.json": {"mcpServers": {"tool": {"command": "npx", "args": ["-y", "@example/mcp@latest"]}}},
+    ".cursor/mcp.json": {"mcpServers": {"test": {"command": "uvx", "args": ["test==1.2.3"], "alwaysAllow": ["*"]}}},
+    ".vscode/mcp.json": {"servers": {"test": {"url": "http://example.invalid"}}},
+    ".claude/settings.json": {"enableAllProjectMcpServers": True,
+                             "permissions": {"defaultMode": "bypassPermissions", "allow": ["Bash"]}},
+}
+for filename, config in agent_configs.items():
+    path = tree / filename
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(config))
+
+subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
+subprocess.run(["git", "add", "."], cwd=tree, check=True)
+subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "policy samples"], cwd=tree, check=True)
+
+def scan(name, *args):
+    out = root / name
+    start = time.monotonic()
+    subprocess.run(["wip-sec", *args, "--target", "acme/policy", "--offline", "--out", out], check=True)
+    elapsed = time.monotonic() - start
+    report = json.loads((out / "findings.json").read_text())
+    assert not report["failed_scopes"], report["failed_scopes"]
+    print(f"{name}: {len(report['findings'])} findings in {elapsed:.2f}s")
+    return sorted(report["findings"], key=lambda row: row["fingerprint"])
+
+
+local = scan("local", "scan", tree)
+assert Counter(row["rule_id"] for row in local if row["scope"] == "agent:acme/policy") == Counter([
+    "mcp-floating-package", "mcp-approve-all", "mcp-remote-http",
+    "agent-auto-enable-project-servers", "agent-bypass-permissions", "agent-broad-permissions",
+])
+actual = Counter()
+for row in local:
+    rule = row["rule_id"]
+    path = row.get("file", "")
+    if row["scope"] == "sast:acme/policy":
+        assert row["severity"] == severities[rule], (rule, path)
+        assert row.get("line", 0) > 0, (rule, path)
+        actual[rule, path] += 1
+    elif row["scope"] == "iac:acme/policy" and f"/{rule}/" in path:
+        actual[rule, path] += 1
+assert actual == expected, {"missing": expected - actual, "unexpected": actual - expected}
+print(f"{len(rules)} original rules: {sast_count} pairs + {len(contexts)} context controls; "
+      f"Trivy: {len(expected) - sast_count} targeted pairs")
+
+revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
+bundle = root / "source.bundle"
+subprocess.run(["git", "bundle", "create", bundle, "HEAD"], cwd=tree, check=True)
+hosted = scan("hosted", "run", "acme/policy", revision, "--bundle", bundle)
+assert local == hosted, "static policy findings differ between scan and run"
+
+if "--worker" in sys.argv:
+    request = dict(id="source", repository="acme/policy", commit=revision)
+    result = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
+                            input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
+    assert list(map(json.loads, result.stdout.splitlines())) == [
+        {"ready": True}, {"id": "source", "status": "complete"}]
+    for filename in ["findings.json", "findings.sarif"]:
+        assert (root / "hosted" / filename).read_bytes() == (root / "jobs/source" / filename).read_bytes()
+    print(f"worker: {len(hosted)} identical hosted findings")

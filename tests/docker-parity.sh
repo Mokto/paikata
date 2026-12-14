@@ -1,0 +1,128 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+image=${1:-$(docker build -q .)}
+docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
+    -v "$PWD/fixtures:/fixtures:ro" \
+    -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
+    -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" \
+    --entrypoint sh "$image" -es <<'SH'
+cd "$(mktemp -d)"
+cp -R /fixtures/repo checkout
+cp /fixtures/malware/package-lock.json checkout/
+mkdir checkout/nested
+cp /fixtures/transitive/package-lock.json checkout/nested/
+git -C checkout init -q --template=
+git -C checkout add .
+git -C checkout -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+commit=$(git -C checkout rev-parse HEAD)
+git -C checkout bundle create ../source.bundle HEAD
+
+export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
+wip-sec scan checkout --target fixture --out local
+wip-sec sbom checkout --offline --target fixture --out inventory
+rm -rf checkout
+python3 /tests/ecosystems.py --warm
+python3 /prepare.py download offline
+export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
+export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
+wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
+python3 /tests/bundles.py acme --repo demo "$commit" "$PWD/source.bundle" --repeat 2
+rm source.bundle
+printf '%s\n' '#!/bin/sh' 'set -eu' \
+    'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
+    'exec osv-scanner "$@"' > check-subset
+chmod +x check-subset
+OSV_SCANNER_BIN="$PWD/check-subset" wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
+mkdir -p stale/osv-scalibr/npm
+touch stale/osv-scalibr/paikata-v1
+ln -s "$PWD/offline/osv-scalibr/npm/all.zip" stale/osv-scalibr/npm/all.zip
+printf 'stale' > stale/osv-scalibr/npm/all.idx
+OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/stale" wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out fallback
+cmp recheck/findings.json fallback/findings.json
+cmp recheck/findings.sarif fallback/findings.sarif
+wip-sec sbom inventory/sbom.cdx.json --target fixture --offline --out standalone
+
+python3 - <<'PY'
+import json
+from pathlib import Path
+from zipfile import ZIP_STORED, ZipFile
+
+
+def inventory(root):
+    for path in sorted(root.glob("osv-scalibr/*/all.zip")):
+        with ZipFile(path) as archive:
+            for entry in archive.infolist():
+                if root.name == "offline":
+                    assert entry.compress_type == ZIP_STORED
+                yield path.relative_to(root), entry.filename, entry.file_size, entry.CRC
+
+
+for original, prepared in zip(inventory(Path("download")), inventory(Path("offline")), strict=True):
+    assert original == prepared, (original, prepared)
+
+
+def results(directory):
+    report = json.loads(Path(directory, "findings.json").read_text())
+    assert not report["failed_scopes"], (directory, report["failed_scopes"])
+    rows = report["findings"]
+    by_id = {row["fingerprint"]: row for row in rows}
+    assert len(by_id) == len(rows), f"{directory}: duplicate fingerprint"
+    sarif = json.loads(Path(directory, "findings.sarif").read_text())
+    ids = [r["partialFingerprints"]["wipSec/v1"] for r in sarif["runs"][0]["results"]]
+    assert sorted(ids) == sorted(by_id), f"{directory}: SARIF mismatch"
+    return by_id
+
+
+def compare(expected, actual, operation):
+    missing = expected.keys() - actual.keys()
+    extra = actual.keys() - expected.keys()
+    changed = {key for key in expected.keys() & actual.keys() if expected[key] != actual[key]}
+    assert not (missing or extra or changed), (operation, missing, extra, changed)
+    print(f"{operation}: {len(actual)} matching findings")
+
+
+local = results("local")
+expected = set()
+for line in Path("/tests/findings.txt").read_text().splitlines():
+    scope, rule, _, _ = line.split()
+    if scope.split(":")[0] in {"deps", "license", "malware", "secrets", "history", "sast", "iac"}:
+        expected.add((scope, rule))
+actual = {(r["scope"], r["rule_id"]) for r in local.values()}
+actual.update((r["scope"], alias) for r in local.values() for alias in r.get("ids", []) if alias.startswith("GHSA-"))
+missing = expected - actual
+assert not missing, ("missing fixture checks", missing)
+compare(local, results("hosted"), "scan -> run")
+for manifest, dependency in {
+    "package-lock.json": {"kind": "direct", "path": ["lodash@4.17.10"]},
+    "nested/package-lock.json": {"kind": "transitive", "path": ["@fixture/parent@1.0.0", "lodash@4.17.10"]},
+}.items():
+    rows = [r for r in local.values() if r.get("file") == manifest and r.get("package") == "lodash"]
+    assert rows and all(r["dependency"] == dependency for r in rows), manifest
+    if manifest.startswith("nested/"):
+        assert any("@fixture/parent@1.0.0" in r["remediation"] for r in rows)
+assert any(r["scope"] == "malware:fixture" and r["dependency"]["kind"] == "direct" for r in local.values())
+packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "license:fixture", "eol:fixture"}}
+compare(packages, results("recheck"), "run -> sbom")
+assert not results("inventory")
+compare(packages, results("standalone"), "directory inventory -> sbom")
+PY
+FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
+python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
+python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
+python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
+python3 - <<'PY'
+import json
+for file in ("accuracy.json", "source.json", "advisories.json"):
+    with open(file) as src:
+        result = json.load(src)
+    if file != "advisories.json":
+        result["scores"] = result["scores"]["all"]
+    print(file, {k: v for k, v in result.items() if k != "disagreements"})
+PY
+python3 /tests/coverage.py --worker
+python3 /tests/worker.py
+python3 /tests/evidence.py
+python3 /tests/kubernetes.py
+python3 /tests/cluster.py
+SH

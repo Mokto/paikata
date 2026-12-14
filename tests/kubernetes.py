@@ -1,0 +1,258 @@
+"""Evaluate the shared policy families in the Kubernetes Pod Security Admission test corpus."""
+
+import hashlib
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+from collections import Counter, defaultdict
+from pathlib import Path
+from urllib.request import urlopen
+
+
+revision = "19952357ab51452af2381095446cfe15ad47d742"
+url = f"https://codeload.github.com/kubernetes/pod-security-admission/tar.gz/{revision}"
+checksum = "f35cc9098fc7e09d5767781764c888f4ab4f38cd2e8834e96e5544dbcb641e91"
+
+checks = {
+    "allowprivilegeescalation": {1},
+    "apparmorprofile": {2},
+    "capabilities_baseline": {22},
+    "capabilities_restricted": {3, 4, 22},
+    "hostnamespaces": {8, 9, 10},
+    "hostpathvolumes": {23},
+    "hostports": {24},
+    "privileged": {17},
+    "procmount": {27},
+    "restrictedvolumes": {23, 28, "kube-pod-legacy-cephfs"},
+    "runasnonroot": {12, "kube-pod-nonroot-override"},
+    "runasuser": {105},
+    "seccompprofile_baseline": {30, 104},
+    "seccompprofile_restricted": {30, 104},
+    "selinuxoptions": {25},
+    "sysctls": {26},
+    "windowshostprocess": {103},
+}
+
+if len(sys.argv) > 1:
+    data = Path(sys.argv[1]).read_bytes()
+else:
+    with urlopen(url, timeout=30) as response:
+        data = response.read(1024 * 1024)
+if hashlib.sha256(data).hexdigest() != checksum:
+    sys.exit("Unexpected Kubernetes fixture archive checksum")
+
+cases = {}
+profiles = defaultdict(dict)
+with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+    for member in archive:
+        match = re.fullmatch(r"[^/]+/test/testdata/(?:baseline|restricted)/v[0-9.]+/(pass|fail)/(\w+)\.yaml", member.name)
+        if member.isfile() and match:
+            verdict, stem = match.groups()
+            family = stem.rstrip("0123456789")
+            body = archive.extractfile(member).read()
+            path = member.name.split("/test/testdata/")[1]
+            cases.setdefault((family, verdict, body), path)
+            level, version, relative = path.split("/", 2)
+            profiles[level, version][relative] = body
+
+
+def evaluate(directory, out, level, version):
+    cmd = ["wip-sec", "psa", directory, "--offline", "--level", level, "--minor", version[3:],
+           "--target", "fixtures", "--out", out]
+    result = subprocess.run(cmd, check=True, capture_output=True)
+    report = json.loads((out / "findings.json").read_text())
+    sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]
+    assert report["pod_security"] == sarif["properties"]["pod_security"]
+    assert report["failed_scopes"] == sarif["properties"]["failed_scopes"]
+    assert len(report["findings"]) == len(sarif["results"])
+    assert len({r["fingerprint"] for r in report["findings"]}) == len(report["findings"])
+    assert all(r["scope"] == f"psa-{level}-{version}:fixtures" for r in report["findings"])
+    for content in [result.stdout, result.stderr, (out / "findings.json").read_bytes(),
+                    (out / "findings.sarif").read_bytes()]:
+        assert b"SENTINEL" not in content
+    return report
+
+
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    out = root / "out"
+    totals = Counter()
+    start = time.monotonic()
+    for (level, version), examples in profiles.items():
+        directory = root / level / version
+        for path, body in examples.items():
+            dest = directory / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(body)
+        result = evaluate(directory, out, level, version)
+        assert not result["failed_scopes"], (level, version, result["failed_scopes"])
+        assert result["pod_security"] == {"level": level, "version": version, "workloads": len(examples)}
+        flagged = {r["file"] for r in result["findings"]}
+        expected = {path for path in examples if path.startswith("fail/")}
+        assert flagged == expected, (level, version, flagged ^ expected)
+        totals.update(path.split("/")[0] for path in examples)
+    assert totals == {"fail": 3156, "pass": 937}
+    print(f"Official PSA: {len(profiles)} profile/version combinations, {dict(totals)}, "
+          f"{time.monotonic() - start:.2f}s")
+
+    manifest = root / "workloads.yaml"
+    manifest.write_text("""apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: SENTINEL
+spec:
+  template:
+    spec:
+      containers:
+      - name: SENTINEL
+        image: fixture:1
+---
+kind: broken
+spec: [
+---
+apiVersion: v1
+kind: PodList
+items:
+- metadata:
+    name: SENTINEL
+  spec:
+    containers:
+    - name: SENTINEL
+      image: fixture:1
+""")
+    partial = evaluate(manifest, out, "restricted", "v1.34")
+    assert partial["failed_scopes"] == ["psa-restricted-v1.34:fixtures"]
+    assert partial["pod_security"]["workloads"] == 2
+    assert {r["detail"].split(":")[0] for r in partial["findings"]} == {"Document 1", "Document 3, list item 1"}
+    workload = {"metadata": {"name": "SENTINEL"}, "spec": {"containers": [
+        {"name": "fixture", "image": "example:1", "env": [{"name": "DEMO", "value": "SENTINEL"}]}
+    ]}}
+    objects = []
+    for version, kinds in {
+        "v1": ["ReplicationController"],
+        "apps/v1": ["Deployment", "DaemonSet", "StatefulSet", "ReplicaSet"],
+        "batch/v1": ["CronJob", "Job"],
+    }.items():
+        for kind in kinds:
+            spec = {"template": workload}
+            if kind == "CronJob":
+                spec = {"jobTemplate": {"spec": spec}}
+            objects.append({"kind": kind, "apiVersion": version, "spec": spec})
+    manifest.write_text(json.dumps({"apiVersion": "v1", "kind": "List", "items": objects}))
+    baseline = evaluate(manifest, out, "baseline", "v1.34")
+    assert baseline["pod_security"]["workloads"] == len(objects)
+    assert not baseline["failed_scopes"] and not baseline["findings"]
+    restricted = evaluate(manifest, out, "restricted", "v1.34")
+    assert not restricted["failed_scopes"]
+    assert sum(row["rule_id"] == "runAsNonRoot" for row in restricted["findings"]) == len(objects)
+
+    manifest.write_text("apiVersion: v1\nkind: ConfigMap\n")
+    empty = evaluate(manifest, out, "baseline", "v1.34")
+    assert not empty["findings"] and empty["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
+
+
+def compare_pods(root, repo, native):
+    trivy = root / "trivy"
+    trivy.write_text(f"""#!/bin/sh
+if [ "$1" = config ]; then exit 2; fi
+exec "{shutil.which("trivy")}" "$@"
+""")
+    trivy.chmod(0o700)
+    cmd = ["wip-sec", "scan", repo, "--offline", "--out"]
+    start = time.monotonic()
+    subprocess.run([*cmd, root / "out"], check=True,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
+    elapsed = time.monotonic() - start
+    report = json.loads((root / "out/findings.json").read_bytes())
+    if not native:
+        assert "iac:pods" in report["failed_scopes"]
+        assert not any(r["scope"] == "iac:pods" for r in report["findings"])
+        return
+    assert not report["failed_scopes"], report["failed_scopes"]
+    subprocess.run([*cmd, root / "reference"], check=True,
+                   env={**os.environ, "PAIKATA_TRIVY_BIN": "/bin/false"})
+    for name in ("findings.json", "findings.sarif"):
+        assert (root / "out" / name).read_bytes() == (root / "reference" / name).read_bytes(), name
+    return report, elapsed
+
+
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    repo = root / "pods"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    for (_, _, body), path in cases.items():
+        dest = repo / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(body)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "policy corpus"], cwd=repo, check=True)
+    report, elapsed = compare_pods(root, repo, True)
+    for path in cases.values():
+        (repo / path).unlink()
+    pod = repo / "pod.yaml"
+    pod.write_text("""apiVersion: v1
+kind: Pod
+metadata: {name: demo, namespace: sandbox}
+spec:
+  automountServiceAccountToken: true
+  hostAliases: []
+  securityContext: {fsGroup: 0}
+  containers:
+  - name: first
+    image: localhost:5000/example:1
+    ports: [{containerPort: 80, hostPort: 8080}]
+    securityContext:
+      capabilities: {add: [SYS_MODULE, SYS_ADMIN, NET_RAW], drop: [ALL]}
+  - name: second
+    image: example.azurecr.io/example:latest
+    securityContext:
+      capabilities: {add: [SYS_MODULE, NET_RAW]}
+  volumes:
+  - name: socket
+    hostPath: {path: /var/run/docker.sock}
+  - name: etc
+    hostPath: {path: /etc}
+""")
+    extra, _ = compare_pods(root, repo, True)
+    counts = Counter(r["rule_id"] for r in extra["findings"])
+    assert counts["KSV-0120"] == 4 and counts["KSV-0024"] == 2
+    other = repo / "other.yaml"
+    for body in ["kind: [", pod.read_text() + "---\\n" + pod.read_text(),
+                 "apiVersion: v1\\nkind: Service\\nmetadata: {name: example}\\n",
+                 pod.read_text().replace("sandbox", "kube-system"),
+                 pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
+                 pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
+        other.write_text(body)
+        compare_pods(root, repo, False)
+
+assert len({r["fingerprint"] for r in report["findings"]}) == len(report["findings"]), "duplicate fingerprint"
+observed = defaultdict(set)
+for finding in report["findings"]:
+    if finding["scope"] == "iac:pods" and finding["rule_id"].startswith("KSV-"):
+        observed[finding["file"]].add(int(finding["rule_id"][4:]))
+    elif finding["scope"] == "sast:pods":
+        observed[finding["file"]].add(finding["rule_id"])
+
+scores = Counter()
+disagreements = []
+for (family, verdict, _), path in cases.items():
+    if family not in checks:
+        scores["unscored"] += 1
+        continue
+    flagged = bool(observed[path] & checks[family])
+    outcome = ("TP" if flagged else "FN") if verdict == "fail" else ("FP" if flagged else "TN")
+    scores[outcome] += 1
+    if outcome.startswith("F"):
+        disagreements.append(f"{outcome} {path}")
+print(f"General scan vs. PSA: {len(cases)} distinct fixtures, {dict(scores)}, {elapsed:.2f}s")
+print(*sorted(disagreements), sep="\n")
+assert len(cases) == 370 and scores["unscored"] == 23
+assert scores["TP"] == 273 and scores["TN"] >= 56, "Kubernetes policy regression"

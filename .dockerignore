@@ -5,3 +5,10 @@
 !gitleaks.toml
 !src
 !src/**
+!psa
+!psa/go.mod
+!psa/go.sum
+!psa/main.go
+!trivy
+!trivy/main.go
+!trivy/pods.go

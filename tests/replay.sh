@@ -1,0 +1,79 @@
+#!/bin/sh
+set -eu
+for last do :; done
+if [ -f "${0%/*}/cached-only" ]; then
+    case "${0##*/}:$1" in
+        trivy:fs|trivy:sbom|trivy:config)
+            test "$TRIVY_SKIP_DB_UPDATE:$TRIVY_SKIP_JAVA_DB_UPDATE:$TRIVY_SKIP_CHECK_UPDATE" = true:true:true ;;
+        osv-scanner:scan)
+            case " $* " in *" --download-offline-databases "*) exit 2 ;; esac ;;
+    esac
+fi
+case "${0##*/}:$1" in
+    git:*)
+        case " $* " in
+            *" init "*) /bin/mkdir .git ;;
+            *" checkout "*) echo 'FROM scratch' > Dockerfile ;;
+            *" rev-parse "*) echo @REVISION@ ;;
+        esac
+        exit 0 ;;
+    trivy:fs)
+        case " $* " in
+            *" cyclonedx "*)
+                test -f "${0%/*}/fail-convert"
+                result=repo.cdx ;;
+            *) result=deps ;;
+        esac ;;
+    trivy:convert)
+        test ! -f "${0%/*}/fail-convert"
+        /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"
+        if /usr/bin/grep -q 'Vulnerabilities' "$last"; then exit 2; fi
+        result=repo.cdx ;;
+    trivy:config) result=iac ;;
+    trivy:k8s) result=cluster ;;
+    trivy:image) result=image.cdx ;;
+    trivy:sbom)
+        if /usr/bin/grep -q 'pkg:npm/lodash@4.17.12' "$last"; then
+            if [ -f "${0%/*}/fail-upgrade" ]; then exit 2; fi
+            echo '{"SchemaVersion":2,"Results":[{"Target":"Node.js","Type":"node-pkg",
+                "Packages":[{"Name":"lodash","Version":"4.17.10"},{"Name":"lodash","Version":"4.17.12"},{"Name":"lodash","Version":"4.17.21"}],
+                "Vulnerabilities":[{"PkgName":"lodash","InstalledVersion":"4.17.10","VulnerabilityID":"CVE-2019-10744"}]}]}'
+            exit 0
+        elif /usr/bin/grep -q 'python3.7' "$last"; then
+            result=recheck
+        else
+            /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"
+            result=deps
+        fi
+        /usr/bin/sed '1,2d;3s/^.*"Results": //;$d;s|/data/repo/||g' "$FIXTURES/$result.json"
+        exit 0 ;;
+    gitleaks:dir|gitleaks:git) result=$1 ;;
+    opengrep:scan) result=sast ;;
+    osv-scanner:scan)
+        if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
+        case "$last" in
+            osv-scanner:*)
+                if /usr/bin/grep -q '4.17.12' "${last#osv-scanner:}"; then
+                    echo '{"results":[{"source":{},"packages":[
+                        {"package":{"name":"lodash","version":"4.17.10","ecosystem":"npm"},
+                         "vulnerabilities":[{"id":"GHSA-29mw-wpgm-hmr9"},{"id":"GHSA-35jh-r3h4-6jhm"}]},
+                        {"package":{"name":"lodash","version":"4.17.12","ecosystem":"npm"},
+                         "vulnerabilities":[{"id":"GHSA-29mw-wpgm-hmr9"},{"id":"GHSA-35jh-r3h4-6jhm"}]},
+                        {"package":{"name":"lodash","version":"4.17.21","ecosystem":"npm"}}]}]}'
+                    exit 0
+                fi ;;
+        esac
+        result=malware ;;
+    zap.sh:*) /bin/cat "$FIXTURES/web.json" > report.json; exit 0 ;;
+    curl:*)
+        case "$last" in
+            */products/python/) result=eol ;;
+            */products/debian/) echo '{"result":{"releases":[{"name":"10","eolFrom":"2024-06-30"}]}}'; exit 0 ;;
+            *known_exploited_vulnerabilities.json) result=kev ;;
+            *epss*) result=epss ;;
+            *) exit 2 ;;
+        esac ;;
+    *) exit 2 ;;
+esac
+/usr/bin/sed 's|/data/repo/||g' "$FIXTURES/$result.json"
+if [ "$result" = malware ]; then exit 1; fi

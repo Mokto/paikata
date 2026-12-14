@@ -1,16 +1,26 @@
+mod agent;
+mod cloud;
 mod cluster;
+mod dependency;
+mod deployed;
 mod deps;
 mod enrich;
 mod eol;
 mod history;
 mod iac;
-mod malware;
+mod metrics;
+mod osv;
+mod psa;
 mod report;
+mod runner;
 mod sast;
 mod sbom;
 mod secrets;
 mod tool;
+mod upgrade;
+mod verify;
 mod web;
+mod worker;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
@@ -39,12 +49,27 @@ struct Cli {
     ignore_unfixed: bool,
     #[arg(long, global = true)]
     offline: bool,
+    /// Write Prometheus job metrics and, in worker mode, cumulative counters.
+    #[arg(long, global = true)]
+    metrics: bool,
+    #[arg(skip)]
+    stats: std::sync::Mutex<metrics::Stats>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,
 }
 
+impl Cli {
+    fn cached_databases(&self) -> bool {
+        self.offline || matches!(self.command, Mode::Run(_))
+    }
+}
+
 #[derive(Subcommand)]
 enum Mode {
+    /// Run one hosted repository job at an exact commit using prewarmed Trivy and OSV databases.
+    Run(runner::Job),
+    /// Process offline Git bundles sequentially over stdin with precompiled Trivy checks.
+    Worker(worker::Worker),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
     /// Inventory a container reference or local image archive and check its SBOM.
@@ -53,15 +78,57 @@ enum Mode {
         #[arg(long)]
         archive: bool,
     },
+    /// Evaluate one offline provider JSON export. Requires --target.
+    Cloud { kind: cloud::Kind, path: PathBuf },
+    /// Require a signed SLSA v1 statement matching the artifact and builder. Requires --target.
+    Verify(verify::Verify),
     /// Check a cluster with an explicit read-only kubeconfig.
     Cluster {
         #[arg(long, env = "KUBECONFIG")]
         kubeconfig: PathBuf,
     },
+    /// Evaluate rendered workload manifests against a Kubernetes Pod Security Standard.
+    Psa {
+        path: PathBuf,
+        #[arg(long, default_value = "restricted", value_parser = ["baseline", "restricted"])]
+        level: String,
+        /// Kubernetes 1.x policy minor version, not the cluster version.
+        #[arg(long, default_value_t = 34, value_parser = clap::value_parser!(u8).range(0..=34))]
+        minor: u8,
+    },
+    /// Match a saved Kubernetes PodList to local CycloneDX container inventories.
+    Deployed {
+        pods: PathBuf,
+        #[arg(long = "sbom", required = true)]
+        sboms: Vec<PathBuf>,
+    },
     /// Run a passive baseline against an authorized HTTP(S) origin.
     Web { url: String },
     /// Generate from a directory or recheck an existing CycloneDX file.
     Sbom { path: PathBuf },
+}
+
+fn regular_file(path: &Path) -> Result<fs::File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let f = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)?;
+    ensure!(f.metadata()?.is_file(), "expected regular file");
+    Ok(f)
+}
+
+fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    regular_file(path)?
+        .take(limit + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(
+        !bytes.is_empty() && bytes.len() as u64 <= limit,
+        "invalid input size"
+    );
+    Ok(bytes)
 }
 
 struct Context<'a> {
@@ -98,12 +165,77 @@ trait Analysis {
 }
 
 fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
-    if analysis.run(ctx, &mut report.findings).is_err() {
+    if ctx
+        .cli
+        .timed(analysis.prefixes()[0], || {
+            analysis.run(ctx, &mut report.findings)
+        })
+        .is_err()
+    {
         eprintln!("{}: incomplete", analysis.name());
         report
             .failed_scopes
             .extend(analysis.prefixes().iter().map(|p| ctx.scope(p)));
     }
+}
+
+fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
+    let mut code = Report::new();
+    let mut iac = Report::new();
+    let (findings, failures, bom) = std::thread::scope(|scope| {
+        // Trivy config uses a memory cache and doesn't open either vulnerability database.
+        let config = scope.spawn(|| check(&iac::Iac, ctx, &mut iac));
+        let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
+        let source = scope.spawn(|| {
+            check(&secrets::Tree, ctx, &mut code);
+            check(&history::History, ctx, &mut code);
+            check(&sast::Sast, ctx, &mut code);
+            check(&agent::Agent, ctx, &mut code);
+        });
+        let inventory = ctx
+            .cli
+            .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
+            .inspect_err(|_| {
+                eprintln!("dependencies and licenses: incomplete");
+                report
+                    .failed_scopes
+                    .extend([ctx.scope("deps"), ctx.scope("license")]);
+            })
+            .ok();
+        // Don't publish an inventory into a tree that other checks are still reading.
+        let outside = matches!(ctx.cli.command, Mode::Run(_))
+            || ctx
+                .cli
+                .out
+                .canonicalize()
+                .is_ok_and(|out| !out.starts_with(&ctx.input));
+        let findings = report.findings.len();
+        let failures = report.failed_scopes.len();
+        let mut generate = || check(&sbom::Inventory(inventory.as_ref()), ctx, report);
+        if outside {
+            generate();
+        }
+        let scan = packages.join().unwrap();
+        if !outside {
+            config.join().unwrap();
+            source.join().unwrap();
+            generate();
+        }
+        (
+            findings,
+            failures,
+            sbom::packages(ctx, report, 0, Some(scan)),
+        )
+    });
+    report.findings.splice(
+        findings..findings,
+        code.findings.into_iter().chain(iac.findings),
+    );
+    report.failed_scopes.splice(
+        failures..failures,
+        code.failed_scopes.into_iter().chain(iac.failed_scopes),
+    );
+    bom
 }
 
 #[cfg(test)]
@@ -117,11 +249,56 @@ fn fixture() -> Context<'static> {
 
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
+    let started = std::time::Instant::now();
+    if let Some(name) = &cli.target {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b)),
+            "invalid target identifier"
+        );
+    }
+    let mut report = Report::new();
+    let mut checkout = None;
     let (input, target) = match &cli.command {
-        Mode::Scan { path } | Mode::Sbom { path } | Mode::Cluster { kubeconfig: path } => {
+        Mode::Worker(worker) => return worker.serve(&cli),
+        Mode::Cloud { path, .. } | Mode::Verify(verify::Verify { artifact: path, .. }) => {
+            ensure!(cli.target.is_some(), "provide a stable --target identifier");
+            ensure!(!cli.enrich, "offline checks do not support enrichment");
+            (
+                path.to_str()
+                    .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                    .to_owned(),
+                String::new(),
+            )
+        }
+        Mode::Run(job) => {
+            let dir = cli.timed("checkout", || job.checkout(&cli))?;
+            let input = dir
+                .path()
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                .to_owned();
+            checkout = Some(dir);
+            report.source = Some(job.source.clone());
+            (input, job.source.target())
+        }
+        Mode::Scan { path }
+        | Mode::Psa { path, .. }
+        | Mode::Sbom { path }
+        | Mode::Cluster { kubeconfig: path }
+        | Mode::Deployed { pods: path, .. } => {
+            if matches!(cli.command, Mode::Psa { .. }) {
+                ensure!(
+                    !path.is_symlink(),
+                    "expected a manifest file or directory, not a link"
+                );
+            }
             let path = path.canonicalize()?;
             match cli.command {
                 Mode::Scan { .. } => ensure!(path.is_dir(), "expected a source directory"),
+                Mode::Deployed { .. } => ensure!(path.is_file(), "expected a PodList file"),
                 Mode::Cluster { .. } => ensure!(path.is_file(), "expected a kubeconfig file"),
                 _ => ensure!(
                     path.is_dir() || path.is_file(),
@@ -172,81 +349,80 @@ fn main() -> Result<ExitCode> {
             (origin.clone(), origin)
         }
     };
-    if let Some(name) = &cli.target {
-        ensure!(
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b)),
-            "invalid target identifier"
-        );
-    }
     fs::create_dir_all(&cli.out)?;
     let ctx = Context {
         cli: &cli,
         input,
         target: cli.target.clone().unwrap_or(target),
     };
-    let mut report = Report::new();
-    if matches!(
+    let inventory = matches!(
         cli.command,
-        Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
-    ) && !sbom::existing(&ctx)
-    {
+        Mode::Run(_) | Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
+    );
+    if inventory && !sbom::existing(&ctx) {
         let path = cli.out.join("sbom.cdx.json");
         if path.try_exists()? {
             fs::remove_file(path)?;
         }
     }
-    let recheck = if sbom::existing(&ctx) {
-        sbom::Recheck::from_bom(
-            &sbom::read(&ctx).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?,
-        )
-    } else {
-        sbom::Recheck::Image
-    };
-    let checks: &[&dyn Analysis] = match cli.command {
-        Mode::Scan { .. } => &[
-            &deps::Dependencies,
-            &secrets::Tree,
-            &history::History,
-            &sast::Sast,
-            &malware::Malware,
-            &iac::Iac,
-            &sbom::Inventory,
-        ],
-        Mode::Sbom { .. } if sbom::existing(&ctx) => &[&recheck],
-        Mode::Sbom { .. } => &[&sbom::Inventory],
-        Mode::Image { .. } => &[&sbom::Inventory, &recheck],
-        Mode::Cluster { .. } => &[&cluster::Cluster],
-        Mode::Web { .. } => &[&web::Passive],
-    };
-    for analysis in checks {
-        check(*analysis, &ctx, &mut report)
-    }
-    if matches!(
-        cli.command,
-        Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
-    ) {
-        check(&eol::Lifecycle, &ctx, &mut report);
+    match cli.command {
+        Mode::Worker(_) => unreachable!(),
+        Mode::Run(_) | Mode::Scan { .. } => {
+            let bom = check_source(&ctx, &mut report)?;
+            if let Some(dir) = checkout {
+                dir.close()?;
+            }
+            sbom::lifecycle(&ctx, &mut report, bom);
+        }
+        Mode::Sbom { .. } | Mode::Image { .. } => {
+            if !sbom::existing(&ctx) {
+                check(&sbom::Inventory(None), &ctx, &mut report);
+            }
+            sbom::analyze(&ctx, &mut report, 0)?;
+        }
+        Mode::Cloud { kind, .. } => cli.timed("cloud", || cloud::check(&ctx, kind, &mut report)),
+        Mode::Verify(ref verification) => check(verification, &ctx, &mut report),
+        Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
+        Mode::Psa {
+            ref level, minor, ..
+        } => cli.timed("psa", || psa::check(&ctx, level, minor, &mut report)),
+        Mode::Deployed { ref sboms, .. } => {
+            cli.timed("deployed", || deployed::recheck(&ctx, sboms, &mut report))?
+        }
+        Mode::Web { .. } => check(&web::Passive, &ctx, &mut report),
     }
     if cli.enrich {
-        enrich::apply(&ctx, &mut report);
+        cli.timed("enrichment", || enrich::apply(&ctx, &mut report));
     }
-    report.write(&cli.out)?;
+    for finding in &mut report.findings {
+        finding.remediate();
+    }
+    cli.timed("report", || report.write(&cli.out))?;
+    let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
+    if matches!(&cli.command, Mode::Run(job) if job.warm_config) {
+        let done = worker::Completion {
+            partial: !report.failed_scopes.is_empty(),
+            restart: report.failed_scopes.contains(&ctx.scope("iac")),
+            metrics: cli.metrics.then(|| cli.stats.into_inner().unwrap()),
+            metrics_error,
+        };
+        serde_json::to_writer(std::io::stdout(), &done)?;
+    } else if metrics_error {
+        eprintln!("could not write job metrics");
+    }
     eprintln!(
         "{} findings, {} incomplete scopes",
         report.findings.len(),
         report.failed_scopes.len()
     );
-    Ok(
-        if cli
-            .fail_on
-            .is_some_and(|limit| report.findings.iter().any(|f| f.severity >= limit))
-        {
-            ExitCode::FAILURE
-        } else {
-            ExitCode::SUCCESS
-        },
-    )
+    let unverified = matches!(cli.command, Mode::Verify(_))
+        && (!report.findings.is_empty() || !report.failed_scopes.is_empty());
+    let gated = cli
+        .fail_on
+        .is_some_and(|limit| report.findings.iter().any(|f| f.severity >= limit));
+    Ok(if unverified || gated {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }

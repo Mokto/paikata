@@ -1,15 +1,18 @@
-use crate::{Analysis, Context, Finding, Mode, deps, report::write_json, tool};
+use crate::{
+    Analysis, Context, Finding, Mode, Report, check, dependency, deps, eol, osv,
+    report::write_json, tool,
+};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path};
 
-pub struct Inventory;
-pub enum Recheck {
+pub struct Inventory<'a>(pub Option<&'a deps::Source>);
+enum Recheck {
     Source,
     Image,
 }
 impl Recheck {
-    pub fn from_bom(bom: &Value) -> Self {
+    fn from_bom(bom: &Value) -> Self {
         if bom["metadata"]["component"]["type"] == "container" {
             Self::Image
         } else {
@@ -22,12 +25,15 @@ pub fn existing(ctx: &Context) -> bool {
     matches!(ctx.cli.command, Mode::Sbom { .. }) && Path::new(&ctx.input).is_file()
 }
 
-pub fn read(ctx: &Context) -> Result<Value> {
-    let path = if existing(ctx) {
+fn path(ctx: &Context) -> std::path::PathBuf {
+    if existing(ctx) || matches!(ctx.cli.command, Mode::Deployed { .. }) {
         Path::new(&ctx.input).to_owned()
     } else {
         ctx.cli.out.join("sbom.cdx.json")
-    };
+    }
+}
+
+pub fn read_file(path: &Path) -> Result<Value> {
     let v: Value = serde_json::from_slice(&fs::read(path)?)?;
     validate(&v)?;
     Ok(v)
@@ -41,7 +47,105 @@ fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-impl Analysis for Inventory {
+pub fn analyze(ctx: &Context, report: &mut Report, start: usize) -> Result<()> {
+    let bom = packages(ctx, report, start, None)?;
+    lifecycle(ctx, report, bom);
+    Ok(())
+}
+
+pub fn packages(
+    ctx: &Context,
+    report: &mut Report,
+    start: usize,
+    source: Option<osv::Scan>,
+) -> Result<Option<Value>> {
+    let saved = existing(ctx);
+    let (mut inventory, recheck) = if saved {
+        let bom = read_file(&path(ctx)).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?;
+        let recheck = Recheck::from_bom(&bom);
+        (Some(bom), recheck)
+    } else {
+        (read_file(&path(ctx)).ok(), Recheck::Image)
+    };
+    let verified = if let Some(scan) = source {
+        let scan = ctx.cli.timed("osv_inventory", || {
+            osv::lookup(ctx, Some(scan), inventory.as_mut())
+        });
+        osv::merge(ctx, report, start, "deps", true, scan)
+    } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
+        let scan = std::thread::scope(|scope| {
+            scope.spawn(|| check(&recheck, ctx, report));
+            ctx.cli.timed("osv_inventory", || {
+                osv::lookup(ctx, None, inventory.as_mut())
+            })
+        });
+        osv::merge(ctx, report, start, recheck.prefixes()[0], false, scan)
+    } else {
+        osv::Matches::new()
+    };
+    if ctx
+        .cli
+        .timed("remediation", || {
+            crate::upgrade::apply(ctx, &mut report.findings[start..], verified)
+        })
+        .is_err()
+    {
+        eprintln!("dependency upgrade verification: incomplete");
+        report.failed_scopes.push(ctx.scope("remediation"));
+    }
+    if let Some(bom) = &inventory {
+        ctx.cli.components(bom);
+        ctx.cli.timed("dependency_paths", || {
+            dependency::apply(bom, &mut report.findings[start..])
+        });
+    }
+    Ok(inventory)
+}
+
+pub fn lifecycle(ctx: &Context, report: &mut Report, inventory: Option<Value>) {
+    if let Some(bom) = inventory {
+        check(&eol::Lifecycle(&bom), ctx, report);
+    } else {
+        report.failed_scopes.push(ctx.scope("eol"));
+    }
+}
+
+fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {
+    let input = tempfile::NamedTempFile::new()?;
+    tool::write_input(&input, &source.inventory)?;
+    let v = tool::json(
+        tool::binary("trivy")
+            .args([
+                "convert",
+                "--quiet",
+                "--ignorefile",
+                "/dev/null",
+                "--format",
+                "cyclonedx",
+            ])
+            .arg(input.path()),
+        ctx.cli.timeout,
+        &[0],
+    )?;
+    validate(&v)?;
+    Ok(v)
+}
+
+fn generate(ctx: &Context) -> Result<Value> {
+    let image = matches!(ctx.cli.command, Mode::Image { .. });
+    let mut cmd = deps::trivy(ctx, if image { "image" } else { "fs" });
+    cmd.args(["--format", "cyclonedx"]);
+    if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+        cmd.arg("--input");
+    } else if image && ctx.cli.offline {
+        cmd.args(["--image-src", "docker"]);
+    }
+    let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
+    validate(&v)?;
+    Ok(v)
+}
+
+impl Analysis for Inventory<'_> {
     fn name(&self) -> &'static str {
         "CycloneDX inventory"
     }
@@ -49,21 +153,30 @@ impl Analysis for Inventory {
         &["sbom"]
     }
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
-        let mode = if matches!(ctx.cli.command, Mode::Image { .. }) {
-            "image"
+        let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
+        let standalone = if directory {
+            deps::source(ctx, None).ok()
         } else {
-            "fs"
+            None
         };
-        let mut cmd = deps::trivy(ctx, mode);
-        cmd.args(["--format", "cyclonedx"]);
-        if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
-            cmd.arg("--input");
-        } else if mode == "image" && ctx.cli.offline {
-            cmd.args(["--image-src", "docker"]);
+        let source = self.0.or(standalone.as_ref());
+        let mut v = if let Some(source) = source {
+            let mut bom = convert(ctx, source).or_else(|_| generate(ctx))?;
+            dependency::store(&mut bom, &source.labels);
+            bom
+        } else {
+            generate(ctx)?
+        };
+        let mut complete = true;
+        if directory {
+            let needs_labels = v["components"]
+                .as_array()
+                .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
+            complete = crate::osv::inventory(ctx, &mut v).is_ok()
+                && (standalone.is_some() || !needs_labels);
         }
-        let v = tool::json(cmd.arg(&ctx.input), ctx.cli.timeout, &[0])?;
-        validate(&v)?;
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
+        ensure!(complete, "incomplete dependency metadata");
         Ok(())
     }
 }
@@ -79,14 +192,9 @@ impl Analysis for Recheck {
         }
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let path = if existing(ctx) {
-            Path::new(&ctx.input).to_owned()
-        } else {
-            ctx.cli.out.join("sbom.cdx.json").canonicalize()?
-        };
-        findings.extend(deps::scan(
+        let path = path(ctx).canonicalize()?;
+        findings.extend(deps::recheck(
             ctx,
-            "sbom",
             path.to_str().context("invalid path")?,
             self.prefixes()[0],
         )?);
@@ -105,7 +213,7 @@ fn trivy_rechecks_synthetic_inventory() {
         ["deps", "license"]
     );
     let r = serde_json::from_str(include_str!("../fixtures/json/recheck.json")).unwrap();
-    let f = deps::parse(&crate::fixture(), &r, "image").unwrap();
+    let f = deps::parse(&crate::fixture(), r, "image").unwrap();
     assert_eq!(f[0].package.as_deref(), Some("python3.7"));
     assert_eq!(f[0].ids, ["CVE-2019-10160"]);
 }

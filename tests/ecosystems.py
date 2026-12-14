@@ -1,0 +1,180 @@
+"""Exercise package metadata only. Never fetch, install or execute fixture packages."""
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+
+cases = [
+    ("npm", "lodash", "4.17.10", "GHSA-29mw-wpgm-hmr9"),
+    ("cargo", "nostr", "0.44.6", "RUSTSEC-2026-0225"),
+    ("golang", "github.com/golang-jwt/jwt/v4", "v4.0.0", "GO-2024-3250"),
+    ("pypi", "requests", "2.21.0", "PYSEC-2023-74"),
+    ("gem", "rack", "2.0.5", "GHSA-22f2-v57c-j9cx"),
+    ("composer", "symfony/http-foundation", "4.4.0", "GHSA-3rg7-wf37-54rm"),
+    ("nuget", "Newtonsoft.Json", "12.0.1", "GHSA-5crp-9r3c-p9vr"),
+    ("maven", "org.apache.logging.log4j:log4j-core", "2.14.1", "GHSA-3pxv-7cmr-fjr4"),
+    ("hex", "plug", "1.3.0", "GHSA-2q6v-32mr-8p8x"),
+    ("pub", "http", "0.12.0", "GHSA-4rgh-jx4f-qfcq"),
+    ("hackage", "aeson", "1.5.0", "HSEC-2023-0001"),
+    ("cran", "readxl", "0.1.0", "RSEC-2023-0"),
+    ("julia", "HTTP", "1.0.0", "JLSEC-2025-1"),
+    ("opam", "cohttp", "2.0.0", "OSEC-2026-16"),
+    ("swift", "github.com/swift-server/swift-prometheus", "2.0.0-alpha.1", "GHSA-x768-cvr2-345r"),
+]
+
+
+def inventory(cases):
+    components = []
+    for kind, name, version, _ in cases:
+        purl = f"pkg:{kind}/{name.replace(':', '/')}@{version}"
+        comp = {"type": "library", "bom-ref": purl, "purl": purl, "name": name, "version": version}
+        if kind == "maven":
+            comp["group"], comp["name"] = name.split(":")
+        components.append(comp)
+    return dict(bomFormat="CycloneDX", specVersion="1.5", version=1, components=components)
+
+
+manifests = {
+    "Cargo.lock": '''version = 3
+
+[[package]]
+name = "nostr"
+version = "0.44.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+''',
+    "go.mod": '''module example.invalid/test
+
+go 1.22
+
+require github.com/golang-jwt/jwt/v4 v4.0.0
+''',
+    "requirements.txt": "requests==2.21.0\n",
+    "gradle.lockfile": "org.apache.logging.log4j:log4j-core:2.14.1=compileClasspath\n",
+    "Gemfile.lock": '''GEM
+  remote: https://rubygems.org/
+  specs:
+    rack (2.0.5)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  rack
+''',
+    "packages.config": '<?xml version="1.0"?><packages><package id="Newtonsoft.Json" version="12.0.1" targetFramework="net45" /></packages>',
+    "composer.lock": '{"packages":[{"name":"symfony/http-foundation","version":"4.4.0"}],"packages-dev":[]}',
+    "pubspec.lock": '''packages:
+  http:
+    dependency: "direct main"
+    description:
+      name: http
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.12.0"
+''',
+    "mix.lock": '''%{
+  "plug": {:hex, :plug, "1.3.0", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", [:mix], [], "hexpm", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+}
+''',
+    "renv.lock": '{"Packages":{"readxl":{"Package":"readxl","Version":"0.1.0","Source":"Repository","Repository":"CRAN"}}}',
+    "cabal.project.freeze": "constraints: any.aeson ==1.5.0\n",
+    "Manifest.toml": '''manifest_format = "2.0"
+
+[[deps.HTTP]]
+version = "1.0.0"
+''',
+    ".opam-switch/install": "cohttp.2.0.0\n",
+    "Package.resolved": '{"pins":[{"identity":"swift-prometheus","kind":"remoteSourceControl","location":"https://github.com/swift-server/swift-prometheus.git","state":{"revision":"0123456789abcdef0123456789abcdef01234567","version":"2.0.0-alpha.1"}}],"version":2}',
+    "package-lock.json": '{"name":"fixture","lockfileVersion":3,"packages":{"":{"dependencies":{"lodash":"4.17.10"}},"node_modules/lodash":{"version":"4.17.10"}}}',
+}
+
+
+for suite, version in (("10.13", "3.7.3-2"), ("12", "3.7.3-2"), ("10", "3.7.3-2+deb10u7")):
+    purl = f"pkg:deb/debian/python3.7@{version}?arch=arm64&distro=debian-{suite}"
+    manifests[f"debian-{suite}.cdx.json"] = json.dumps({
+        "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+        "components": [{"type": "library", "name": "python3.7", "version": version, "purl": purl}],
+    })
+
+
+def run(command, path, out, **env):
+    subprocess.run(["wip-sec", command, path, "--target", "languages", "--out", out, *sys.argv[1:]],
+                   env={**os.environ, **env}, check=True)
+    report = json.loads((out / "findings.json").read_text())
+    assert not report["failed_scopes"], report["failed_scopes"]
+    rows = [f for f in report["findings"] if f["scope"] == "deps:languages"]
+    if command == "sbom" and path.is_dir():
+        assert not rows
+        return
+    for kind, name, _, rule in cases:
+        found = [f for f in rows if rule in f["ids"] and f["package"].lower() == name.lower()]
+        assert len(found) == 1, (kind, rule, len(found))
+        if path.name != "languages.cdx.json":
+            assert found[0]["file"] in manifests
+    if path.name != "languages.cdx.json":
+        matches = [f for f in rows if "DLA-3175-1" in f["ids"]]
+        assert len(matches) == 1 and matches[0]["file"] == "debian-10.13.cdx.json"
+        assert matches[0]["fixed_version"] == "3.7.3-2+deb10u4" and "upgrade" not in matches[0]
+    indexed = {f["fingerprint"]: f for f in rows}
+    assert len(indexed) == len(rows)
+    return indexed
+
+
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    path = root / "languages.cdx.json"
+    path.write_text(json.dumps(inventory(cases)))
+    repo = root / "source"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    for name, body in manifests.items():
+        dest = repo / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(body)
+    if sys.argv[1:] == ["--warm"]:
+        result = subprocess.run(["osv-scanner", "scan", "source", "--offline", "--download-offline-databases",
+                                 "--config", "/dev/null", "--no-resolve", "--recursive", "--x-plugins",
+                                 "julia/manifesttoml,ocaml/opam,erlang/rebarlock", "--format", "json", repo],
+                                stdout=subprocess.DEVNULL)
+        sys.exit(0 if result.returncode in (0, 1) else result.returncode)
+    run("sbom", path, root / "external")
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
+    local = run("scan", repo, root / "local")
+    if full := os.environ.get("FULL_OSV_CACHE"):
+        baseline = run("scan", repo, root / "full", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=full)
+        assert baseline == local, "Indexed and full OSV findings differ"
+    run("sbom", repo, root / "inventory", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=str(root / "empty"))
+    shutil.rmtree(repo)
+    for source in ("local", "inventory"):
+        checked = run("sbom", root / source / "sbom.cdx.json", root / "recheck")
+        assert checked == local, f"Source-free {source} findings changed"
+    print(f"{len(cases)} application ecosystems plus embedded Debian SBOMs; {len(local)} matching source and rechecked findings")
+
+    debian = root / "debian"
+    debian.mkdir()
+    (debian / "image.cdx.json").write_text(manifests["debian-10.13.cdx.json"])
+    env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / "empty")}
+    for mode, source in [("scan", debian), ("sbom", root / "scan/sbom.cdx.json")]:
+        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "debian", "--out", root / mode],
+                       check=True, env=env)
+        partial = json.loads((root / mode / "findings.json").read_text())
+        assert "deps:debian" in partial["failed_scopes"]
+        if mode == "scan":
+            assert "malware:debian" in partial["failed_scopes"]
+
+    conan = root / "cpp"
+    conan.mkdir()
+    (conan / "conan.lock").write_text('{"version":"0.5","requires":["openssl/1.1.1"]}')
+    for mode, source in [("scan", conan), ("sbom", root / "scan/sbom.cdx.json")]:
+        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "cpp", "--out", root / mode],
+                       check=True, env=env)
+        partial = json.loads((root / mode / "findings.json").read_text())
+        assert "deps:cpp" in partial["failed_scopes"]
+        assert any(f["tool"] == "trivy" and f["rule_id"] == "CVE-2023-3446" for f in partial["findings"])
+    print("C/C++ Conan: Trivy match preserved with unavailable OSV snapshot")

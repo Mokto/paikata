@@ -1,0 +1,544 @@
+use crate::{Context, Finding, deps, report::required, tool};
+use anyhow::{Context as _, Result, ensure};
+use serde::Serialize;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+#[derive(Serialize)]
+pub struct Upgrade {
+    pub version: String,
+    pub advisories: usize,
+}
+
+pub fn ecosystem(kind: &str) -> Option<&'static str> {
+    match kind {
+        "npm" | "yarn" | "pnpm" | "node-pkg" => Some("npm"),
+        "cargo" => Some("cargo"),
+        "gomod" | "gobinary" => Some("golang"),
+        "pip" | "pipenv" | "poetry" | "uv" | "pdm" | "python-pkg" => Some("pypi"),
+        "jar" | "pom" | "gradle" | "sbt" => Some("maven"),
+        "bundler" | "gemspec" => Some("gem"),
+        "nuget" | "dotnet-core" | "packages-props" => Some("nuget"),
+        "composer" | "composer-vendor" => Some("composer"),
+        "hex" | "mix" => Some("hex"),
+        "pub" => Some("pub"),
+        "swift" => Some("swift"),
+        "conan" => Some("conan"),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct Release {
+    pub(crate) eco: &'static str,
+    pub(crate) name: String,
+    version: [u64; 3],
+}
+
+impl Release {
+    fn new(eco: &'static str, name: &str, version: &str) -> Option<Self> {
+        if name.is_empty()
+            || name.len() > 512
+            || name.starts_with('/')
+            || name.contains("//")
+            || name.trim_start_matches('@').contains('@')
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"@./_:-".contains(&b))
+        {
+            return None;
+        }
+        let raw = if eco == "golang" {
+            version.strip_prefix('v').unwrap_or(version)
+        } else {
+            version
+        };
+        let mut parts = raw.split('.');
+        let mut version = [0; 3];
+        for part in &mut version {
+            let s = parts.next()?;
+            if !s.bytes().all(|b| b.is_ascii_digit()) || (s.starts_with('0') && s.len() > 1) {
+                return None;
+            }
+            *part = s.parse().ok()?;
+        }
+        parts.next().is_none().then(|| Self {
+            eco,
+            name: name.into(),
+            version,
+        })
+    }
+
+    fn number(&self) -> String {
+        let [major, minor, patch] = self.version;
+        format!("{major}.{minor}.{patch}")
+    }
+
+    fn candidates(&self, fixes: &str) -> impl Iterator<Item = Self> {
+        fixes.split(',').filter_map(|s| {
+            let raw = s.trim().strip_prefix(">=").unwrap_or(s).trim();
+            let next = Self::new(self.eco, &self.name, raw)?;
+            let [major, minor, _] = self.version;
+            (next.version > self.version
+                && major == next.version[0]
+                && (major != 0 || (minor != 0 && minor == next.version[1])))
+                .then_some(next)
+        })
+    }
+
+    pub(crate) fn affected_fix(&self, range: &Value) -> Option<Self> {
+        if range["type"] != "SEMVER" {
+            return None;
+        }
+        let [start, end] = range["events"].as_array()?.as_slice() else {
+            return None;
+        };
+        let lower = start["introduced"].as_str()?;
+        if lower != "0" && Self::new(self.eco, &self.name, lower)?.version > self.version {
+            return None;
+        }
+        self.candidates(end["fixed"].as_str()?).next()
+    }
+
+    fn component(&self) -> Value {
+        let version = self.number();
+        let name = if self.eco == "maven" {
+            self.name.replace(':', "/")
+        } else {
+            self.name.replace('@', "%40")
+        };
+        let purl = format!("pkg:{}/{name}@{version}", self.eco);
+        json!({"type":"library","name":self.name,"version":version,"bom-ref":purl,"purl":purl})
+    }
+}
+
+#[derive(Default)]
+struct Checked {
+    ids: BTreeSet<String>,
+    fixes: BTreeSet<Release>,
+}
+
+fn inventory(requested: &BTreeSet<Release>) -> Result<tempfile::NamedTempFile> {
+    let components: Vec<_> = requested.iter().map(Release::component).collect();
+    let inventory = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+    tool::write_input(
+        &inventory,
+        &json!({
+            "bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":components
+        }),
+    )?;
+    Ok(inventory)
+}
+
+fn verify(ctx: &Context, requested: &BTreeSet<Release>) -> Result<BTreeMap<Release, Checked>> {
+    let inventory = inventory(requested)?;
+    let mut cmd = deps::trivy(ctx, "sbom");
+    cmd.args([
+        "--skip-db-update",
+        "--skip-java-db-update",
+        "--scanners",
+        "vuln",
+        "--format",
+        "json",
+        "--list-all-pkgs=true",
+    ]);
+    let result: Value = tool::json(cmd.arg(inventory.path()), ctx.cli.timeout, &[0])?;
+    checked(&result, requested)
+}
+
+fn checked(result: &Value, requested: &BTreeSet<Release>) -> Result<BTreeMap<Release, Checked>> {
+    let mut seen = BTreeMap::new();
+    for row in deps::results(result)? {
+        let eco = ecosystem(required(row, "Type")?)
+            .ok_or_else(|| anyhow::anyhow!("unknown ecosystem"))?;
+        let release = |v: &Value, name, version| {
+            Release::new(eco, required(v, name)?, required(v, version)?)
+                .ok_or_else(|| anyhow::anyhow!("invalid release"))
+        };
+        for package in deps::list(row, "Packages")? {
+            seen.entry(release(package, "Name", "Version")?)
+                .or_insert_with(Checked::default);
+        }
+        for vuln in deps::list(row, "Vulnerabilities")? {
+            let key = release(vuln, "PkgName", "InstalledVersion")?;
+            let entry = seen
+                .get_mut(&key)
+                .ok_or_else(|| anyhow::anyhow!("unmatched advisory"))?;
+            entry
+                .ids
+                .insert(required(vuln, "VulnerabilityID")?.to_owned());
+            if let Some(fixes) = vuln["FixedVersion"].as_str() {
+                entry.fixes.extend(key.candidates(fixes));
+            }
+        }
+    }
+    ensure!(
+        requested.iter().all(|k| seen.contains_key(k)),
+        "incomplete package recheck"
+    );
+    Ok(seen)
+}
+
+#[derive(Default)]
+struct Plan {
+    rows: Vec<usize>,
+    candidates: BTreeSet<Release>,
+}
+
+fn fill<K: Ord + Clone, V>(
+    known: &mut BTreeMap<K, V>,
+    required: &BTreeSet<K>,
+    predicted: impl Iterator<Item = K>,
+    verify: impl Fn(&BTreeSet<K>) -> Result<BTreeMap<K, V>>,
+) -> Result<()> {
+    let pending: BTreeSet<_> = required
+        .iter()
+        .filter(|k| !known.contains_key(*k))
+        .cloned()
+        .collect();
+    let mut expanded = pending.clone();
+    expanded.extend(predicted.filter(|k| !known.contains_key(k)));
+    if expanded.len() > pending.len()
+        && let Ok(results) = verify(&expanded)
+    {
+        known.extend(results);
+    } else if !pending.is_empty() {
+        known.extend(verify(&pending)?);
+    }
+    Ok(())
+}
+
+pub fn apply(
+    ctx: &Context,
+    rows: &mut [Finding],
+    mut confirmed: crate::osv::Matches,
+) -> Result<()> {
+    let mut ahead = BTreeMap::<Release, Checked>::new();
+    let mut first = ctx.cli.cached_databases();
+    let osv_findings = rows
+        .iter()
+        .any(|f| f.tool == "osv-scanner" && f.ecosystem.is_some());
+    plan(rows, |batch| {
+        let trivy: BTreeSet<_> = batch
+            .iter()
+            .filter(|k| {
+                matches!(
+                    k.eco,
+                    "npm"
+                        | "cargo"
+                        | "golang"
+                        | "maven"
+                        | "pypi"
+                        | "gem"
+                        | "composer"
+                        | "nuget"
+                        | "hex"
+                        | "swift"
+                        | "pub"
+                )
+            })
+            .cloned()
+            .collect();
+        let keys: BTreeMap<_, _> = batch
+            .iter()
+            .map(|k| {
+                let pkg = crate::osv::Package::new(k.eco, &k.name, &k.number())
+                    .ok_or_else(|| anyhow::anyhow!("unknown ecosystem"))?;
+                Ok((k, pkg))
+            })
+            .collect::<Result<_>>()?;
+        let hints = if std::mem::take(&mut first) {
+            crate::osv::forecast(batch)
+        } else {
+            BTreeSet::new()
+        };
+        let mut check_trivy = || {
+            fill(&mut ahead, &trivy, hints.iter().cloned(), |batch| {
+                verify(ctx, batch)
+            })?;
+            trivy
+                .iter()
+                .map(|k| {
+                    Ok((
+                        k.clone(),
+                        ahead.remove(k).context("missing Trivy coordinate")?,
+                    ))
+                })
+                .collect::<Result<BTreeMap<_, _>>>()
+        };
+        let mut check_osv = || {
+            let predicted = hints
+                .iter()
+                .filter_map(|k| crate::osv::Package::new(k.eco, &k.name, &k.number()));
+            fill(
+                &mut confirmed,
+                &keys.values().cloned().collect(),
+                predicted,
+                |batch| crate::osv::verify(ctx, batch),
+            )
+        };
+        let both = osv_findings || trivy.len() != batch.len();
+        let (results, status) = if !trivy.is_empty() && (both || !hints.is_empty()) {
+            std::thread::scope(|scope| {
+                let queued = scope.spawn(&mut check_osv);
+                (check_trivy(), Some(queued.join().unwrap()))
+            })
+        } else {
+            (check_trivy(), None)
+        };
+        let mut results = results?;
+        if !both && results.values().all(|v| !v.ids.is_empty()) {
+            return Ok(results);
+        }
+        status.unwrap_or_else(check_osv)?;
+        for (release, pkg) in keys {
+            let entry = results.entry(release.clone()).or_default();
+            for alert in confirmed.get(&pkg).context("missing OSV coordinate")? {
+                entry.ids.extend(alert.ids.iter().cloned());
+                for version in &alert.fixes {
+                    entry.fixes.extend(release.candidates(version));
+                }
+            }
+        }
+        Ok(results)
+    })
+}
+
+fn plan(
+    rows: &mut [Finding],
+    mut verify: impl FnMut(&BTreeSet<Release>) -> Result<BTreeMap<Release, Checked>>,
+) -> Result<()> {
+    let mut plans = BTreeMap::<Release, Plan>::new();
+    for (i, f) in rows.iter().enumerate() {
+        let (Some(eco), Some(name), Some(version)) =
+            (f.ecosystem, &f.package, &f.installed_version)
+        else {
+            continue;
+        };
+        let Some(key) = Release::new(eco, name, version) else {
+            continue;
+        };
+        let group = plans.entry(key.clone()).or_default();
+        group.rows.push(i);
+        if let Some(fixes) = &f.fixed_version {
+            group.candidates.extend(key.candidates(fixes));
+        }
+    }
+    plans.retain(|_, p| !p.candidates.is_empty());
+    let mut known = BTreeMap::new();
+    // A proposed fix can introduce a different advisory with its own later fix.
+    let mut complete = true;
+    for _ in 0..3 {
+        if plans.is_empty() {
+            break;
+        }
+        let pending: BTreeSet<_> = plans
+            .iter()
+            .flat_map(|(k, p)| std::iter::once(k).chain(&p.candidates))
+            .filter(|k| !known.contains_key(*k))
+            .cloned()
+            .collect();
+        if !pending.is_empty() {
+            ensure!(pending.len() <= 10_000, "too many upgrade candidates");
+            known.extend(verify(&pending)?);
+        }
+        for (current, group) in &mut plans {
+            let original = &known[current];
+            if group
+                .rows
+                .iter()
+                .any(|&i| !original.ids.contains(&rows[i].rule_id))
+            {
+                complete = false;
+                group.candidates.clear();
+                continue;
+            }
+            if let Some(next) = group.candidates.iter().find(|k| {
+                let status = &known[*k];
+                status.ids.is_empty()
+            }) {
+                let mut version = next.number();
+                if next.eco == "golang" {
+                    version.insert(0, 'v');
+                }
+                let advisories = group
+                    .rows
+                    .iter()
+                    .map(|&i| &rows[i].rule_id)
+                    .collect::<BTreeSet<_>>()
+                    .len();
+                for &i in &group.rows {
+                    rows[i].upgrade = Some(Upgrade {
+                        version: version.clone(),
+                        advisories,
+                    });
+                }
+                group.candidates.clear();
+            } else {
+                group.candidates = group
+                    .candidates
+                    .iter()
+                    .flat_map(|k| known[k].fixes.iter().cloned())
+                    .collect();
+            }
+        }
+        plans.retain(|_, p| !p.candidates.is_empty());
+    }
+    ensure!(complete, "advisory not reproduced");
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn finding(id: &str, fixes: &str) -> Finding {
+        Finding {
+            ecosystem: Some("npm"),
+            package: Some("@scope/module".into()),
+            installed_version: Some("1.2.3".into()),
+            fixed_version: Some(fixes.into()),
+            rule_id: id.into(),
+            ..Default::default()
+        }
+        .identify("1.2.3")
+    }
+
+    #[test]
+    fn failed_predictions_retry_only_required_coordinates() {
+        let mut known = BTreeMap::from([(1, "installed")]);
+        let required = BTreeSet::from([1, 2]);
+        fill(&mut known, &required, [3].into_iter(), |batch| {
+            assert!(!batch.contains(&1));
+            ensure!(!batch.contains(&3), "speculative lookup failed");
+            Ok(BTreeMap::from([(2, "checked")]))
+        })
+        .unwrap();
+        assert_eq!(known.len(), 2);
+        assert!(
+            fill(
+                &mut known,
+                &BTreeSet::from([3]),
+                std::iter::empty(),
+                |_| anyhow::bail!("missing")
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn stable_interval_prediction_does_not_cross_version_boundaries() {
+        let range = json!({"type":"SEMVER","events":[{"introduced":"1.0.2"},{"fixed":"1.0.7"}]});
+        for (version, matched) in [
+            ("1.0.1", false),
+            ("1.0.2", true),
+            ("1.0.6", true),
+            ("1.0.7", false),
+        ] {
+            let release = Release::new("cargo", "test", version).unwrap();
+            assert_eq!(release.affected_fix(&range).is_some(), matched);
+            assert!(
+                release
+                    .affected_fix(&json!({"type":"GIT","events":range["events"]}))
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn only_stable_forward_compatible_boundaries_are_considered() {
+        for (eco, current, fixes, expected) in [
+            (
+                "npm",
+                "1.2.3",
+                ">= 1.2.4, 1.0.0, 2.0.0, 1.3.0-beta.1",
+                vec!["1.2.4"],
+            ),
+            ("cargo", "0.2.9", "0.2.10, 0.3.0", vec!["0.2.10"]),
+            ("golang", "v1.2.3", "v1.2.4, 1.2.5", vec!["1.2.4", "1.2.5"]),
+            ("npm", "0.0.1", "0.0.2", vec![]),
+            (
+                "npm",
+                "1.2.3",
+                "1.2, 1.2.3, >1.2.3, 1.02.4, 1.3.0+build",
+                vec![],
+            ),
+        ] {
+            let from = Release::new(eco, "example", current).unwrap();
+            assert_eq!(
+                from.candidates(fixes)
+                    .map(|k| k.number())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+        }
+        assert!(Release::new("npm", "https://invalid", "1.2.3").is_none());
+        assert_eq!(ecosystem("debian"), None);
+    }
+
+    #[test]
+    fn shared_plan_follows_new_advisories_without_recommending_a_blocked_release() {
+        let mut rows = [
+            finding("A", "1.2.4, 2.0.0"),
+            finding("B", "1.2.5"),
+            finding("A", "1.2.4"),
+        ];
+        let mut batches = Vec::new();
+        plan(&mut rows, |requested| {
+            batches.push(requested.iter().map(Release::number).collect::<Vec<_>>());
+            Ok(requested
+                .iter()
+                .map(|k| {
+                    let mut status = Checked::default();
+                    match k.number().as_str() {
+                        "1.2.3" => status.ids.extend(["A".into(), "B".into()]),
+                        "1.2.4" => {
+                            status.ids.insert("B".into());
+                        }
+                        "1.2.5" => {
+                            status.ids.insert("C".into());
+                            status.fixes.extend(k.candidates("1.2.11, 1.2.9, 1.2.10"));
+                        }
+                        "1.2.9" => {
+                            status.ids.insert("unfixed".into());
+                        }
+                        _ => {}
+                    }
+                    (k.clone(), status)
+                })
+                .collect())
+        })
+        .unwrap();
+        assert_eq!(
+            batches,
+            [
+                vec!["1.2.3", "1.2.4", "1.2.5"],
+                vec!["1.2.9", "1.2.10", "1.2.11"]
+            ]
+        );
+        for row in rows {
+            let upgrade = row.upgrade.unwrap();
+            assert_eq!(upgrade.version, "1.2.10");
+            assert_eq!(upgrade.advisories, 2);
+        }
+    }
+
+    #[test]
+    fn incomplete_or_unreproduced_results_never_justify_an_upgrade() {
+        let mut rows = [finding("A", "1.2.4")];
+        let mut report = json!({"SchemaVersion":2,"Results":[{"Type":"node-pkg","Packages":[
+            {"Name":"@scope/module","Version":"1.2.3"}]}]});
+        assert!(plan(&mut rows, |keys| checked(&report, keys)).is_err());
+        report["Results"][0]["Packages"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"Name":"@scope/module","Version":"1.2.4"}));
+        assert!(plan(&mut rows, |keys| checked(&report, keys)).is_err());
+        assert!(rows[0].upgrade.is_none());
+        report["Results"][0]["Vulnerabilities"] = json!([
+            {"VulnerabilityID":"A","PkgName":"@scope/module","InstalledVersion":"1.2.3"},
+            {"VulnerabilityID":"unfixed","PkgName":"@scope/module","InstalledVersion":"1.2.4"}]);
+        plan(&mut rows, |keys| checked(&report, keys)).unwrap();
+        assert!(rows[0].upgrade.is_none());
+    }
+}

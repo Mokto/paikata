@@ -1,10 +1,262 @@
-# wip-sec
+# Paikata
 
-A Rust CLI for running security checks inside your CI runner. It writes local
-reports; it has no upload client, server, accounts, ignore database or scheduler.
+A Rust scanner for source code and infrastructure. Use the local CLI, a
+one-shot job or a [warm Linux worker](#warm-bundle-workers). The binary is still named
+`wip-sec`. It writes local reports and has no upload client or scheduler.
 Run it only on code and infrastructure you own or are authorized to check.
 
-## Run
+## Hosted repository jobs
+
+Use `run` for one process per repository revision. No customer CI workflow or
+cluster agent is required. The platform authorizes the repository, chooses a full
+40-character commit SHA and creates a fresh output directory for each attempt.
+There are two ways to provide the source:
+
+```sh
+# GitHub.com: pipe a short-lived, read-only installation token from the platform.
+wip-sec run owner/repo "$COMMIT" --token-stdin --out /reports/job-42
+
+# Enterprise Cloud with data residency: use the enterprise's ghe.com subdomain.
+wip-sec run owner/repo "$COMMIT" --github-host acme.ghe.com --token-stdin --out /reports/job-44
+
+# Enterprise Server: omit --github-ca-cert if its certificate is publicly trusted.
+wip-sec run owner/repo "$COMMIT" --github-host git.acme.internal \
+  --github-ca-cert /trust/acme-ca.pem --token-stdin --out /reports/job-45
+
+# Alternatively, on a trusted producer with the full history:
+git bundle create /transfer/source.bundle HEAD
+# On an isolated worker with prewarmed scanner databases:
+wip-sec run owner/repo "$COMMIT" --bundle /transfer/source.bundle --offline --out /reports/job-43
+```
+
+With Docker, use `docker run --rm -i` for the token pipe. Do not put credentials
+in command arguments, repository URLs or the worker environment. The runner
+reads one line from stdin and supplies authorization only to the Git fetch
+process. Use an installation token issued by the selected GitHub instance
+with read access to the repository contents. The runner does not mint tokens.
+
+Set `--github-host` from the platform's trusted installation configuration,
+never directly from a webhook or repository. It defaults to `github.com`,
+including Enterprise Cloud accounts hosted there. Supply a DNS name only,
+not an API URL. The runner validates syntax, not ownership. It uses HTTPS on
+port 443, scopes authorization to that host and refuses redirects. The optional
+PEM CA file applies only to Git fetch; certificate verification stays enabled.
+A private Enterprise Server requires network access from the worker. Otherwise,
+transfer a self-contained bundle with the requested commit and its ancestors.
+For bundles, host and repository are labels, not verified origins.
+
+The worker verifies the detached checkout, runs the same code, history,
+infrastructure-as-code and inventory checks as `scan`, and removes the private
+temporary checkout. It disables Git hooks and global Git configuration during
+checkout, materializes symlinks as text and does not initialize submodules,
+install packages or run project build scripts. History covers ancestors of the
+selected commit, not unrelated branches. `findings.json` includes
+`source.repository` and `source.commit`. For hosts other than `github.com`,
+it also includes `source.host` and uses `host/owner/repo` instead of `owner/repo`
+as the default scope target. Fetch or checkout errors fail the job without a
+findings report.
+Scanner failures follow the partial-report contract below.
+
+A temporary directory is **not a sandbox**. For one-shot jobs, use a
+disposable non-root container per job with ephemeral scratch storage, CPU,
+memory, disk and time limits,
+restricted egress, no service-account token and no shared writable tenant
+storage. Destroy the container even on cancellation. For no network access
+during scanning, provide a bundle and caches and enforce network isolation.
+The platform is responsible for issuing credentials, scheduling, collecting
+reports and deleting job storage.
+
+### Warm bundle workers
+
+Use `worker` when you have repeated jobs for **one tenant and GitHub owner**
+and can supply offline bundles. Keep the process running between jobs. It
+starts a private `paikata-trivy` subprocess, compiles Trivy 0.74.0's Rego
+policies once and waits for work on stdin. Each request gets a fresh Rust
+`run` child, checkout, scratch space, home, report directory and Trivy
+artifact cache. Dependency, inventory and upgrade checks still use the
+ordinary Trivy CLI. There is no scanner server port or shared verdict cache.
+
+Use the Docker image with [prewarmed databases](#offline-worker-snapshots).
+The runtime must allow Linux Landlock ABI 3 or newer. The worker fails
+closed rather than running without its filesystem restrictions. Keep inputs,
+outputs and caches on separate mounts outside `/usr`. Use a disposable
+non-root container with no network, credentials or service-account token.
+For example, with `bundles/job-42.bundle` already staged:
+
+```sh
+mkdir -p reports
+docker run --rm -i --init --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,nodev \
+  --cap-drop ALL --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
+  -v "$PWD/bundles:/bundles:ro" -v "$PWD/reports:/reports" \
+  wip-sec:local worker acme --bundles /bundles --out /reports --max-jobs 100
+```
+
+Wait for `{"ready":true}`, then submit one newline-terminated JSON object
+at a time (at most 4,096 bytes). For example:
+
+```json
+{"id":"job-42","repository":"acme/demo","commit":"0123456789abcdef0123456789abcdef01234567"}
+```
+
+Use a new ID of 1–96 ASCII letters, digits, underscores or hyphens. Stage
+`<id>.bundle` atomically before submission. The worker verifies the full
+commit, not the bundle's origin. Use the trusted startup flag `--github-host`
+for Enterprise. Requests cannot set paths, hosts, flags or tokens. The
+private platform owns authorization, fetching, scheduling and deleting the
+staged bundles and collected reports.
+
+Wait for `{"id":"job-42","status":"complete"}` before collecting
+`reports/job-42/`. **Complete means all scopes ran, not zero findings.**
+`partial` preserves successful results alongside `failed_scopes`. A stalled
+or broken Trivy helper, or a compact helper response over 64 MiB, leaves
+IaC incomplete. The worker replaces the helper before the next job. `failed` means no new report; never reuse an old one. Invalid messages
+can return a null ID. A lost response is unknown. Use `--timeout` for scanner
+timeouts and enforce an outer job deadline and memory, CPU and scratch
+limits. Closing stdin or reaching `--max-jobs` (default 100, counting failed
+requests) retires the worker. Replace workers when refreshing snapshots.
+
+Landlock restricts job data access to the staged bundle, private work area,
+output and read-only scanner caches. The helper can read the active job's
+scratch tree but not its reports. This does **not** make a shared process
+a cross-tenant security boundary. Keep each worker and its volumes dedicated
+to a single trust domain. For mutually untrusted jobs use disposable `run`
+containers instead.
+
+### Prometheus metrics
+
+Add `--metrics` to any scan command or to the worker at startup:
+
+```sh
+wip-sec scan ./checkout --offline --out reports/job-42 --metrics
+wip-sec worker acme --bundles /bundles --out /reports --metrics
+```
+
+Metrics use Prometheus textfile format. No HTTP port, network access or push
+gateway is needed. Files are replaced atomically. Use a fresh output directory
+for each job and a separate output root per worker process.
+
+- **Job:** `<out>/metrics.prom` (worker: `<out>/<id>/metrics.prom`) contains
+  `paikata_job_info{operation,status}`, `paikata_job_duration_seconds`,
+  `paikata_job_stage_duration_seconds{stage}`, `paikata_job_report_findings`,
+  `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`
+  and, when an inventory was processed, `paikata_job_sbom_components`.
+  These gauges describe one report. A severity gate can fail a complete
+  scan. A partial scan still counts its findings. A rejected or failed job
+  without a report has no snapshot.
+- **Worker:** `<out>/worker.prom` starts with zero jobs and updates after
+  each request. It exposes `paikata_worker_jobs_total{status}` (complete,
+  partial or failed, including rejected requests), a
+  `paikata_worker_job_duration_seconds` histogram, and cumulative
+  `paikata_worker_stage_duration_seconds_total{stage}`,
+  `paikata_worker_findings_total{scope,severity}`,
+  `paikata_worker_incomplete_scopes_total{scope}` and
+  `paikata_worker_sbom_components_total`. Counters reset on worker restart.
+  Counts are observations, not unique vulnerabilities or packages.
+
+Point a node_exporter textfile collector at the worker output root **without
+recursing into job directories**. Give the collector read access to the
+worker file only, not the reports. For one-shot jobs, collect the snapshot
+as a job artifact; do not combine multiple snapshots into one scrape target.
+IDs, repositories, paths, commits and advisory names are not labels.
+Stage times include overlapping work; don't sum them to estimate job latency.
+Worker duration excludes queue time and initial policy compilation.
+
+```promql
+sum by (status) (rate(paikata_worker_jobs_total[5m]))
+histogram_quantile(0.95, sum by (le) (rate(paikata_worker_job_duration_seconds_bucket[5m])))
+sum by (scope, severity) (increase(paikata_worker_findings_total[1h]))
+```
+
+### Offline worker snapshots
+
+The Docker image builds its OSV scanner from two pinned, **unreleased**
+upstream revisions:
+[OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
+and [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c).
+Scalibr streams archives and checks package names before decoding full
+advisories. OSV-Scanner still runs as a separate executable. Go is only a
+build tool.
+
+Hosted `run` jobs never refresh the Trivy or OSV databases, even when Git
+fetch needs network access. Refresh them separately and mount the snapshots
+read-only. A missing required database leaves coverage incomplete. Use
+`--offline` to disable lifecycle and enrichment lookups too.
+
+Prepare a snapshot once per database refresh. Start with
+a trusted, idle OSV cache warmed for every required ecosystem, and a warm
+Trivy cache. Use a new destination each time.
+
+```sh
+docker build -t wip-sec:local .
+mkdir -p "$PWD/reports"
+python3 scripts/prepare-osv-cache.py "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY" "$PWD/osv-snapshot"
+docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
+  -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
+  -v "$PWD/source.bundle:/source.bundle:ro" -v "$PWD/reports:/reports" \
+  wip-sec:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
+```
+
+The Python helper retains every ZIP entry without compression and writes
+a package-name index beside each archive. It publishes the snapshot only
+after all ecosystems are ready. **Rebuild older snapshots once to enable
+indexed lookups.** No new flags are required.
+
+For hosted jobs and `--offline` scans, Rust selects candidate records into a
+private temporary ZIP for each lookup. OSV-Scanner still evaluates versions
+and aliases. The index intentionally overmatches names; records keep their
+archive order.
+A missing or mismatched index falls back to the full database. A checksum
+failure on a selected record marks the lookup incomplete. The hashes check
+consistency, not authenticity.
+
+For source scans, OSV first extracts the package inventory. If every entry
+is a public npm registry release without a commit, Paikata checks each
+coordinate once and maps results back to every manifest. Otherwise it keeps
+OSV's native source matching and checks that the package inventory agrees
+between passes. No customer data is cached across jobs.
+
+Use the same UID to prepare and read the snapshot. Refresh the original cache,
+not the snapshot; point new jobs at the new snapshot and retire old snapshots
+after their jobs finish. Never share writable caches or store source or reports
+in the snapshot.
+
+## Published scanner images
+
+Pull requests run Rust formatting, Clippy, tests and the Docker regression
+suite on native Linux amd64 and arm64 runners. A push to `main` stages
+both builds in GHCR by digest and runs the same regressions against those
+digests. The [publish job](.github/workflows/ci.yml) combines the passing
+builds, including their SPDX SBOMs, into one image index. GitHub Actions
+signs build provenance for that digest using Sigstore. No advisory databases
+are baked into the image; [refresh snapshots separately](#offline-worker-snapshots).
+
+- `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
+  The workflow refuses to move commit or version tags to another digest.
+- `latest` follows the signed tip of `main`. Don't deploy `candidate`; it
+  is a temporary staging tag used before signature verification.
+- After the main build passes, pushing a stable Git tag such as `v1.2.3`
+  adds image tags `v1.2.3` and `1.2.3` to that same signed index, without
+  rebuilding it or changing `latest`. A tag on an unpublished commit fails.
+
+Use the index digest in the publish job summary for hosted workers. Verify
+it against the expected main commit before rolling out a new worker pool:
+
+```sh
+image="ghcr.io/mokto/paikata@$DIGEST" # DIGEST includes sha256:
+gh attestation verify "oci://$image" --repo Mokto/paikata \\
+  --signer-workflow Mokto/paikata/.github/workflows/ci.yml \\
+  --source-ref refs/heads/main --source-digest "$COMMIT"
+docker buildx imagetools inspect "$image" --format '{{json .SBOM}}'
+docker pull "$image"
+```
+
+This publishes a scanner image, not a deployment to customer infrastructure.
+The package owner controls GHCR visibility separately from repository visibility.
+
+## Local scans
 
 Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:
 
@@ -24,7 +276,11 @@ For a native install on macOS or Linux, install Rust with edition 2024 support,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher) and `CURL_BIN` override PATH.
+(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN` and
+`CURL_BIN` override PATH for one-shot commands. Use the Docker image for
+`worker`; its child processes use the image tools. For native `psa`, build
+the separate helper from this checkout with Go 1.25 or
+later: `(cd psa && go build -mod=readonly -o "$HOME/.local/bin/paikata-psa" .)`.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -34,6 +290,8 @@ wip-sec image "$IMAGE_DIGEST_REF" --out image-results
 docker save my-app:ci -o my-app.tar
 wip-sec image --archive my-app.tar --out archive-results
 wip-sec cluster --kubeconfig ./read-only.config --target staging --out cluster-results
+wip-sec psa ./rendered --level restricted --minor 34 --offline --out policy-results
+wip-sec deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
 wip-sec web http://127.0.0.1:8081 --out web-results
 ```
 
@@ -44,8 +302,11 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   `--archive` reads an image tar instead of contacting a registry.
 - `sbom` on a directory generates an inventory. On a CycloneDX JSON file it
   rechecks packages, licences and lifecycle **without source or image access**.
-  Keep Trivy's package URLs, properties and dependency edges intact. Pass the
-  same `--target` as the original scan for comparable fingerprints.
+  Keep package URLs, component properties and dependency edges intact. Pass the
+  same `--target` as the original scan for comparable fingerprints. Directory
+  inventories use a licence-only Trivy pass and OSV extraction with matching
+  disabled. Neither needs an advisory database. Rechecking an inventory
+  does need the corresponding snapshots.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. Kubeconfigs can invoke credential helpers.
@@ -57,7 +318,115 @@ wip-sec web http://127.0.0.1:8081 --out web-results
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
 
-### GitHub Actions
+### Signed build provenance
+
+```sh
+wip-sec verify app.tar --statement statement.json --signature statement.sig \
+  --key /trust/release-public.pem --builder https://build.example/release \
+  --target release/app --out verified
+```
+
+This offline gate accepts an [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md)
+with a [SLSA provenance v1](https://slsa.dev/provenance/v1) predicate.
+Supply the trusted public key and expected builder ID independently of
+the repository and artifact. OpenSSL checks a detached binary
+`dgst -sha256` signature over the **exact JSON bytes**. The scanner then
+checks the builder ID, requires a build type and streams the artifact
+through SHA-256. At least one signed subject must match its bytes.
+Use immutable input files; don't substitute a different artifact after verification.
+
+A mismatch is HIGH. Missing tools, unreadable inputs or an unsupported
+statement make `provenance:<target>` incomplete. **Both cases exit nonzero**
+regardless of `--fail-on`. Limits: 4 MiB statement, 64 KiB each for key
+and signature. This profile requires SHA-256 on every subject. It doesn't
+verify DSSE, Sigstore certificates, transparency logs, source revisions,
+build isolation or a SLSA level. A valid signature only authenticates what
+the trusted signer asserted. Neither the artifact nor its build runs.
+
+### Cloud export review
+
+```sh
+wip-sec cloud aws-rds db.json --target prod-us --out db-results
+wip-sec cloud azure-storage accounts.json --target prod-eu --out storage-results
+wip-sec cloud gcp-bucket buckets.json --target prod-eu --out bucket-results
+```
+
+Use a complete provider JSON response (up to 32 MiB), not a Terraform file,
+CLI table or credentials. Use one stable, non-sensitive target per account,
+region and resource selection. These checks are offline; they don't collect
+account data, infer access from IAM or establish what is deployed now.
+
+| Kind | Collection and resource identity | Explicit settings assessed |
+| --- | --- | --- |
+| `aws-rds` | DescribeDBInstances: `DBInstances[].DBInstanceArn` | Storage encryption, standalone instance deletion protection |
+| `aws-ebs` | DescribeVolumes: `Volumes[].VolumeId` | Volume encryption |
+| `azure-storage` | ARM Storage Accounts list: `value[].id` | HTTPS-only, shared key and anonymous blob access options |
+| `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection and Azure RBAC |
+| `gcp-bucket` | Cloud Storage JSON API: `items[].selfLink` | Uniform bucket-level access and versioning |
+| `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups and deletion protection |
+
+Reports include a `cloud` summary (kind, identified resources and evaluated
+settings). Findings point to the JSON field by array position. Resource IDs
+contribute to fingerprints but aren't printed. Missing or non-boolean
+settings, duplicate identities, empty or malformed collections and continuation
+tokens mark `cloud-<kind>:<target>` incomplete without discarding independent
+checks. RDS cluster deletion protection and Cloud SQL replica backups need
+separate evidence and are also incomplete. A setting that permits public
+access doesn't prove any object is public. Review `failed_scopes` even on
+exit 0; a snapshot can't prove the exporter included every page.
+
+### Kubernetes Pod Security
+
+Use `psa` for a specific Kubernetes Pod Security Standard. Choose
+`--level baseline` or `--level restricted` (default) and the Kubernetes 1.x
+**policy** minor version with `--minor 0` through `--minor 34` (default).
+The separate `scan` and `cluster` commands still report Trivy hardening
+recommendations, which can be stricter than admission policy. For example,
+an explicit default proc mount can pass admission but trigger a recommendation.
+
+Supply one rendered manifest or a directory of YAML and JSON manifests.
+Supported workloads: v1 Pods and ReplicationControllers, apps/v1 Deployments,
+DaemonSets, ReplicaSets and StatefulSets, and batch/v1 Jobs and CronJobs.
+Multi-document YAML, Lists and PodLists are supported. The helper evaluates
+Pod specs or templates locally; it doesn't render charts, contact a cluster,
+validate the entire Kubernetes schema or model admission mutations, exemptions
+or cluster feature gates. Workload templates are evaluated as prospective Pods.
+
+JSON and SARIF run properties include a `pod_security` summary (level,
+version, workload count). A violation is a MEDIUM finding with an upstream
+check ID, file, document and optional list position. Raw diagnostic details
+and resource names are not included. Scope includes level and version, e.g.
+`psa-restricted-v1.34:demo`. Use `--fail-on medium` to gate on violations.
+Always check `failed_scopes` too: no supported workloads, incomplete lists,
+links inside the input, unreadable or malformed manifests, unknown PodSpec
+fields and files over 16 MiB make the result incomplete. Other successfully
+evaluated workloads still contribute findings. Keep reports outside the input.
+
+### Deployed image inventory
+
+`deployed` accepts a saved Kubernetes PodList (or a List of Pods) and one or
+more trusted local container SBOMs via repeated `--sbom` flags. It doesn't call
+the Kubernetes API, pull images or run workloads. Supply a complete snapshot.
+A minimal export needs only namespace, Pod name, names in `spec.containers`
+and `name` and `imageID` in `status.containerStatuses`. Include the corresponding
+init and ephemeral lists when present. Don't retain full Pod specs with secrets.
+
+Each observed SHA-256 digest is checked once, regardless of replica count.
+The digest must match the CycloneDX root container name pinned by digest or
+Trivy's ImageID, RepoDigest or Reference property. Tags, layers and requested
+images aren't evidence of what ran. Image config, platform manifest and
+multi-platform index digests aren't interchangeable. Supply inventories from
+a trusted source for the deployed platform; this is not signature verification.
+
+The optional `deployments` map in JSON and SARIF run properties associates
+`<target>/sha256:<hash>` with sorted `namespace/pod/container` names. Use that
+same target for a standalone `sbom` recheck to preserve image, licence and
+lifecycle fingerprints. Missing status, incomplete pages, invalid inventories
+and ambiguous or absent matches mark `deployed:<target>` incomplete. Unmatched
+known digests also fail the three corresponding scopes. Other images still
+get checked. Offline lifecycle data can remain incomplete independently.
+
+### Optional GitHub Actions
 
 Use the composite action from a trusted checkout on a Linux runner with Docker.
 It builds the local Dockerfile, mounts the workspace read-only, and returns a
@@ -93,7 +462,7 @@ code scanning, explicitly upload `findings.sarif` in your workflow with
 The default directory is `wip-sec-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
-web and inventory rechecks do not create an inventory.
+web, PSA, deployed, cloud, verify and inventory rechecks do not create an inventory.
 
 ```json
 {
@@ -104,16 +473,19 @@ web and inventory rechecks do not create an inventory.
 ```
 
 Each finding has a SHA-256 `fingerprint`, `scope` (`kind:target`), `title`,
-`severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `tool` and
+`severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
-`ids` (advisories and aliases), `file`, one-based `line`, `epss` (probability)
-and `kev` (boolean). Split scope on the first colon only. The default target
+`dependency`, `upgrade`, `ids` (advisories and aliases), `file`, one-based
+`line`, `epss` (probability) and `kev` (boolean). Split scope on the first
+colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
 Fingerprints use scope, rule, package, path and issue-specific identity, not
 line text or severity. Repeated static or credential matches use occurrence
 order within a file and rule; inserting another match can change that order.
+Repeated Trivy configuration matches without distinct resource identifiers
+keep the first fingerprint and distinguish later occurrences in report order.
 History also uses the commit. Gitleaks runs redacted; raw matches, secret
 values, commit messages and source snippets aren't copied to reports. Scanner
 output is not echoed. Treat package inventories, paths and resource names as
@@ -126,8 +498,168 @@ command. Inspect `failed_scopes` even on exit 0. Bad inputs, inability to
 write the final reports, or a finding at or above `--fail-on` exit nonzero.
 The threshold never filters reports. `--timeout` is per subprocess in seconds
 (default 600); feed calls are capped at 45 seconds. `--ignore-unfixed` opts
-into Trivy's fix-only vulnerability results. There is no platform policy or
+into fix-only vulnerability results from both feeds. There is no platform policy or
 severity filter.
+
+Source jobs run up to four scanners at a time. Trivy configuration checks
+use a process-local memory cache and run alongside dependency analysis,
+OSV and code checks. Trivy commands that use vulnerability databases stay
+serialized. Report ordering doesn't depend on which scanner finishes first.
+Budget memory for simultaneous processes. Unless you set `GOGC` or
+`GOMEMLIMIT`, Trivy filesystem and configuration scans use `GOGC=200` with
+a 200 MiB soft Go memory limit per process, not an RSS cap. No supported
+package sources is a successful empty OSV result; extraction failures still
+mark the malware and dependency scopes incomplete.
+
+Source scans skip configuration analysis when discovery finds no potential
+infrastructure files. If all candidate files are single-document v1 Pod
+YAML, `scan` and `run` can evaluate the pinned Trivy checks in Rust. A
+short-lived `paikata-trivy` process uses Trivy's parser and embedded rule
+metadata. Reports keep the Trivy IDs, locations and fingerprints. This
+doesn't replace versioned `psa` or change live cluster scans.
+
+Mixed configurations, workload templates, unsupported Pods, ambiguous
+input, cached policy bundles and decoder failures fall back to full Trivy
+for the whole tree. The fast path is bounded to 8,192 files, 1 MiB per file,
+8 MiB total and 64 containers per Pod. Run `tests/kubernetes.py` in the
+scanner image to compare JSON and SARIF byte for byte with Trivy.
+
+Trivy converts its package report to CycloneDX without rescanning the tree.
+If conversion fails, Paikata requests a fresh inventory instead. SBOM rechecks
+use a fixed Trivy output template to avoid writing unused advisory fields.
+Trivy still evaluates all packages and reports licences.
+
+### Dependency ecosystem coverage
+
+Paikata checks package vulnerabilities with Trivy and OSV-Scanner. An OSV
+advisory matching an existing ID or alias for the same ecosystem, package,
+version and manifest adds aliases without changing the Trivy fingerprint.
+Additional advisories use `tool: "osv-scanner"` in `deps` or `image`. OSV group
+scores use CVSS severity bands; missing severity remains unknown. MAL-
+findings stay in the source-only `malware` scope.
+
+The [ecosystem test](tests/ecosystems.py) checks these examples end to end:
+
+| Ecosystem | Language or platform | Tested input |
+| --- | --- | --- |
+| npm | JavaScript, TypeScript | package-lock.json |
+| crates.io | Rust | Cargo.lock |
+| Go | Go | go.mod |
+| PyPI | Python | requirements.txt |
+| Maven | JVM (Java, Kotlin, Scala) | gradle.lockfile |
+| NuGet | .NET (C#, F#, VB) | packages.config |
+| Packagist | PHP | composer.lock |
+| RubyGems | Ruby | Gemfile.lock |
+| Hex | Elixir, Erlang | mix.lock |
+| Pub | Dart, Flutter | pubspec.lock |
+| Hackage | Haskell | cabal.project.freeze |
+| CRAN | R | renv.lock |
+| Julia | Julia | Manifest.toml |
+| opam | OCaml | .opam-switch/install |
+| SwiftURL | Swift | Package.resolved |
+| Debian | Distribution packages | CycloneDX files inside a repository, Debian 10.13 and 12 |
+
+These are dependency checks, not source-code analysis for every language.
+Prefer resolved versions. The scanner doesn't build projects, resolve ranges
+online or infer dependencies from imports. Unrecognized files may yield no
+packages. A recognized Conan package needs a ConanCenter snapshot, which
+was unavailable from OSV during testing. The C/C++ Conan fixture verifies
+that Trivy matches survive and coverage is marked incomplete.
+
+Trivy still checks OS packages in images and standalone image SBOMs.
+For Debian coordinates extracted from SBOMs **inside a source tree**, warm
+the OSV `Debian` database too (`python3 tests/ecosystems.py --warm` includes
+it), then rebuild the snapshot. Paikata maps numeric point releases to
+OSV suites 7–14, e.g. `Debian:10.13` to `Debian:10`. It keeps the package
+name and installed Debian version intact and saves the suite for rechecks.
+It doesn't infer source-package names from binary names, apply SemVer
+upgrades or assume historical OSV data covers all advisories for EOL releases.
+Unknown suites and missing databases leave coverage incomplete.
+
+Keep CycloneDX package URLs, versions, graph edges and properties intact.
+When Trivy omits a language package or its manifest association, Paikata
+records its ecosystem, name, version and relative path in a
+`paikata:osv:package` metadata property for later rechecks. Other SBOM
+consumers may not read these properties. No advisory verdicts are cached.
+Warm the OSV snapshots for **all represented ecosystems**, including for
+offline image and SBOM jobs. Missing data can leave `deps` or `image`
+incomplete alongside valid findings. Inventory rechecks run OSV and Trivy
+concurrently. Use [indexed offline snapshots](#offline-worker-snapshots)
+to avoid repeated full archive reads, particularly for npm.
+
+### Dependency paths and remediation
+
+Package advisories, malicious packages and licences have a `dependency` object.
+For example, the nested lockfile in the Docker test produces fields like:
+
+```json
+{
+  "file": "nested/package-lock.json",
+  "package": "lodash",
+  "installed_version": "4.17.10",
+  "dependency": {
+    "kind": "transitive",
+    "path": ["@fixture/parent@1.0.0", "lodash@4.17.10"]
+  }
+}
+```
+
+- `direct` means the application depends on the package itself.
+- `transitive` means another dependency brings it in. The path shows **one**
+  shortest recorded route, starting at a direct dependency. Other paths may
+  need updates too. An explicit direct relationship takes precedence.
+- `unknown` means evidence was missing or ambiguous. For example, an OS
+  package inventory isn't a list of application dependencies. A licence
+  finding without a version needs a unique match in that manifest.
+- The path is omitted if the chain can't be established or exceeds 64
+  packages. A package can be explicitly indirect without a recorded parent.
+  Dependency paths describe inventory relationships, not runtime reachability.
+
+`scan` and `run` reuse Trivy's package relationships and CycloneDX graph.
+Paikata saves direct, indirect and root package IDs as
+`paikata:dependency:*` properties on the corresponding application component.
+This keeps different lockfiles separate during source-free rechecks.
+Without those labels, the scanner can follow explicit CycloneDX application
+edges and structured npm/pnpm graphs but doesn't treat flat Trivy package
+lists as proof of direct dependencies.
+
+Every finding includes remediation guidance. `fixed_version` is the scanner's
+original suggestion for **one advisory**, not a safe version across branches
+or other advisories. For transitive packages, start with the first dependency
+in the path. Don't set the parent to the affected package's version.
+
+### Grouped package upgrades
+
+An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a
+**candidate for the affected package**. The count is the number of distinct
+reported advisory IDs for the installed version. The planner considers
+eligible versions across the package ecosystems above; the same ecosystem,
+package and installed version share a check across manifests. Paths and advice remain specific to each finding.
+SARIF result properties mirror JSON. Guidance doesn't affect fingerprints,
+severity or exit thresholds.
+
+- Candidates come from stable three-part fix versions or inclusive lower
+  bounds. They must increase the version without changing the major, or the
+  minor for `0.x`. No `0.0.x`, prerelease, build metadata or OS package guesses.
+- Paikata verifies candidates with OSV and, for ecosystems with Trivy's
+  SBOM matching support, Trivy. Checks include unfixed advisories even with
+  `--ignore-unfixed`. The installed findings must reproduce,
+  the candidate must appear in the inventory results, and it must
+  have no matches. If it introduces another advisory, the planner can follow
+  that advisory's fix. It chooses the lowest passing version in the first
+  successful round, not necessarily the smallest available patch. Maximum:
+  three rounds of 10,000 distinct coordinates each.
+- With indexed snapshots, Rust checks simple npm and Cargo SemVer intervals
+  to batch likely follow-up fixes into the first verification call. Predictions
+  never approve upgrades. Only complete package-only OSV checks are reused
+  within the job. A failed speculative batch retries the required versions alone.
+- Failed verification marks `remediation:<target>` incomplete. Findings
+  survive and unverified suggestions are withheld. An absent `upgrade`
+  doesn't mean no fix exists.
+- This doesn't contact package registries, install code, solve manifest
+  constraints, check the candidate's dependency tree or guarantee that the
+  release exists. Confirm availability and compatibility, regenerate the
+  lockfile, test and rescan. Database gaps can affect recommendations.
 
 ## Checks and third-party software
 
@@ -139,12 +671,17 @@ uses the official standalone release, verified by architecture-specific SHA-256.
 | --- | --- | --- |
 | deps, license | [Trivy 0.74.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
-| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | Original MIT rules in `rules.yaml` for Actions shell/script interpolation, Python and Go TLS checks, and dynamic JS/TS functions. A small starter set, not comprehensive language coverage. |
-| malware | [OSV-Scanner 2.6.0](https://github.com/google/osv-scanner) · Apache-2.0 | Offline source matching, MAL- advisories only. No package installation or transitive network resolution. |
-| iac | Trivy config | Dockerfiles, Terraform, Helm and Kubernetes manifests. |
+| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
+| provenance | Paikata and OpenSSL 3 · Apache-2.0 for OpenSSL | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
+| cloud-… | Paikata · MIT | [AWS, Azure and Google Cloud snapshots](#cloud-export-review). |
+| agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
+| deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
+| iac | Trivy config and native Pod checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
+| deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Trivy k8s | Workload configuration and RBAC. |
+| psa-… | paikata-psa with [Kubernetes Pod Security Admission v0.34.13](https://github.com/kubernetes/pod-security-admission/tree/v0.34.13) · Apache-2.0 | [Versioned Baseline and Restricted policy checks](#kubernetes-pod-security). |
 | web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) · Apache-2.0 | Automation Framework spider and passive rules only. |
 | epss, kev | [FIRST EPSS](https://www.first.org/epss/) and [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Optional CVE metadata; no severity changes. Missing data is not a negative result. |
 
@@ -153,11 +690,69 @@ includes a Commons Clause restriction. No upstream rule pack is bundled or
 downloaded. This project's code and original rules are [MIT](LICENSE).
 External tools and data retain their own licences.
 
+### Static policy coverage
+
+`scan`, `run` and `worker` apply [rules.yaml](rules.yaml) in the existing
+Opengrep pass. These findings use the `sast` scope, including the `terraform-*` rules.
+Trivy checks infrastructure separately under `iac`.
+
+| Source | Checks |
+| --- | --- |
+| GitHub Actions | Event interpolation, write-all and workflow-wide contents write access, persisted checkout credentials, mutable action, reusable workflow and Docker action references |
+| Python | Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
+| JavaScript and TypeScript | Dynamic function construction, Node.js certificate verification and HTTPS agent TLS minimums |
+| Go, Rust, Ruby and PHP | TLS peer and hostname verification settings, Go TLS minimums, Rails production HTTPS |
+| C# and Java | .NET cookie transport and HTTP-only settings, HTTPS metadata, Android WebView debugging and mixed content |
+| Dockerfile | Tagged or qualified base images without a SHA-256 digest, HTTP downloads and HTTPS `ADD` without a checksum |
+| npm | `*` and `latest` in dependencies and devDependencies, HTTP(S) downloads without an integrity field in package-lock and npm-shrinkwrap JSON |
+| Kubernetes YAML | RBAC wildcards, Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
+| AWS Terraform | RDS and EBS final snapshots, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
+| Azure Terraform | Blob versioning, shared storage keys, registry admin accounts, SQL encryption, PostgreSQL backup redundancy and AKS local accounts |
+| Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE, Compute Engine, Cloud Run and projects |
+
+Pinning rules check syntax, not the contents of remote references, integrity
+values or registry signatures. Bare Docker stage names are ambiguous and
+aren't treated as tagged images. Use `verify` separately for signed artifacts.
+
+These are targeted patterns, not comprehensive language analysis. Most check
+explicit settings. The timeout rules distinguish Requests (no default timeout)
+from HTTPX (finite default) and don't assume an unpacked options dictionary
+omits the timeout. The AWS load balancer rules distinguish a missing deletion
+protection setting from explicit false and leave variable expressions alone.
+They don't resolve overrides or effective cloud state. No cloud credentials
+or Terraform execution are needed.
+
+For Trivy's `KSV-0012` in source scans, the bundled `paikata-psa` helper
+checks Pod and container UID inheritance. The scanner drops the warning only
+when every decoded container in the file, including init and ephemeral
+containers, has a positive effective UID or requires non-root execution with
+no UID specified. An unavailable helper, ambiguous input or a single unknown
+container retains the warnings. This does not change `cluster` or `psa`:
+a positive UID alone does not satisfy Restricted admission.
+
+### Agent settings
+
+`scan` and `run` check strict JSON at the checkout root: `.mcp.json`, `mcp.json`,
+`.cursor/mcp.json`, `.vscode/mcp.json`, `claude_desktop_config.json` and
+`.claude/settings{,.local}.json`. This is a static policy review, not runtime
+monitoring. The scanner never starts an MCP server, fetches a package or
+reads the operator's home configuration. The agent checks don't emit server
+names, URLs, arguments or environment values.
+
+The six checks cover non-loopback HTTP, blanket tool approval, unpinned
+packages in common npx, npm exec, pnpm/yarn dlx and uvx forms, automatic
+project server approval, bypass mode and broad tool grants. They don't
+resolve shell wrappers, effective inherited permissions or package trees.
+Normal dependency scans still cover supported manifests and lockfiles.
+Unreadable files, symlinks, invalid JSON and files over 1 MiB make the agent
+scope incomplete without discarding findings from other files.
+
 ## Network and attribution
 
 Source analysis runs locally. No repository submission, remote source
-matching or product telemetry. Normal runs download Trivy databases and OSV
-ecosystem dumps. Lifecycle requests use fixed product names; `--enrich`
+matching or product telemetry. Standalone scans can refresh Trivy databases
+and OSV ecosystem dumps unless `--offline` is set. Hosted `run` always uses
+cached databases. Lifecycle requests use fixed product names; `--enrich`
 sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
@@ -184,10 +779,166 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
-Tests run without scanners or network after Cargo dependencies are cached.
+### Finding regression tests
+
+`cargo test --test parity` runs the CLI against recorded scanner responses.
+It also runs as part of `cargo test`. Neither requires network access or scanners
+after Cargo dependencies are cached. The test compares complete findings by
+fingerprint across local and hosted scans, severity gates, enrichment and SBOM
+rechecks. It checks JSON against SARIF and verifies that losing a scanner
+marks its scope incomplete without dropping unrelated results.
+
+`tests/findings.txt` pins the expected scope, rule, severity and fingerprint for
+each recorded finding. Review changes to this file individually: a fingerprint
+change can break continuity with earlier reports. Do not regenerate the baseline
+just to make a failing test pass.
+
+Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
+The worker checks require a Linux Docker host with Landlock ABI 3 or newer.
+The suite downloads databases for a local fixture scan, verifies the prepared OSV
+snapshot and runs a hosted bundle scan and a source-free SBOM recheck offline.
+It requires the known source rules but allows new advisories from the feeds.
+Only dependencies, licences and lifecycle checks can be reproduced from a
+source SBOM. The fixture packages are never installed.
+
+The [language suite](tests/ecosystems.py) checks a known advisory per ecosystem
+in an external CycloneDX inventory and a mixed source tree. It deletes the
+checkout before comparing full findings from both generated inventories.
+This is a regression test, not a precision estimate. Run it separately with
+`python3 tests/ecosystems.py --offline` in a worker with the databases warmed.
+
+The same script runs [the static policy benchmark](tests/coverage.py) through
+the offline CLI and compares the full findings across a local checkout and a
+hosted Git bundle. Each original rule needs a matching example and a contrasting
+control. The test checks paths, multiplicity, severity and line availability, plus
+context controls such as development settings and unrelated workflow actions.
+For Trivy the benchmark checks only the named rule for each pair: a minimal
+Terraform or Kubernetes fixture can legitimately trigger unrelated checks.
+The summary reports scan time and case counts, not real-world precision or
+recall. The generated examples are never built or executed.
+
+### Nightly Kubernetes coverage
+
+The [nightly audit](.github/workflows/kubernetes-fallbacks.yml) probes
+public YAML files from `kubernetes/examples`, including archived examples,
+one at a time. It selects files with top-level `apiVersion:` and `kind:`
+lines. The Rust scanner decides whether it needs full Trivy. This measures
+fallback, not security findings or repository-wide performance.
+
+The default branch maintains one GitHub issue with counts by kind and
+links to the sampled revision. It closes the issue at zero and reopens it
+if gaps return. Manual runs on other branches only produce a job summary.
+No customer repositories, credentials or scan reports are used.
+
+### Offline performance
+
+Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
+with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
+cache and an indexed npm snapshot. Add `--baseline /path/to/old-wip-sec`
+to compare two binaries with the same scanners and data. The benchmark
+checks byte-identical JSON and SARIF across repetitions and builds, times
+a synthetic monorepo (`--manifests 250`), its saved inventory and an
+inventory with 5,000 distinct package names. Add `--iac` to include a
+Dockerfile and require infrastructure findings. Peak RSS is the largest
+individual process, not concurrent memory usage. Timings exclude cache
+preparation, worker startup and cloning.
+
+Use `python3 /tests/worker.py --repeat 5` with the same mounts to compare
+one-shot and warm bundle scans. This test times worker initialization
+separately, checks helper reuse across different repositories, tests failed
+requests and stops the helper mid-session to verify timeout recovery.
+
+### Real repository benchmarks
+
+Run the following inside a fresh Linux worker container with cgroup v2,
+networking disabled, prewarmed read-only databases and authorized full Git
+bundles. Use one trust domain and GitHub owner per worker.
+
+```sh
+python3 /tests/bundles.py acme --repeat 10 \
+  --repo api "$API_COMMIT" /inputs/api.bundle \
+  --repo web "$WEB_COMMIT" /inputs/web.bundle
+```
+
+Each mode runs the given repositories in order for each repetition, up to
+100 jobs. The default compares fresh `run` processes with a single warm
+worker, checking byte-identical JSON and SARIF across repetitions and modes.
+A failed request, partial scan, OOM kill or changed report fails the benchmark.
+No findings or repository metadata are printed. Allow scratch space for one
+mode's reports. Timing includes local checkout and report writes, not remote
+fetch, container scheduling, cache preparation or comparison. The scorecard
+reports median, nearest-rank p95, throughput, startup and cgroup CPU seconds.
+The cgroup memory peak includes the driver, cache and report validation.
+Run `--mode cold` and `--mode warm` in separate fresh containers to isolate
+memory peaks. Small samples and demo repositories aren't production estimates.
+
+### External accuracy scorecards
+
+The Docker suite also runs three checksum-pinned benchmarks. Run each script
+with Python 3.11+ in a worker with warm databases to get the full JSON
+scorecard. Each accepts the pinned tar.gz as an optional positional argument
+for network-isolated runs. Scans are offline and never run upstream code.
+An incomplete scan is not a negative result.
+
+- [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
+  Dockerfile, Kubernetes and Terraform labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
+  (Apache-2.0). The original 102 file cases remain a separate score. The
+  30 additional AWS, Azure and Google Cloud cases isolate one resource each,
+  using the upstream tests' literal pass/fail sets without executing them.
+  Only mapped rules count for each family. The Dockerfile UpdateNotAlone
+  failure fixture has a stray final `~` removed so it parses. Its instructions
+  and label are unchanged. Both the previous and current scanner detect it
+  after this correction; this is not a detection improvement. Review new
+  [disagreements](tests/accuracy-baseline.txt) individually. For example,
+  dropping only NET_RAW isn't dropping all capabilities, and legacy seccomp
+  annotations aren't equivalent to setting a modern profile.
+- [Python policy fixtures](tests/source_accuracy.py) use five
+  [Ruff Markdown tests](https://github.com/astral-sh/ruff/tree/bab77822f0922be81b6a7eb80601c5638b75a3aa/crates/ruff_linter/resources/mdtest/flake8-bandit)
+  (MIT). Each call line or function default is scored against the upstream
+  diagnostic annotations for that family. The 116 cases cover certificate
+  verification, timeouts and legacy TLS settings. Duplicate or misplaced
+  hits fail the test. These are externally labelled regression examples
+  used during development, not a held-out estimate of production accuracy.
+- [Cargo boundaries](tests/advisories.py) derive two synthetic versions per
+  [RustSec advisory](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b/crates)
+  with one simple `>=` patch boundary, no unaffected ranges and a nonzero
+  patch number. Match the ID or an alias immediately below and at the fix.
+  These coordinates need not have been published. The script checks every
+  proposed target against **all** selected boundaries for that crate, not
+  only the advisory that suggested the upgrade. It reports abstentions via
+  flagged versus proposed counts. Trivy and OSV can share upstream data with
+  RustSec, so this is a feed and remediation consistency check, **not** a
+  second independent precision estimate. Scores can change with the database.
+  The initial Trivy-only run had 188 TP, 271 TN, 2 FP and 85 FN. With both
+  feeds, all 273 affected versions were detected. Three fixed boundaries
+  still matched GitHub advisories. The test names these disagreements and
+  fails on any new disagreement, lost detection or below-boundary upgrade.
+
+[The Kubernetes benchmark](tests/kubernetes.py) downloads the checksum-pinned
+[upstream Pod Security Admission fixtures](https://github.com/kubernetes/pod-security-admission/tree/19952357ab51452af2381095446cfe15ad47d742/test/testdata)
+(Apache-2.0) or accepts the same local archive as its argument. It scans
+without applying manifests. The `psa` test checks every upstream pass/fail
+label against its declared level and policy version. This is a compatibility
+test, not independent validation: versions repeat manifests, and the fixtures
+and evaluator come from the same upstream project.
+
+The general `scan` comparison is separate. Files identical within a policy family and
+pass/fail label count once across versions. Only the mapped rule family
+counts for each fixture. The script prints disagreements, excludes unmapped
+families and base examples from scoring, and fails on lost matches, increased
+false positives or duplicate fingerprints. These policies are not an exact
+implementation of admission control. Some Trivy recommendations are stricter
+than Kubernetes. The fixtures informed rule development, not a held-out test.
+
+[Cluster tests](tests/cluster.py) use a loopback mock for seven workload kinds
+and two RBAC kinds, then compare deployed and standalone image rechecks.
+They require neither real cluster credentials nor registry access.
+
 `fixtures/json/` contains reduced Docker scanner outputs and public feed
 samples. `fixtures/repo/` is intentionally unsafe and has a nonfunctional
 test key. Copy it to a temporary full git checkout for history coverage.
-`fixtures/malware/` contains only lockfile metadata: **do not install it**.
+`fixtures/malware/` and `fixtures/transitive/` contain only synthetic lockfile
+metadata: **do not install it**. The Docker suite checks that the same package
+can be direct in one lockfile and transitive in another, including on recheck.
 `fixtures/image/` is a synthetic scratch image, `fixtures/cluster/` serves a
 loopback mock Kubernetes API, and `fixtures/web/` is a static test site.

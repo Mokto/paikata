@@ -1,6 +1,8 @@
 rules:
   - id: actions-shell-event
     languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
     severity: ERROR
     message: Pass event fields to shell steps through environment variables.
     patterns:
@@ -11,6 +13,8 @@ rules:
           regex: '(?s).*\x24\{\{\s*github\.(?:event\.|head_ref)'
   - id: actions-script-event
     languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
     severity: ERROR
     message: Read the event from the action context instead of interpolating script text.
     patterns:
@@ -23,7 +27,11 @@ rules:
     languages: [python]
     severity: WARNING
     message: Enable TLS certificate verification.
-    pattern: requests.$METHOD(..., verify=False, ...)
+    patterns:
+      - pattern: requests.$METHOD(..., verify=False, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request)$'
   - id: js-dynamic-function
     languages: [javascript, typescript]
     severity: WARNING
@@ -34,3 +42,739 @@ rules:
     severity: WARNING
     message: Enable TLS certificate verification.
     pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+  - id: actions-mutable-ref
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
+    severity: WARNING
+    message: Pin this action or reusable workflow to a reviewed full commit SHA instead of a branch or tag.
+    patterns:
+      - pattern: 'uses: $REF'
+      - metavariable-regex:
+          metavariable: $REF
+          regex: '^[\x22\x27]?[A-Za-z0-9_-][\w.-]*/[\w./-]+@(?![0-9a-fA-F]{40}[\x22\x27]?$)[\w./+-]+[\x22\x27]?$'
+  - id: actions-mutable-container
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml", "**/action.yml", "**/action.yaml"]
+    severity: WARNING
+    message: Pin the Docker action to a reviewed SHA-256 image digest.
+    patterns:
+      - pattern: 'uses: $REF'
+      - metavariable-regex:
+          metavariable: $REF
+          regex: '^[\x22\x27]?docker://(?!.*@sha256:[a-f0-9]{64}[\x22\x27]?$)[\w./:@-]+[\x22\x27]?$'
+  - id: actions-workflow-write
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml"]
+    severity: INFO
+    message: Set read-only defaults at workflow level. Grant write access only to jobs that publish or modify content.
+    pattern: |
+      permissions:
+        ...
+        contents: write
+        ...
+      ...
+      jobs: $JOBS
+  - id: actions-write-all
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml"]
+    severity: WARNING
+    message: Grant only the GitHub token permissions each job needs.
+    pattern: 'permissions: write-all'
+  - id: actions-checkout-credentials
+    languages: [yaml]
+    paths:
+      include: ["**/.github/workflows/*.yml", "**/.github/workflows/*.yaml"]
+    severity: INFO
+    message: Set persist-credentials to false unless later steps need authenticated Git access.
+    patterns:
+      - pattern: |
+          uses: $ACTION
+          ...
+          with:
+            ...
+            persist-credentials: true
+            ...
+      - metavariable-regex:
+          metavariable: $ACTION
+          regex: '^actions/checkout@'
+  - id: python-httpx-tls
+    languages: [python]
+    severity: WARNING
+    message: Use HTTPX certificate verification or supply a trusted SSL context.
+    patterns:
+      - pattern: httpx.$METHOD(..., verify=False, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request|stream|Client|AsyncClient)$'
+  - id: python-requests-timeout
+    languages: [python]
+    severity: INFO
+    message: Set finite connect and read timeouts on Requests calls to bound waits for a response.
+    patterns:
+      - pattern-either:
+          - pattern: requests.$METHOD(..., timeout=None, ...)
+          - patterns:
+              - pattern: requests.$METHOD(...)
+              - pattern-not: requests.$METHOD(..., timeout=$LIMIT, ...)
+              - pattern-not: requests.$METHOD(..., **$KWARGS, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request)$'
+  - id: python-httpx-timeout
+    languages: [python]
+    severity: INFO
+    message: Keep HTTPX's default timeout or configure a finite limit instead of disabling it.
+    patterns:
+      - pattern: httpx.$METHOD(..., timeout=None, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:get|head|options|post|put|patch|delete|request|stream|Client|AsyncClient)$'
+  - id: python-legacy-tls-protocol
+    languages: [python]
+    severity: WARNING
+    message: Use a modern SSLContext with TLS 1.2 or newer rather than pinning a legacy protocol.
+    patterns:
+      - pattern-either:
+          - pattern: ssl.wrap_socket(..., ssl_version=$VERSION, ...)
+          - pattern: ssl.SSLContext($VERSION)
+      - metavariable-regex:
+          metavariable: $VERSION
+          regex: '^(?:ssl\.)?PROTOCOL_(?:SSLv2|SSLv3|TLSv1|TLSv1_1)$'
+  - id: python-openssl-legacy-method
+    languages: [python]
+    severity: WARNING
+    message: Choose a current OpenSSL client or server method and enforce a TLS 1.2 or newer minimum.
+    patterns:
+      - pattern-either:
+          - pattern: OpenSSL.SSL.Context(method=$METHOD)
+          - pattern: OpenSSL.SSL.Context($METHOD)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: '^(?:(?:OpenSSL\.)?SSL\.)?(?:SSLv2|SSLv23|SSLv3|TLSv1|TLSv1_1)_METHOD$'
+  - id: python-legacy-tls-default
+    languages: [python]
+    severity: INFO
+    message: Replace the legacy protocol default with a modern SSL context or a TLS 1.2 or newer minimum.
+    patterns:
+      - pattern: |
+          def $FUNC(..., $ARG=$VERSION, ...):
+            ...
+      - metavariable-regex:
+          metavariable: $VERSION
+          regex: '^(?:(?:ssl\.)?PROTOCOL_(?:SSLv2|SSLv3|TLSv1|TLSv1_1)|(?:(?:OpenSSL\.)?SSL\.)?(?:SSLv2|SSLv23|SSLv3|TLSv1|TLSv1_1)_METHOD)$'
+  - id: python-implicit-tls-version
+    languages: [python]
+    severity: INFO
+    message: Replace the legacy ssl.wrap_socket helper with SSLContext.wrap_socket and explicit TLS policy.
+    patterns:
+      - pattern: ssl.wrap_socket(...)
+      - pattern-not: ssl.wrap_socket(..., ssl_version=$VERSION, ...)
+      - pattern-not: ssl.wrap_socket(..., **$OPTIONS, ...)
+      - pattern-not: ssl.wrap_socket($A, $B, $C, $D, $E, $F, ...)
+  - id: go-legacy-tls-minimum
+    languages: [go]
+    severity: WARNING
+    message: Require TLS 1.2 or newer for this Go TLS configuration.
+    pattern-either:
+      - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS10, ...}'
+      - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS11, ...}'
+  - id: node-https-legacy-minimum
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Set the HTTPS agent minimum protocol to TLSv1.2 or newer.
+    pattern-either:
+      - pattern: 'new https.Agent({..., minVersion: "TLSv1", ...})'
+      - pattern: 'new https.Agent({..., minVersion: "TLSv1.1", ...})'
+  - id: node-https-request-tls
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Keep server certificate verification enabled on HTTPS requests. Configure trusted CAs instead.
+    pattern-either:
+      - pattern: 'https.request(..., {..., rejectUnauthorized: false, ...}, ...)'
+      - pattern: 'https.get(..., {..., rejectUnauthorized: false, ...}, ...)'
+  - id: dotnet-cookie-httponly
+    languages: [csharp]
+    severity: WARNING
+    message: Keep the authentication cookie HTTP-only unless client-side access is required.
+    pattern: $OPTIONS.Cookie.HttpOnly = false;
+  - id: django-production-redirect
+    languages: [python]
+    paths:
+      include: ["**/settings/production.py"]
+    severity: INFO
+    message: Enable Django HTTPS redirects in production or confirm a trusted proxy enforces them.
+    pattern: SECURE_SSL_REDIRECT = False
+  - id: django-production-hsts
+    languages: [python]
+    paths:
+      include: ["**/settings/production.py"]
+    severity: INFO
+    message: Confirm HTTPS support before enabling a positive HSTS lifetime in Django or at the edge.
+    pattern: SECURE_HSTS_SECONDS = 0
+  - id: python-unverified-context
+    languages: [python]
+    severity: WARNING
+    message: Use ssl.create_default_context with the appropriate trust roots.
+    pattern: ssl._create_unverified_context(...)
+  - id: python-urllib3-tls
+    languages: [python]
+    severity: WARNING
+    message: Require certificate verification for the urllib3 connection pool.
+    pattern-either:
+      - pattern: urllib3.PoolManager(..., cert_reqs=ssl.CERT_NONE, ...)
+      - pattern: urllib3.PoolManager(..., cert_reqs="CERT_NONE", ...)
+  - id: django-session-cookie-secure
+    languages: [python]
+    paths:
+      include: ["**/settings.py", "**/settings/production.py"]
+    severity: WARNING
+    message: Set SESSION_COOKIE_SECURE to True for HTTPS deployments.
+    pattern: SESSION_COOKIE_SECURE = False
+  - id: django-session-cookie-httponly
+    languages: [python]
+    paths:
+      include: ["**/settings.py", "**/settings/production.py"]
+    severity: WARNING
+    message: Keep SESSION_COOKIE_HTTPONLY enabled for Django sessions.
+    pattern: SESSION_COOKIE_HTTPONLY = False
+  - id: django-csrf-cookie-secure
+    languages: [python]
+    paths:
+      include: ["**/settings.py", "**/settings/production.py"]
+    severity: WARNING
+    message: Set CSRF_COOKIE_SECURE to True for HTTPS deployments.
+    pattern: CSRF_COOKIE_SECURE = False
+  - id: django-production-debug
+    languages: [python]
+    paths:
+      include: ["**/settings/production.py"]
+    severity: WARNING
+    message: Turn off Django debug mode in production settings.
+    pattern: DEBUG = True
+  - id: flask-session-cookie-secure
+    languages: [python]
+    severity: WARNING
+    message: Require HTTPS for the Flask session cookie in deployed applications.
+    pattern: $APP.config["SESSION_COOKIE_SECURE"] = False
+  - id: flask-session-cookie-httponly
+    languages: [python]
+    severity: WARNING
+    message: Keep the Flask session cookie HTTP-only.
+    pattern: $APP.config["SESSION_COOKIE_HTTPONLY"] = False
+  - id: node-global-tls
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Keep certificate checks enabled process-wide and configure trusted CAs instead.
+    pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
+  - id: node-https-agent-tls
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Keep certificate verification enabled on the HTTPS agent.
+    pattern: 'new https.Agent({..., rejectUnauthorized: false, ...})'
+  - id: node-tls-client
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Verify the peer certificate on outgoing TLS connections.
+    pattern: 'tls.connect(..., {..., rejectUnauthorized: false, ...}, ...)'
+  - id: rust-reqwest-certificates
+    languages: [rust]
+    severity: WARNING
+    message: Validate server certificates and add private CAs to the client trust store.
+    pattern: $BUILDER.danger_accept_invalid_certs(true)
+  - id: rust-reqwest-hostnames
+    languages: [rust]
+    severity: WARNING
+    message: Require the server certificate to match the requested hostname.
+    pattern: $BUILDER.danger_accept_invalid_hostnames(true)
+  - id: ruby-openssl-peer
+    languages: [ruby]
+    severity: WARNING
+    message: Verify the peer certificate with OpenSSL VERIFY_PEER.
+    pattern: $CLIENT.verify_mode = OpenSSL::SSL::VERIFY_NONE
+  - id: rails-production-ssl
+    languages: [ruby]
+    paths:
+      include: ["**/config/environments/production.rb"]
+    severity: WARNING
+    message: Enforce HTTPS for production traffic in Rails or at a trusted proxy.
+    pattern: config.force_ssl = false
+  - id: php-curl-peer
+    languages: [php]
+    severity: WARNING
+    message: Keep cURL peer certificate verification enabled.
+    pattern-either:
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, false);
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, 0);
+  - id: php-curl-host
+    languages: [php]
+    severity: WARNING
+    message: Set CURLOPT_SSL_VERIFYHOST to 2 for hostname verification.
+    pattern-either:
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYHOST, 0);
+      - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYHOST, false);
+  - id: dotnet-cookie-secure
+    languages: [csharp]
+    severity: WARNING
+    message: Use CookieSecurePolicy.Always for HTTPS deployments.
+    pattern: $COOKIE.SecurePolicy = CookieSecurePolicy.None;
+  - id: dotnet-https-metadata
+    languages: [csharp]
+    severity: WARNING
+    message: Require HTTPS for authentication metadata outside local development.
+    pattern: $OPTIONS.RequireHttpsMetadata = false;
+  - id: java-android-webview-debug
+    languages: [java]
+    severity: INFO
+    message: Limit WebView debugging to debug builds.
+    pattern: android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+  - id: java-android-webview-mixed-content
+    languages: [java]
+    severity: WARNING
+    message: Use MIXED_CONTENT_NEVER_ALLOW in Android WebView settings.
+    pattern: $SETTINGS.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+  - id: terraform-aws-rds-final-snapshot
+    languages: [terraform]
+    severity: WARNING
+    message: Keep the final RDS snapshot and configure a final snapshot identifier.
+    pattern-either:
+      - pattern: |
+          resource "aws_db_instance" $NAME {
+            ...
+            skip_final_snapshot = true
+            ...
+          }
+      - pattern: |
+          resource "aws_rds_cluster" $NAME {
+            ...
+            skip_final_snapshot = true
+            ...
+          }
+  - id: terraform-aws-s3-force-destroy
+    languages: [terraform]
+    severity: INFO
+    message: Omit force_destroy for persistent S3 buckets so removal requires emptying them first.
+    pattern: |
+      resource "aws_s3_bucket" $NAME {
+        ...
+        force_destroy = true
+        ...
+      }
+  - id: terraform-aws-dynamodb-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Enable deletion protection for persistent DynamoDB tables.
+    pattern: |
+      resource "aws_dynamodb_table" $NAME {
+        ...
+        deletion_protection_enabled = false
+        ...
+      }
+  - id: terraform-aws-ecr-force-delete
+    languages: [terraform]
+    severity: INFO
+    message: Keep force_delete off for ECR repositories that retain release images.
+    pattern: |
+      resource "aws_ecr_repository" $NAME {
+        ...
+        force_delete = true
+        ...
+      }
+  - id: terraform-azure-blob-versioning
+    languages: [terraform]
+    severity: INFO
+    message: Enable blob versions for recovery on storage accounts that support versioning.
+    pattern: |
+      resource "azurerm_storage_account" $NAME {
+        ...
+        blob_properties {
+          ...
+          versioning_enabled = false
+          ...
+        }
+        ...
+      }
+  - id: terraform-azure-registry-admin
+    languages: [terraform]
+    severity: WARNING
+    message: Use individual managed identities instead of a shared registry admin account.
+    pattern: |
+      resource "azurerm_container_registry" $NAME {
+        ...
+        admin_enabled = true
+        ...
+      }
+  - id: terraform-azure-sql-encryption
+    languages: [terraform]
+    severity: WARNING
+    message: Enable transparent data encryption for Azure SQL databases.
+    pattern: |
+      resource "azurerm_mssql_database" $NAME {
+        ...
+        transparent_data_encryption_enabled = false
+        ...
+      }
+  - id: terraform-gcp-bucket-force-destroy
+    languages: [terraform]
+    severity: INFO
+    message: Keep force_destroy off for Cloud Storage buckets that retain data.
+    pattern: |
+      resource "google_storage_bucket" $NAME {
+        ...
+        force_destroy = true
+        ...
+      }
+  - id: terraform-gcp-database-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Enable Terraform deletion protection for persistent Cloud SQL instances and BigQuery tables.
+    pattern-either:
+      - pattern: |
+          resource "google_sql_database_instance" $NAME {
+            ...
+            deletion_protection = false
+            ...
+          }
+      - pattern: |
+          resource "google_bigquery_table" $NAME {
+            ...
+            deletion_protection = false
+            ...
+          }
+  - id: terraform-gcp-cluster-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Keep Terraform deletion protection enabled for long-lived GKE clusters.
+    pattern: |
+      resource "google_container_cluster" $NAME {
+        ...
+        deletion_protection = false
+        ...
+      }
+  - id: terraform-gcp-project-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Use PREVENT to guard long-lived Google Cloud projects against accidental removal.
+    pattern: |
+      resource "google_project" $NAME {
+        ...
+        deletion_policy = "DELETE"
+        ...
+      }
+  - id: kube-no-rollout-history
+    languages: [yaml]
+    severity: INFO
+    message: Keep at least one previous revision if rollback is required.
+    patterns:
+      - pattern: |
+          apiVersion: apps/v1
+          ...
+          kind: $KIND
+          ...
+          spec:
+            ...
+            revisionHistoryLimit: 0
+            ...
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: '^(Deployment|DaemonSet|StatefulSet)$'
+  - id: kube-stateful-scale-down-storage
+    languages: [yaml]
+    severity: WARNING
+    message: Retain StatefulSet volume claims on scale-down unless the data is disposable.
+    pattern: |
+      kind: StatefulSet
+      ...
+      spec:
+        ...
+        persistentVolumeClaimRetentionPolicy:
+          ...
+          whenScaled: Delete
+          ...
+        ...
+  - id: kube-stateful-removal-storage
+    languages: [yaml]
+    severity: WARNING
+    message: Retain StatefulSet volume claims on deletion or document the recovery plan.
+    pattern: |
+      kind: StatefulSet
+      ...
+      spec:
+        ...
+        persistentVolumeClaimRetentionPolicy:
+          ...
+          whenDeleted: Delete
+          ...
+        ...
+  - id: kube-disruption-budget-empty
+    languages: [yaml]
+    severity: INFO
+    message: Require some availability during voluntary disruptions or remove the redundant budget.
+    pattern-either:
+      - pattern: |
+          kind: PodDisruptionBudget
+          ...
+          spec:
+            ...
+            minAvailable: 0
+            ...
+      - pattern: |
+          kind: PodDisruptionBudget
+          ...
+          spec:
+            ...
+            maxUnavailable: "100%"
+            ...
+  - id: kube-cronjob-no-failure-history
+    languages: [yaml]
+    severity: INFO
+    message: Retain a failed Job for diagnosis unless another system preserves failure records.
+    pattern: |
+      kind: CronJob
+      ...
+      spec:
+        ...
+        failedJobsHistoryLimit: 0
+        ...
+  - id: kube-configmap-mutable-version
+    languages: [yaml]
+    severity: INFO
+    message: Consider immutable versioned ConfigMaps for repeatable rollbacks.
+    pattern: |
+      kind: ConfigMap
+      ...
+      immutable: false
+  - id: terraform-aws-backup-vault-removal
+    languages: [terraform]
+    severity: WARNING
+    message: Protect recovery points by keeping force_destroy off for persistent backup vaults.
+    pattern: |
+      resource "aws_backup_vault" $NAME {
+        ...
+        force_destroy = true
+        ...
+      }
+  - id: terraform-aws-ebs-final-snapshot
+    languages: [terraform]
+    severity: INFO
+    message: Consider a final snapshot when removing a persistent EBS volume.
+    pattern: |
+      resource "aws_ebs_volume" $NAME {
+        ...
+        final_snapshot = false
+        ...
+      }
+  - id: terraform-aws-load-balancer-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Enable deletion protection for long-lived load balancers.
+    pattern-either:
+      - pattern: |
+          resource "aws_lb" $NAME {
+            ...
+            enable_deletion_protection = false
+            ...
+          }
+      - pattern: |
+          resource "aws_alb" $NAME {
+            ...
+            enable_deletion_protection = false
+            ...
+          }
+  - id: terraform-aws-load-balancer-default
+    languages: [terraform]
+    severity: INFO
+    message: Load balancer deletion protection defaults to off. Enable it for long-lived load balancers.
+    patterns:
+      - pattern-either:
+          - pattern: |
+              resource "aws_lb" $NAME {
+                ...
+              }
+          - pattern: |
+              resource "aws_alb" $NAME {
+                ...
+              }
+      - pattern-not: |
+          resource $TYPE $NAME {
+            ...
+            enable_deletion_protection = $VALUE
+            ...
+          }
+  - id: terraform-azure-storage-shared-key
+    languages: [terraform]
+    severity: INFO
+    message: Prefer identity-based authorization over shared storage account keys when supported.
+    pattern: |
+      resource "azurerm_storage_account" $NAME {
+        ...
+        shared_access_key_enabled = true
+        ...
+      }
+  - id: terraform-azure-postgres-regional-backup
+    languages: [terraform]
+    severity: INFO
+    message: Review geo-redundant backup requirements for regional PostgreSQL recovery.
+    pattern: |
+      resource "azurerm_postgresql_flexible_server" $NAME {
+        ...
+        geo_redundant_backup_enabled = false
+        ...
+      }
+  - id: terraform-azure-aks-local-accounts
+    languages: [terraform]
+    severity: INFO
+    message: Prefer managed identity access and disable local accounts on Entra-integrated AKS clusters.
+    pattern: |
+      resource "azurerm_kubernetes_cluster" $NAME {
+        ...
+        local_account_disabled = false
+        ...
+      }
+  - id: terraform-gcp-dataset-removal
+    languages: [terraform]
+    severity: WARNING
+    message: Require explicit table removal before deleting a persistent BigQuery dataset.
+    pattern: |
+      resource "google_bigquery_dataset" $NAME {
+        ...
+        delete_contents_on_destroy = true
+        ...
+      }
+  - id: terraform-gcp-instance-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Enable deletion protection for persistent Compute Engine instances.
+    pattern: |
+      resource "google_compute_instance" $NAME {
+        ...
+        deletion_protection = false
+        ...
+      }
+  - id: terraform-gcp-cloud-run-deletion
+    languages: [terraform]
+    severity: INFO
+    message: Protect long-lived Cloud Run services from accidental removal by Terraform.
+    pattern: |
+      resource "google_cloud_run_v2_service" $NAME {
+        ...
+        deletion_protection = false
+        ...
+      }
+  - id: kube-pod-nonroot-override
+    languages: [yaml]
+    severity: WARNING
+    message: Keep the Pod non-root requirement on all containers, including init containers.
+    patterns:
+      - pattern: |
+          kind: Pod
+          ...
+          spec:
+            ...
+            securityContext:
+              ...
+              runAsNonRoot: true
+              ...
+            ...
+            $LIST:
+              - ...
+              - ...
+                securityContext:
+                  ...
+                  runAsNonRoot: false
+                  ...
+              - ...
+      - metavariable-regex:
+          metavariable: $LIST
+          regex: '^(containers|initContainers|ephemeralContainers)$'
+  - id: kube-rbac-wildcard
+    languages: [yaml]
+    severity: WARNING
+    message: Replace wildcard RBAC entries with the API groups, resources and verbs this role needs.
+    patterns:
+      - pattern: |
+          apiVersion: rbac.authorization.k8s.io/v1
+          ...
+          kind: $KIND
+          ...
+          rules:
+            - ...
+            - ...
+              $FIELD: [..., "*", ...]
+              ...
+            - ...
+      - metavariable-regex:
+          metavariable: $KIND
+          regex: '^(?:Role|ClusterRole)$'
+      - metavariable-regex:
+          metavariable: $FIELD
+          regex: '^(?:apiGroups|resources|verbs)$'
+  - id: docker-mutable-base
+    languages: [dockerfile]
+    severity: INFO
+    message: Pin the base image by digest and automate reviewed digest updates.
+    patterns:
+      - pattern: FROM ...
+      - pattern-regex: '(?im)^[ \t]*FROM[ \t]+(?:--platform=\S+[ \t]+)?(?!\S+@sha256:[0-9a-f]{64}(?:\s|$))[\w.-]+[:/][\w./:@-]+(?=\s|$)'
+  - id: docker-remote-add-checksum
+    languages: [dockerfile]
+    severity: WARNING
+    message: Supply a trusted SHA-256 checksum with ADD --checksum or verify the downloaded artifact before use.
+    patterns:
+      - pattern: ADD $URL $DEST
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '(?i)^https://'
+      - pattern-not: ADD --checksum=$HASH $URL $DEST
+  - id: npm-floating-dependency
+    languages: [json]
+    paths:
+      include: ["**/package.json"]
+    severity: INFO
+    message: Replace the unrestricted npm selector with a reviewed version constraint and commit the resolved lockfile.
+    patterns:
+      - pattern-either:
+          - pattern: '{"dependencies": {$NAME: $VERSION, ...}, ...}'
+          - pattern: '{"devDependencies": {$NAME: $VERSION, ...}, ...}'
+      - metavariable-regex:
+          metavariable: $VERSION
+          regex: '^"?(?:latest|\*)"?$'
+      - focus-metavariable: $VERSION
+  - id: npm-missing-integrity
+    languages: [json]
+    paths:
+      include: ["**/package-lock.json", "**/npm-shrinkwrap.json"]
+    severity: WARNING
+    message: Regenerate the lockfile with integrity hashes for downloaded tarballs and review the resulting changes.
+    patterns:
+      - pattern: '{"resolved": $URL, ...}'
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '^"?https?://'
+      - pattern-not: '{"integrity": $HASH, ...}'
+  - id: docker-remote-http-add
+    languages: [dockerfile]
+    severity: WARNING
+    message: Use HTTPS and a verified checksum for remote downloads rather than ADD over plaintext HTTP.
+    patterns:
+      - pattern: ADD $URL $DEST
+      - metavariable-regex:
+          metavariable: $URL
+          regex: '(?i)^http://'
+  - id: kube-pod-legacy-cephfs
+    languages: [yaml]
+    severity: INFO
+    message: Migrate legacy CephFS Pod volumes to CSI-backed persistent volume claims for Restricted policy.
+    pattern: |
+      kind: Pod
+      ...
+      spec:
+        ...
+        volumes:
+          - ...
+          - ...
+            cephfs: $OPTIONS
+          - ...

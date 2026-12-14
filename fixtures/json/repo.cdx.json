@@ -1,0 +1,78 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "bom-ref": "b60b790b-fb4b-404f-971d-4a2a7c15f470",
+      "type": "application",
+      "name": "/data/repo",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:SchemaVersion",
+          "value": "2"
+        }
+      ]
+    }
+  },
+  "components": [
+    {
+      "bom-ref": "1cfc6232-cce4-48db-99fa-0d76df393f8d",
+      "type": "application",
+      "name": "package-lock.json",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:Class",
+          "value": "lang-pkgs"
+        },
+        {
+          "name": "aquasecurity:trivy:Type",
+          "value": "npm"
+        }
+      ]
+    },
+    {
+      "bom-ref": "pkg:npm/lodash@4.17.10",
+      "type": "library",
+      "name": "lodash",
+      "version": "4.17.10",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "purl": "pkg:npm/lodash@4.17.10",
+      "properties": [
+        {
+          "name": "aquasecurity:trivy:PkgID",
+          "value": "lodash@4.17.10"
+        },
+        {
+          "name": "aquasecurity:trivy:PkgType",
+          "value": "npm"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "1cfc6232-cce4-48db-99fa-0d76df393f8d",
+      "dependsOn": [
+        "pkg:npm/lodash@4.17.10"
+      ]
+    },
+    {
+      "ref": "b60b790b-fb4b-404f-971d-4a2a7c15f470",
+      "dependsOn": [
+        "1cfc6232-cce4-48db-99fa-0d76df393f8d"
+      ]
+    },
+    {
+      "ref": "pkg:npm/lodash@4.17.10",
+      "dependsOn": []
+    }
+  ],
+  "vulnerabilities": []
+}

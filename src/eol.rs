@@ -1,10 +1,10 @@
-use crate::{Analysis, Context, Finding, Severity, sbom, tool};
+use crate::{Analysis, Context, Finding, Severity, tool};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use time::{Date, OffsetDateTime, macros::format_description};
 
-pub struct Lifecycle;
+pub struct Lifecycle<'a>(pub &'a Value);
 
 fn runtimes(bom: &Value) -> BTreeMap<&'static str, BTreeSet<String>> {
     let mut products = BTreeMap::new();
@@ -109,7 +109,7 @@ fn evaluate(
     ))
 }
 
-impl Analysis for Lifecycle {
+impl Analysis for Lifecycle<'_> {
     fn name(&self) -> &'static str {
         "end of life"
     }
@@ -118,7 +118,7 @@ impl Analysis for Lifecycle {
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let mut complete = true;
-        for (product, cycles) in runtimes(&sbom::read(ctx)?) {
+        for (product, cycles) in runtimes(self.0) {
             ensure!(!ctx.cli.offline, "no lifecycle feed offline");
             let Ok(data) = tool::fetch(
                 &format!("https://endoflife.date/api/v1/products/{product}/"),

@@ -1,0 +1,346 @@
+use serde_json::{Value, json};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+const REVISION: &str = "eda971839e4407f83af4280b5ccace8019d25370";
+
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display())))
+        .unwrap()
+}
+
+fn findings(dir: &Path, failed: &[&str]) -> Vec<Value> {
+    let report = read(&dir.join("findings.json"));
+    let sarif = read(&dir.join("findings.sarif"));
+    assert_eq!(report["schema_version"], 1);
+    assert_eq!(sarif["version"], "2.1.0");
+    assert_eq!(report["failed_scopes"], json!(failed), "{}", dir.display());
+    let run = &sarif["runs"][0];
+    assert_eq!(run["properties"]["failed_scopes"], report["failed_scopes"]);
+    let mut rows = report["findings"].as_array().unwrap().clone();
+    let mut results = run["results"].as_array().unwrap().clone();
+    rows.sort_by(|a, b| a["fingerprint"].as_str().cmp(&b["fingerprint"].as_str()));
+    results.sort_by(|a, b| {
+        a["partialFingerprints"]["wipSec/v1"]
+            .as_str()
+            .cmp(&b["partialFingerprints"]["wipSec/v1"].as_str())
+    });
+    assert_eq!(rows.len(), results.len());
+    assert!(
+        rows.windows(2)
+            .all(|pair| pair[0]["fingerprint"] != pair[1]["fingerprint"]),
+        "duplicate fixture identity"
+    );
+    for (row, result) in rows.iter().zip(results) {
+        assert_eq!(row["fingerprint"].as_str().unwrap().len(), 64);
+        assert_eq!(
+            result["partialFingerprints"]["wipSec/v1"],
+            row["fingerprint"]
+        );
+        assert_eq!(result["properties"]["scope"], row["scope"]);
+        assert_eq!(result["properties"]["severity"], row["severity"]);
+        assert!(row["remediation"].as_str().is_some_and(|s| !s.is_empty()));
+        assert_eq!(result["properties"]["remediation"], row["remediation"]);
+        assert_eq!(result["properties"]["dependency"], row["dependency"]);
+        assert_eq!(result["properties"]["upgrade"], row["upgrade"]);
+        assert_eq!(
+            result["ruleId"],
+            format!(
+                "{}/{}",
+                row["tool"].as_str().unwrap(),
+                row["rule_id"].as_str().unwrap()
+            )
+        );
+    }
+    rows
+}
+
+fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value> {
+    let out = root.join(name);
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    cmd.env_clear()
+        .env("PATH", root)
+        .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
+        .current_dir(root)
+        .args(args)
+        .args(["--out", name, "--target", "fixture"]);
+    let output = cmd.output().unwrap();
+    assert_eq!(
+        output.status.code(),
+        Some(i32::from(args.contains(&"--fail-on"))),
+        "{name}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    findings(&out, failed)
+}
+
+fn package_findings(rows: &[Value]) -> Vec<Value> {
+    rows.iter()
+        .filter(|row| {
+            matches!(
+                row["scope"].as_str(),
+                Some("deps:fixture" | "license:fixture" | "eol:fixture")
+            )
+        })
+        .cloned()
+        .collect()
+}
+
+fn deployed_images(root: &Path) {
+    let digest = "sha256:ac1ec37853fb545ebb08e0e2f1b21bd8cf8cd13215d49b1e28b8298b71876b9a";
+    let key = format!("fixture/{digest}");
+    let pods = json!({"kind":"PodList","items":[
+        {"metadata":{"namespace":"demo","name":"one"},
+         "spec":{"containers":[{"name":"app","env":[{"name":"private","value":"SENTINEL"}]}],
+                 "initContainers":[{"name":"setup"}],"ephemeralContainers":[{"name":"debug"}]},
+         "status":{"containerStatuses":[{"name":"app","imageID":format!("docker-pullable://invalid/app@{digest}")}],
+                   "initContainerStatuses":[{"name":"setup","imageID":format!("containerd://{digest}")}],
+                   "ephemeralContainerStatuses":[{"name":"debug","imageID":digest}]}},
+        {"metadata":{"namespace":"demo","name":"two"},"spec":{"containers":[{"name":"app"}]},
+         "status":{"containerStatuses":[{"name":"app","imageID":digest}]}}
+    ]});
+    fs::write(root.join("pods.json"), pods.to_string()).unwrap();
+    let command = ["deployed", "pods.json", "--sbom", "image/sbom.cdx.json"];
+    let deployed = replay(root, "deployed", &command, &[]);
+    let inventory = read(&root.join("deployed/findings.json"));
+    assert_eq!(
+        inventory["deployments"][&key],
+        json!([
+            "demo/one/app",
+            "demo/one/debug",
+            "demo/one/setup",
+            "demo/two/app"
+        ])
+    );
+    let sarif = read(&root.join("deployed/findings.sarif"));
+    assert_eq!(
+        sarif["runs"][0]["properties"]["deployments"],
+        inventory["deployments"]
+    );
+    for doc in [inventory, sarif] {
+        assert!(!doc.to_string().contains("SENTINEL"));
+    }
+    let mut scoped = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    scoped
+        .env_clear()
+        .env("PATH", root)
+        .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
+        .current_dir(root)
+        .args([
+            "sbom",
+            "image/sbom.cdx.json",
+            "--target",
+            &key,
+            "--out",
+            "scoped",
+        ]);
+    assert!(scoped.output().unwrap().status.success());
+    assert_eq!(deployed, findings(&root.join("scoped"), &[]));
+
+    let mut partial = pods.clone();
+    let unknown = format!("sha256:{}", "a".repeat(64));
+    partial["items"][1]["status"]["containerStatuses"][0]["imageID"] = json!(unknown);
+    fs::write(root.join("pods.json"), partial.to_string()).unwrap();
+    let missing = |id: &str| {
+        vec![
+            format!("image:fixture/{id}"),
+            format!("license:fixture/{id}"),
+            format!("eol:fixture/{id}"),
+            "deployed:fixture".into(),
+        ]
+    };
+    let failed = missing(&unknown);
+    assert_eq!(
+        deployed,
+        replay(
+            root,
+            "missing",
+            &command,
+            &failed.iter().map(String::as_str).collect::<Vec<_>>()
+        )
+    );
+    partial["items"][1]["status"]["containerStatuses"][0]["imageID"] = json!("fixture:latest");
+    fs::write(root.join("pods.json"), partial.to_string()).unwrap();
+    assert_eq!(
+        deployed,
+        replay(root, "tag", &command, &["deployed:fixture"])
+    );
+    fs::write(root.join("pods.json"), pods.to_string()).unwrap();
+    fs::copy(
+        root.join("image/sbom.cdx.json"),
+        root.join("other.cdx.json"),
+    )
+    .unwrap();
+    let failed = missing(digest);
+    let mut ambiguous = command.to_vec();
+    ambiguous.extend(["--sbom", "other.cdx.json"]);
+    assert!(
+        replay(
+            root,
+            "ambiguous",
+            &ambiguous,
+            &failed.iter().map(String::as_str).collect::<Vec<_>>()
+        )
+        .is_empty()
+    );
+}
+
+#[test]
+fn recorded_findings_survive_job_boundaries() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let script = include_str!("replay.sh").replace("@REVISION@", REVISION);
+    for tool in [
+        "git",
+        "gitleaks",
+        "trivy",
+        "opengrep",
+        "osv-scanner",
+        "curl",
+        "zap.sh",
+    ] {
+        let path = root.join(tool);
+        fs::write(&path, &script).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    fs::create_dir_all(root.join("checkout/.git")).unwrap();
+    fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
+    fs::write(root.join("fixture.bundle"), "").unwrap();
+    let scan = replay(root, "local", &["scan", "checkout"], &[]);
+    let lodash = scan.iter().find(|f| f["scope"] == "deps:fixture").unwrap();
+    assert_eq!(
+        lodash["dependency"],
+        json!({"kind":"direct","path":["lodash@4.17.10"]})
+    );
+    assert_eq!(
+        lodash["upgrade"],
+        json!({"version":"4.17.21","advisories":3})
+    );
+    assert!(lodash["remediation"].as_str().unwrap().contains("4.17.21"));
+    assert!(
+        scan.iter()
+            .filter(|f| f["scope"] == "deps:fixture")
+            .all(|f| f["upgrade"] == lodash["upgrade"])
+    );
+    fs::write(root.join("fail-upgrade"), "").unwrap();
+    let partial = replay(
+        root,
+        "no-upgrade",
+        &["sbom", "local/sbom.cdx.json"],
+        &["remediation:fixture"],
+    );
+    assert_eq!(partial.len(), package_findings(&scan).len());
+    assert!(
+        partial
+            .iter()
+            .any(|f| f["fingerprint"] == lodash["fingerprint"] && f.get("upgrade").is_none())
+    );
+    fs::remove_file(root.join("fail-upgrade")).unwrap();
+    fs::write(root.join("partial-osv"), "").unwrap();
+    let partial = replay(
+        root,
+        "osv-partial",
+        &["scan", "checkout"],
+        &["malware:fixture", "deps:fixture", "remediation:fixture"],
+    );
+    assert_eq!(partial.len(), scan.len());
+    assert!(partial.iter().all(|f| f.get("upgrade").is_none()));
+    assert!(
+        !serde_json::to_string(&partial)
+            .unwrap()
+            .contains("SENTINEL")
+    );
+    fs::remove_file(root.join("partial-osv")).unwrap();
+    fs::write(root.join("cached-only"), "").unwrap();
+    let hosted = replay(
+        root,
+        "hosted",
+        &["run", "acme/demo", REVISION, "--bundle", "fixture.bundle"],
+        &[],
+    );
+    fs::remove_file(root.join("cached-only")).unwrap();
+    assert_eq!(hosted, scan);
+    let nested = replay(root, "checkout/reports", &["scan", "checkout"], &[]);
+    assert_eq!(nested, scan);
+    for file in ["findings.json", "findings.sarif"] {
+        assert_eq!(
+            fs::read(root.join("local").join(file)).unwrap(),
+            fs::read(root.join("checkout/reports").join(file)).unwrap()
+        );
+    }
+    fs::write(root.join("fail-convert"), "").unwrap();
+    assert_eq!(replay(root, "fallback", &["scan", "checkout"], &[]), scan);
+    fs::remove_file(root.join("fail-convert")).unwrap();
+    let gated = replay(
+        root,
+        "gated",
+        &["scan", "checkout", "--fail-on", "high"],
+        &[],
+    );
+    assert_eq!(gated, scan);
+
+    let mut enriched = replay(root, "enriched", &["scan", "checkout", "--enrich"], &[]);
+    let cve = enriched
+        .iter_mut()
+        .find(|f| f["rule_id"] == "CVE-2019-10744")
+        .unwrap()
+        .as_object_mut()
+        .unwrap();
+    assert_eq!(cve.remove("epss"), Some(json!(0.03878)));
+    assert_eq!(cve.remove("kev"), Some(json!(false)));
+    assert_eq!(enriched, scan);
+
+    fs::remove_file(root.join("opengrep")).unwrap();
+    let partial = replay(root, "partial", &["scan", "checkout"], &["sast:fixture"]);
+    let mut remaining = scan.clone();
+    remaining.retain(|f| f["scope"] != "sast:fixture");
+    assert_eq!(partial, remaining);
+
+    let inventory = replay(root, "inventory", &["sbom", "checkout"], &[]);
+    assert!(inventory.is_empty());
+    fs::remove_dir_all(root.join("checkout")).unwrap();
+    for from in ["local", "hosted", "inventory"] {
+        let recheck = replay(
+            root,
+            &format!("check-{from}"),
+            &["sbom", &format!("{from}/sbom.cdx.json")],
+            &[],
+        );
+        assert_eq!(recheck, package_findings(&scan));
+    }
+    let image = replay(root, "image", &["image", "fixture:local"], &[]);
+    let recheck = replay(root, "check-image", &["sbom", "image/sbom.cdx.json"], &[]);
+    assert_eq!(recheck, image);
+    deployed_images(root);
+    let cluster = replay(
+        root,
+        "cluster",
+        &["cluster", "--kubeconfig", "fixture.bundle"],
+        &[],
+    );
+    let web = replay(root, "web", &["web", "http://127.0.0.1:8081"], &[]);
+    let mut baseline: Vec<_> = [scan, image, cluster, web]
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            format!(
+                "{} {} {} {}",
+                f["scope"].as_str().unwrap(),
+                f["rule_id"].as_str().unwrap(),
+                f["severity"].as_str().unwrap(),
+                f["fingerprint"].as_str().unwrap()
+            )
+        })
+        .collect();
+    baseline.sort();
+    let expected: Vec<_> = include_str!("findings.txt").lines().collect();
+    for line in &expected {
+        assert!(
+            baseline.iter().any(|entry| entry == line),
+            "missing or changed finding: {line}"
+        );
+    }
+    assert_eq!(
+        baseline, expected,
+        "unexpected new finding; review tests/findings.txt"
+    );
+}
