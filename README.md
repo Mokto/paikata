@@ -1030,7 +1030,8 @@ Opengrep pass. These findings use the `sast` scope, including the `terraform-*` 
 Trivy checks infrastructure separately under `iac`.
 
 The infrastructure discovery walk also selects whole language groups from
-our embedded rules. Opengrep still receives the original scan root, not a
+our embedded rules. After discovery, Opengrep and infrastructure checks
+run concurrently. Opengrep still receives the original scan root, not a
 list of changed files. With no candidate files the scanner skips Opengrep;
 with one or two it uses one Opengrep job. Extensionless executables, links,
 uncertain discovery and unrecognized rule layouts keep the full rule set.
@@ -1042,8 +1043,10 @@ can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
 `.ts` files (1 MiB each) using temporary copies. It replaces one indentation
 byte with a semicolon only where Tree-sitter confirms two adjacent call
 signatures in the same interface. Paths, line numbers and offsets stay intact.
-The original findings remain, and `sast` stays incomplete unless Opengrep
-confirms it scanned each affected file without errors.
+Rust sends the repaired copies to Opengrep in one invocation. If the batch
+fails or omits a file, Paikata retries the copies individually within the
+same deadline. The original findings remain, and `sast` stays incomplete
+unless Opengrep confirms it scanned each affected file without errors.
 
 | Source | Checks |
 | --- | --- |
@@ -1245,7 +1248,8 @@ produce a job summary. The audit uses no customer data.
 ### Offline performance
 
 See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
-costs, scheduling trade-offs, [Opengrep benchmarks](tests/small-jobs.md#opengrep-language-selection)
+costs, scheduling trade-offs, [rule selection](tests/small-jobs.md#opengrep-language-selection),
+[Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs)
 and report parity checks.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker

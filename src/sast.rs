@@ -2,7 +2,7 @@ use crate::{Analysis, Context, Finding, Severity, report::required, tool};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::Path,
     time::{Duration, Instant},
 };
@@ -113,27 +113,39 @@ impl Analysis for Sast {
         } else {
             tool::parallelism().min(16)
         };
-        let mut data = scan(rules.path(), Path::new(&ctx.input), ctx.cli.timeout, jobs)?;
+        let mut data = scan(rules.path(), [Path::new(&ctx.input)], ctx.cli.timeout, jobs)?;
         let status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
             let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
             let paths: BTreeSet<_> = errors.iter().filter_map(partial_ts).collect();
-            for path in paths.into_iter().take(8) {
-                if let Ok(matches) = retry(ctx, rules.path(), path, deadline) {
-                    let rows = data["results"].as_array_mut().context("missing matches")?;
-                    let previous: BTreeSet<_> = rows
-                        .iter()
-                        .filter(|r| r["path"] == path)
-                        .map(location)
-                        .collect();
-                    let extra: Vec<_> = matches
-                        .into_iter()
-                        .filter(|r| !previous.contains(&location(r)))
-                        .collect();
-                    rows.extend(extra);
-                    recovered.insert(path);
-                }
+            let copies: Vec<_> = paths
+                .into_iter()
+                .take(8)
+                .filter_map(|path| repair(ctx, path, deadline).ok().map(|copy| (path, copy)))
+                .collect();
+            let retries = match retry(ctx, rules.path(), &copies, deadline) {
+                Ok(matches) => matches,
+                Err(_) if copies.len() > 1 => copies
+                    .chunks(1)
+                    .filter_map(|one| retry(ctx, rules.path(), one, deadline).ok())
+                    .flatten()
+                    .collect(),
+                Err(_) => BTreeMap::new(),
+            };
+            for (path, matches) in retries {
+                let rows = data["results"].as_array_mut().context("missing matches")?;
+                let previous: BTreeSet<_> = rows
+                    .iter()
+                    .filter(|r| r["path"] == path)
+                    .map(location)
+                    .collect();
+                let extra: Vec<_> = matches
+                    .into_iter()
+                    .filter(|r| !previous.contains(&location(r)))
+                    .collect();
+                rows.extend(extra);
+                recovered.insert(path);
             }
         }
         let complete = status.as_array().is_some_and(|errors| {
@@ -156,7 +168,7 @@ fn location(row: &Value) -> (Option<&str>, Option<u64>) {
     (row["check_id"].as_str(), row["start"]["offset"].as_u64())
 }
 
-fn retry(ctx: &Context, rules: &Path, path: &str, deadline: Instant) -> Result<Vec<Value>> {
+fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::NamedTempFile> {
     let source = Path::new(path);
     ensure!(source.starts_with(&ctx.input) && source.canonicalize()? == source);
     let bytes = crate::evidence(source, 1024 * 1024)?;
@@ -166,28 +178,56 @@ fn retry(ctx: &Context, rules: &Path, path: &str, deadline: Instant) -> Result<V
         .suffix(".ts")
         .tempfile()?;
     std::fs::write(copy.path(), fixed)?;
-    let remaining = deadline.saturating_duration_since(Instant::now());
-    ensure!(!remaining.is_zero());
-    let mut report = scan(rules, copy.path(), remaining.as_secs().max(1), 1)?;
-    let name = copy.path().to_str().context("invalid temporary path")?;
-    ensure!(
-        report["errors"].as_array().is_some_and(Vec::is_empty)
-            && report["paths"]["scanned"]
-                .as_array()
-                .is_some_and(|files| files.iter().any(|f| f == name))
-    );
-    parse(ctx, &report)?;
-    let rows = report["results"]
-        .as_array_mut()
-        .context("missing retry results")?;
-    for row in rows.iter_mut() {
-        ensure!(row["path"] == name);
-        row["path"] = path.into();
-    }
-    Ok(std::mem::take(rows))
+    Ok(copy)
 }
 
-fn scan(rules: &Path, input: &Path, timeout: u64, jobs: usize) -> Result<Value> {
+fn retry<'a>(
+    ctx: &Context,
+    rules: &Path,
+    copies: &[(&'a str, tempfile::NamedTempFile)],
+    deadline: Instant,
+) -> Result<BTreeMap<&'a str, Vec<Value>>> {
+    if copies.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    ensure!(!remaining.is_zero());
+    let mut report = scan(
+        rules,
+        copies.iter().map(|(_, file)| file.path()),
+        remaining.as_secs().max(1),
+        1,
+    )?;
+    ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
+    let scanned = report["paths"]["scanned"]
+        .as_array()
+        .context("missing retry paths")?;
+    let mut matches = BTreeMap::new();
+    for (path, copy) in copies {
+        let name = copy.path().to_str().context("invalid temporary path")?;
+        ensure!(scanned.iter().any(|file| file == name));
+        matches.insert(name, (*path, Vec::new()));
+    }
+    parse(ctx, &report)?;
+    for row in report["results"]
+        .as_array_mut()
+        .context("missing retry results")?
+    {
+        let (path, rows) = matches
+            .get_mut(required(row, "path")?)
+            .context("unknown retry path")?;
+        row["path"] = (*path).into();
+        rows.push(row.take());
+    }
+    Ok(matches.into_values().collect())
+}
+
+fn scan<'a>(
+    rules: &Path,
+    inputs: impl IntoIterator<Item = &'a Path>,
+    timeout: u64,
+    jobs: usize,
+) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
     cmd.env("OPENGREP_SEND_METRICS", "off")
         .env("SEMGREP_SEND_METRICS", "off")
@@ -202,7 +242,7 @@ fn scan(rules: &Path, input: &Path, timeout: u64, jobs: usize) -> Result<Value> 
             "--quiet",
             "--json",
         ])
-        .arg(input);
+        .args(inputs);
     tool::json(&mut cmd, timeout, &[0])
 }
 
