@@ -194,16 +194,17 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let (failures, bom) = std::thread::scope(|scope| {
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
         let policies = scope.spawn(|| {
-            let (sast, result) = ctx.cli.timed("iac", || {
-                let (plan, sast) = iac::discover(Path::new(&ctx.input))
-                    .unwrap_or_else(|_| (iac::Plan::Trivy, sast::Sast::all()));
-                (sast, iac::scan(ctx, &mut iac, plan))
+            let (plan, sast) = ctx.cli.timed("iac", || {
+                iac::discover(Path::new(&ctx.input))
+                    .unwrap_or_else(|_| (iac::Plan::Trivy, sast::Sast::all()))
             });
-            if let Err(error) = result {
-                eprintln!("infrastructure as code: incomplete");
-                iac.fail(ctx.scope("iac"), Reason::classify(&error));
-            }
-            check(&sast, ctx, &mut code);
+            std::thread::scope(|scope| {
+                scope.spawn(|| check(&sast, ctx, &mut code));
+                if let Err(error) = ctx.cli.timed("iac", || iac::scan(ctx, &mut iac, plan)) {
+                    eprintln!("infrastructure as code: incomplete");
+                    iac.fail(ctx.scope("iac"), Reason::classify(&error));
+                }
+            });
             check(&agent::Agent, ctx, &mut code);
         });
         let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));

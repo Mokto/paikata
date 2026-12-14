@@ -170,3 +170,65 @@ a literal EFS resource, or one variable-base Dockerfile with a shell pipeline.
 Spoon-Knife (`d0dd1f6`) and Hello Git World (`ef7bebf`) have 3 and 26 commits
 in the benchmark bundles. Paikata has all 42 commits through `a9c2416`;
 Vue and Query are the single-commit snapshots above.
+
+## Opengrep parsing and retry costs
+
+In a standalone `opengrep scan --time` profile with the selected rules and
+three jobs, parsing TypeScript cost much more than matching rules. The
+parser already skips most files. Each row is one complete profile, not a
+latency estimate. Target times sum over parallel jobs and can exceed wall time.
+
+| Input | Parsed .ts/.tsx | Config ms | Parse ms (TS) | Match ms (TS) | Wall ms | CPU ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vue core | 129 / 491 | 3 | 2961 | 60 | 1334 | 2841 |
+| TanStack Query | 179 / 2048 | 54 | 3859 | 77 | 1836 | 3824 |
+
+A narrower literal prefilter would change error reporting: even the identifier
+`FunctionFoo` triggered parsing and exposed a subsequent syntax error without
+a constructor call. The Rust Tree-sitter grammar also rejected four of 50
+synthetic TypeScript samples that Opengrep accepted, including an
+`export type *` declaration. Neither check substitutes for an Opengrep result.
+
+Compared with `8539b93`, Rust now runs Opengrep alongside IaC after discovery
+and batches TypeScript repairs. We used the offline interleaved setup above
+(3 CPUs, 3 GiB, same read-only snapshots across builds). The extra synthetic
+bundles use the generic overload in [reachability.py](reachability.py)
+with different line offsets, one file
+in one commit or eight files across two commits. The eight-file case needs
+two Opengrep launches instead of nine. With nine files, both builds kept
+the scan incomplete and reported the same 17 findings (untimed).
+
+Before → after, milliseconds except whole-container cgroup peak in MiB.
+CPU, wall and stage times are job medians. Startup is separate. Cold means
+a new one-shot process, not a cold disk cache. With these small samples the
+observed p95 is the maximum.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Docker + TF | warm | 10 | 90 → 87 | 97 → 95 | 267 → 264 | 63 → 64 | 14 → 17 | 267 → 267 | 261 → 203 |
+| Docker + TF | cold | 10 | 85 → 84 | 96 → 90 | 263 → 268 | 63 → 65 | 14 → 16 | — | 103 → 114 |
+| Docker fallback | warm | 10 | 81 → 80 | 90 → 83 | 244 → 239 | 59 → 58 | 3 → 3 | 274 → 272 | 206 → 224 |
+| Docker fallback | cold | 10 | 387 → 350 | 451 → 977 | 624 → 694 | 58 → 81 | 323 → 340 | — | 138 → 140 |
+| one repair | warm | 10 | 128 → 130 | 142 → 141 | 306 → 315 | 119 → 121 | 0 → 0 | 275 → 271 | 219 → 211 |
+| one repair | cold | 10 | 126 → 125 | 133 → 139 | 306 → 299 | 119 → 116 | 0 → 0 | — | 112 → 109 |
+| eight repairs | warm | 10 | 681 → 291 | 836 → 365 | 733 → 327 | 671 → 278 | 0 → 0 | 298 → 284 | 228 → 365 |
+| eight repairs | cold | 10 | 656 → 271 | 690 → 301 | 697 → 322 | 648 → 262 | 0 → 0 | — | 109 → 111 |
+| Paikata | warm | 10 | 478 → 373 | 542 → 401 | 952 → 945 | 245 → 290 | 189 → 239 | 329 → 317 | 337 → 337 |
+| Paikata | cold | 10 | 795 → 604 | 1444 → 975 | 1318 → 1390 | 232 → 291 | 526 → 565 | — | 181 → 261 |
+| Vue core | warm | 5 | 1827 → 2010 | 2057 → 2096 | 4410 → 4755 | 1603 → 1862 | 130 → 179 | 377 → 387 | 443 → 462 |
+| Vue core | cold | 5 | 2148 → 1835 | 2190 → 2086 | 4747 → 4696 | 1414 → 1722 | 576 → 867 | — | 342 → 563 |
+| TanStack Query | warm | 5 | 3793 → 3542 | 4268 → 4421 | 9586 → 9032 | 2586 → 3032 | 675 → 758 | 380 → 357 | 697 → 667 |
+| TanStack Query | cold | 5 | 3188 → 3166 | 3424 → 3543 | 7953 → 8077 | 1771 → 2752 | 1021 → 1479 | — | 485 → 646 |
+| Vue core | warm, reversed | 8 | 1342 → 1369 | 1404 → 1460 | 3189 → 3274 | 1176 → 1270 | 76 → 86 | 247 → 250 | 474 → 456 |
+| TanStack Query | warm, reversed | 8 | 2795 → 2813 | 3012 → 2985 | 7150 → 7182 | 1953 → 2418 | 478 → 610 | 279 → 246 | 664 → 738 |
+
+The last two rows repeat the warm tests with starting order reversed.
+Vue was slower on warm workers in both batches. Query didn't show a
+consistent change. Overlap reduced latency on Paikata and one-shot Vue but
+increased peak memory on both one-shot jobs. On the small Docker fallback,
+one-shot median improved while the slowest job more than doubled. The
+eight-repair case saved both time and CPU; the single-repair case did not.
+
+All 272 timed jobs completed with byte-identical JSON and SARIF across
+builds and modes per input. Separate local scans matched across builds,
+including the incomplete nine-file control.

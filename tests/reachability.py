@@ -1,6 +1,7 @@
 """Synthetic package-use controls with real scanners. No fixture is executed."""
 
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -11,9 +12,9 @@ def recovered(data):
                   if r["rule_id"] == "js-dynamic-function" and r["file"] == "app/overloads.ts")
 
 
-def scan(out, *args):
+def scan(out, *args, **env):
     subprocess.run(["wip-sec", "scan", repo, "--offline", "--target", "acme/demo", "--out", out, *args],
-                   check=True)
+                   env={**os.environ, **env}, check=True)
     return json.loads((out / "findings.json").read_text())
 
 
@@ -89,6 +90,8 @@ export interface Select {
 new Function(second)
 """
     overloads.write_text(source)
+    second = repo / "other/overloads.ts"
+    second.write_text("\n" + source)
     (repo / "other/lib.cjs").write_text('var lib = require("lodash"); lib.zip();')
     (repo / "other/dot.go").write_text('''package other
 import . "github.com/golang-jwt/jwt/v4"
@@ -114,10 +117,36 @@ const s = 'require("lodash").template()';
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "static imports"], cwd=repo, check=True)
     out = root / "source"
-    report = scan(out, "--metrics")
+    probe = root / "probe"
+    probe.write_text("""#!/bin/sh
+set -eu
+n=0
+for arg do
+    case "$arg" in *.ts) n=$((n+1));; esac
+done
+echo "$n" >> "$COUNTS"
+if [ "$n" -gt 1 ] && [ "$OMIT" = 1 ]; then
+    printf '{"results":[],"errors":[],"paths":{"scanned":["%s"]}}' "$arg"
+    exit 0
+fi
+exec opengrep "$@"
+""")
+    probe.chmod(0o700)
+    counts = root / "counts"
+    report = scan(out, "--metrics", OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="0")
+    assert counts.read_text().splitlines() == ["0", "2"]
+    counts.unlink()
+    fallback = root / "fallback"
+    scan(fallback, OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="1")
+    assert counts.read_text().splitlines() == ["0", "2", "1", "1"]
+    for name in ("findings.json", "findings.sarif"):
+        assert (fallback / name).read_bytes() == (out / name).read_bytes()
     assert not report["failed_scopes"], report["failed_scopes"]
     assert overloads.read_text() == source
     assert recovered(report) == [1, 7]
+    assert second.read_text() == "\n" + source
+    assert sorted(r["line"] for r in report["findings"]
+                  if r["rule_id"] == "js-dynamic-function" and r["file"] == "other/overloads.ts") == [2, 8]
     assert 'stage="reachability"' in (out / "metrics.prom").read_text()
     sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]["results"]
     props = {r["partialFingerprints"]["wipSec/v1"]: r["properties"] for r in sarif}
