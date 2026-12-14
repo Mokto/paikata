@@ -6,6 +6,11 @@ import tempfile
 from pathlib import Path
 
 
+def recovered(data):
+    return sorted(r["line"] for r in data["findings"]
+                  if r["rule_id"] == "js-dynamic-function" and r["file"] == "app/overloads.ts")
+
+
 def scan(out, *args):
     subprocess.run(["wip-sec", "scan", repo, "--offline", "--target", "acme/demo", "--out", out, *args],
                    check=True)
@@ -42,6 +47,16 @@ func use() { token.Parse("PRIVATE_SENTINEL", nil) }
     (repo / "app/view.tsx").write_text('''import { template as render } from "lodash";
 export const view = () => <div>{render("PRIVATE_SENTINEL")}</div>;
 ''')
+    overloads = repo / "app/overloads.ts"
+    source = """new Function(first)
+export interface Select {
+  <T extends object, K extends keyof T>(value: T, keys: K[]): [Pick<T, K>, Omit<T, K>]
+
+  <T extends object, K extends Filter<keyof T>>(value: T, keys: K): [T, T]
+}
+new Function(second)
+"""
+    overloads.write_text(source)
     (repo / "other/lib.cjs").write_text('const lib = require("lodash"); lib.zip();')
     (repo / "other/lib.go").write_text('''package other
 import "github.com/golang-jwt/jwt/v4"
@@ -64,6 +79,8 @@ const s = 'require("lodash").template()';
     out = root / "source"
     report = scan(out, "--reachability", "--metrics")
     assert not report["failed_scopes"], report["failed_scopes"]
+    assert overloads.read_text() == source
+    assert recovered(report) == [1, 7]
     assert 'stage="reachability"' in (out / "metrics.prom").read_text()
     sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]["results"]
     props = {r["partialFingerprints"]["wipSec/v1"]: r["properties"] for r in sarif}
@@ -101,9 +118,12 @@ const s = 'require("lodash").template()';
                                   "--out", root / "recheck"], capture_output=True)
     assert unsupported.returncode and b"--reachability requires" in unsupported.stderr
     (repo / "app/incomplete.js").write_text("import {")
+    (repo / "app/incomplete.ts").write_text(source + "const broken = {")
     (repo / "unused/external.ts").symlink_to(repo / "app/view.tsx")
     partial = scan(root / "partial", "--reachability")
     assert "reachability:acme/demo" in partial["failed_scopes"]
+    assert "sast:acme/demo" in partial["failed_scopes"]
+    assert recovered(partial) == [1, 7]
     assert any(r.get("reachability", {}).get("symbol") == "Parse" for r in partial["findings"])
     assert all(r["reachability"]["level"] == "unknown" for r in partial["findings"]
                if r.get("file") == "unused/package-lock.json" and "reachability" in r)

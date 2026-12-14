@@ -748,6 +748,14 @@ External tools and data retain their own licences.
 Opengrep pass. These findings use the `sast` scope, including the `terraform-*` rules.
 Trivy checks infrastructure separately under `iac`.
 
+For TypeScript interfaces with consecutive generic call signatures, Opengrep
+can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
+`.ts` files (1 MiB each) using temporary copies. It replaces one indentation
+byte with a semicolon only where Tree-sitter confirms two adjacent call
+signatures in the same interface. Paths, line numbers and offsets stay intact.
+The original findings remain, and `sast` stays incomplete unless Opengrep
+confirms it scanned each affected file without errors.
+
 | Source | Checks |
 | --- | --- |
 | GitHub Actions | Event interpolation, write-all and workflow-wide contents write access, persisted checkout credentials, mutable action, reusable workflow and Docker action references |

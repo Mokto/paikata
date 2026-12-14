@@ -215,7 +215,7 @@ impl<'a> File<'a> {
     }
 }
 
-pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
+fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
         "go" => tree_sitter_go::LANGUAGE,
@@ -239,6 +239,60 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
         )
         .context("parse cancelled")?;
     ensure!(!tree.root_node().has_error());
+    Ok(tree)
+}
+
+// Both TypeScript parsers can miss automatic semicolons before generic overloads.
+// Replace indentation, not source tokens, to preserve every byte offset and line.
+pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_sitter::Tree)> {
+    ensure!(Instant::now() < deadline);
+    let mut bytes = src.as_bytes().to_vec();
+    let mut positions = Vec::new();
+    let mut offset = 0;
+    let mut previous = "";
+    for line in src.split_inclusive('\n') {
+        let trimmed = line.trim_start_matches([' ', '\t']);
+        if trimmed.len() < line.len()
+            && trimmed.starts_with('<')
+            && !previous.ends_with(['{', ',', ';'])
+        {
+            let at = offset + line.len() - trimmed.len() - 1;
+            ensure!(positions.len() < 128);
+            bytes[at] = b';';
+            positions.push(at);
+        }
+        if !line.trim().is_empty() {
+            previous = line.trim_end();
+        }
+        offset += line.len();
+    }
+    ensure!(!positions.is_empty());
+    let fixed = String::from_utf8(bytes)?;
+    let parsed = tree(&fixed, "ts", deadline)?;
+    for at in positions {
+        let sep = parsed
+            .root_node()
+            .descendant_for_byte_range(at, at + 1)
+            .context("missing separator")?;
+        ensure!(
+            sep.kind() == ";"
+                && sep.parent().is_some_and(|p| p.kind() == "interface_body")
+                && sep
+                    .prev_sibling()
+                    .is_some_and(|n| n.kind() == "call_signature")
+                && sep
+                    .next_sibling()
+                    .is_some_and(|n| n.kind() == "call_signature")
+        );
+    }
+    Ok((fixed, parsed))
+}
+
+pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
+    let tree = match tree(src, ext, deadline) {
+        Err(_) if ext == "ts" => overloads(src, deadline)?.1,
+        result => result?,
+    };
     let mut file = File::default();
     file.visit(tree.root_node(), src, 0)?;
     for (name, field, line) in file.calls {
@@ -301,6 +355,19 @@ mod tests {
             "const text = 'lib.render()'; // require('example')",
         ] {
             assert!(calls("ts", src).is_empty(), "{src}");
+        }
+    }
+
+    #[test]
+    fn generic_overloads_preserve_offsets_and_do_not_repair_other_syntax() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let src = "interface Factory {\r\n  <T>(arg: T): Widget<T>\r\n  <T, P>(arg: T, props: P): Widget<T>\r\n}\r\n";
+        let (fixed, _) = overloads(src, deadline).unwrap();
+        assert_eq!(fixed, src.replace("  <T, P>", " ;<T, P>"));
+        let usage = format!("{src}import lib from 'example'; lib.render()");
+        assert_eq!(calls("ts", &usage), [("example", "render")]);
+        for invalid in ["const broken = {", "const s = `x\n  <T>`", "a\n  <b>()"] {
+            assert!(overloads(&format!("{src}{invalid}"), deadline).is_err());
         }
     }
 
