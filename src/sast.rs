@@ -3,10 +3,13 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
+mod javascript;
+
+const JS: &str = "javascript, typescript";
 const RULES: &str = include_str!("../rules.yaml");
 
 // Superset of Opengrep 2.1's extensions and special filenames for our embedded rules.
@@ -15,10 +18,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("dockerfile", &["dockerfile"]),
     ("go", &["go"]),
     ("java", &["java"]),
-    (
-        "javascript, typescript",
-        &["cjs", "js", "jsx", "mjs", "ts", "tsx", "cts", "mts"],
-    ),
+    (JS, &["cjs", "js", "jsx", "mjs", "ts", "tsx", "cts", "mts"]),
     ("json", &["json", "ipynb"]),
     ("php", &["php", "tpl", "phtml"]),
     ("python", &["py", "pyi"]),
@@ -32,6 +32,7 @@ const GROUPS: &[(&str, &[&str])] = &[
 pub struct Sast {
     languages: BTreeSet<&'static str>,
     targets: usize,
+    scripts: Vec<PathBuf>,
 }
 
 impl Sast {
@@ -39,6 +40,7 @@ impl Sast {
         Self {
             languages: GROUPS.iter().map(|g| g.0).collect(),
             targets: GROUPS.len(),
+            scripts: Vec::new(),
         }
     }
 
@@ -61,10 +63,13 @@ impl Sast {
         if let Some(&(language, _)) = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix)) {
             self.languages.insert(language);
             self.targets += 1;
+            if language == JS && self.scripts.len() <= javascript::MAX_FILES {
+                self.scripts.push(entry.path());
+            }
         }
     }
 
-    fn selected(&self) -> Option<String> {
+    fn selected(&self, native_js: bool) -> Option<String> {
         // Only split the fixed layout of our embedded policy file. Unknown layouts use all rules.
         let mut selected = String::new();
         let mut chunks = RULES.split("\n  - ");
@@ -81,7 +86,7 @@ impl Sast {
             if !GROUPS.iter().any(|g| g.0 == languages) {
                 return None;
             }
-            if self.languages.contains(languages) {
+            if self.languages.contains(languages) && !(native_js && languages == JS) {
                 if selected.is_empty() {
                     selected.push_str("rules:");
                 }
@@ -101,14 +106,27 @@ impl Analysis for Sast {
         &["sast"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let selected = self.selected();
+        let native = if self.languages.len() < GROUPS.len() && !self.scripts.is_empty() {
+            javascript::scan(ctx, &self.scripts).ok()
+        } else {
+            None
+        };
+        let start = findings.len();
+        let selected = self.selected(native.is_some());
+        let mut targets = self.targets;
+        if selected.is_some()
+            && let Some(matches) = native
+        {
+            targets -= self.scripts.len();
+            findings.extend(matches);
+        }
         let config = selected.as_deref().unwrap_or(RULES);
         if config.is_empty() {
             return Ok(());
         }
         let rules = tempfile::Builder::new().suffix(".yaml").tempfile()?;
         std::fs::write(rules.path(), config)?;
-        let jobs = if self.targets <= 2 {
+        let jobs = if targets <= 2 {
             1
         } else {
             tool::parallelism().min(16)
@@ -153,7 +171,11 @@ impl Analysis for Sast {
                 .iter()
                 .all(|e| partial_ts(e).is_some_and(|p| recovered.contains(p)))
         });
+        let merge = findings.len() > start;
         findings.extend(parse(ctx, &data)?);
+        if merge {
+            findings[start..].sort_by(|a, b| a.file.cmp(&b.file));
+        }
         ensure!(complete, crate::Reason::ExtractionFailed);
         Ok(())
     }
@@ -246,6 +268,29 @@ fn scan<'a>(
     tool::json(&mut cmd, timeout, &[0])
 }
 
+fn finding(
+    ctx: &Context,
+    file: &str,
+    id: &str,
+    message: &str,
+    severity: Severity,
+    line: Option<u64>,
+    ordinal: usize,
+) -> Finding {
+    Finding {
+        scope: ctx.scope("sast"),
+        tool: "opengrep".into(),
+        rule_id: id.into(),
+        title: id.replace('-', " "),
+        detail: message.into(),
+        severity,
+        file: ctx.file(file),
+        line,
+        ..Default::default()
+    }
+    .identify(&ordinal.to_string())
+}
+
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
     let mut ordinals = std::collections::BTreeMap::new();
     v["results"]
@@ -258,18 +303,15 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
             let extra = &m["extra"];
             let ordinal = ordinals.entry((file, id)).or_insert(0);
             *ordinal += 1;
-            Ok(Finding {
-                scope: ctx.scope("sast"),
-                tool: "opengrep".into(),
-                rule_id: id.into(),
-                title: id.replace('-', " "),
-                detail: required(extra, "message")?.into(),
-                severity: Severity::parse(&extra["severity"]),
-                file: ctx.file(file),
-                line: m["start"]["line"].as_u64(),
-                ..Default::default()
-            }
-            .identify(&ordinal.to_string()))
+            Ok(finding(
+                ctx,
+                file,
+                id,
+                required(extra, "message")?,
+                Severity::parse(&extra["severity"]),
+                m["start"]["line"].as_u64(),
+                *ordinal,
+            ))
         })
         .collect()
 }
@@ -283,7 +325,7 @@ fn selects_complete_language_groups() -> Result<()> {
         crate::iac::discover(repo.path())
             .unwrap()
             .1
-            .selected()
+            .selected(false)
             .unwrap()
     };
     fs::write(repo.path().join("README.md"), "")?;

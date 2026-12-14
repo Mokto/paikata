@@ -473,7 +473,7 @@ subprocess.run(["git", "init", "-q", "--template=", tiny], check=True)
 subprocess.run(["git", "add", "."], cwd=tiny, check=True)
 subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                 "commit", "-qm", "tiny"], cwd=tiny, check=True)
-probe = root / "probe"
+probe = root / "opengrep"
 probe.write_text(f"""#!/bin/sh
 set -eu
 cp "$3" "{root}/selected.yaml"
@@ -481,32 +481,34 @@ if [ "$FULL" = 1 ]; then
     shift 3
     exec opengrep scan --config /rules.yaml "$@"
 fi
-exec opengrep "$@"
+exec /usr/local/bin/opengrep "$@"
 """)
 probe.chmod(0o700)
 
 
-def compare_rules(languages):
+def compare_rules(languages, failed=False):
     selected = root / "selected.yaml"
-    selected.unlink(missing_ok=True)
     for mode in ("selected", "full"):
+        selected.unlink(missing_ok=True)
+        env = {"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected" else {"OPENGREP_BIN": str(probe)}
         subprocess.run(["wip-sec", "scan", tiny, "--offline", "--out", root / mode], check=True,
-                       env={**os.environ, "OPENGREP_BIN": str(probe), "FULL": str(int(mode == "full"))})
+                       env={**os.environ, **env, "FULL": str(int(mode == "full"))})
         if mode == "selected":
-            if not languages:
+            if languages:
+                assert yaml.safe_load(selected.read_text())["rules"] == [
+                    rule for rule in rules if languages.intersection(rule["languages"])]
+            else:
                 assert not selected.exists()
-                break
-            assert yaml.safe_load(selected.read_text())["rules"] == [
-                rule for rule in rules if languages.intersection(rule["languages"])]
+        elif languages is not None:
+            assert selected.exists()
     report = json.loads((root / "selected/findings.json").read_bytes())
-    assert not report["failed_scopes"]
-    if languages:
-        for name in ("findings.json", "findings.sarif"):
-            assert (root / "selected" / name).read_bytes() == (root / "full" / name).read_bytes()
+    assert report["failed_scopes"] == (["sast:tiny"] if failed else [])
+    for name in ("findings.json", "findings.sarif"):
+        assert (root / "selected" / name).read_bytes() == (root / "full" / name).read_bytes()
     return {r["rule_id"] for r in report["findings"] if r["scope"] == "sast:tiny"}
 
 
-compare_rules(set())
+compare_rules(None)
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
 (tiny / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = false }\n')
 assert "docker-mutable-base" in compare_rules({"dockerfile", "terraform"})
@@ -514,3 +516,30 @@ script = tiny / "script"
 script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n")
 script.chmod(0o755)
 assert "python-requests-timeout" in compare_rules({lang for rule in rules for lang in rule["languages"]})
+
+script.unlink()
+(tiny / "Dockerfile").unlink()
+(tiny / "main.tf").unlink()
+js_rules = {rule["id"] for rule in rules if "javascript" in rule["languages"]}
+for group in ("flagged", "control"):
+    for rule in js_rules:
+        for path in (tree / group / rule).iterdir():
+            (tiny / f"{group}-{rule}-{path.name}").write_bytes(path.read_bytes())
+(tiny / "src").mkdir()
+(tiny / "src/repeat.ts").write_text(
+    'new Function(first); new Function(second)\n\n'
+    'const agent = new https.Agent({minVersion: "TLSv1", rejectUnauthorized: false})\n')
+assert compare_rules(set()) == js_rules
+(tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
+assert compare_rules({"dockerfile"}) == js_rules | {"docker-mutable-base"}
+(tiny / "Dockerfile").unlink()
+extra = tiny / "extra.ts"
+extra.write_text("const opts = {rejectUnauthorized: false}; https.get(url, opts)\n")
+compare_rules({"javascript"})
+extra.write_text("const broken = ;\nnew Function(first)\n")
+assert compare_rules({"javascript"}, failed=True) == js_rules
+extra.write_text("const FunctionFoo = ;\n")
+assert compare_rules({"javascript"}, failed=True) == js_rules
+extra.unlink()
+(tiny / ".semgrepignore").write_text("*.js\n")
+compare_rules({lang for rule in rules for lang in rule["languages"]})

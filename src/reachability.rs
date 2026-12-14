@@ -1,5 +1,5 @@
 mod syntax;
-pub(crate) use syntax::overloads;
+pub(crate) use syntax::{overloads, tree};
 
 use crate::{Analysis, Context, Finding, dependency::Kind, evidence};
 use anyhow::{Result, ensure};
