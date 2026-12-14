@@ -906,17 +906,34 @@ python3 /tests/bundles.py acme --repeat 10 \
   --repo web "$WEB_COMMIT" /inputs/web.bundle
 ```
 
-Each mode runs the given repositories in order for each repetition, up to
-100 jobs. The default compares fresh `run` processes with a single warm
-worker, checking byte-identical JSON and SARIF across repetitions and modes.
-A failed request, partial scan, OOM kill or changed report fails the benchmark.
-No findings or repository metadata are printed. Allow scratch space for one
-mode's reports. Timing includes local checkout and report writes, not remote
-fetch, container scheduling, cache preparation or comparison. The scorecard
-reports median, nearest-rank p95, throughput, startup and cgroup CPU seconds.
-The cgroup memory peak includes the driver, cache and report validation.
-Run `--mode cold` and `--mode warm` in separate fresh containers to isolate
-memory peaks. Small samples and demo repositories aren't production estimates.
+Each mode runs the repositories in order for each repetition, up to 10,000
+jobs per mode. The default compares fresh `run` processes with a single warm
+worker. The driver checks byte-identical JSON and SARIF for each revision
+across repetitions and modes, then removes each job's reports. A failed
+request, partial scan, OOM kill or changed report fails the benchmark. No
+findings or repository metadata are printed. Add `--reachability` to include
+the optional static usage pass. The driver enables `--metrics` in both modes.
+
+For a 1,000-job endurance run, use the two `--repo` arguments above with
+`--mode warm --repeat 500`. Only the benchmark raises `--max-jobs` to the
+request count; the normal worker still retires after 100 requests. The driver
+checks that the same Trivy helper stays alive between jobs and that scratch
+is cleaned up. Runs of at least 100 jobs emit progress to stderr every 100
+requests and retain those windows in the final JSON. Idle RSS (bytes) and
+file descriptor counts are sampled between requests, not after retirement.
+Compare cgroup anonymous memory with file cache separately: an increasing
+cache alone doesn't establish a leak.
+
+Latency (median and nearest-rank p95/p99), throughput and CPU seconds cover
+job execution, including local checkout and report writes. Worker startup is
+separate. Wall time includes startup, validation and retirement. Neither
+measure includes remote fetch, container scheduling or database preparation.
+Stages overlap, so don't add their medians. To estimate CPU hours per 1,000
+scans of the same mix, divide `cpu_seconds` by `jobs` and then by 3.6.
+
+The cgroup peak includes the driver, bundles, cache and report validation. Run
+`--mode cold` and `--mode warm` in separate fresh containers to isolate peaks.
+Small samples and demo repositories aren't production estimates.
 
 ### External accuracy scorecards
 
