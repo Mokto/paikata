@@ -2,12 +2,20 @@ use anyhow::{Context, Result, ensure};
 use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::time::Instant;
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::{Node, ParseOptions, Parser, Point};
 
 pub struct Usage<'a> {
     pub module: &'a str,
     pub call: Option<&'a str>,
     pub line: usize,
+    pub dot: bool,
+}
+
+struct Call<'a> {
+    name: &'a str,
+    field: Option<&'a str>,
+    at: Point,
+    format_macro: Option<&'a str>,
 }
 
 #[derive(Default)]
@@ -15,9 +23,10 @@ struct File<'a> {
     imports: Vec<Usage<'a>>,
     bindings: HashMap<&'a str, (&'a str, Option<&'a str>)>,
     shadowed: HashSet<&'a str>,
-    calls: Vec<(&'a str, Option<&'a str>, usize)>,
+    calls: Vec<Call<'a>>,
     common: HashSet<&'a str>,
-    python_scopes: HashMap<&'a str, std::ops::RangeInclusive<usize>>,
+    scopes: HashMap<&'a str, std::ops::Range<Point>>,
+    dot_imports: Vec<&'a str>,
     wildcard: bool,
     local_modules: HashSet<&'a str>,
 }
@@ -31,7 +40,9 @@ fn literal(s: &str) -> Option<&str> {
 
 fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
     let declaration = n.parent()?;
-    if declaration.child(0)?.kind() != "const" || declaration.parent()?.kind() != "program" {
+    if declaration.parent()?.kind() != "program"
+        || !matches!(declaration.child(0)?.kind(), "const" | "var")
+    {
         return None;
     }
     let value = n.child_by_field_name("value")?;
@@ -48,6 +59,43 @@ fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
     literal(&src[arg.byte_range()])
 }
 
+// Rust macro arguments are token trees, not call expressions.
+fn format_call<'a>(node: Node, src: &'a str) -> Option<Call<'a>> {
+    let args = node.parent()?;
+    if args.kind() != "token_tree"
+        || node.prev_sibling()?.kind() != ","
+        || !matches!(
+            args.child(1)?.kind(),
+            "string_literal" | "raw_string_literal"
+        )
+    {
+        return None;
+    }
+    let mac = &src[args.parent()?.child_by_field_name("macro")?.byte_range()];
+    if !matches!(
+        mac,
+        "println" | "print" | "eprintln" | "eprint" | "format" | "format_args"
+    ) {
+        return None;
+    }
+    let sep = node.next_sibling()?;
+    let field = sep.next_sibling()?;
+    let params = field.next_sibling()?;
+    if sep.kind() != "::"
+        || field.kind() != "identifier"
+        || params.kind() != "token_tree"
+        || params.child(0)?.kind() != "("
+    {
+        return None;
+    }
+    Some(Call {
+        name: &src[node.byte_range()],
+        field: Some(&src[field.byte_range()]),
+        at: node.start_position(),
+        format_macro: Some(mac),
+    })
+}
+
 fn go_alias(path: &str) -> &str {
     let mut parts = path.rsplit('/');
     let last = parts.next().unwrap();
@@ -62,6 +110,15 @@ fn go_alias(path: &str) -> &str {
 }
 
 impl<'a> File<'a> {
+    fn imported(&mut self, module: &'a str, line: usize) {
+        self.imports.push(Usage {
+            module,
+            call: None,
+            line,
+            dot: false,
+        });
+    }
+
     fn bind(&mut self, local: &'a str, module: &'a str, export: Option<&'a str>) {
         if self.bindings.insert(local, (module, export)).is_some() {
             self.shadowed.insert(local);
@@ -83,8 +140,10 @@ impl<'a> File<'a> {
                 .child_by_field_name("name")
                 .map(text)
                 .unwrap_or_else(|| go_alias(module));
-            if !matches!(alias, "." | "_") {
-                self.bind(alias, module, None);
+            match alias {
+                "." => self.dot_imports.push(module),
+                "_" => {}
+                _ => self.bind(alias, module, None),
             }
         } else {
             for part in node.children(&mut node.walk()) {
@@ -125,25 +184,26 @@ impl<'a> File<'a> {
             }
         }
         if runtime {
-            self.imports.push(Usage {
-                module,
-                call: None,
-                line: node.start_position().row + 1,
-            });
+            self.imported(module, node.start_position().row + 1);
         }
     }
 
     fn python_import(&mut self, node: Node, src: &'a str) {
         let text = |n: Node| &src[n.byte_range()];
         let from = node.child_by_field_name("module_name");
-        let parent = node.parent().unwrap();
-        let scope = match parent.kind() {
-            "module" => Some(parent),
-            "block" => parent
-                .parent()
-                .filter(|n| n.kind() == "function_definition"),
-            _ => None,
-        };
+        let scope = node.parent().unwrap();
+        let supported = scope.kind() == "module"
+            || scope.parent().is_some_and(|owner| match owner.kind() {
+                "function_definition" => true,
+                "if_statement" | "elif_clause" | "else_clause" => {
+                    !owner.child_by_field_name("condition").is_some_and(|n| {
+                        matches!(text(n), "TYPE_CHECKING" | "typing.TYPE_CHECKING")
+                    }) && !std::iter::successors(owner.parent(), Node::parent)
+                        .take_while(|n| n.kind() != "function_definition")
+                        .any(|n| n.kind() == "class_definition")
+                }
+                _ => false,
+            });
         if node
             .named_children(&mut node.walk())
             .any(|n| n.kind() == "wildcard_import")
@@ -157,23 +217,18 @@ impl<'a> File<'a> {
                 .map(text)
                 .unwrap_or_else(|| name.split('.').next().unwrap());
             let module = from.map(text).unwrap_or(name);
-            let Some(scope) = scope.filter(|_| !module.starts_with('.')) else {
+            if !supported || module.starts_with('.') {
                 self.shadowed.insert(local);
                 continue;
-            };
-            let line = node.start_position().row + 1;
-            self.imports.push(Usage {
-                module,
-                call: None,
-                line,
-            });
+            }
+            self.imported(module, node.start_position().row + 1);
             if from.is_none() && name.contains('.') && item.kind() != "aliased_import" {
                 self.shadowed.insert(local);
                 continue;
             }
             self.bind(local, module, from.map(|_| name));
-            self.python_scopes
-                .insert(local, line..=scope.end_position().row + 1);
+            self.scopes
+                .insert(local, node.end_position()..scope.end_position());
         }
     }
 
@@ -182,7 +237,7 @@ impl<'a> File<'a> {
             return;
         };
         let text = |n: Node| &src[n.byte_range()];
-        let top = node.parent().is_some_and(|p| p.kind() == "source_file");
+        let scope = node.parent().unwrap();
         let mut bind = |item: Node, prefix: Option<&'a str>| {
             let path = text(
                 item.child_by_field_name("path")
@@ -200,15 +255,18 @@ impl<'a> File<'a> {
                 .child_by_field_name("alias")
                 .map(text)
                 .unwrap_or_else(|| path.rsplit("::").next().unwrap());
-            if !top || matches!(module, "self" | "super" | "crate") || module.contains("::") {
+            if !matches!(scope.kind(), "source_file" | "block")
+                || matches!(module, "self" | "super" | "crate")
+                || module.contains("::")
+            {
                 self.shadowed.insert(local);
                 return;
             }
-            self.imports.push(Usage {
-                module,
-                call: None,
-                line: node.start_position().row + 1,
-            });
+            self.imported(module, node.start_position().row + 1);
+            if scope.kind() == "block" {
+                self.scopes
+                    .insert(local, scope.start_position()..scope.end_position());
+            }
             if export.is_some_and(|s| s.contains("::")) {
                 self.shadowed.insert(local);
             } else {
@@ -234,13 +292,25 @@ impl<'a> File<'a> {
     fn visit(&mut self, n: Node, src: &'a str, depth: usize) -> Result<()> {
         ensure!(depth < 192);
         let text = |node: Node| &src[node.byte_range()];
-        let line = n.start_position().row + 1;
+        let mut call = |base, field| {
+            self.calls.push(Call {
+                name: text(base),
+                field,
+                at: n.start_position(),
+                format_macro: None,
+            })
+        };
         match n.kind() {
             "import_from_statement" | "import_statement"
                 if n.child_by_field_name("source").is_none() =>
             {
                 self.python_import(n, src);
                 return Ok(());
+            }
+            "type_spec" | "type_alias" | "type_parameter_declaration" => {
+                if let Some(name) = n.child_by_field_name("name") {
+                    self.shadowed.insert(text(name));
+                }
             }
             "mod_item" => {
                 if let Some(name) = n.child_by_field_name("name") {
@@ -259,13 +329,22 @@ impl<'a> File<'a> {
                 if let Some(module) = require(n, src)
                     && let Some(local) = n.child_by_field_name("name")
                 {
+                    let declaration = n.parent().unwrap();
+                    let mut bind = |name, export| {
+                        self.bind(name, module, export);
+                        if declaration.kind() == "variable_declaration" {
+                            let program = declaration.parent().unwrap();
+                            self.scopes
+                                .insert(name, n.end_position()..program.end_position());
+                        }
+                    };
                     match local.kind() {
-                        "identifier" => self.bind(text(local), module, None),
+                        "identifier" => bind(text(local), None),
                         "object_pattern" => {
                             for item in local.named_children(&mut local.walk()) {
                                 match item.kind() {
                                     "shorthand_property_identifier_pattern" => {
-                                        self.bind(text(item), module, Some(text(item)))
+                                        bind(text(item), Some(text(item)))
                                     }
                                     "pair_pattern" => {
                                         if let Some(key) = item
@@ -275,7 +354,7 @@ impl<'a> File<'a> {
                                                 .child_by_field_name("value")
                                                 .filter(|v| v.kind() == "identifier")
                                         {
-                                            self.bind(text(value), module, Some(text(key)));
+                                            bind(text(value), Some(text(key)));
                                         }
                                     }
                                     _ => {}
@@ -285,11 +364,7 @@ impl<'a> File<'a> {
                         _ => return Ok(()),
                     }
                     self.common.insert(module);
-                    self.imports.push(Usage {
-                        module,
-                        call: None,
-                        line,
-                    });
+                    self.imported(module, n.start_position().row + 1);
                     return Ok(());
                 }
             }
@@ -303,7 +378,7 @@ impl<'a> File<'a> {
                     }
                     if base.kind() == "identifier" {
                         let member = (function != base).then(|| text(function));
-                        self.calls.push((text(base), member, line));
+                        call(base, member);
                     }
                 }
             }
@@ -316,7 +391,7 @@ impl<'a> File<'a> {
                         f
                     };
                     if f.kind() == "identifier" {
-                        self.calls.push((text(f), None, line));
+                        call(f, None);
                     } else if matches!(
                         f.kind(),
                         "member_expression" | "selector_expression" | "scoped_identifier"
@@ -330,7 +405,7 @@ impl<'a> File<'a> {
                             .or_else(|| f.child_by_field_name("field"))
                             .or_else(|| f.child_by_field_name("name"))
                     {
-                        self.calls.push((text(obj), Some(text(field)), line));
+                        call(obj, Some(text(field)));
                     }
                 }
             }
@@ -347,9 +422,14 @@ impl<'a> File<'a> {
                         .parent()
                         .is_some_and(|parent| parent.child_by_field_name("left") == Some(p)))
                         || p.child_by_field_name("function") == Some(n)
+                        || p.child_by_field_name("macro") == Some(n)
                 }) =>
             {
-                self.shadowed.insert(text(n));
+                if let Some(call) = format_call(n, src) {
+                    self.calls.push(call);
+                } else {
+                    self.shadowed.insert(text(n));
+                }
             }
             _ => {}
         }
@@ -442,21 +522,29 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
     };
     let mut file = File::default();
     file.visit(tree.root_node(), src, 0)?;
-    for (name, field, line) in file.calls {
-        if ext == "go" && field.is_none() {
-            continue;
-        }
+    for call in file.calls {
+        let Call {
+            name, field, at, ..
+        } = call;
         if file.wildcard
+            || call
+                .format_macro
+                .is_some_and(|m| file.shadowed.contains(m) || file.bindings.contains_key(m))
             || file.shadowed.contains(name)
             || file
-                .python_scopes
+                .scopes
                 .get(name)
-                .is_some_and(|scope| !scope.contains(&line))
+                .is_some_and(|scope| !scope.contains(&at))
         {
             continue;
         }
+        let dot = ext == "go" && field.is_none();
         let (module, export) = match file.bindings.get(name) {
+            Some(_) if dot => continue,
             Some(&binding) => binding,
+            None if dot && file.dot_imports.len() == 1 && name.starts_with(char::is_uppercase) => {
+                (file.dot_imports[0], Some(name))
+            }
             None if ext == "rs" && field.is_some() => (name, None),
             None => continue,
         };
@@ -470,7 +558,8 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
         file.imports.push(Usage {
             module,
             call: Some(symbol),
-            line,
+            line: at.row + 1,
+            dot,
         });
     }
     if !file.local_modules.is_empty() {
@@ -507,6 +596,7 @@ mod tests {
             ("ts", "import {render as draw} from 'example'; draw()"),
             ("js", "const {render:draw} = require('example'); draw()"),
             ("cjs", "const {render} = require('example'); render()"),
+            ("js", "var lib = require('example'); lib.render()"),
         ] {
             assert_eq!(calls(ext, src), [("example", "render")], "{src}");
         }
@@ -519,6 +609,11 @@ mod tests {
             "import {other as lib} from 'example'; lib.render()",
             "const require = loader; const lib = require('example'); lib.render()",
             "const lib = require(dynamicName); lib.render()",
+            "lib.render(); var lib = require('example')",
+            "render(); var {render} = require('example')",
+            "var lib = require('example'); lib = other; lib.render()",
+            "var lib = require('example'); function f(lib){ lib.render() }",
+            "function f(){ var lib = require('example'); } lib.render()",
             "const text = 'lib.render()'; // require('example')",
         ] {
             assert!(calls("ts", src).is_empty(), "{src}");
@@ -544,6 +639,7 @@ mod tests {
             "import yaml as y\ny.full_load(data)",
             "from yaml import full_load as read\nread(data)",
             "def f():\n    from yaml import full_load\n    full_load(data)",
+            "def f():\n    if ready:\n        import yaml as y\n        y.full_load(data)",
         ] {
             assert_eq!(calls("py", src), [("yaml", "full_load")]);
         }
@@ -554,6 +650,11 @@ mod tests {
             "from yaml import full_load\nfull_load = local\nfull_load(data)",
             "from yaml import *\nfull_load(data)",
             "if TYPE_CHECKING:\n    import yaml\nyaml.full_load(data)",
+            "if ready:\n    import yaml\nelse:\n    yaml.full_load(data)",
+            "if ready: yaml.full_load(data); import yaml",
+            "if typing.TYPE_CHECKING:\n    import yaml\n    yaml.full_load(data)",
+            "class C:\n    if ready:\n        import yaml\n        def f(self): yaml.full_load(data)",
+            "if ready:\n    import yaml\n    yaml = local\n    yaml.full_load(data)",
         ] {
             assert!(calls("py", src).is_empty(), "{src}");
         }
@@ -567,6 +668,8 @@ mod tests {
     fn rust_crate_calls_require_unambiguous_paths() {
         for src in [
             "fn f(){ example::render(); }",
+            "fn f(){ use example::render as draw; draw(); }",
+            r#"fn f(){ println!("{}", example::render()); }"#,
             "fn f(){ example::render::<u32>(); }",
             "use example as e; fn f(){ e::render(); }",
             "use example::render as draw; fn f(){ draw(); }",
@@ -580,9 +683,36 @@ mod tests {
             "use crate::example; fn f(){ example::render(); }",
             "use example::render; fn f(render: fn()){ render(); }",
             "fn f(){ example.render(); }",
+            "fn f(){ use example::render; } fn g(){ render(); }",
+            "fn f(){ { use example::render; } render(); }",
+            "fn f(){ use example::render; let render = || {}; render(); }",
+            r#"fn f(){ custom!("{}", example::render()); }"#,
+            r#"fn f(){ println!("example::render()"); }"#,
+            r#"fn f(){ println!("{}", example::render); }"#,
+            r#"fn f(){ println!("{}", example::render!()); }"#,
+            r#"use other::println; fn f(){ println!("{}", example::render()); }"#,
+            r#"macro_rules! println { ($($t:tt)*) => {} } fn f(){ println!("{}", example::render()); }"#,
             "fn f(){ let _ = \"example::render()\"; }",
         ] {
             assert!(calls("rs", src).is_empty(), "{src}");
+        }
+    }
+
+    #[test]
+    fn go_dot_import_requires_one_source_and_no_local_binding() {
+        let src = "package app\nimport . \"example.test/lib\"\n";
+        assert_eq!(
+            calls("go", &format!("{src}func f() {{ Render() }}")),
+            [("example.test/lib", "Render")]
+        );
+        for body in [
+            "import . \"example.test/other\"\nfunc f() { Render() }",
+            "func f(Render func()) { Render() }",
+            "func f() { Render := func() {}; Render() }",
+            "func f() { type Render int; _ = Render(1) }",
+            "func Render() {}\nfunc f() { Render() }",
+        ] {
+            assert!(calls("go", &format!("{src}{body}")).is_empty(), "{body}");
         }
     }
 
