@@ -1,8 +1,10 @@
 use super::{Context, Finding, RULES, Severity, finding};
+use crate::tool;
 use anyhow::{Context as _, Result, ensure};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
+    io::Seek,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -10,13 +12,15 @@ use tree_sitter::Node;
 
 pub(super) const MAX_FILES: usize = 1024;
 const MAX_EXCLUSIONS: usize = 128;
+pub(super) const TS_LIMIT: usize = 40;
+const TLS: [&str; 3] = [
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "minVersion",
+    "rejectUnauthorized",
+];
 const MAX_MATCHES: usize = 128;
 
-pub(super) fn scan(
-    ctx: &Context,
-    scripts: &BTreeMap<PathBuf, Option<u64>>,
-    script_count: usize,
-) -> Result<(Vec<Finding>, Vec<String>, u64)> {
+fn policy() -> Result<BTreeMap<&'static str, &'static str>> {
     ensure!(!std::env::vars_os().any(|(key, _)| {
         let key = key.as_encoded_bytes();
         key.starts_with(b"OPENGREP_") || key.starts_with(b"SEMGREP_")
@@ -43,6 +47,15 @@ pub(super) fn scan(
         format!("{:x}", digest.finalize())
             == "7b02dd376c6ceaef9be71843e261cb6d7ab605ef6b7e336ef7a6ca7c5b182299"
     );
+    Ok(messages)
+}
+
+pub(super) fn scan(
+    ctx: &Context,
+    scripts: &BTreeMap<PathBuf, Option<u64>>,
+    script_count: usize,
+) -> Result<(Vec<Finding>, Vec<String>, u64)> {
+    let messages = policy()?;
     let root = Path::new(&ctx.input);
     ensure!(root.join(".git").symlink_metadata()?.is_dir());
     let deadline = Instant::now() + Duration::from_millis(100);
@@ -123,14 +136,8 @@ pub(super) fn scan(
 
 type Match = (usize, u64, &'static str);
 
-fn analyze(
-    root: &Path,
-    file: &Path,
-    size: u64,
-    deadline: Instant,
-    parsed_only: bool,
-) -> Result<Vec<Match>> {
-    ensure!(Instant::now() < deadline && file.canonicalize()? == file);
+fn literal<'a>(root: &Path, file: &'a Path) -> Result<(&'a str, &'a Path, &'a str)> {
+    ensure!(file.canonicalize()? == file);
     let relative = file.strip_prefix(root)?;
     let path = file.to_str().context("invalid path")?;
     let ext = file
@@ -149,18 +156,81 @@ fn analyze(
                 .iter()
                 .all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(c))
     );
+    Ok((path, relative, ext))
+}
+
+pub(super) fn typescript(
+    ctx: &Context,
+    files: &BTreeSet<(u64, PathBuf)>,
+    excluded: &[String],
+) -> Result<Vec<String>> {
+    policy()?;
+    let root = Path::new(&ctx.input);
+    ensure!(root.join(".git").symlink_metadata()?.is_dir());
+    let mut budget = 4 * 1024 * 1024;
+    let mut paths = Vec::new();
+    let mut inputs = Vec::new();
+    for (size, file) in files.iter().rev() {
+        if *size > budget || paths.len() == TS_LIMIT - excluded.len() {
+            break;
+        }
+        let Ok((path, relative, ext)) = literal(root, file) else {
+            continue;
+        };
+        let name = format!("/{}", relative.display());
+        if !matches!(ext, "ts" | "tsx")
+            || path.ends_with(".d.ts")
+            || (ext == "ts" && path.contains(".tsx"))
+            || excluded.contains(&name)
+        {
+            continue;
+        }
+        budget -= size;
+        let Ok(bytes) = crate::evidence(file, *size) else {
+            continue;
+        };
+        let Ok(src) = String::from_utf8(bytes) else {
+            continue;
+        };
+        // Only the dynamic constructor rule can pass Opengrep's prefilter here.
+        if !src.contains("Function")
+            || src.contains("new Function")
+            || TLS.iter().any(|token| src.contains(token))
+        {
+            continue;
+        }
+        paths.push(name);
+        inputs.push((ext == "tsx", src));
+    }
+    if paths.is_empty() {
+        return Ok(paths);
+    }
+    let mut input = tempfile::tempfile()?;
+    tool::write_input(&mut input, &(tool::parallelism().min(3), inputs))?;
+    input.rewind()?;
+    let result: Vec<bool> = tool::json(tool::binary("paikata-typescript").stdin(input), 1, &[0])?;
+    ensure!(result.len() == paths.len());
+    Ok(paths
+        .into_iter()
+        .zip(result)
+        .filter_map(|(p, ok)| ok.then_some(p))
+        .collect())
+}
+
+fn analyze(
+    root: &Path,
+    file: &Path,
+    size: u64,
+    deadline: Instant,
+    parsed_only: bool,
+) -> Result<Vec<Match>> {
+    ensure!(Instant::now() < deadline);
+    let (path, relative, ext) = literal(root, file)?;
     let bytes = crate::evidence(file, size)?;
     let src = std::str::from_utf8(&bytes)?;
     ensure!(!src.contains('\0'));
     // Opengrep 2.1 prefilters these rules before parsing, including substring matches.
-    let relevant = [
-        "Function",
-        "NODE_TLS_REJECT_UNAUTHORIZED",
-        "minVersion",
-        "rejectUnauthorized",
-    ]
-    .iter()
-    .any(|token| src.contains(token));
+    let relevant = src.contains("Function") || TLS.iter().any(|token| src.contains(token));
     // Reserve scarce exclusions in large mixed scans for files Opengrep would parse.
     if !relevant {
         ensure!(!parsed_only);

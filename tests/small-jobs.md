@@ -617,3 +617,58 @@ speedup or memory reduction.
 All 240 timed jobs and 40 Opengrep profiles completed. JSON and SARIF
 digests matched across builds per input, including between one-shot and
 worker runs in the timing set.
+
+## Large TypeScript files
+
+Compared with `e9dedf8` on the same single-commit Vue core and TanStack
+Query snapshots and synthetic controls as the [heap experiment](#opengrep-parser-heap).
+We alternated jobs between builds, reversing order each round. Each Linux
+arm64 container had 3 CPUs, 3 GiB and the same read-only offline snapshots.
+All 240 jobs completed with byte-identical JSON and SARIF across builds and
+modes for each input.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache. Cold means
+one-shot, not an empty database or filesystem cache.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 native | warm | 10 | 78 → 77 | 80 → 89 | 168 → 168 | 2 → 2 | 0 → 0 | 242 → 247 | 176 → 183 |
+| 100 native | cold | 10 | 76 → 78 | 79 → 85 | 169 → 169 | 2 → 2 | 0 → 0 | — | 87 → 90 |
+| 250 mixed | warm | 10 | 118 → 118 | 121 → 123 | 293 → 292 | 106 → 106 | 0 → 0 | 248 → 248 | 202 → 216 |
+| 250 mixed | cold | 10 | 118 → 118 | 134 → 126 | 295 → 295 | 106 → 106 | 0 → 0 | — | 109 → 109 |
+| 500 mixed | warm | 10 | 256 → 250 | 313 → 302 | 389 → 387 | 234 → 230 | 1 → 1 | 249 → 243 | 266 → 276 |
+| 500 mixed | cold | 10 | 258 → 252 | 318 → 311 | 388 → 385 | 234 → 232 | 1 → 1 | — | 183 → 181 |
+| Python | warm | 10 | 117 → 117 | 122 → 122 | 278 → 276 | 110 → 109 | 0 → 0 | 249 → 251 | 239 → 237 |
+| Python | cold | 10 | 116 → 117 | 119 → 121 | 278 → 280 | 109 → 109 | 0 → 0 | — | 106 → 108 |
+| Vue core | warm | 10 | 1290 → 1050 | 1371 → 1153 | 3036 → 2463 | 1192 → 953 | 111 → 113 | 338 → 316 | 663 → 463 |
+| Vue core | cold | 10 | 1392 → 1164 | 1463 → 1241 | 3439 → 2842 | 1297 → 1066 | 602 → 602 | — | 535 → 574 |
+| Query | warm | 10 | 2394 → 1779 | 2432 → 1893 | 5755 → 4168 | 2019 → 1399 | 579 → 605 | 247 → 255 | 724 → 618 |
+| Query | cold | 10 | 2473 → 1866 | 2704 → 1933 | 6165 → 4502 | 2103 → 1488 | 1154 → 1058 | — | 817 → 619 |
+
+Warm medians fell 19% on Vue and 26% on Query. Job CPU fell 19% and
+28% respectively. The 100-script native control took 2 ms longer cold
+and its warm p95 rose 9 ms without using the helper. Vue's cold peak
+rose 39 MiB. Sampled file cache rose from 171 to 236 MiB and sampled
+anonymous memory from 331 to 340 MiB; these peaks need not coincide.
+The arm64 image grew about 7 MiB including the grammar sources.
+
+To distinguish actual parses from targets, a separate one-shot profile
+wrapped Opengrep with `--time` and compared the sets of relative JS/TS
+paths with positive `parse_time`. The helper received the original bytes,
+not a simplified copy. Only paths excluded by the helper disappeared from
+the parsed set. Query had 34 exclusions but one target already skipped
+parsing. All 40 profiles completed with identical report digests across
+builds. Medians of 10 profiles per input and build:
+
+| Input | Helper files | Excluded | Scripts Opengrep parsed | Opengrep parse ms | Opengrep CPU ms | Opengrep wall ms | Opengrep max RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vue core | 30 | 19 | 131 → 112 | 2721 → 1654 | 2109 → 1464 | 1319 → 979 | 328 → 313 |
+| Query | 38 | 34 | 185 → 152 | 3931 → 1188 | 3034 → 1221 | 2108 → 1190 | 372 → 253 |
+
+Parse ms sums times over parallel script targets; it is not CPU or
+end-to-end time. The separate helper cost 109 ms CPU, 85 ms wall and
+14 MiB max RSS on Vue, and 265 ms CPU, 240 ms wall and 24 MiB max RSS
+on Query. The first table includes that cost. These snapshots exercise
+large files containing `Function` in types, call arguments and longer
+identifiers. The results don't predict gains on other source mixes.

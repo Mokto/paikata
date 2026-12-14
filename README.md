@@ -346,7 +346,7 @@ then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
-`PAIKATA_TRIVY_BIN`, `PAIKATA_DECODE_BIN` and `CURL_BIN` override PATH for
+`PAIKATA_TRIVY_BIN`, `PAIKATA_DECODE_BIN`, `PAIKATA_TYPESCRIPT_BIN` and `CURL_BIN` override PATH for
 one-shot commands. Use the Docker image for `worker`; its child processes
 use the image tools. For native `psa`, build
 the separate helper from this checkout with Go 1.25 or
@@ -357,6 +357,13 @@ using the pinned Trivy module and commands in the [Dockerfile](Dockerfile)
 second. Without the decoder, source scans fall back to Trivy.
 `PAIKATA_TRIVY_BIN` supplies the download-disabled `config` fallback;
 `TRIVY_BIN` supplies the other Trivy commands.
+
+The image includes `paikata-typescript`. To install it separately, copy
+[typescript/](typescript/) to a temporary directory, download and verify
+the two grammar archives from the Dockerfile's `typescript` stage, and
+extract each with `--strip-components=1` into `typescript/` and `tsx/`
+respectively inside that directory. Run `cargo install --locked --path .`
+there. Without the helper, Opengrep parses the same candidates itself.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -1078,6 +1085,13 @@ multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
 uses the official standalone release. If the release URL fails, the build
 requests the same asset by GitHub release asset ID. Both paths verify the
 same architecture-specific SHA-256 before making it executable.
+The separate TypeScript helper uses Opengrep 2.1.0's generated
+[TypeScript](https://github.com/opengrep/semgrep-typescript/tree/cfac2d1dcf98346639e91191721f2a9fc25484ec)
+and [TSX](https://github.com/opengrep/semgrep-tsx/tree/a4d56c6ef31d5ee4b96a49dc19ffb03042befe6f)
+grammars with [Tree-sitter 0.22.6](https://github.com/tree-sitter/tree-sitter/tree/v0.22.6).
+The image retains the grammar source archives and licences under
+`/usr/share/doc/paikata-typescript/`. Update all three pins with Opengrep.
+
 The image builds Gitleaks from its pinned Go module with the upstream native
 RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
 collects matches directly from the upstream trie and uses Go's original
@@ -1145,12 +1159,11 @@ Single-job scans and repairs keep the runtime defaults. An existing
 rules in a Git checkout. It checks the pinned rules' required substrings
 and uses Tree-sitter to examine calls, constructors
 and assignments, including in nested sources such as `packages/web/src/api`.
-For scripts containing those substrings, Rust checks for known fallback
-cases before building a syntax tree. For example, `import {` or `import{`
-sends the entire file to Opengrep for alias resolution, even if the text
-was in a string. Directories with dots, leading underscores or Opengrep's
-built-in exclusions (such as `tests` and `vendor`) also stay with Opengrep,
-even with `--no-git-ignore`.
+For scripts containing those substrings, the six-rule evaluator declines
+known fallback cases before building a syntax tree. These include
+`import {` or `import{` (even inside a string), directories with dots or
+leading underscores and Opengrep's built-in exclusions such as `tests`
+and `vendor`.
 
 Supported forms include calls inside simple wrappers, arrays, ternaries,
 parameter defaults, callbacks, simple TypeScript annotations and
@@ -1158,23 +1171,39 @@ parameter defaults, callbacks, simple TypeScript annotations and
 can use default, namespace or `const` + `require` under the original
 names, including the `node:` prefix.
 
-Discovery counts every script but retains only the first 1,024 paths in
-path order for native evaluation. Rust tries smaller files first, breaking
-ties by path. The native budget is 256 KiB per script, 1 MiB total, 128
+This evaluator retains the first 1,024 script paths in path order. Rust
+tries smaller files first, breaking ties by path. The native budget is
+256 KiB per script, 1 MiB total, 128
 matches and 100 ms. Files outside the budget, unsupported constructs
 (including aliases and indirect options) and parse errors go to Opengrep.
 Rust never keeps a partial file's matches.
 
 Only when Rust finishes every script can it omit the JS/TS rules. Otherwise
 Opengrep scans the original root, excluding up to 128 fully evaluated
-scripts by literal, root-anchored paths. Above 320 scripts that limit
-drops to 16 to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
+scripts by literal, root-anchored paths. Above 320 scripts the six-rule
+evaluator uses at most 16 exclusions to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
 Once fallback is certain in these larger groups, Rust reserves remaining
 exclusions for scripts that pass Opengrep's substring filter.
-Rust discards results for files it hands back. Uncertain discovery, custom
-ignore files, Opengrep environment overrides or changed policies keep the
-whole group in Opengrep. Other languages still use Opengrep. Before changing
-the rule digest, compare both paths with [the policy fixtures](tests/coverage.py).
+Rust discards results for files it hands back.
+
+For large `.ts` and `.tsx` files still going to Opengrep, a separate
+[Rust parser](typescript/src/main.rs) can rule out matches without building
+Opengrep's generic AST. It only handles files where `Function` triggers
+parsing and none of the five TLS rules pass Opengrep's prefilter. It
+requires a complete parse with the pinned dialect. Longer identifiers,
+comments, types and direct call arguments can account for the substring.
+Possible matches, constructor aliases, complex constructors, ambiguous
+syntax and parser failures stay with Opengrep. The helper emits no findings.
+
+The [large-file pass](tests/small-jobs.md#large-typescript-files) considers
+the 64 largest regular TypeScript files between 16 and 256 KiB. It reads
+at most 4 MiB, stops at 40 candidates including existing exclusions and
+uses up to three CPUs for one second. A missing, failed or malformed batch
+adds no exclusions. Links still force full Trivy and the full Opengrep
+rule set; discovery never follows them and can still check independent
+regular TypeScript files. Custom ignore files, Opengrep environment
+overrides, incomplete discovery or changed rules disable both native paths.
+Before changing the rule digest, compare both with [full Opengrep](tests/coverage.py).
 
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight

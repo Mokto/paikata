@@ -79,6 +79,7 @@ fn plan(root: &Path) -> Result<Plan> {
 
 pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut sast = Sast::default();
+    let mut links = false;
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
     let mut mixed = false;
@@ -109,6 +110,18 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 }
                 continue;
             }
+            if ty.is_symlink() {
+                // Keep full Trivy and Opengrep targeting, but finish collecting regular TS files.
+                if matches!(
+                    entry.file_name().to_str(),
+                    Some(".semgrepignore" | ".opengrepignore")
+                ) {
+                    return Ok((Plan::Trivy, Sast::all()));
+                }
+                links = true;
+                sast.require_all();
+                continue;
+            }
             if !ty.is_file() {
                 return Ok((Plan::Trivy, Sast::all()));
             }
@@ -119,6 +132,9 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             sast.observe(&entry, &lower, ext);
+            if links {
+                continue;
+            }
             // Match manifests.go even for JSON files excluded from native discovery.
             manifests += usize::from(matches!(
                 ext,
@@ -183,6 +199,9 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 mixed = true;
             }
         }
+    }
+    if links {
+        return Ok((Plan::Trivy, sast));
     }
     // Never split a Terraform module or remove chart/Ansible inputs from Trivy.
     let count = paths.len();

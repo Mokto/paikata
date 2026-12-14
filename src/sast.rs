@@ -45,31 +45,53 @@ pub struct Sast {
     weighted_bytes: u64,
     script_count: usize,
     scripts: BTreeMap<PathBuf, Option<u64>>,
+    typescript: BTreeSet<(u64, PathBuf)>,
+    custom_ignore: bool,
 }
 
 impl Sast {
     pub fn all() -> Self {
-        Self {
-            languages: GROUPS.iter().map(|g| g.0).collect(),
-            targets: GROUPS.len(),
-            weighted_bytes: u64::MAX,
-            ..Default::default()
+        let mut sast = Self::default();
+        sast.require_all();
+        sast
+    }
+
+    pub fn require_all(&mut self) {
+        if self.languages.len() == GROUPS.len() {
+            return;
         }
+        self.languages.extend(GROUPS.iter().map(|g| g.0));
+        self.targets = GROUPS.len();
+        self.weighted_bytes = u64::MAX;
     }
 
     pub fn observe(&mut self, entry: &std::fs::DirEntry, name: &str, ext: &str) {
         use std::os::unix::fs::PermissionsExt;
+        if matches!(name, ".semgrepignore" | ".opengrepignore") {
+            self.custom_ignore = true;
+            self.require_all();
+        }
+        if self.custom_ignore {
+            return;
+        }
+        let file_size = || entry.metadata().map_or(u64::MAX, |m| m.len());
+        let size = matches!(ext, "ts" | "tsx").then(file_size);
+        if let Some(bytes) = size.filter(|n| (16 * 1024..=256 * 1024).contains(n)) {
+            self.typescript.insert((bytes, entry.path()));
+            if self.typescript.len() > 64 {
+                self.typescript.pop_first();
+            }
+        }
         if self.languages.len() == GROUPS.len() {
             return;
         }
         // Extensionless executables (including dotfiles) may select a language by shebang.
-        if (!name.trim_start_matches('.').contains('.')
+        if !name.trim_start_matches('.').contains('.')
             && !entry
                 .metadata()
-                .is_ok_and(|m| m.permissions().mode() & 0o111 == 0))
-            || matches!(name, ".semgrepignore" | ".opengrepignore")
+                .is_ok_and(|m| m.permissions().mode() & 0o111 == 0)
         {
-            *self = Self::all();
+            self.require_all();
             return;
         }
         let suffix = if name == "dockerfile" { name } else { ext };
@@ -77,7 +99,7 @@ impl Sast {
             self.languages.insert(language);
             self.targets += 1;
             let bytes = (self.targets <= SERIAL_FILES + javascript::MAX_FILES)
-                .then(|| entry.metadata().map_or(u64::MAX, |m| m.len()));
+                .then(|| size.unwrap_or_else(file_size));
             if let Some(size) = bytes {
                 self.weighted_bytes = self
                     .weighted_bytes
@@ -158,6 +180,13 @@ impl Analysis for Sast {
         };
         if all_scripts || selected.is_none() {
             excluded.clear();
+        } else if !self.custom_ignore
+            && !self.typescript.is_empty()
+            && excluded.len() < javascript::TS_LIMIT
+            && let Ok(paths) = javascript::typescript(ctx, &self.typescript, &excluded)
+        {
+            excluded.extend(paths);
+            excluded.sort_unstable();
         }
         let config = selected.as_deref().unwrap_or(RULES);
         if config.is_empty() {
