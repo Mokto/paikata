@@ -1,0 +1,48 @@
+name: Coverage tracking issue
+
+on:
+  workflow_call:
+    inputs:
+      marker:
+        required: true
+        type: string
+      title:
+        required: true
+        type: string
+      report:
+        required: true
+        type: string
+
+jobs:
+  issue:
+    if: github.event_name == 'schedule' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Maintain one tracking issue
+        env:
+          TITLE: ${{ inputs.title }}
+          MARKER: ${{ inputs.marker }}
+          GH_TOKEN: ${{ github.token }}
+          REPORT: ${{ fromJSON(inputs.report).body }}
+          COUNT: ${{ fromJSON(inputs.report).count }}
+        run: |
+          set -euo pipefail
+          [[ $COUNT =~ ^[0-9]+$ && -n $REPORT ]]
+          endpoint="repos/$GITHUB_REPOSITORY/issues"
+          marker="<!-- paikata:$MARKER -->"
+          body="$marker"$'\n'"$REPORT"
+          existing=$(gh api --paginate "$endpoint?state=all&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -sc --arg marker "$marker" 'add | map(select(.pull_request == null and .user.login == "github-actions[bot]" and ((.body // "") | startswith($marker)))) | first')
+          if [[ $existing == null ]]; then
+            [[ $COUNT == 0 ]] && exit 0
+            gh api "$endpoint" -f title="$TITLE" -f body="$body" --silent
+          else
+            state=open
+            [[ $COUNT == 0 ]] && state=closed
+            if ! jq -e --arg state "$state" --arg body "$body" '.state == $state and .body == $body' <<< "$existing" >/dev/null; then
+              gh api -X PATCH "$endpoint/$(jq -r .number <<< "$existing")" -f state="$state" -f body="$body" --silent
+            fi
+          fi
