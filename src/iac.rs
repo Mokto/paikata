@@ -386,7 +386,7 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     };
     for config in data.terraform.into_iter().flatten() {
         ensure!(config.state.is_object() && !config.paths.is_empty());
-        let Ok(hits) = terraform::checks(&config.state) else {
+        let Ok(hits) = terraform::checks(&config.state, &data.rules) else {
             continue;
         };
         ensure!(reviewed > 0 && config.paths.is_sorted() && findings.len() + hits.len() <= 250_000);

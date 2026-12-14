@@ -29,7 +29,7 @@ expected = {}
 with open("tests/terraform.tsv") as matrix:
     for row in csv.DictReader(matrix, delimiter="\t"):
         status = row["coverage"]
-        if status in {"native", "fallback-only", "unsupported"}:
+        if status in {"native", "adapter-blocked", "fallback-only", "unsupported"}:
             status = "active"
         expected[row["id"]] = (row["provider"], row["service"], row["severity"], row["check"], status)
 

@@ -1,17 +1,17 @@
 provider	service	id	severity	coverage	resources	inputs	omitted	relationship_or_gap	check
 aws	accessanalyzer	AWS-0175	LOW	deprecated	-	active	-	deprecated upstream	enable_access_analyzer
-aws	apigateway	AWS-0001	MEDIUM	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_access_logging
-aws	apigateway	AWS-0002	MEDIUM	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_cache_encryption
-aws	apigateway	AWS-0003	LOW	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_tracing
-aws	apigateway	AWS-0004	LOW	fallback-only	aws_api_gateway_method	authorization	-	REST API/method association	no_public_access
-aws	apigateway	AWS-0005	HIGH	fallback-only	aws_api_gateway_domain_name,aws_apigatewayv2_domain_name	security_policy	-	domain variant defaults	use_secure_tls_policy
-aws	apigateway	AWS-0190	LOW	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_cache
+aws	apigateway	AWS-0001	MEDIUM	native	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings.destination_arn	FAIL	stage logging, including orphan stages	enable_access_logging
+aws	apigateway	AWS-0002	MEDIUM	native	aws_api_gateway_method_settings	settings.caching_enabled,settings.cache_data_encrypted	PASS	stage_name to managed REST stage; encryption when caching enabled	enable_cache_encryption
+aws	apigateway	AWS-0003	LOW	native	aws_api_gateway_stage	xray_tracing_enabled	FAIL	rest_api_id to managed REST API	enable_tracing
+aws	apigateway	AWS-0004	LOW	native	aws_api_gateway_method	authorization,http_method,api_key_required	PASS	resource_id to REST path or root	no_public_access
+aws	apigateway	AWS-0005	HIGH	native	aws_api_gateway_domain_name,aws_apigatewayv2_domain_name	security_policy,domain_name_configuration.security_policy	PASS	domain variant defaults and pinned TLS set	use_secure_tls_policy
+aws	apigateway	AWS-0190	LOW	native	aws_api_gateway_method_settings	settings.caching_enabled	FAIL	stage_name to managed REST stage	enable_cache
 aws	athena	AWS-0006	HIGH	native	aws_athena_database,aws_athena_workgroup	encryption_configuration,encryption_option	FAIL	resource fields	enable_at_rest_encryption
 aws	athena	AWS-0007	HIGH	native	aws_athena_workgroup	enforce_workgroup_configuration	FAIL	resource fields	no_encryption_override
-aws	cloudfront	AWS-0010	MEDIUM	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	enable_logging
-aws	cloudfront	AWS-0011	HIGH	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	enable_waf
-aws	cloudfront	AWS-0012	CRITICAL	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	enforce_https
-aws	cloudfront	AWS-0013	HIGH	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	use_secure_tls_policy
+aws	cloudfront	AWS-0010	MEDIUM	native	aws_cloudfront_distribution	logging_config.bucket,log_type	FAIL	legacy bucket or CloudWatch delivery source and delivery	enable_logging
+aws	cloudfront	AWS-0011	HIGH	native	aws_cloudfront_distribution	web_acl_id	FAIL	distribution WAF	enable_waf
+aws	cloudfront	AWS-0012	CRITICAL	native	aws_cloudfront_distribution	default_cache_behavior,ordered_cache_behavior,viewer_protocol_policy	PASS	each cache behavior	enforce_https
+aws	cloudfront	AWS-0013	HIGH	native	aws_cloudfront_distribution	viewer_certificate,minimum_protocol_version,cloudfront_default_certificate	FAIL	custom certificate only	use_secure_tls_policy
 aws	cloudtrail	AWS-0014	MEDIUM	native	aws_cloudtrail	is_multi_region_trail	FAIL	trail to S3 bucket	enable_all_regions
 aws	cloudtrail	AWS-0015	HIGH	native	aws_cloudtrail	kms_key_id	FAIL	trail to S3 bucket	encryption_customer_key
 aws	cloudtrail	AWS-0016	HIGH	native	aws_cloudtrail	enable_log_file_validation	FAIL	trail to S3 bucket	enable_log_validation
@@ -56,20 +56,20 @@ aws	ec2	AWS-0105	MEDIUM	native	aws_network_acl_rule	rule_action,protocol,egress,
 aws	ec2	AWS-0107	HIGH	native	aws_security_group,aws_security_group_rule,aws_vpc_security_group_ingress_rule	cidr_blocks,ipv6_cidr_blocks,cidr_ipv4,cidr_ipv6,security_group_id	PASS	VPC/flow log, groups/rules, volumes	no_public_ingress_sgr
 aws	ec2	AWS-0122	HIGH	native	aws_launch_configuration	user_data,user_data_base64	PASS	VPC/flow log, groups/rules, volumes	no_sensitive_info
 aws	ec2	AWS-0124	LOW	native	aws_security_group,aws_security_group_rule,aws_vpc_security_group_ingress_rule,aws_vpc_security_group_egress_rule	description,security_group_id	PASS	VPC/flow log, groups/rules, volumes	add_description_to_security_group_rule
-aws	ec2	AWS-0129	CRITICAL	fallback-only	aws_launch_template	user_data	-	template adapter differs from instances	as_no_secrets_in_user_data
-aws	ec2	AWS-0130	HIGH	native	aws_launch_configuration	http_tokens,metadata_options	FAIL	VPC/flow log, groups/rules, volumes	as_enforce_http_token_imds
+aws	ec2	AWS-0129	CRITICAL	native	aws_launch_template	user_data	PASS	template instance; Squealer	as_no_secrets_in_user_data
+aws	ec2	AWS-0130	HIGH	native	aws_launch_configuration,aws_launch_template	http_tokens,http_endpoint,metadata_options	FAIL	VPC/flow log, groups/rules, volumes	as_enforce_http_token_imds
 aws	ec2	AWS-0131	HIGH	native	aws_instance	ebs_block_device,encrypted,root_block_device	FAIL	VPC/flow log, groups/rules, volumes	enable_at_rest_encryption
 aws	ec2	AWS-0164	HIGH	native	aws_subnet	map_public_ip_on_launch	PASS	VPC/flow log, groups/rules, volumes	no_public_ip_subnet
 aws	ec2	AWS-0173	LOW	disabled	-	isdefault	-	non-default framework	restrict_all_in_default_sg
 aws	ec2	AWS-0178	MEDIUM	native	aws_default_vpc	vpc_id,traffic_type	FAIL	VPC/flow log, groups/rules, volumes	require_vpc_flow_logs_for_all_vpcs
-aws	ec2	AWS-0344	LOW	fallback-only	data.aws_ami	owners	-	data block	specify_ami_owners
+aws	ec2	AWS-0344	LOW	native	data.aws_ami	owners	FAIL	AMI data source	specify_ami_owners
 aws	ecr	AWS-0030	HIGH	native	aws_ecr_repository	image_scanning_configuration,scan_on_push	FAIL	resource fields	enable_image_scans
 aws	ecr	AWS-0031	HIGH	native	aws_ecr_repository	image_tag_mutability	FAIL	resource fields	enforce_immutable_repository
-aws	ecr	AWS-0032	HIGH	fallback-only	aws_ecr_repository_policy	policy	-	repository and IAM document	no_public_access
+aws	ecr	AWS-0032	HIGH	native	aws_ecr_repository_policy	repository,policy	PASS	repository and IAM principal/action	no_public_access
 aws	ecr	AWS-0033	LOW	native	aws_ecr_repository	encryption_type,kms_key	FAIL	resource fields	repository_customer_key
 aws	ecs	AWS-0034	LOW	native	aws_ecs_cluster	setting.name,setting.value	FAIL	resource fields	enable_container_insight
-aws	ecs	AWS-0035	HIGH	fallback-only	aws_ecs_task_definition	efs_volume_configuration,container_definitions	-	embedded container JSON and volumes	enable_in_transit_encryption
-aws	ecs	AWS-0036	CRITICAL	fallback-only	aws_ecs_task_definition	efs_volume_configuration,container_definitions	-	embedded container JSON and volumes	no_plaintext_secrets
+aws	ecs	AWS-0035	HIGH	native	aws_ecs_task_definition	volume.efs_volume_configuration.transit_encryption	FAIL	per volume	enable_in_transit_encryption
+aws	ecs	AWS-0036	CRITICAL	native	aws_ecs_task_definition	container_definitions	PASS	environment variable name and Squealer value scan	no_plaintext_secrets
 aws	efs	AWS-0037	HIGH	native	aws_efs_file_system	encrypted	FAIL	resource fields	enable_at_rest_encryption
 aws	eks	AWS-0038	MEDIUM	native	aws_eks_cluster	enabled_cluster_log_types	FAIL	cluster and VPC config	enable_control_plane_logging
 aws	eks	AWS-0039	HIGH	native	aws_eks_cluster	encryption_config.resources,provider.key_arn	FAIL	cluster and VPC config	encrypt_secrets
@@ -84,13 +84,13 @@ aws	elasticsearch	AWS-0043	HIGH	native	aws_opensearch_domain	enabled,node_to_nod
 aws	elasticsearch	AWS-0046	CRITICAL	native	aws_opensearch_domain	enforce_https	FAIL	resource fields	enforce_https
 aws	elasticsearch	AWS-0048	HIGH	native	aws_opensearch_domain	enabled,encrypt_at_rest	FAIL	resource fields	enable_domain_encryption
 aws	elasticsearch	AWS-0126	HIGH	native	aws_opensearch_domain	tls_security_policy	FAIL	resource fields	use_secure_tls_policy
-aws	elb	AWS-0047	CRITICAL	fallback-only	aws_lb_listener,aws_alb_listener	protocol,ssl_policy,default_action	-	load balancer and redirect targets	use_secure_tls_policy
-aws	elb	AWS-0052	HIGH	native	aws_lb	drop_invalid_header_fields	FAIL	resource fields	drop_invalid_headers
-aws	elb	AWS-0053	HIGH	native	aws_lb	internal	FAIL	resource fields	alb_not_public
-aws	elb	AWS-0054	CRITICAL	fallback-only	aws_lb_listener,aws_alb_listener	protocol,ssl_policy,default_action	-	load balancer and redirect targets	http_not_used
-aws	emr	AWS-0137	HIGH	fallback-only	aws_emr_security_configuration	configuration	-	embedded encryption JSON	enable_at_rest_encryption
-aws	emr	AWS-0138	HIGH	fallback-only	aws_emr_security_configuration	configuration	-	embedded encryption JSON	enable_in_transit_encryption
-aws	emr	AWS-0139	HIGH	fallback-only	aws_emr_security_configuration	configuration	-	embedded encryption JSON	enable_local_disk_encryption
+aws	elb	AWS-0047	CRITICAL	native	aws_lb_listener,aws_alb_listener	load_balancer_arn,ssl_policy	PASS	managed load balancer and pinned TLS set	use_secure_tls_policy
+aws	elb	AWS-0052	HIGH	native	aws_lb,aws_alb	drop_invalid_header_fields	FAIL	resource fields	drop_invalid_headers
+aws	elb	AWS-0053	HIGH	native	aws_lb,aws_alb,aws_elb	internal	FAIL	resource fields	alb_not_public
+aws	elb	AWS-0054	CRITICAL	native	aws_lb_listener,aws_alb_listener	load_balancer_arn,protocol,default_action.type	FAIL	managed application balancer; redirect exemption	http_not_used
+aws	emr	AWS-0137	HIGH	native	aws_emr_security_configuration	configuration.EncryptionConfiguration.EnableAtRestEncryption	PASS	embedded JSON	enable_at_rest_encryption
+aws	emr	AWS-0138	HIGH	native	aws_emr_security_configuration	configuration.EncryptionConfiguration.EnableInTransitEncryption	PASS	embedded JSON	enable_in_transit_encryption
+aws	emr	AWS-0139	HIGH	native	aws_emr_security_configuration	configuration,AtRestEncryptionConfiguration.LocalDiskEncryptionConfiguration.EncryptionKeyProviderType	PASS	embedded JSON	enable_local_disk_encryption
 aws	iam	AWS-0056	MEDIUM	native	aws_iam_account_password_policy	password_reuse_prevention	FAIL	account password policy	no_password_reuse
 aws	iam	AWS-0057	HIGH	deprecated	-	-	-	deprecated upstream	no_policy_wildcards
 aws	iam	AWS-0058	MEDIUM	native	aws_iam_account_password_policy	require_lowercase_characters	FAIL	account password policy	require_lowercase_in_passwords
@@ -99,11 +99,11 @@ aws	iam	AWS-0060	MEDIUM	native	aws_iam_account_password_policy	require_symbols	F
 aws	iam	AWS-0061	MEDIUM	native	aws_iam_account_password_policy	require_uppercase_characters	FAIL	account password policy	require_uppercase_in_passwords
 aws	iam	AWS-0062	MEDIUM	native	aws_iam_account_password_policy	max_password_age	FAIL	account password policy	set_max_password_age
 aws	iam	AWS-0063	MEDIUM	native	aws_iam_account_password_policy	minimum_password_length	FAIL	account password policy	set_minimum_password_length
-aws	iam	AWS-0123	MEDIUM	fallback-only	aws_iam_group	policies	-	group policy MFA conditions	enforce_group_mfa
+aws	iam	AWS-0123	MEDIUM	native	aws_iam_group,aws_iam_group_policy,aws_iam_group_policy_attachment	group,policy,policy_arn	FAIL	group policy MFA condition key	enforce_group_mfa
 aws	iam	AWS-0140	LOW	unsupported	aws_iam_user	last_access	-	Terraform adapter has no last-access evidence	limit_root_account_usage
-aws	iam	AWS-0141	CRITICAL	fallback-only	aws_iam_access_key	status,user	-	root user association	no_root_access_keys
+aws	iam	AWS-0141	CRITICAL	native	aws_iam_user,aws_iam_access_key	name,status,user	FAIL	root user and active key	no_root_access_keys
 aws	iam	AWS-0142	CRITICAL	disabled	-	-	-	non-default framework	enforce_root_mfa
-aws	iam	AWS-0143	LOW	fallback-only	aws_iam_user_policy_attachment	user,policy_arn	-	direct and inline attachments	no_user_attached_policies
+aws	iam	AWS-0143	LOW	native	aws_iam_user,aws_iam_user_policy_attachment,aws_iam_user_policy	user,policy_arn,policy	PASS	direct and inline attachments	no_user_attached_policies
 aws	iam	AWS-0144	MEDIUM	disabled	-	accesskeyid	-	non-default framework	disable_unused_credentials
 aws	iam	AWS-0145	MEDIUM	disabled	-	-	-	non-default framework	enforce_user_mfa
 aws	iam	AWS-0146	LOW	disabled	-	accesskeyid,active,creationdate	-	non-default framework	rotate_access_keys
@@ -112,9 +112,9 @@ aws	iam	AWS-0166	LOW	disabled	-	accesskeyid	-	non-default framework	disable_unus
 aws	iam	AWS-0167	LOW	disabled	-	active	-	non-default framework	limit_user_access_keys
 aws	iam	AWS-0168	LOW	disabled	-	cloud,expiration	-	non-default framework	remove_expired_certificates
 aws	iam	AWS-0169	LOW	deprecated	-	-	-	deprecated upstream	require_support_role
-aws	iam	AWS-0342	MEDIUM	fallback-only	aws_iam_policy	policy	-	IAM statement and deny semantics	filter_iam_pass_role
-aws	iam	AWS-0345	HIGH	fallback-only	aws_iam_policy	policy	-	IAM statement and deny semantics	limit_s3_full_access
-aws	iam	AWS-0346	HIGH	fallback-only	aws_iam_policy	policy	-	IAM statement and deny semantics	unauthorized_bucket_access
+aws	iam	AWS-0342	MEDIUM	native	aws_iam_policy	policy	PASS	PassRole allow without exact deny	filter_iam_pass_role
+aws	iam	AWS-0345	HIGH	native	aws_iam_policy,aws_iam_role_policy,aws_iam_role,aws_iam_role_policy_attachment	policy,inline_policy,policy_arn	PASS	standalone and role documents; S3 allow without deny	limit_s3_full_access
+aws	iam	AWS-0346	HIGH	adapter-blocked	aws_iam_policy,aws_iam_role_policy,aws_iam_role,aws_iam_role_policy_attachment	policy,inline_policy,policy_arn	PASS	iamgo serializes Resource as an array; pinned check requires scalar wildcard	unauthorized_bucket_access
 aws	kinesis	AWS-0064	HIGH	native	aws_kinesis_stream	encryption_type,kms_key_id	FAIL	resource fields	enable_in_transit_encryption
 aws	kms	AWS-0065	MEDIUM	native	aws_kms_key	key_usage,enable_key_rotation	FAIL	resource fields	auto_rotate_keys
 aws	lambda	AWS-0066	LOW	native	aws_lambda_function	mode,tracing_config	FAIL	function and permission	enable_tracing
@@ -169,7 +169,7 @@ aws	sam	AWS-0125	LOW	unsupported	-	tracing	-	SAM is not Terraform	enable_functio
 aws	sns	AWS-0095	HIGH	native	aws_sns_topic	kms_master_key_id	FAIL	resource fields	enable_topic_encryption
 aws	sns	AWS-0136	HIGH	native	aws_sns_topic	kms_master_key_id	PASS	resource fields	topic_encryption_with_cmk
 aws	sqs	AWS-0096	HIGH	native	aws_sqs_queue	kms_master_key_id	FAIL	resource fields	enable_queue_encryption
-aws	sqs	AWS-0097	HIGH	fallback-only	aws_sqs_queue_policy	policy	-	attached IAM document	no_wildcards_in_policy_documents
+aws	sqs	AWS-0097	HIGH	native	aws_sqs_queue,aws_sqs_queue_policy	policy,queue_url	PASS	inline or attached queue document	no_wildcards_in_policy_documents
 aws	sqs	AWS-0135	HIGH	native	aws_sqs_queue	kms_master_key_id	PASS	resource fields	queue_encryption_with_cmk
 aws	ssm	AWS-0098	LOW	native	aws_secretsmanager_secret	kms_key_id	FAIL	resource fields	secret_use_customer_key
 aws	ssm	AWS-0134	CRITICAL	deprecated	-	-	-	deprecated upstream	avoid_leaks_via_http
@@ -216,9 +216,9 @@ azure	keyvault	AZU-0014	MEDIUM	native	azurerm_key_vault_key	expiration_date	FAIL
 azure	keyvault	AZU-0015	LOW	native	azurerm_key_vault_secret	content_type	FAIL	vault, keys and secrets	content_type_for_secret
 azure	keyvault	AZU-0016	MEDIUM	native	azurerm_key_vault	purge_protection_enabled,soft_delete_retention_days	FAIL	vault, keys and secrets	no_purge
 azure	keyvault	AZU-0017	LOW	native	azurerm_key_vault_secret	expiration_date	FAIL	vault, keys and secrets	ensure_secret_expiry
-azure	monitor	AZU-0031	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	activity_log_retention_set
-azure	monitor	AZU-0032	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	capture_all_regions
-azure	monitor	AZU-0033	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	capture_all_activities
+azure	monitor	AZU-0031	MEDIUM	native	azurerm_monitor_log_profile	retention_policy.enabled,retention_policy.days	FAIL	enabled and at least 365 days	activity_log_retention_set
+azure	monitor	AZU-0032	MEDIUM	native	azurerm_monitor_log_profile	locations	FAIL	pinned region set	capture_all_regions
+azure	monitor	AZU-0033	MEDIUM	native	azurerm_monitor_log_profile	categories	FAIL	action, write and delete	capture_all_activities
 azure	network	AZU-0047	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	no_public_ingress
 azure	network	AZU-0048	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,protocol,destination_port_range,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	disable_rdp_from_internet
 azure	network	AZU-0049	LOW	native	azurerm_network_watcher_flow_log	days	FAIL	NIC, group/rules or subnets	retention_policy_set
@@ -350,15 +350,15 @@ nifcloud	nas	NIF-0015	LOW	native	nifcloud_nas_security_group	description	FAIL	re
 nifcloud	network	NIF-0016	CRITICAL	native	nifcloud_router	security_group	FAIL	router, gateway and network interfaces	add_security_group_to_router
 nifcloud	network	NIF-0017	LOW	native	nifcloud_router	network_id,network_interface	PASS	router, gateway and network interfaces	no_common_private_router
 nifcloud	network	NIF-0018	CRITICAL	native	nifcloud_vpn_gateway	security_group	FAIL	router, gateway and network interfaces	add_security_group_to_vpn_gateway
-nifcloud	network	NIF-0019	LOW	fallback-only	nifcloud_elb,nifcloud_load_balancer	network_interface,protocol,ssl_policy	-	listener and public interface associations	no_common_private_elb
-nifcloud	network	NIF-0020	CRITICAL	fallback-only	nifcloud_elb,nifcloud_load_balancer	network_interface,protocol,ssl_policy	-	listener and public interface associations	use_secure_tls_policy
-nifcloud	network	NIF-0021	CRITICAL	fallback-only	nifcloud_elb,nifcloud_load_balancer	network_interface,protocol,ssl_policy	-	listener and public interface associations	http_not_used
+nifcloud	network	NIF-0019	LOW	native	nifcloud_elb	network_interface.network_id	PASS	common private interface	no_common_private_elb
+nifcloud	network	NIF-0020	CRITICAL	native	nifcloud_load_balancer,nifcloud_load_balancer_listener	load_balancer_port,ssl_policy_id,ssl_policy_name	FAIL	port 443; name overrides ID	use_secure_tls_policy
+nifcloud	network	NIF-0021	CRITICAL	native	nifcloud_elb,nifcloud_elb_listener,nifcloud_load_balancer,nifcloud_load_balancer_listener	load_balancer_port,protocol,network_id,is_vip_network	PASS	port 80 or public VIP with HTTP	http_not_used
 nifcloud	rdb	NIF-0008	CRITICAL	native	nifcloud_db_instance	publicly_accessible	FAIL	resource fields	no_public_db_access
 nifcloud	rdb	NIF-0009	MEDIUM	native	nifcloud_db_instance	backup_retention_period	FAIL	resource fields	specify_backup_retention
 nifcloud	rdb	NIF-0010	LOW	native	nifcloud_db_instance	network_id	FAIL	resource fields	no_common_private_db_instance
 nifcloud	rdb	NIF-0011	CRITICAL	native	nifcloud_db_security_group	cidr_ip,rule	PASS	resource fields	no_public_ingress_db_sgr
 nifcloud	rdb	NIF-0012	LOW	native	nifcloud_db_security_group	description	FAIL	resource fields	add_description_to_db_security_group
-nifcloud	sslcertificate	NIF-0006	LOW	fallback-only	nifcloud_ssl_certificate	certificate	-	certificate parsing and wall clock	remove_expired_certificates
+nifcloud	sslcertificate	NIF-0006	LOW	native	nifcloud_ssl_certificate	certificate	PASS	PEM expiry and scan time	remove_expired_certificates
 openstack	compute	OPNSTK-0001	MEDIUM	native	openstack_compute_instance_v2	admin_pass	PASS	instance or firewall allow rule	no_plaintext_password
 openstack	compute	OPNSTK-0002	MEDIUM	native	openstack_fw_rule_v1	action,enabled,source_ip_address,destination_ip_address	PASS	instance or firewall allow rule	no_public_access
 openstack	networking	OPNSTK-0003	MEDIUM	native	openstack_networking_secgroup_rule_v2	remote_ip_prefix	PASS	group and rules	no_public_ingress

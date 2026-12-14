@@ -785,9 +785,12 @@ levels. Children are evaluated with their caller's inputs, not scanned as
 standalone roots. The limits are 128 directories and 250,000 normalized nodes.
 
 The decoder accepts static declarations for AWS caller identity, region,
-partition and availability zones, Google Storage project service accounts
-and Azure client configuration. It uses only attributes known to the pinned
-parser. An unresolved reference still requires Trivy. Neither path retrieves
+partition, availability zones, AMIs and IAM policy documents, Google Storage
+project service accounts and Azure client configuration. It accepts static
+`jsonencode` expressions and uses the pinned adapters for IAM attachments,
+ECS task definitions and Nifcloud certificate expiry. Unresolved references
+and composed IAM documents using `source_policy_documents` or
+`override_policy_documents` still require Trivy. Neither path retrieves
 provider values or validates a provider schema.
 
 Literal HCL `.tfvars` files are syntax checked, **not applied as overrides**.
@@ -1048,7 +1051,9 @@ affect recommendations.
 
 Scanners run as separate executables. The Dockerfile pins the official
 multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
-uses the official standalone release, verified by architecture-specific SHA-256.
+uses the official standalone release. If the release URL fails, the build
+requests the same asset by GitHub release asset ID. Both paths verify the
+same architecture-specific SHA-256 before making it executable.
 The image builds Gitleaks from its pinned Go module with the upstream native
 RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
 collects matches directly from the upstream trie and uses Go's original
@@ -1301,27 +1306,29 @@ in Trivy 0.77.0. The inventory below uses the numeric part of each `DS-` ID.
 
 The [policy matrix](tests/terraform.tsv) inventories the 366 cloud policies
 in Trivy 0.77.0's embedded `trivy-checks` revision `671ed08f30d4`. Of the
-320 default policies mapped to Terraform, **286 have native controls** and
-34 still require Trivy. This counts IDs, not supported configurations.
+320 default policies mapped to Terraform, **319 have paired native controls**.
+Rust evaluates all 320 IDs, but one lacks a positive Terraform verdict.
+No policy family alone requires fallback. Individual configurations still can.
 The separate Kubernetes Terraform adapter is for network policies, not
 Kubernetes YAML. Oracle means classic `opc_compute_ip_address_reservation`, not
 modern `oci_*`. There is no Alibaba Terraform adapter in this pin.
 
-| Provider | Native | Fallback only | Unsupported | Disabled | Deprecated |
+| Provider | Paired native | Adapter blocked | Unsupported | Disabled | Deprecated |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| AWS | 104 | 27 | 10 | 27 | 7 |
-| Azure | 69 | 3 | 1 | 0 | 0 |
+| AWS | 130 | 1 | 10 | 27 | 7 |
+| Azure | 72 | 0 | 1 | 0 | 0 |
 | Google | 74 | 0 | 0 | 0 | 1 |
 | DigitalOcean | 9 | 0 | 0 | 0 | 0 |
-| Nifcloud | 17 | 4 | 0 | 0 | 0 |
+| Nifcloud | 21 | 0 | 0 | 0 | 0 |
 | OpenStack | 5 | 0 | 0 | 0 | 0 |
 | GitHub | 4 | 0 | 0 | 0 | 0 |
 | Kubernetes | 2 | 0 | 0 | 0 | 0 |
 | CloudStack | 1 | 0 | 0 | 0 | 0 |
 | Oracle | 1 | 0 | 0 | 0 | 0 |
 
-The [offline measurements](tests/terraform-performance.md) cover small and
-large inputs, all ten providers, mixed IaC, fallback and three public
+The [historical measurements](tests/terraform-performance.md) predate native
+AMI and API Gateway checks. They cover small and large inputs, all ten
+providers, mixed IaC, fallback and three public
 snapshots. All three required fallback. The [follow-up measurements](tests/terraform-performance.md#fallback-follow-up)
 also cover a public S3 backend example, local modules and the cost of
 configurations that still need Trivy. The [configuration benchmarks](tests/terraform-performance.md#independent-configurations)
@@ -1331,20 +1338,28 @@ The matrix lists representative resources, inputs and joins, not a provider
 schema. `omitted` is the pinned verdict on the [defaults corpus](fixtures/terraform/defaults),
 not a claim about a deployed resource. A PASS can mean the check had no
 applicable instance. For presence-only checks the contrasting control omits
-the offending resource. The remaining fallback families include API Gateway,
-CloudFront, IAM documents and attachments, EMR JSON, Azure Monitor log
-profiles and Nifcloud listeners and certificates. Unsupported means SAM or
-missing adapter evidence (IAM last access and Azure contact activation);
+the offending resource. The build reads the AWS TLS policies, Azure Monitor
+region set and Nifcloud cipher identifiers from the pinned checks. The
+decoder scans ECS environment values with Squealer and passes a boolean
+instead of the value. Unsupported means SAM or missing adapter evidence
+(IAM last access and Azure contact activation);
 disabled means a non-default framework. Neither is counted as native.
+
+**AWS-0346 is adapter blocked.** The [fixture](fixtures/terraform/fail/services.tf)
+grants both `s3:Get*` and `s3:Put*` on `"Resource": "*"`. Trivy's IAM adapter
+serializes that field as `["*"]`, but its policy tests for a scalar `"*"`.
+Pinned Trivy therefore returns PASS. The Rust test checks both shapes; the
+audit requires that PASS on Terraform and keeps coverage incomplete until
+the upstream verdict and positive control change together.
 
 The [nightly audit](.github/workflows/kubernetes-fallbacks.yml) resolves both
 binaries' policy modules by checksum, checks the inventory and cloud library
-drift, and requires explicit FAIL and PASS verdicts per native ID. It checks
+drift, and requires explicit FAIL and PASS verdicts per paired native ID. It checks
 omitted inputs, overrides, file handling and complete finding records against
 both pinned and latest stable Trivy. It compares pinned JSON and SARIF bytes
 against forced fallback and checks [a mixed fallback case](fixtures/terraform-fallback)
-for explicit verdicts on the remaining 34 IDs. The independent OpenTofu
-root in that case must run natively. The [Linux checks](tests/docker-parity.sh) also compare
+where an unsupported expression must go to Trivy and the independent
+OpenTofu root must run natively. The [Linux checks](tests/docker-parity.sh) also compare
 ordinary source, bundle and worker scans. Hosted JSON adds the verified
 `source` envelope; worker and bundle bytes must match including that envelope.
 

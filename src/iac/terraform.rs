@@ -80,6 +80,32 @@ fn undescribed(o: &Value) -> bool {
     matches!(value(&o["description"]), "" | "Managed by Terraform")
 }
 
+fn document(field: &Value) -> Result<Value> {
+    let source = value(field);
+    ensure!(source.len() <= 1 << 20);
+    Ok(serde_json::from_str(source)?)
+}
+
+fn actions(statement: &Value) -> impl Iterator<Item = &str> {
+    items(&statement["Action"]).iter().filter_map(Value::as_str)
+}
+
+fn allows_bucket_access(statement: &Value) -> bool {
+    statement["Resource"] == "*"
+        && statement["Effect"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case("allow"))
+        && ["s3:get*", "s3:put*"]
+            .iter()
+            .all(|op| actions(statement).any(|a| a.eq_ignore_ascii_case(op)))
+}
+
+fn catalog<'a>(rules: &'a Value, key: &str) -> Result<&'a [Value]> {
+    let entries = items(&rules[key]);
+    ensure!(!entries.is_empty());
+    Ok(entries)
+}
+
 impl Checks {
     fn fail(&mut self, id: &'static str, cause: &Value, failed: bool) -> Result<()> {
         if failed {
@@ -115,9 +141,175 @@ impl Checks {
         Ok(())
     }
 
-    fn aws(&mut self, aws: &Value) -> Result<()> {
-        for lb in items(&aws["elb"]["loadbalancers"]) {
-            ensure!(items(&lb["listeners"]).is_empty());
+    fn gateway(&mut self, gateway: &Value, rules: &Value) -> Result<()> {
+        for version in ["v1", "v2"] {
+            for domain in items(&gateway[version]["domainnames"]) {
+                let policy = &domain["securitypolicy"];
+                self.fail(
+                    "AWS-0005",
+                    domain,
+                    policy["unresolvable"] != true
+                        && !catalog(rules, "apigateway_secure_policies")?
+                            .contains(&policy["value"]),
+                )?;
+            }
+            for api in items(&gateway[version]["apis"]) {
+                for stage in items(&api["stages"]).iter().filter(|s| managed(s)) {
+                    self.missing("AWS-0001", &stage["accesslogging"]["cloudwatchloggrouparn"])?;
+                    if version == "v1" && managed(api) {
+                        self.enabled("AWS-0003", &stage["xraytracingenabled"])?;
+                        for settings in items(&stage["restmethodsettings"])
+                            .iter()
+                            .filter(|s| managed(s))
+                        {
+                            let cache = &settings["cacheenabled"];
+                            self.enabled("AWS-0190", cache)?;
+                            if cache["value"] == true {
+                                self.enabled("AWS-0002", &settings["cachedataencrypted"])?;
+                            }
+                        }
+                    }
+                }
+                if !managed(api) {
+                    continue;
+                }
+                for method in items(&api["resources"])
+                    .iter()
+                    .flat_map(|r| items(&r["methods"]))
+                {
+                    let auth = &method["authorizationtype"];
+                    self.fail(
+                        "AWS-0004",
+                        auth,
+                        value(auth) == "NONE"
+                            && value(&method["httpmethod"]) != "OPTION"
+                            && method["apikeyrequired"]["value"] == false,
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn iam(&mut self, iam: &Value) -> Result<()> {
+        for group in items(&iam["groups"]) {
+            let mut mfa = false;
+            for policy in items(&group["policies"]) {
+                let doc = document(&policy["document"])?;
+                mfa |= items(&doc["Statement"]).iter().any(|s| {
+                    s["Condition"].as_object().is_some_and(|c| {
+                        c.values()
+                            .any(|op| op.get("aws:MultiFactorAuthPresent").is_some())
+                    })
+                });
+            }
+            self.fail("AWS-0123", group, !mfa)?;
+        }
+        for user in items(&iam["users"]) {
+            self.fail("AWS-0143", user, !items(&user["policies"]).is_empty())?;
+            if value(&user["name"]) == "root" {
+                for key in items(&user["accesskeys"]) {
+                    self.fail("AWS-0141", key, key["active"]["value"] == true)?;
+                }
+            }
+        }
+        for policy in items(&iam["policies"]) {
+            self.iam_policy(&policy["document"], false)?;
+        }
+        // Trivy reports a shared policy once for the policy and once across all attached roles.
+        let mut attached = BTreeSet::new();
+        for policy in items(&iam["roles"])
+            .iter()
+            .flat_map(|role| items(&role["policies"]))
+        {
+            let field = &policy["document"];
+            if attached.insert((
+                field["filepath"].as_str(),
+                field["resource"].as_str(),
+                field["startline"].as_u64(),
+            )) {
+                self.iam_policy(field, true)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn iam_policy(&mut self, field: &Value, attached: bool) -> Result<()> {
+        let doc = document(field)?;
+        let statements = items(&doc["Statement"]);
+        if !attached {
+            let pass_role = |effect: &str| {
+                statements
+                    .iter()
+                    .any(|s| s["Effect"] == effect && actions(s).any(|a| a == "iam:PassRole"))
+            };
+            self.fail("AWS-0342", field, pass_role("Allow") && !pass_role("Deny"))?;
+        }
+        let mut allowed = None;
+        let mut denied = false;
+        for statement in statements {
+            let effect = statement["Effect"].as_str().unwrap_or_default();
+            for action in actions(statement).filter(|a| a.eq_ignore_ascii_case("s3:*")) {
+                if effect.eq_ignore_ascii_case("allow") {
+                    ensure!(allowed.replace(action).is_none_or(|a| a == action));
+                }
+                denied |= effect.eq_ignore_ascii_case("deny");
+            }
+        }
+        self.fail("AWS-0345", field, allowed.is_some() && !denied)?;
+        self.fail(
+            "AWS-0346",
+            field,
+            statements.iter().any(allows_bucket_access),
+        )
+    }
+
+    fn aws(&mut self, aws: &Value, rules: &Value) -> Result<()> {
+        self.gateway(&aws["apigateway"], rules)?;
+        self.iam(&aws["iam"])?;
+        for d in items(&aws["cloudfront"]["distributions"]) {
+            let logging = &d["logging"];
+            if logging["v2"]["enabled"]["value"] != true {
+                self.missing("AWS-0010", &logging["bucket"])?;
+            }
+            self.missing("AWS-0011", &d["wafid"])?;
+            for behavior in std::iter::once(&d["defaultcachebehaviour"])
+                .chain(items(&d["orderercachebehaviours"]))
+            {
+                let protocol = &behavior["viewerprotocolpolicy"];
+                self.fail("AWS-0012", protocol, value(protocol) == "allow-all")?;
+            }
+            let cert = &d["viewercertificate"];
+            let tls = &cert["minimumprotocolversion"];
+            self.fail(
+                "AWS-0013",
+                tls,
+                cert["cloudfrontdefaultcertificate"]["value"] != true
+                    && !matches!(value(tls), "TLSv1.2_2021" | "TLSv1.2_2025" | "TLSv1.3_2025"),
+            )?;
+        }
+        for lb in items(&aws["elb"]["loadbalancers"])
+            .iter()
+            .filter(|lb| managed(lb))
+        {
+            for listener in items(&lb["listeners"]) {
+                let policy = &listener["tlspolicy"];
+                self.fail(
+                    "AWS-0047",
+                    policy,
+                    !value(policy).is_empty()
+                        && !catalog(rules, "elb_secure_policies")?.contains(&policy["value"]),
+                )?;
+                self.fail(
+                    "AWS-0054",
+                    listener,
+                    value(&lb["type"]) == "application"
+                        && value(&listener["protocol"]) == "HTTP"
+                        && !items(&listener["defaultactions"])
+                            .iter()
+                            .any(|a| value(&a["type"]) == "redirect"),
+                )?;
+            }
             let kind = value(&lb["type"]);
             if kind == "application" {
                 self.enabled("AWS-0052", &lb["dropinvalidheaderfields"])?;
@@ -362,15 +554,29 @@ impl Checks {
                 self.unrestricted("AWS-0104", &rule["cidrs"])?;
             }
         }
+        for ami in items(&ec2["requestedamis"]) {
+            self.fail("AWS-0344", ami, items(&ami["owners"]).is_empty())?;
+        }
         for v in items(&ec2["volumes"]) {
             self.enabled("AWS-0026", &v["encryption"]["enabled"])?;
             self.missing("AWS-0027", &v["encryption"]["kmskeyid"])?;
         }
-        for (collection, imds, encryption) in [
-            ("instances", "AWS-0028", "AWS-0131"),
-            ("launchconfigurations", "AWS-0130", "AWS-0008"),
+        for (collection, imds, userdata, encryption) in [
+            ("launchtemplates", "AWS-0130", "AWS-0129", None),
+            ("instances", "AWS-0028", "AWS-0029", Some("AWS-0131")),
+            (
+                "launchconfigurations",
+                "AWS-0130",
+                "AWS-0122",
+                Some("AWS-0008"),
+            ),
         ] {
-            for vm in items(&ec2[collection]) {
+            for entry in items(&ec2[collection]) {
+                let vm = if collection == "launchtemplates" {
+                    &entry["instance"]
+                } else {
+                    entry
+                };
                 if collection == "launchconfigurations" {
                     self.fail(
                         "AWS-0009",
@@ -378,15 +584,7 @@ impl Checks {
                         vm["associatepublicip"]["value"] == true,
                     )?;
                 }
-                self.fail(
-                    if collection == "launchconfigurations" {
-                        "AWS-0122"
-                    } else {
-                        "AWS-0029"
-                    },
-                    &vm["userdata"],
-                    vm["userdata"]["value"] == true,
-                )?;
+                self.fail(userdata, &vm["userdata"], vm["userdata"]["value"] == true)?;
                 let options = &vm["metadataoptions"];
                 let tokens = &options["httptokens"];
                 self.fail(
@@ -394,6 +592,9 @@ impl Checks {
                     tokens,
                     value(tokens) != "required" && value(&options["httpendpoint"]) != "disabled",
                 )?;
+                let Some(encryption) = encryption else {
+                    continue;
+                };
                 for device in
                     std::iter::once(&vm["rootblockdevice"]).chain(items(&vm["ebsblockdevices"]))
                 {
@@ -413,13 +614,72 @@ impl Checks {
             )?;
         }
         for r in items(&aws["ecr"]["repositories"]) {
-            ensure!(items(&r["policies"]).is_empty());
+            for policy in items(&r["policies"]) {
+                let field = &policy["document"];
+                let doc = document(field)?;
+                self.fail(
+                    "AWS-0032",
+                    field,
+                    items(&doc["Statement"]).iter().any(|s| {
+                        let principal = &s["Principal"];
+                        (principal == "*" || items(&principal["AWS"]).iter().any(|p| p == "*"))
+                            && actions(s)
+                                .any(|a| a.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("ecr:")))
+                    }),
+                )?;
+            }
             self.enabled("AWS-0030", &r["imagescanning"]["scanonpush"])?;
             self.enabled("AWS-0031", &r["imagetagsimmutable"])?;
             self.kms("AWS-0033", &r["encryption"])?;
         }
         for c in items(&aws["ecs"]["clusters"]) {
             self.enabled("AWS-0034", &c["settings"]["containerinsightsenabled"])?;
+        }
+        for task in items(&aws["ecs"]["taskdefinitions"]) {
+            for volume in items(&task["volumes"]) {
+                self.enabled(
+                    "AWS-0035",
+                    &volume["efsvolumeconfiguration"]["transitencryptionenabled"],
+                )?;
+            }
+            let mut names = BTreeSet::new();
+            let mut secrets = BTreeSet::new();
+            for container in items(&task["containerdefinitions"]) {
+                for env in items(&container["environment"]) {
+                    let raw = value(&env["name"]);
+                    let name = raw.to_lowercase();
+                    let sensitive = !name.starts_with("token_type")
+                        && !name.starts_with("version")
+                        && [
+                            "password",
+                            "secret",
+                            "private_key",
+                            "aws_access_key_id",
+                            "token",
+                            "api_key",
+                        ]
+                        .iter()
+                        .any(|part| name.contains(part));
+                    self.fail("AWS-0036", container, sensitive && names.insert(raw))?;
+                    if env["value"]["value"] == true {
+                        // Squealer descriptions distinguish repeated values but never leave the decoder.
+                        ensure!(secrets.insert(raw));
+                        self.fail("AWS-0036", container, true)?;
+                    }
+                }
+            }
+        }
+        for config in items(&aws["emr"]["securityconfiguration"]) {
+            let field = &config["configuration"];
+            if value(field).is_empty() {
+                continue;
+            }
+            let doc = document(field)?;
+            let enc = &doc["EncryptionConfiguration"];
+            self.fail("AWS-0137", field, enc["EnableAtRestEncryption"] == false)?;
+            self.fail("AWS-0138", field, enc["EnableInTransitEncryption"] == false)?;
+            let disk = &enc["AtRestEncryptionConfiguration"]["LocalDiskEncryptionConfiguration"];
+            self.fail("AWS-0139", field, disk["EncryptionKeyProviderType"] == "")?;
         }
         for fs in items(&aws["efs"]["filesystems"]) {
             self.enabled("AWS-0037", &fs["encrypted"])?;
@@ -534,7 +794,21 @@ impl Checks {
             self.fail("AWS-0136", key, value(key) == "alias/aws/sns")?;
         }
         for q in items(&aws["sqs"]["queues"]) {
-            ensure!(items(&q["policies"]).is_empty());
+            for policy in items(&q["policies"]) {
+                let field = &policy["document"];
+                let doc = document(field)?;
+                self.fail(
+                    "AWS-0097",
+                    field,
+                    items(&doc["Statement"]).iter().any(|s| {
+                        s["Effect"] == "Allow"
+                            && actions(s).any(|a| a == "*" || a.eq_ignore_ascii_case("sqs:*"))
+                    }),
+                )?;
+            }
+            if !managed(q) {
+                continue;
+            }
             let enc = &q["encryption"];
             let key = &enc["kmskeyid"];
             self.fail(
@@ -580,7 +854,41 @@ impl Checks {
 }
 
 impl Checks {
-    fn azure(&mut self, az: &Value) -> Result<()> {
+    fn azure(&mut self, az: &Value, rules: &Value) -> Result<()> {
+        for profile in items(&az["monitor"]["logprofiles"]) {
+            let locations = items(&profile["locations"])
+                .iter()
+                .map(value)
+                .collect::<BTreeSet<_>>();
+            self.fail(
+                "AZU-0032",
+                profile,
+                catalog(rules, "required_regions")?
+                    .iter()
+                    .any(|region| !locations.contains(region.as_str().unwrap_or_default())),
+            )?;
+            if managed(profile) {
+                let retention = &profile["retentionpolicy"];
+                if retention["enabled"]["value"] == true {
+                    self.fail(
+                        "AZU-0031",
+                        &retention["days"],
+                        number(&retention["days"])? < 365,
+                    )?;
+                } else {
+                    self.enabled("AZU-0031", &retention["enabled"])?;
+                }
+                self.fail(
+                    "AZU-0033",
+                    profile,
+                    ["Action", "Write", "Delete"].iter().any(|&category| {
+                        !items(&profile["categories"])
+                            .iter()
+                            .any(|v| value(v) == category)
+                    }),
+                )?;
+            }
+        }
         for app in items(&az["appservice"]["functionapps"]) {
             self.enabled("AZU-0004", &app["httpsonly"])?;
         }
@@ -1328,7 +1636,7 @@ impl Checks {
         self.fail("GCP-0037", key, !value(key).is_empty())
     }
 
-    fn other(&mut self, state: &Value) -> Result<()> {
+    fn other(&mut self, state: &Value, rules: &Value) -> Result<()> {
         for vm in items(&state["cloudstack"]["compute"]["instances"]) {
             self.fail(
                 "CLDSTK-0001",
@@ -1433,6 +1741,44 @@ impl Checks {
             self.enabled("GIT-0004", &rule["requiresignedcommits"])?;
         }
         let nif = &state["nifcloud"];
+        for cert in items(&nif["sslcertificate"]["servercertificates"]) {
+            use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+            let expiry = OffsetDateTime::parse(value(&cert["expiration"]), &Rfc3339)?;
+            // OPA's nanosecond parser rejects dates outside i64, including unresolved year 1.
+            self.fail(
+                "NIF-0006",
+                cert,
+                i64::try_from(expiry.unix_timestamp_nanos()).is_ok()
+                    && expiry <= OffsetDateTime::now_utc(),
+            )?;
+        }
+        let network = &nif["network"];
+        for lb in items(&network["elasticloadbalancers"]) {
+            let mut public = false;
+            for interface in items(&lb["networkinterfaces"]) {
+                let id = &interface["networkid"];
+                self.fail("NIF-0019", id, value(id) == "net-COMMON_PRIVATE")?;
+                public |=
+                    value(id) == "net-COMMON_GLOBAL" && interface["isvipnetwork"]["value"] != false;
+            }
+            for listener in items(&lb["listeners"]) {
+                let protocol = &listener["protocol"];
+                self.fail("NIF-0021", protocol, public && value(protocol) == "HTTP")?;
+            }
+        }
+        for lb in items(&network["loadbalancers"]) {
+            for listener in items(&lb["listeners"]) {
+                let protocol = &listener["protocol"];
+                let tls = &listener["tlspolicy"];
+                self.fail("NIF-0021", protocol, value(protocol) == "HTTP")?;
+                self.fail(
+                    "NIF-0020",
+                    tls,
+                    value(protocol) == "HTTPS"
+                        && catalog(rules, "outdated_sslpolicies")?.contains(&tls["value"]),
+                )?;
+            }
+        }
         for sg in items(&nif["computing"]["securitygroups"]) {
             self.fail(
                 "NIF-0002",
@@ -1514,12 +1860,34 @@ impl Checks {
     }
 }
 
-pub(super) fn checks(state: &Value) -> Result<Vec<Hit>> {
+#[test]
+fn bucket_access_requires_a_scalar_wildcard_in_one_statement() {
+    let mut statement =
+        serde_json::json!({"Effect":"Allow","Action":["s3:Get*","s3:Put*"],"Resource":"*"});
+    let hits = |statement: &Value| {
+        let doc = serde_json::json!({"Statement":[statement]}).to_string();
+        let field = serde_json::json!({"value":doc,"filepath":"iam.tf","resource":"aws_iam_policy.test","startline":7});
+        let mut checks = Checks::default();
+        checks.iam_policy(&field, false).unwrap();
+        checks.0
+    };
+    assert_eq!(
+        hits(&statement),
+        [("iam.tf".into(), "AWS-0346", "aws_iam_policy.test".into(), 7)]
+    );
+    statement["Resource"] = serde_json::json!(["*"]);
+    assert!(hits(&statement).is_empty());
+    statement["Resource"] = "*".into();
+    statement["Action"] = serde_json::json!(["s3:Put*"]);
+    assert!(hits(&statement).is_empty());
+}
+
+pub(super) fn checks(state: &Value, rules: &Value) -> Result<Vec<Hit>> {
     let mut checks = Checks::default();
-    checks.aws(&state["aws"])?;
-    checks.azure(&state["azure"])?;
+    checks.aws(&state["aws"], rules)?;
+    checks.azure(&state["azure"], rules)?;
     checks.google(&state["google"])?;
-    checks.other(state)?;
+    checks.other(state, rules)?;
     checks.0.sort_unstable();
     Ok(checks.0)
 }

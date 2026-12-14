@@ -14,7 +14,7 @@ resource "aws_cloudfront_distribution" "example" {
   viewer_certificate { minimum_protocol_version = "TLSv1" }
 }
 resource "aws_launch_template" "example" {}
-data "aws_ami" "example" { most_recent = true }
+data "aws_ami" "example" { name_regex = basename(path.cwd) }
 resource "aws_ecs_task_definition" "example" {
   volume {
     efs_volume_configuration { transit_encryption = "DISABLED" }
