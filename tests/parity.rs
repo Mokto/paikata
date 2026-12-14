@@ -58,6 +58,7 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
     let out = root.join(name);
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
     cmd.env_clear()
+        .env("PAIKATA_WORKER_CPUS", "2")
         .env("PATH", root)
         .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
         .current_dir(root)

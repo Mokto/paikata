@@ -47,8 +47,11 @@ case "${0##*/}:$1" in
         fi
         /usr/bin/sed '1,2d;3s/^.*"Results": //;$d;s|/data/repo/||g' "$FIXTURES/$result.json"
         exit 0 ;;
-    gitleaks:dir|gitleaks:git) result=$1 ;;
-    opengrep:scan) result=sast ;;
+    gitleaks:dir|gitleaks:git)
+        test "$GOMAXPROCS" = 2
+        result=$1 ;;
+    opengrep:scan)
+        case " $* " in *" --jobs 2 "*) result=sast ;; *) exit 2 ;; esac ;;
     osv-scanner:scan)
         if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
         case "$last" in

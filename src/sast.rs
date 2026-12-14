@@ -19,6 +19,8 @@ impl Analysis for Sast {
             .env("SEMGREP_SEND_METRICS", "off")
             .args(["scan", "--config"])
             .arg(rules.path())
+            .arg("--jobs")
+            .arg(tool::parallelism().min(16).to_string())
             .args([
                 "--no-rewrite-rule-ids",
                 "--disable-nosem",

@@ -505,6 +505,12 @@ Source jobs run up to four scanners at a time. Trivy configuration checks
 use a process-local memory cache and run alongside dependency analysis,
 OSV and code checks. Trivy commands that use vulnerability databases stay
 serialized. Report ordering doesn't depend on which scanner finishes first.
+Workers detect the available CPUs before sandboxing, when the Linux cgroup
+quota is still visible. Gitleaks and the worker's Go tools default to that
+count for `GOMAXPROCS`; an explicit `GOMAXPROCS` takes precedence. OpenGrep
+uses the detected count up to its usual 16 jobs. These are per-process
+limits, not a shared CPU budget.
+
 Budget memory for simultaneous processes. Unless you set `GOGC` or
 `GOMEMLIMIT`, Trivy filesystem and configuration scans use `GOGC=200` with
 a 200 MiB soft Go memory limit per process, not an RSS cap. No supported

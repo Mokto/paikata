@@ -6,6 +6,9 @@ pub struct Tree;
 
 pub fn scan(ctx: &Context, mode: &str, kind: &str) -> Result<Vec<Finding>> {
     let mut cmd = tool::binary("gitleaks");
+    if std::env::var_os("GOMAXPROCS").is_none() {
+        cmd.env("GOMAXPROCS", tool::parallelism().to_string());
+    }
     cmd.env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "safe.directory")
         .env("GIT_CONFIG_VALUE_0", &ctx.input)
@@ -36,7 +39,14 @@ pub fn parse(ctx: &Context, v: &Value, kind: &str) -> Result<Vec<Finding>> {
         .context("missing gitleaks results")?
         .iter()
         .collect();
-    rows.sort_by_key(|r| r["StartLine"].as_u64());
+    rows.sort_unstable_by_key(|&r| {
+        (
+            r["StartLine"].as_u64(),
+            r["File"].as_str(),
+            r["RuleID"].as_str(),
+            r["Commit"].as_str(),
+        )
+    });
     rows.into_iter()
         .map(|r| {
             let id = required(r, "RuleID")?;
@@ -71,6 +81,21 @@ impl Analysis for Tree {
         findings.extend(scan(ctx, "dir", "secrets")?);
         Ok(())
     }
+}
+
+#[test]
+fn parallel_matches_on_the_same_line_have_stable_order() {
+    let mut rows = serde_json::json!([
+        {"RuleID":"key","File":"a","StartLine":1,"Commit":"first"},
+        {"RuleID":"key","File":"a","StartLine":1,"Commit":"second"},
+        {"RuleID":"token","File":"a","StartLine":1,"Commit":"first"},
+        {"RuleID":"key","File":"b","StartLine":1,"Commit":"first"}
+    ]);
+    let ctx = crate::fixture();
+    let report = |v: &Value| serde_json::to_value(parse(&ctx, v, "history").unwrap()).unwrap();
+    let expected = report(&rows);
+    rows.as_array_mut().unwrap().reverse();
+    assert_eq!(report(&rows), expected);
 }
 
 #[test]

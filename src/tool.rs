@@ -8,6 +8,15 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub fn parallelism() -> usize {
+    env::var("PAIKATA_WORKER_CPUS")
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .or_else(|| std::thread::available_parallelism().ok())
+        .unwrap_or(std::num::NonZeroUsize::MIN)
+        .get()
+}
+
 pub fn binary(name: &str) -> Command {
     let var = format!(
         "{}_BIN",
