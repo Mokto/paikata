@@ -74,3 +74,148 @@ def declared(repo, ecosystem):
     assert ecosystem == "golang"
     return {(str(path.relative_to(repo)), name, version) for path in repo.rglob("go.mod")
             for name, version in re.findall(r"^(?:require |\t)(\S+) v(\S+)", path.read_text(), re.M)}
+
+
+def unpack(repo, key, project, revision, digest, cache):
+    url = f"https://codeload.github.com/{project}/tar.gz/{revision}"
+    with ((cache / f"{key}.tgz").open("rb") if cache else urlopen(url, timeout=60)) as stream:
+        data = stream.read(4 << 20)
+    if hashlib.sha256(data).hexdigest() != digest:
+        sys.exit(f"{key}: unexpected repository checksum")
+    prefix = f"{project.split('/')[1]}-{revision}"
+    remaining = 10 << 20
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
+        for member in archive:
+            path = Path(member.name).relative_to(prefix)
+            if set(path.parts) & {"..", ".git", ".gitattributes", ".gitmodules"}:
+                sys.exit(f"{key}: unsafe archive path")
+            if member.isdir():
+                continue
+            remaining -= member.size
+            if not member.isfile() or member.size > 1 << 20 or remaining < 0:
+                sys.exit(f"{key}: unexpected archive member")
+            dest = repo / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with dest.open("xb") as f:
+                f.write(archive.extractfile(member).read())
+
+
+def coordinate(kind, name, version):
+    if kind == "pypi":
+        name = name.lower().replace("_", "-").replace(".", "-")
+    if kind == "golang":
+        version = version.removeprefix("v")
+    return kind, name, version
+
+
+def inventory(bom):
+    packages, urls = set(), set()
+    for component in bom["components"]:
+        if component["type"] != "library" or not component.get("version"):
+            continue
+        kind, tail = component["purl"].removeprefix("pkg:").split("/", 1)
+        name, version = tail.split("?")[0].rsplit("@", 1)
+        urls.add(coordinate(kind, unquote(name), unquote(version)))
+        full_name = "/".join(filter(None, (component.get("group"), component["name"])))
+        packages.add(coordinate(kind, full_name, component["version"]))
+    extra = set()
+    kinds = {"npm": "npm", "crates.io": "cargo", "PyPI": "pypi", "Go": "golang"}
+    for prop in bom["metadata"].get("properties", []):
+        if prop["name"] == "paikata:osv:package":
+            pkg, _ = json.loads(prop["value"])
+            extra.add(coordinate(kinds[pkg["ecosystem"]], pkg["name"], pkg["version"]))
+    return urls, packages, packages | extra
+
+
+def cargo_runtime(repo):
+    with (repo / "Cargo.lock").open("rb") as stream:
+        graph = {(p["name"], p["version"]): p.get("dependencies", [])
+                 for p in tomllib.load(stream)["package"]}
+    pending = []
+    for manifest in repo.rglob("Cargo.toml"):
+        with manifest.open("rb") as stream:
+            pending.extend(tomllib.load(stream)["dependencies"])
+    seen = set()
+    while pending:
+        label = pending.pop()
+        package, = [pair for pair in graph if label in (pair[0], " ".join(pair))]
+        if package not in seen:
+            seen.add(package)
+            pending.extend(graph[package])
+    return {("cargo", *pair) for pair in seen}
+
+
+def scan(mode, path, out):
+    subprocess.run(["wip-sec", mode, path, "--target", "sample", "--offline", "--out", out],
+                   check=True, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return json.loads((out / "findings.json").read_bytes())
+
+
+def score(report, labels, kind, partial):
+    counts = Counter(tp=0, fp=0, tn=0, fn=0, unscored=0, partial_hits=0, duplicates=0)
+    for manifest, name, version, advisory, positive in labels:
+        hits = sum(row["scope"] == "deps:sample" and advisory in row["ids"]
+                   and row.get("file") == manifest
+                   and coordinate(kind, row["package"], row["installed_version"]) == (kind, name, version)
+                   for row in report["findings"])
+        counts["duplicates"] += max(0, hits - 1)
+        if partial:
+            counts["unscored"] += 1
+            counts["partial_hits"] += hits
+        elif positive:
+            counts["tp" if hits else "fn"] += 1
+        else:
+            counts["fp" if hits else "tn"] += 1
+    return counts
+
+
+def measure(key, cache, root):
+    kind, count, project, revision, digest = snapshots[key]
+    repo = root / "repo"
+    unpack(repo, key, project, revision, digest, cache)
+    entries = declared(repo, kind)
+    expected = {(kind, name, version) for _, name, version in entries}
+    assert len(expected) == count and all(c[:3] in entries for c in controls[key])
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update(GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+    for args in (["init", "-q", "--template="], ["add", "-f", "."],
+                 ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                  "commit", "-qm", "snapshot"]):
+        subprocess.run(["git", *args], cwd=repo, check=True, timeout=15, stderr=subprocess.DEVNULL, env=env)
+    source = scan("scan", repo, root / "source")
+    path = root / "source/sbom.cdx.json"
+    urls, standard, found = inventory(json.loads(path.read_bytes()))
+    local = {("cargo", name, "0.1.0") for name in ("CLAiR", "CLAiR-testing")} if kind == "cargo" else set()
+    required = cargo_runtime(repo) if kind == "cargo" else expected
+    recheck = scan("sbom", path, root / "recheck")
+    assert not any("reachability" in row for row in recheck["findings"])
+    failures = sorted(source["failed_scopes"])
+    partial = bool(failures or expected - found)
+    return dict(expected=count, purl=len(urls & expected), components=len(standard & expected),
+                missing_components=len(required - standard),
+                supplemented=len((found - standard) & expected), local=len(found & local),
+                missing=len(expected - found), unexpected=len(found - expected - local),
+                failed_scopes=failures, reasons=sorted({d["code"] for d in source["diagnostics"]}),
+                recheck_failed_scopes=recheck["failed_scopes"],
+                source=score(source, controls[key], kind, partial),
+                recheck=score(recheck, controls[key], kind, partial or bool(recheck["failed_scopes"])))
+
+
+if __name__ == "__main__":
+    cache = Path(sys.argv[1]) if len(sys.argv) > 1 else None
+    results = {}
+    for key in snapshots:
+        with tempfile.TemporaryDirectory() as work:
+            results[key] = measure(key, cache, Path(work))
+    print(json.dumps(results, sort_keys=True))
+    for key, row in results.items():
+        failures = ["deps:sample", "malware:sample"] if key in ("flask22", "flask31") else []
+        reasons = ["unsupported_input"] if failures else []
+        if row["failed_scopes"] != failures or row["reasons"] != reasons or row["recheck_failed_scopes"]:
+            sys.exit(f"{key}: review coverage change")
+        if row["missing"] or row["unexpected"] or row["missing_components"]:
+            sys.exit(f"{key}: review inventory discrepancy")
+        for mode in ("source", "recheck"):
+            counts = row[mode]
+            if counts["fp"] or counts["fn"] or counts["duplicates"] or counts["partial_hits"] != int(key == "flask22"):
+                sys.exit(f"{key}: review {mode} advisory discrepancy")
