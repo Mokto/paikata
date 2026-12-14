@@ -275,6 +275,13 @@ read/write access to Contents, Pull requests and Issues. The default
 `GITHUB_TOKEN` would not trigger the tag workflow. The Release Please job runs
 only after successful publication on `main`, never on a pull request or tag.
 
+After signed version tags are promoted, CI notifies the deployment repository.
+Set `DISPATCH_TARGET` to its GitHub workflow dispatch URL and `DISPATCH_TOKEN`
+to a separate fine-grained token with Actions write access only there. The
+receiver gets the stable version without `v`, not a trusted digest or cluster
+credentials. It verifies provenance and compatibility before rollout. Rerun a
+failed dispatch after correcting the secrets; no image rebuild is required.
+
 ## Local scans
 
 Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:
