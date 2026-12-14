@@ -231,10 +231,16 @@ impl Finding {
 
     fn package_guidance(&self, image: bool) -> String {
         use crate::dependency::Kind;
+        let blockers = self
+            .upgrade
+            .as_ref()
+            .and_then(|u| u.blocking_parents.as_deref());
         let mut advice = match &self.dependency {
-            Some(dep) if dep.kind == Kind::Transitive => match dep.path.first() {
-                Some(parent) => format!("Update {parent} or its constraints. Check other dependency paths too."),
-                None => "Check which direct dependencies pull in this package and update their constraints.".into(),
+            Some(dep) if dep.kind == Kind::Transitive => match (blockers, dep.path.first()) {
+                (Some([]), _) => "All locked parent ranges accept this candidate. Refresh the lockfile.".into(),
+                (Some(parents), _) => format!("Blocked by {}. Upgrade these parents or the dependencies that bring them in, then refresh the lockfile.", parents.join(", ")),
+                (None, Some(parent)) => format!("Update {parent} or its constraints. Check other dependency paths too."),
+                (None, None) => "Check which direct dependencies pull in this package and update their constraints.".into(),
             },
             Some(dep) if dep.kind == Kind::Direct => match self.upgrade.as_ref().and_then(|u| u.manifest_compatibility) {
                 Some(crate::upgrade::Compatibility::InRange) =>

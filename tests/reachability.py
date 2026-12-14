@@ -74,6 +74,7 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     nested = repo / "app/nested"
     nested.mkdir()
     (nested / "package-lock.json").write_bytes(Path("/fixtures/transitive/package-lock.json").read_bytes())
+    (nested / "package.json").write_text('{"dependencies":{"@fixture/parent":"1.0.0"}}')
     (nested / "index.js").write_text('const lib = require("lodash"); lib.template();')
     (repo / "app/main.go").write_text('''package app
 import . "github.com/golang-jwt/jwt/v4"
@@ -173,6 +174,11 @@ exec opengrep "$@"
             expected = {"app/package-lock.json": "in_range", "other/package-lock.json": "manifest_change_required"}
             assert row["upgrade"] == props[row["fingerprint"]]["upgrade"]
             assert row["upgrade"]["manifest_compatibility"] == expected.get(row["file"], "unknown")
+            if row["file"] == "app/nested/package-lock.json":
+                assert row["upgrade"]["blocking_parents"] == ["@fixture/parent@1.0.0"]
+                assert "Blocked by @fixture/parent@1.0.0" in row["remediation"]
+            else:
+                assert "blocking_parents" not in row["upgrade"]
         evidence = row["reachability"]
         assert evidence == props[row["fingerprint"]]["reachability"]
         for advisory in row["ids"]:
@@ -228,7 +234,8 @@ exec opengrep "$@"
                     "--out", root / "recheck"], check=True)
     recheck = json.loads((root / "recheck/findings.json").read_text())
     assert not recheck["failed_scopes"] and recheck["findings"]
-    assert all("reachability" not in row and "manifest_compatibility" not in row.get("upgrade", {})
+    source_only = {"manifest_compatibility", "blocking_parents"}
+    assert all("reachability" not in row and source_only.isdisjoint(row.get("upgrade", {}))
                for row in recheck["findings"])
     (repo / "app/incomplete.js").write_text("import {")
     (repo / "app/incomplete.ts").write_text("const bad = ;\nnew Function(first);\n")

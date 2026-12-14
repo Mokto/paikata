@@ -89,6 +89,8 @@ struct Package {
     name: Option<String>,
     version: Option<String>,
     link: Option<bool>,
+    in_bundle: Option<bool>,
+    has_shrinkwrap: Option<bool>,
     workspaces: Option<de::IgnoredAny>,
     overrides: Option<de::IgnoredAny>,
     #[serde(default, deserialize_with = "unique")]
@@ -121,9 +123,161 @@ impl Package {
     }
 }
 
+fn npm_name(name: &str) -> bool {
+    let valid = |part: &str| {
+        !part.is_empty()
+            && !part.starts_with(['.', '_'])
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    name.len() <= 214
+        && match name.strip_prefix('@') {
+            Some(scoped) => scoped
+                .split_once('/')
+                .is_some_and(|(scope, leaf)| valid(scope) && valid(leaf)),
+            None => valid(name),
+        }
+}
+
+impl Lock {
+    fn resolve(&self, mut parent: &str, name: &str) -> Option<&str> {
+        loop {
+            let path = if parent.is_empty() {
+                format!("node_modules/{name}")
+            } else {
+                format!("{parent}/node_modules/{name}")
+            };
+            if let Some((path, _)) = self.packages.get_key_value(&path) {
+                return Some(path);
+            }
+            if parent.is_empty() {
+                return None;
+            }
+            parent = parent
+                .rsplit_once("/node_modules/")
+                .map_or("", |(base, _)| base);
+        }
+    }
+
+    fn check_parents(
+        &self,
+        manifest: &Package,
+        upgrades: BTreeMap<(&str, &str), Vec<&mut Upgrade>>,
+    ) -> Option<()> {
+        let root = self.packages.get("")?;
+        if manifest.workspaces.is_some()
+            || manifest.overrides.is_some()
+            || manifest.dependencies != root.dependencies
+            || manifest.dev_dependencies != root.dev_dependencies
+            || manifest.optional_dependencies != root.optional_dependencies
+            || manifest.peer_dependencies != root.peer_dependencies
+        {
+            return None;
+        }
+        let mut wanted = upgrades
+            .keys()
+            .map(|(name, _)| *name)
+            .collect::<BTreeSet<_>>();
+        let mut installs = BTreeMap::<_, Vec<_>>::new();
+        let mut incoming = BTreeMap::<_, Vec<_>>::new();
+        for (path, entry) in &self.packages {
+            if path.len() > 2048
+                || path.matches("node_modules/").count() > 32
+                || entry.link == Some(true)
+                || entry.in_bundle == Some(true)
+                || entry.has_shrinkwrap == Some(true)
+                || entry.workspaces.is_some()
+                || entry.overrides.is_some()
+            {
+                return None;
+            }
+            for name in entry
+                .peer_dependencies
+                .keys()
+                .chain(entry.dev_dependencies.keys())
+            {
+                wanted.remove(name.as_str());
+            }
+            if path.is_empty() {
+                for name in entry
+                    .dependencies
+                    .keys()
+                    .chain(entry.optional_dependencies.keys())
+                {
+                    wanted.remove(name.as_str());
+                }
+                continue;
+            }
+            let relative = path.strip_prefix("node_modules/")?;
+            let parent = relative.rsplit("/node_modules/").next()?;
+            if !npm_name(parent)
+                || entry.name.as_ref().is_some_and(|name| name != parent)
+                || path
+                    .rsplit_once("/node_modules/")
+                    .is_some_and(|(base, _)| !self.packages.contains_key(base))
+            {
+                return None;
+            }
+            if wanted.contains(parent) {
+                installs
+                    .entry((parent, entry.version.as_deref()?))
+                    .or_default()
+                    .push(path.as_str());
+            }
+            for name in entry
+                .dependencies
+                .keys()
+                .chain(entry.optional_dependencies.keys())
+            {
+                if !wanted.contains(name.as_str()) {
+                    continue;
+                }
+                if let Some(child) = self.resolve(path, name) {
+                    incoming.entry(child).or_default().push((parent, entry));
+                } else {
+                    wanted.remove(name.as_str());
+                }
+            }
+        }
+        let blockers = |name: &str, installed: &str, target: &str| {
+            let current = version(installed)?;
+            let candidate = version(target)?;
+            let mut blocked = BTreeSet::new();
+            for path in installs.get(&(name, installed))? {
+                for &(parent, entry) in incoming.get(path)? {
+                    let range = entry.declaration(name)?;
+                    let release = entry.version.as_deref()?;
+                    version(release)?;
+                    if !accepts(range, current)? {
+                        return None;
+                    }
+                    if !accepts(range, candidate)? {
+                        blocked.insert(format!("{parent}@{release}"));
+                        if blocked.len() > 8 {
+                            return None;
+                        }
+                    }
+                }
+            }
+            Some(blocked.into_iter().collect::<Vec<_>>())
+        };
+        for ((name, installed), rows) in upgrades {
+            if wanted.contains(name)
+                && let Some(blocked) = blockers(name, installed, &rows[0].version)
+            {
+                for row in rows {
+                    row.blocking_parents = Some(blocked.clone());
+                }
+            }
+        }
+        Some(())
+    }
+}
+
 fn check_directory(
     dir: &Path,
-    rows: Vec<(&str, &str, &mut Upgrade)>,
+    rows: Vec<(Kind, &str, &str, &mut Upgrade)>,
     remaining: &mut u64,
 ) -> Option<()> {
     if dir.canonicalize().ok()? != dir || dir.join("npm-shrinkwrap.json").try_exists().ok()? {
@@ -167,7 +321,15 @@ fn check_directory(
             nested_or_aliased.insert((name, v.as_str()));
         }
     }
-    for (name, installed, upgrade) in rows {
+    let mut transitive = BTreeMap::<_, Vec<_>>::new();
+    for (kind, name, installed, upgrade) in rows {
+        if kind == Kind::Transitive {
+            transitive
+                .entry((name, installed))
+                .or_default()
+                .push(upgrade);
+            continue;
+        }
         let Some(range) = manifest.declaration(name) else {
             continue;
         };
@@ -191,6 +353,9 @@ fn check_directory(
             },
         );
     }
+    if !transitive.is_empty() {
+        lock.check_parents(&manifest, transitive)?;
+    }
     Some(())
 }
 
@@ -207,10 +372,8 @@ pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
             continue;
         };
         let file = Path::new(file);
-        if row
-            .dependency
-            .as_ref()
-            .is_some_and(|d| d.kind == Kind::Direct)
+        if let Some(kind @ (Kind::Direct | Kind::Transitive)) =
+            row.dependency.as_ref().map(|d| d.kind)
             && file.ends_with("package-lock.json")
             && file
                 .components()
@@ -218,6 +381,7 @@ pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
             && !name.contains("/node_modules/")
         {
             dirs.entry(file.parent().unwrap()).or_default().push((
+                kind,
                 name.as_str(),
                 installed.as_str(),
                 upgrade,
@@ -277,6 +441,70 @@ mod tests {
             "^9007199254740992.0.0",
         ] {
             assert_eq!(accepts(range, [1, 2, 3]), None, "{range}");
+        }
+    }
+
+    #[test]
+    fn parent_ranges_follow_nearest_installations_and_require_complete_evidence() {
+        let root = json!({"dependencies":{"@scope/a":"1.0.0","b":"1.0.0"}});
+        let a = "node_modules/@scope/a";
+        let b = "node_modules/b";
+        let leaf = "node_modules/@test/leaf";
+        let nested = format!("{a}/{leaf}");
+        let check = |packages: serde_json::Value| {
+            let lock: Lock =
+                serde_json::from_value(json!({"lockfileVersion":3, "packages":packages})).unwrap();
+            let manifest = serde_json::from_value(root.clone()).unwrap();
+            let mut upgrade = Upgrade {
+                version: "1.3.0".into(),
+                advisories: 1,
+                manifest_compatibility: Some(Compatibility::Unknown),
+                blocking_parents: None,
+            };
+            lock.check_parents(
+                &manifest,
+                BTreeMap::from([(("@test/leaf", "1.2.3"), vec![&mut upgrade])]),
+            );
+            upgrade.blocking_parents
+        };
+        let mut packages = json!({
+            "":root,
+            a:{"version":"1.0.0","dependencies":{"@test/leaf":"~1.2.3"}},
+            b:{"version":"1.0.0","optionalDependencies":{"@test/leaf":"^1.2.3"}},
+            leaf:{"version":"1.2.3"}
+        });
+        assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        packages[&nested] = json!({"version":"1.2.4"});
+        assert_eq!(check(packages.clone()), Some(vec![]));
+        packages[&nested]["version"] = json!("1.2.3");
+        assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        for case in [
+            "stale",
+            "unsupported",
+            "peer",
+            "override",
+            "alias",
+            "link",
+            "orphan",
+            "wrong-root",
+            "unsafe",
+        ] {
+            let mut input = packages.clone();
+            match case {
+                "stale" => input[b]["optionalDependencies"]["@test/leaf"] = json!("^2.0.0"),
+                "unsupported" => {
+                    input[b]["optionalDependencies"]["@test/leaf"] = json!("file:PRIVATE_SENTINEL")
+                }
+                "peer" => input[a]["peerDependencies"] = json!({"@test/leaf":"*"}),
+                "override" => input[""]["overrides"] = json!({}),
+                "alias" => input[&nested]["name"] = json!("alias"),
+                "link" => input[b]["link"] = json!(true),
+                "orphan" => input[b]["optionalDependencies"] = json!({}),
+                "wrong-root" => input[""]["dependencies"]["b"] = json!("2.0.0"),
+                "unsafe" => input[a]["version"] = json!("PRIVATE_SENTINEL"),
+                _ => unreachable!(),
+            }
+            assert_eq!(check(input), None, "{case}");
         }
     }
 
@@ -362,6 +590,7 @@ mod tests {
                     version: "1.3.0".into(),
                     advisories: 1,
                     manifest_compatibility: None,
+                    blocking_parents: None,
                 }),
                 ..Default::default()
             });
@@ -369,6 +598,7 @@ mod tests {
         }
         check_manifests(&ctx, &mut rows);
         for (row, status) in rows.iter().zip(expected) {
+            assert!(row.upgrade.as_ref().unwrap().blocking_parents.is_none());
             assert_eq!(
                 row.upgrade.as_ref().unwrap().manifest_compatibility,
                 Some(status),

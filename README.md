@@ -953,8 +953,9 @@ lists as proof of direct dependencies.
 
 Every finding includes remediation guidance. `fixed_version` is the scanner's
 original suggestion for **one advisory**, not a safe version across branches
-or other advisories. For transitive packages, start with the first dependency
-in the path. Don't set the parent to the affected package's version.
+or other advisories. For transitive packages, check the blocking parents
+below. When those are unknown, start with the first dependency in the path.
+Don't set the parent to the affected package's version.
 
 ### Static dependency reachability
 
@@ -1071,7 +1072,28 @@ Paikata checks `dependencies`, `devDependencies` and `optionalDependencies`.
 It supports `*`, stable three-part versions with an optional `=`, `^`, `~`,
 `<`, `<=`, `>` or `>=` prefix, space-separated comparisons and `||` alternatives.
 The result is per lockfile and doesn't change candidate selection or detection.
-Image scans and source-free SBOM rechecks omit the field.
+
+For transitive npm candidates, `manifest_compatibility` stays `unknown`:
+the project doesn't directly declare this installation. Instead, source
+reports can include `upgrade.blocking_parents` in JSON and SARIF:
+
+- A list such as `["body-parser@1.20.2", "express@4.19.2"]` names the
+  immediate parents that exclude the candidate. Upgrade them or the
+  dependencies that bring them in before refreshing the lockfile.
+- `[]` means every recorded incoming range accepts the candidate. Try
+  refreshing the lockfile without changing those ranges.
+- An absent field means unknown or not applicable. Image scans and
+  source-free SBOM rechecks omit both compatibility fields.
+
+Paikata follows npm's nearest `node_modules` installation for each regular
+or optional dependency in a v2/v3 lockfile, including scoped names and hoisted
+packages. Every matching installation needs a parent and every relevant
+range must accept the installed version. The root dependency maps must
+match the adjacent manifest. Links, aliases, workspaces, overrides, ambiguous
+or unsupported constraints (including peer constraints on the target),
+paths deeper than 32 packages or longer than 2,048 bytes, and more than
+eight distinct blockers can leave the result unknown. The list is sorted
+and deduplicated; it never includes raw dependency declarations.
 
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability

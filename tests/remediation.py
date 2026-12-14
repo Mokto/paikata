@@ -23,6 +23,14 @@ pairs = {
                 "dbb470a839abaf4d0d41f32c4d57dd880aad955181d3d3871cab3a65fcca0177",
                 "f1689fb589944a40db4f07a448a2f378f94287678961658b5601d9543f0477f9"),
 }
+blockers = {
+    "body-parser": ["express@4.19.2"],
+    "on-headers": ["compression@1.7.4", "morgan@1.10.0"],
+    "path-to-regexp": ["express@4.19.2"],
+    "qs": ["body-parser@1.20.2", "express@4.19.2"],
+    "serve-static": ["express@4.19.2"],
+    "validator": ["express-validator@7.1.0"],
+}
 controls = {
     "caret": ("^4.19.2", "in_range"),
     "exact": ("4.19.2", "manifest_change_required"),
@@ -151,8 +159,18 @@ def score(root, cache):
         comparable.pop("reachability", None)
         if "upgrade" in row:
             comparable["upgrade"] = dict(row["upgrade"])
-            if comparable["upgrade"].pop("manifest_compatibility") != "unknown":
+            parents = comparable["upgrade"].pop("blocking_parents", None)
+            compatibility = comparable["upgrade"].pop("manifest_compatibility")
+            if parents is not None:
+                assert row["dependency"]["kind"] == "transitive" and compatibility == "unknown"
+                if parents:
+                    assert "Blocked by " + ", ".join(parents) in row["remediation"]
+                else:
+                    assert row["remediation"].startswith("All locked parent ranges accept")
+                assert saved["remediation"].startswith(("Update ", "Check which direct dependencies"))
+            elif compatibility != "unknown":
                 assert saved["remediation"].startswith("Check the declared range")
+            if parents is not None or compatibility != "unknown":
                 assert comparable["remediation"].split(" Candidate: ", 1)[1] == saved["remediation"].split(" Candidate: ", 1)[1]
                 comparable["remediation"] = saved["remediation"]
         assert comparable == saved, "Source-free finding changed"
@@ -184,9 +202,16 @@ def score(root, cache):
             edit = direct[group].startswith("~") and old[1] != new[1]
             expected = "manifest_change_required" if edit else "in_range"
         assert upgrade["manifest_compatibility"] == expected, f"{pair}: review compatibility"
-        counts[section][expected] += 1
+        fits = reviewed.get((*group, target))
+        if section == "transitive":
+            parents = upgrade.get("blocking_parents")
+            if fits is not None:
+                assert parents == ([] if fits == "yes" else blockers[name]), f"{pair}: review blocking parents"
+            counts[section]["unknown" if parents is None else "blocked" if parents else "accepted"] += 1
+        else:
+            assert "blocking_parents" not in upgrade
+            counts[section][expected] += 1
         if section != "synthetic":
-            fits = reviewed.get((*group, target))
             counts[section][{None: "unreviewed", "yes": "fits_parents", "no": "blocked_by_parent"}[fits]] += 1
     for pair in ["library", "getting-started", *controls]:
         rows = groups[pair, "express", "4.19.2"]
