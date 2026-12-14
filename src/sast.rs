@@ -76,9 +76,9 @@ impl Sast {
         }
         let file_size = || entry.metadata().map_or(u64::MAX, |m| m.len());
         let size = matches!(ext, "ts" | "tsx").then(file_size);
-        if let Some(bytes) = size.filter(|n| (16 * 1024..=256 * 1024).contains(n)) {
+        if let Some(bytes) = size.filter(|n| (8 * 1024..=256 * 1024).contains(n)) {
             self.typescript.insert((bytes, entry.path()));
-            if self.typescript.len() > 64 {
+            if self.typescript.len() > 192 {
                 self.typescript.pop_first();
             }
         }

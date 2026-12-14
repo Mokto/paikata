@@ -12,13 +12,23 @@ use tree_sitter::Node;
 
 pub(super) const MAX_FILES: usize = 1024;
 const MAX_EXCLUSIONS: usize = 128;
-pub(super) const TS_LIMIT: usize = 40;
+pub(super) const TS_LIMIT: usize = 64;
 const TLS: [&str; 3] = [
     "NODE_TLS_REJECT_UNAUTHORIZED",
     "minVersion",
     "rejectUnauthorized",
 ];
 const MAX_MATCHES: usize = 128;
+const IGNORED_DIRS: &[&str] = &[
+    "CVS",
+    "build",
+    "vendor",
+    "dist",
+    "node_modules",
+    "test",
+    "tests",
+    "testsuite",
+];
 
 fn policy() -> Result<BTreeMap<&'static str, &'static str>> {
     ensure!(!std::env::vars_os().any(|(key, _)| {
@@ -167,7 +177,7 @@ pub(super) fn typescript(
     policy()?;
     let root = Path::new(&ctx.input);
     ensure!(root.join(".git").symlink_metadata()?.is_dir());
-    let mut budget = 4 * 1024 * 1024;
+    let mut budget = 6 * 1024 * 1024;
     let mut paths = Vec::new();
     let mut inputs = Vec::new();
     for (size, file) in files.iter().rev() {
@@ -181,6 +191,9 @@ pub(super) fn typescript(
         if !matches!(ext, "ts" | "tsx")
             || path.ends_with(".d.ts")
             || (ext == "ts" && path.contains(".tsx"))
+            || relative
+                .iter()
+                .any(|dir| dir.to_str().is_some_and(|s| IGNORED_DIRS.contains(&s)))
             || excluded.contains(&name)
         {
             continue;
@@ -243,10 +256,7 @@ fn analyze(
     for dir in relative.parent().context("missing parent")? {
         let name = dir.to_str().context("invalid directory")?;
         ensure!(!name.starts_with('_') && !name.contains('.'));
-        ensure!(!matches!(
-            name,
-            "CVS" | "build" | "vendor" | "dist" | "node_modules" | "test" | "tests" | "testsuite"
-        ));
+        ensure!(!IGNORED_DIRS.contains(&name));
     }
     ensure!(!path.ends_with(".min.js") && !path.ends_with(".d.ts"));
     ensure!(src.is_ascii() && !src.contains(['\\', '\r']));

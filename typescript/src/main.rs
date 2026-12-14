@@ -53,28 +53,28 @@ fn clear(src: &str, tsx: bool) -> bool {
     if root.has_error() || root.kind() != "program" {
         return false;
     }
-    for (offset, token) in src.match_indices("Function") {
-        let Some(node) = root.descendant_for_byte_range(offset, offset + token.len()) else {
-            return false;
-        };
-        if !unrelated(node, src) {
-            return false;
-        }
-    }
+    let mut constructor = false;
     let mut cursor = tree.walk();
-    loop {
+    // Tree-sitter 0.22's cursor.depth() walks the entire parent stack on each call.
+    let mut depth = 0;
+    'tree: loop {
         let node = cursor.node();
         let kind = node.kind();
         // Opengrep's AST conversion can fail even on a clean CST, e.g. <A,B>x.
-        if cursor.depth() > 128
+        if depth > 128
             || node.is_missing()
             || kind == "type_assertion"
+            || (kind == "jsx_expression"
+                && !node
+                    .named_children(&mut node.walk())
+                    .any(|child| !child.is_extra()))
             || kind.starts_with("semgrep_")
             || kind.starts_with("flow_")
         {
             return false;
         }
         if kind == "new_expression" {
+            constructor = true;
             let Some(name) = node.child_by_field_name("constructor") else {
                 return false;
             };
@@ -88,20 +88,29 @@ fn clear(src: &str, tsx: bool) -> bool {
             }
         }
         if cursor.goto_first_child() {
+            depth += 1;
             continue;
         }
         while !cursor.goto_next_sibling() {
             if !cursor.goto_parent() {
-                return true;
+                break 'tree;
             }
+            depth -= 1;
         }
     }
+    // Alias resolution can change the constructor name but cannot create a new expression.
+    !constructor
+        || src.match_indices("Function").all(|(offset, token)| {
+            root.descendant_for_byte_range(offset, offset + token.len())
+                .is_some_and(|node| unrelated(node, src))
+        })
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let (jobs, inputs): (usize, Vec<(bool, String)>) =
-        serde_json::from_reader(io::stdin().take(8 * 1024 * 1024))?;
-    if !(1..=3).contains(&jobs) || inputs.is_empty() || inputs.len() > 40 {
+    let mut batch = Vec::new();
+    io::stdin().take(16 * 1024 * 1024).read_to_end(&mut batch)?;
+    let (jobs, inputs): (usize, Vec<(bool, String)>) = serde_json::from_slice(&batch)?;
+    if !(1..=3).contains(&jobs) || inputs.is_empty() || inputs.len() > 64 {
         return Err("invalid batch".into());
     }
     let mut result = vec![false; inputs.len()];
@@ -132,6 +141,14 @@ fn only_unrelated_occurrences_in_complete_trees() {
         false
     ));
     assert!(clear("const view = <div>{makeFunction()}</div>;", true));
+    assert!(clear(
+        "const name = 'Function'; const options = { type: Function };",
+        false
+    ));
+    assert!(!clear("const v = <div role={}/>; // Function", true));
+    let nested = |n| format!("{}makeFunction(){}", "(".repeat(n), ")".repeat(n));
+    assert!(clear(&nested(8), false));
+    assert!(!clear(&nested(129), false));
     for src in [
         "const f = ; // Function",
         "const f = <A, B>makeFunction();",
@@ -143,7 +160,7 @@ fn only_unrelated_occurrences_in_complete_trees() {
         "import { Function as F } from 'm'; new F(x)",
         "const F = Function; new F(x)",
         r"new F\u0075nction(x); // Function",
-        "const name = 'Function';",
+        "const name = 'Function'; new Builder();",
     ] {
         assert!(!clear(src, false));
     }
