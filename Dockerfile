@@ -1,5 +1,4 @@
 FROM ghcr.io/aquasecurity/trivy:0.74.0@sha256:62b1e65e8869bc4b4c6aa4fa2b21595256c7c2f6018a9d9ad61caf87187c1969 AS trivy
-FROM ghcr.io/gitleaks/gitleaks:v8.28.0@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854 AS gitleaks
 FROM ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af AS zap
 
 FROM zap AS opengrep
@@ -19,7 +18,21 @@ COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/build/target \
     cargo build --locked --release && cp target/release/wip-sec /wip-sec
 
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS osv
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
+
+FROM go AS gitleaks
+# Link libre2.a: the runtime image has no libre2 shared library.
+RUN apt-get update && apt-get install -y --no-install-recommends libre2-dev=20220601+dfsg-1+b1 && \
+    rm /usr/lib/*/libre2.so
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    go mod download -json github.com/zricethezav/gitleaks/v8@v8.28.0 > /tmp/module && \
+    grep -Fq 'h1:XXeibrt4XbdrYm3FnzXR3uUPs9HbgGduroICjBl6PMw=' /tmp/module && \
+    cd /go/pkg/mod/github.com/zricethezav/gitleaks/v8@v8.28.0 && \
+    go build -mod=readonly -trimpath -tags gore2regex,re2_cgo \
+      -ldflags="-s -w -X github.com/zricethezav/gitleaks/v8/cmd.Version=8.28.0" -o /gitleaks . && \
+    cp LICENSE /gitleaks.LICENSE
+
+FROM go AS osv
 WORKDIR /build
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
@@ -51,7 +64,9 @@ FROM zap AS fast
 LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/
-COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/
+COPY --from=gitleaks /gitleaks /usr/local/bin/
+COPY --from=gitleaks /gitleaks.LICENSE /usr/share/doc/gitleaks/copyright
+COPY --from=gitleaks /usr/share/doc/libre2-dev/copyright /usr/share/doc/libre2/copyright
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=psa /paikata-psa /usr/local/bin/

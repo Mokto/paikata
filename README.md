@@ -718,6 +718,9 @@ severity or exit thresholds.
 Scanners run as separate executables. The Dockerfile pins the official
 multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
 uses the official standalone release, verified by architecture-specific SHA-256.
+The image builds Gitleaks from its pinned Go module with the upstream native
+RE2 option (`gore2regex,re2_cgo`). Both the working tree and Git history
+still run separately with the same rules and redaction.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
