@@ -23,7 +23,7 @@ mod verify;
 mod web;
 mod worker;
 
-use anyhow::{Result, ensure};
+use anyhow::{Context as _, Result, ensure};
 use clap::{Parser, Subcommand};
 use report::{Finding, Reason, Report, Severity};
 use std::{
@@ -69,7 +69,7 @@ impl Cli {
 enum Mode {
     /// Run one hosted repository job at an exact commit using prewarmed Trivy and OSV databases.
     Run(runner::Job),
-    /// Process offline Git bundles sequentially over stdin with precompiled Trivy checks.
+    /// Process offline Git bundles and saved inventories sequentially over stdin.
     Worker(worker::Worker),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
@@ -106,7 +106,11 @@ enum Mode {
     /// Run a passive baseline against an authorized HTTP(S) origin.
     Web { url: String },
     /// Generate from a directory or recheck an existing CycloneDX file.
-    Sbom { path: PathBuf },
+    Sbom {
+        path: PathBuf,
+        #[arg(long, hide = true, requires_all = ["offline", "target"])]
+        worker_sha256: Option<String>,
+    },
 }
 
 fn regular_file(path: &Path) -> Result<fs::File> {
@@ -176,6 +180,15 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
     let mut credentials = Report::new();
+    let mut history = Report::new();
+    let pending_tree = std::sync::Mutex::new(Some(&mut credentials));
+    let check_tree = || {
+        // Release the lock before scanning so the other thread can continue immediately.
+        let next = pending_tree.lock().unwrap().take();
+        if let Some(tree) = next {
+            check(&secrets::Tree, ctx, tree);
+        }
+    };
     let mut code = Report::new();
     let mut iac = Report::new();
     let (failures, bom) = std::thread::scope(|scope| {
@@ -189,9 +202,9 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             check(&agent::Agent, ctx, &mut code);
         });
         let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
-        let secret_checks = scope.spawn(|| {
-            check(&secrets::Tree, ctx, &mut credentials);
-            check(&history::History, ctx, &mut credentials);
+        let history_check = scope.spawn(|| {
+            check(&history::History, ctx, &mut history);
+            check_tree();
         });
         let inventory = ctx
             .cli
@@ -215,37 +228,50 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         if outside {
             generate();
         }
+        check_tree();
         let scan = packages.join().unwrap();
         if !outside {
             policies.join().unwrap();
-            secret_checks.join().unwrap();
+            history_check.join().unwrap();
             generate();
         }
-        (failures, sbom::packages(ctx, report, 0, Some(scan)))
+        let bom = sbom::packages(ctx, report, 0, Some(scan));
+        ctx.cli.timed("remediation", || {
+            upgrade::check_manifests(ctx, &mut report.findings)
+        });
+        check(&reachability::Usage, ctx, report);
+        (failures, bom)
     });
-    ctx.cli.timed("remediation", || {
-        upgrade::check_manifests(ctx, &mut report.findings)
-    });
-    check(&reachability::Usage, ctx, report);
     // Alias resolution can remove Trivy duplicates; insert before the remaining OSV-only rows.
     let findings = report.findings.partition_point(|f| f.tool == "trivy");
     report.findings.splice(
         findings..findings,
-        [credentials.findings, code.findings, iac.findings]
-            .into_iter()
-            .flatten(),
+        [
+            credentials.findings,
+            history.findings,
+            code.findings,
+            iac.findings,
+        ]
+        .into_iter()
+        .flatten(),
     );
     report.configuration_issues = iac.configuration_issues;
     report.diagnostics.splice(
         failures..failures,
-        [credentials.diagnostics, code.diagnostics, iac.diagnostics]
-            .into_iter()
-            .flatten(),
+        [
+            credentials.diagnostics,
+            history.diagnostics,
+            code.diagnostics,
+            iac.diagnostics,
+        ]
+        .into_iter()
+        .flatten(),
     );
     report.failed_scopes.splice(
         failures..failures,
         [
             credentials.failed_scopes,
+            history.failed_scopes,
             code.failed_scopes,
             iac.failed_scopes,
         ]
@@ -278,6 +304,7 @@ fn main() -> Result<ExitCode> {
     }
     let mut report = Report::new();
     let mut checkout = None;
+    let mut staged = None;
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
         Mode::Cloud { path, .. } | Mode::Verify(verify::Verify { artifact: path, .. }) => {
@@ -299,11 +326,34 @@ fn main() -> Result<ExitCode> {
                 .to_owned();
             checkout = Some(dir);
             report.source = Some(job.source.clone());
-            (input, job.source.target())
+            (
+                input,
+                runner::target(&job.source.host, &job.source.repository),
+            )
+        }
+        Mode::Sbom {
+            path,
+            worker_sha256: Some(digest),
+        } => {
+            use sha2::{Digest, Sha256};
+            let bytes = evidence(path, 128 * 1024 * 1024)?;
+            ensure!(
+                format!("{:x}", Sha256::digest(&bytes)) == *digest,
+                "inventory digest mismatch"
+            );
+            let mut file = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+            std::io::Write::write_all(&mut file, &bytes)?;
+            let input = file
+                .path()
+                .to_str()
+                .context("expected UTF-8 path")?
+                .to_owned();
+            staged = Some(file);
+            (input, String::new())
         }
         Mode::Scan { path }
         | Mode::Psa { path, .. }
-        | Mode::Sbom { path }
+        | Mode::Sbom { path, .. }
         | Mode::Cluster { kubeconfig: path }
         | Mode::Deployed { pods: path, .. } => {
             if matches!(cli.command, Mode::Psa { .. }) {
@@ -419,7 +469,7 @@ fn main() -> Result<ExitCode> {
     }
     cli.timed("report", || report.write(&cli.out))?;
     let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
-    if matches!(&cli.command, Mode::Run(job) if job.warm_config) {
+    if staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
         let done = worker::Completion {
             partial: !report.failed_scopes.is_empty(),
             restart: report.failed_scopes.contains(&ctx.scope("iac")),

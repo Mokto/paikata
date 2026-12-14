@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import hashlib
 import json
 import os
 import select
@@ -11,6 +12,7 @@ import statistics
 import subprocess
 import tempfile
 import time
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -67,10 +69,11 @@ def bundle(name, source):
     return dict(id=name, repository=f"acme/{name}", commit=sha)
 
 
-def submit(request, status, expected_id=True):
-    proc.stdin.write(json.dumps(request) + "\n")
-    proc.stdin.flush()
-    reply = json.loads(proc.stdout.readline())
+def submit(request, status, expected_id=True, *, process=None):
+    process = process or proc
+    process.stdin.write(json.dumps(request) + "\n")
+    process.stdin.flush()
+    reply = json.loads(process.stdout.readline())
     assert reply == {"id": request["id"] if expected_id else None, "status": status}, reply
 
 
@@ -94,6 +97,63 @@ def helper():
 def compare(expected, actual):
     for filename in ["findings.json", "findings.sarif"]:
         assert (expected / filename).read_bytes() == (actual / filename).read_bytes(), filename
+
+
+def recheck(inventory):
+    inputs = root / "inventories"
+    inputs.mkdir()
+    raw = inventory.read_bytes()
+    req = dict(repository="acme/first", sbom_sha256=hashlib.sha256(raw).hexdigest())
+    for name in ("before", "after", "missing", "wrong", "mixed", "owner"):
+        (inputs / f"{name}.cdx.json").write_bytes(raw)
+    (inputs / "link.cdx.json").symlink_to(inputs / "before.cdx.json")
+    (inputs / "invalid.cdx.json").write_bytes(b"{}")
+    advisory = "GHSA-2222-3333-4444"
+    for name in ("before", "missing", "after"):
+        cache = root / ("cache-" + name)
+        npm = cache / "osv-scalibr/npm"
+        npm.mkdir(parents=True)
+        if name != "missing":
+            record = dict(id=advisory, modified="2025-01-01T00:00:00Z", summary="Synthetic advisory",
+                          affected=[dict(package=dict(name="lodash", ecosystem="npm"),
+                                         versions=["4.17.10" if name == "after" else "0.0.1"])])
+            with zipfile.ZipFile(npm / "all.zip", "w") as archive:
+                archive.writestr(advisory + ".json", json.dumps(record))
+        env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache), "TMPDIR": str(scratch)}
+        out = root / ("result-" + name)
+        target = "git.example.org/acme/first"
+        subprocess.run(["wip-sec", "sbom", inventory, "--offline", "--target", target,
+                        "--out", root / "standalone"], env=env, check=True, stderr=subprocess.DEVNULL)
+        with subprocess.Popen(["wip-sec", "worker", "acme", "--github-host", "git.example.org",
+                               "--bundles", inputs, "--metrics", "--out", out], env=env,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
+            assert json.loads(worker.stdout.readline()) == {"ready": True}
+            if name == "after":
+                for case in (dict(req, id="wrong", sbom_sha256="0" * 64),
+                             dict(req, id="mixed", commit=first["commit"]),
+                             dict(req, id="owner", repository="other/first"),
+                             dict(req, id="link"), dict(req, id="absent"),
+                             dict(req, id="invalid", sbom_sha256=hashlib.sha256(b"{}").hexdigest())):
+                    submit(case, "failed", process=worker)
+                    assert not (out / case["id"]).exists()
+            status = "partial" if name == "missing" else "complete"
+            submit(dict(req, id=name), status, process=worker)
+            worker.stdin.close()
+            assert worker.wait(timeout=10) == 0
+        compare(root / "standalone", out / name)
+        doc = json.loads((out / name / "findings.json").read_bytes())
+        assert not doc.get("source") and not (out / name / "sbom.cdx.json").exists()
+        assert ("deps:" + target in doc["failed_scopes"]) == (name == "missing")
+        rows = doc["findings"]
+        assert rows and all("reachability" not in row and "manifest_compatibility" not in row.get("upgrade", {})
+                            and row["scope"].endswith(":" + target) for row in rows)
+        assert any(advisory in f.get("ids", []) or f["rule_id"] == advisory for f in rows) == (name == "after")
+        assert samples(out / name / "metrics.prom")[f'paikata_job_info{{operation="sbom",status="{status}"}}'] == 1
+        totals = samples(out / "worker.prom")
+        assert totals[f'paikata_worker_jobs_total{{status="{status}"}}'] == 1
+        if name == "after":
+            assert totals['paikata_worker_jobs_total{status="failed"}'] == 6
+        assert not list(scratch.iterdir())
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -125,6 +185,7 @@ with tempfile.TemporaryDirectory() as work:
         report = json.loads((root / req["id"] / "findings.json").read_bytes())
         assert not report["failed_scopes"]
         assert any(f["scope"].startswith("iac:") for f in report["findings"])
+    recheck(root / "first/sbom.cdx.json")
     start = time.monotonic()
     proc = subprocess.Popen(["wip-sec", "worker", "acme", "--metrics", "--bundles", bundles, "--out", reports,
                              "--timeout", "3", "--max-jobs", str(args.repeat + 11)],

@@ -17,7 +17,7 @@ pub struct Source {
     /// Trusted GitHub HTTPS hostname, without a scheme, port or path.
     #[arg(long = "github-host", default_value = "github.com", value_parser = github_host)]
     #[serde(skip_serializing_if = "is_github_com")]
-    host: String,
+    pub host: String,
     /// GitHub owner/repository, not a URL.
     pub repository: String,
     /// Full commit SHA, not a mutable branch or tag.
@@ -111,13 +111,11 @@ fn rejects_ambiguous_github_hosts() {
     }
 }
 
-impl Source {
-    pub fn target(&self) -> String {
-        if is_github_com(&self.host) {
-            self.repository.clone()
-        } else {
-            format!("{}/{}", self.host, self.repository)
-        }
+pub fn target(host: &str, repository: &str) -> String {
+    if is_github_com(host) {
+        repository.to_owned()
+    } else {
+        format!("{host}/{repository}")
     }
 }
 

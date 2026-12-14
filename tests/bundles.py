@@ -1,4 +1,4 @@
-"""Measure authorized Git bundles in a fresh offline Linux worker container."""
+"""Measure authorized Git bundles or saved SBOMs in a fresh offline Linux worker container."""
 
 import argparse
 import hashlib
@@ -102,16 +102,20 @@ def measure(mode, root, requests):
                 if reply.get("id") != req["id"] or reply.get("status") not in ("complete", "partial"):
                     raise RuntimeError(f"worker job {i} failed")
             else:
+                if args.sbom:
+                    command = ["sbom", root / "bundles" / (req["id"] + ".cdx.json"), "--target", req["repository"]]
+                else:
+                    command = ["run", req["repository"], req["commit"], "--bundle",
+                               root / "bundles" / (req["id"] + ".bundle")]
                 result = subprocess.run(
-                    ["wip-sec", "run", req["repository"], req["commit"], "--bundle",
-                     root / "bundles" / (req["id"] + ".bundle"), "--offline", "--out", folder, "--metrics"],
+                    ["wip-sec", *command, "--offline", "--out", folder, "--metrics"],
                     env=env, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
                 if result.returncode:
                     raise RuntimeError(f"one-shot job {i} failed")
             duration = time.monotonic() - start
             used = (counters("cpu.stat")["usage_usec"] - before) / 1e6
             current = tuple(digest(folder / name) for name in ("findings.json", "findings.sarif"))
-            key = (req["repository"], req["commit"])
+            key = (req["repository"], req["sbom_sha256" if args.sbom else "commit"])
             if expected.setdefault(key, current) != current:
                 raise RuntimeError(f"report parity failed in {mode} job {i}")
             partial = bool(json.loads((folder / "findings.json").read_bytes())["failed_scopes"])
@@ -169,14 +173,17 @@ def measure(mode, root, requests):
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("owner")
-parser.add_argument("--repo", nargs=3, metavar=("NAME", "COMMIT", "BUNDLE"), action="append", required=True)
+inputs = parser.add_mutually_exclusive_group(required=True)
+inputs.add_argument("--repo", nargs=3, metavar=("NAME", "COMMIT", "BUNDLE"), action="append")
+inputs.add_argument("--sbom", nargs=2, metavar=("NAME", "INVENTORY"), action="append")
 parser.add_argument("--repeat", type=int, default=10)
 parser.add_argument("--mode", choices=["both", "cold", "warm"], default="both")
 parser.add_argument("--history-check", type=Path, help="private parity directory for tests/history.py only")
 args = parser.parse_args()
-if args.history_check and len(args.repo) != 1:
+if args.history_check and (args.sbom or len(args.repo) != 1):
     parser.error("use one synthetic history fixture at a time")
-if not 1 <= args.repeat * len(args.repo) <= 10000:
+jobs = args.sbom or args.repo
+if not 1 <= args.repeat * len(jobs) <= 10000:
     parser.error("use 1 to 10000 jobs per mode")
 cgroup = Path("/sys/fs/cgroup")
 expected = {}
@@ -185,16 +192,24 @@ with tempfile.TemporaryDirectory() as work:
     bundles = root / "bundles"
     bundles.mkdir()
     requests = []
-    for i, (name, commit, file) in enumerate(args.repo * args.repeat):
-        path = Path(file)
-        if path.is_symlink() or not path.is_file():
-            parser.error("expected a regular bundle")
-        dest = bundles / f"{i}.bundle"
-        if i < len(args.repo):
+    suffix = ".cdx.json" if args.sbom else ".bundle"
+    for i, job in enumerate(jobs * args.repeat):
+        dest = bundles / f"{i}{suffix}"
+        if i < len(jobs):
+            path = Path(job[-1])
+            if path.is_symlink() or not path.is_file():
+                parser.error("expected a regular input file")
             shutil.copyfile(path, dest)
+            req = dict(repository=f"{args.owner}/{job[0]}")
+            if args.sbom:
+                req["sbom_sha256"] = digest(dest)
+            else:
+                req["commit"] = job[1]
         else:
-            os.link(bundles / f"{i % len(args.repo)}.bundle", dest)
-        requests.append(dict(id=str(i), repository=f"{args.owner}/{name}", commit=commit))
+            index = i % len(jobs)
+            os.link(bundles / f"{index}{suffix}", dest)
+            req = requests[index]
+        requests.append(dict(req, id=str(i)))
     modes = ["cold", "warm"] if args.mode == "both" else [args.mode]
     stop = Event()
     with ThreadPoolExecutor(max_workers=1) as pool:

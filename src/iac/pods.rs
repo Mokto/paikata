@@ -24,7 +24,7 @@ pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, V
     tool::write_input(&mut input, &paths)?;
     input.rewind()?;
     let mut cmd = tool::binary("paikata-trivy");
-    crate::deps::tune_trivy(&mut cmd);
+    crate::deps::tune_go(&mut cmd);
     cmd.args(["pods", &ctx.input]).stdin(input);
     let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
     ensure!(data.files.len() == paths.len());

@@ -307,6 +307,7 @@ enum Input<'a> {
 fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> Result<Scan> {
     let mut cmd = tool::binary("osv-scanner");
     if let Ok(Some(cache)) = &view {
+        crate::deps::tune_go(&mut cmd);
         cmd.env(index::CACHE, cache.path());
     }
     cmd.args([

@@ -24,7 +24,7 @@ pub struct Worker {
     owner: String,
     #[arg(long, default_value = "github.com", value_parser = runner::github_host)]
     github_host: String,
-    /// Read-only directory of platform-supplied <id>.bundle files.
+    /// Read-only directory of platform-supplied <id>.bundle and <id>.cdx.json files.
     #[arg(long)]
     bundles: PathBuf,
     /// Retire after this many requests, including failures.
@@ -37,7 +37,8 @@ pub struct Worker {
 struct Request {
     id: String,
     repository: String,
-    commit: String,
+    commit: Option<String>,
+    sbom_sha256: Option<String>,
 }
 
 #[derive(serde::Serialize, Deserialize)]
@@ -126,7 +127,7 @@ impl Trivy {
         let caches = [cache(TRIVY_CACHE)?, cache(OSV_CACHE)?];
         prepare(&mut cmd, &scratch, &[&jobs, &caches[0]], &[&scratch])?;
         cmd.env(TRIVY_CACHE, &caches[0]);
-        crate::deps::tune_trivy(&mut cmd);
+        crate::deps::tune_go(&mut cmd);
         let child = cmd
             .stdin(OwnedFd::from(peer.try_clone()?))
             .stderr(Stdio::null())
@@ -160,45 +161,64 @@ impl Worker {
         cli: &Cli,
         engine: &Trivy,
         req: &Request,
-        bundle: &Path,
+        inputs: &Path,
         dest: &Path,
         totals: &mut metrics::Worker,
     ) -> Result<(&'static str, bool)> {
+        let mut cmd = Command::new(env::current_exe()?);
+        let input = match (&req.commit, &req.sbom_sha256) {
+            (Some(commit), None) if runner::valid_commit(commit) => {
+                let bundle = inputs.join(format!("{}.bundle", req.id));
+                cmd.stdin(OwnedFd::from(engine.socket.try_clone()?))
+                    .args([
+                        "run",
+                        &req.repository,
+                        commit,
+                        "--github-host",
+                        &self.github_host,
+                        "--warm-config",
+                        "--bundle",
+                    ])
+                    .arg(&bundle);
+                bundle
+            }
+            (None, Some(digest))
+                if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
+            {
+                let inventory = inputs.join(format!("{}.cdx.json", req.id));
+                cmd.stdin(Stdio::null())
+                    .arg("sbom")
+                    .arg(&inventory)
+                    .arg("--target")
+                    .arg(runner::target(&self.github_host, &req.repository))
+                    .arg("--worker-sha256")
+                    .arg(digest.to_ascii_lowercase());
+                inventory
+            }
+            _ => return Ok(("failed", false)),
+        };
         if !req
             .repository
             .split_once('/')
             .is_some_and(|(owner, _)| owner == self.owner)
             || !runner::valid_repository(&req.repository)
-            || !runner::valid_commit(&req.commit)
-            || !bundle.symlink_metadata().is_ok_and(|m| m.is_file())
+            || !input.symlink_metadata().is_ok_and(|m| m.is_file())
             || fs::create_dir(dest).is_err()
         {
             return Ok(("failed", false));
         }
         let work = tempfile::tempdir_in(engine.work.path().join("jobs"))?;
-        let mut cmd = Command::new(env::current_exe()?);
         let [trivy, osv] = &engine.caches;
         prepare(
             &mut cmd,
             work.path(),
-            &[bundle, trivy, osv],
+            &[&input, trivy, osv],
             &[work.path(), dest],
         )?;
         cmd.env(TRIVY_CACHE, trivy)
             .env(OSV_CACHE, osv)
-            .stdin(OwnedFd::from(engine.socket.try_clone()?))
             .stderr(Stdio::null())
-            .args([
-                "run",
-                &req.repository,
-                &req.commit,
-                "--github-host",
-                &self.github_host,
-                "--offline",
-                "--warm-config",
-                "--bundle",
-            ])
-            .arg(bundle)
+            .arg("--offline")
             .arg("--out")
             .arg(dest)
             .arg("--timeout")
@@ -213,7 +233,7 @@ impl Worker {
         work.close()?;
         if !result.status.success() {
             fs::remove_dir_all(dest)?;
-            return Ok(("failed", true));
+            return Ok(("failed", req.commit.is_some()));
         }
         let done: Completion = serde_json::from_slice(&result.stdout)?;
         if done.metrics_error {
@@ -267,8 +287,7 @@ impl Worker {
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
             });
             let (status, restart) = if let Some(req) = &request {
-                let bundle = bundles.join(format!("{}.bundle", req.id));
-                self.run(cli, &engine, req, &bundle, &out.join(&req.id), &mut totals)?
+                self.run(cli, &engine, req, &bundles, &out.join(&req.id), &mut totals)?
             } else {
                 ("failed", false)
             };
