@@ -28,6 +28,16 @@ cases = [
 ]
 
 
+boundaries = [
+    ("golang", "golang.org/x/crypto", "v0.30.0", "v0.31.0", "GO-2024-3321"),
+    ("npm", "validator", "13.11.0", "13.15.20", "GHSA-9965-vmph-33xx"),
+    ("npm", "jsonwebtoken", "8.5.1", "9.0.0", "GHSA-qwph-4952-7xr6"),
+    ("pypi", "pillow", "9.5.0", "10.0.0", "GHSA-8ghj-p4vj-mr35"),
+    ("pypi", "pyyaml", "5.2", "5.4", "GHSA-8q59-q68h-6hv4"),
+    ("cargo", "time", "0.1.44", "0.2.23", "RUSTSEC-2020-0071"),
+]
+
+
 def inventory(cases):
     components = []
     for kind, name, version, _ in cases:
@@ -102,6 +112,22 @@ for suite, version in (("10.13", "3.7.3-2"), ("12", "3.7.3-2"), ("10", "3.7.3-2+
     })
 
 
+def check_boundaries(root):
+    path = root / "pairs.cdx.json"
+    pairs = [(kind, name, version, rule) for kind, name, affected, fixed, rule in boundaries
+             for version in (affected, fixed)]
+    path.write_text(json.dumps(inventory(pairs)))
+    out = root / "pairs"
+    subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "pairs", "--out", out], check=True)
+    report = json.loads((out / "findings.json").read_bytes())
+    assert not report["failed_scopes"], report["failed_scopes"]
+    for kind, name, affected, fixed, rule in boundaries:
+        matches = [f["installed_version"] for f in report["findings"] if f["scope"] == "deps:pairs"
+                   and f["package"] == name and rule in f["ids"]]
+        assert matches == [affected], (kind, rule, matches)
+    print(f"{len(boundaries)} known affected versions matched and their fixed controls did not")
+
+
 def commit(repo):
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -147,6 +173,7 @@ with tempfile.TemporaryDirectory() as working:
                                  "julia/manifesttoml,ocaml/opam,erlang/rebarlock", "--format", "json", repo],
                                 stdout=subprocess.DEVNULL)
         sys.exit(0 if result.returncode in (0, 1) else result.returncode)
+    check_boundaries(root)
     run("sbom", path, root / "external")
     commit(repo)
     local = run("scan", repo, root / "local")
