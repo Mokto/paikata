@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/Mokto/paikata/compare/v0.3.0...v0.4.0) (2026-12-14)
+
+
+### Features
+
+* scan supported Dockerfiles and literal Terraform natively with Trivy fallback ([#34](https://github.com/Mokto/paikata/issues/34)) ([41a02e7](https://github.com/Mokto/paikata/commit/41a02e758873f9d1243d80e499f63e33ca14a003))
+
+
+### Performance Improvements
+
+* split IaC decoding into a lean helper and skip it when no manifests exist ([#36](https://github.com/Mokto/paikata/issues/36)) ([a9c2416](https://github.com/Mokto/paikata/commit/a9c241646f5639d170f27194a5c9b8e155365f2a))
+
 ## [0.3.0](https://github.com/Mokto/paikata/compare/v0.2.0...v0.3.0) (2026-12-14)
 
 
