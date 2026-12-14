@@ -118,6 +118,7 @@ python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
 python3 /tests/repositories.py
+python3 /tests/remediation.py
 python3 /tests/usage/test_nightly.py
 python3 /tests/usage/score.py > usage.json || { cat usage.json; exit 1; }
 python3 - <<'PY'
