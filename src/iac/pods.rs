@@ -1,57 +1,19 @@
-use super::{Context, Finding, Value, finding, list, required, tool};
+use super::{Hit, Value, list, required};
 use anyhow::{Result, ensure};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    env,
-    io::Seek,
-};
+use std::collections::BTreeSet;
 
-#[derive(serde::Deserialize)]
-struct Decoded {
-    files: Vec<Option<Vec<Value>>>,
-    rules: Value,
-    private: BTreeMap<String, BTreeSet<u64>>,
-}
-
-pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>)> {
-    ensure!(
-        !env::vars_os()
-            .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_")
-                && key != "TRIVY_CACHE_DIR")
-    );
-
-    let mut input = tempfile::tempfile()?;
-    tool::write_input(&mut input, &paths)?;
-    input.rewind()?;
-    let mut cmd = tool::binary("paikata-trivy");
-    crate::deps::tune_go(&mut cmd);
-    cmd.args(["pods", &ctx.input]).stdin(input);
-    let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
-    ensure!(data.files.len() == paths.len());
-    let mut findings = Vec::new();
-    let mut handled = Vec::new();
-    'files: for (docs, path) in data.files.iter().zip(paths) {
-        let Some(docs) = docs else { continue };
-        ensure!(!docs.is_empty());
-        let mut hits = Vec::new();
-        let mut unlocated = BTreeSet::new();
-        for doc in docs {
-            if evaluate(doc, &mut hits, &mut unlocated).is_err() {
-                continue 'files;
-            }
-            ensure!(findings.len() + hits.len() + unlocated.len() <= 250_000);
-        }
-        hits.extend(unlocated.into_iter().map(|(id, ..)| (id, None)));
-        hits.sort_unstable();
-        for (id, line) in hits {
-            let rule = &data.rules[format!("KSV-{id:04}")];
-            findings.push(finding(ctx, rule, "iac", &path, "", line)?);
-        }
-        handled.push(path);
+pub(super) fn checks(docs: &[Value]) -> Result<Vec<Hit>> {
+    let mut hits = Vec::new();
+    let mut unlocated = BTreeSet::new();
+    for doc in docs {
+        evaluate(doc, &mut hits, &mut unlocated)?;
+        ensure!(hits.len() + unlocated.len() <= 250_000);
     }
-    let mut findings = super::finish(ctx, findings);
-    super::filter_private(&mut findings, &data.private);
-    Ok((findings, handled))
+    hits.extend(unlocated.into_iter().map(|(id, ..)| (id, None)));
+    Ok(hits
+        .into_iter()
+        .map(|(id, line)| (id, String::new(), line))
+        .collect())
 }
 
 fn line(v: &Value) -> Option<u64> {

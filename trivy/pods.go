@@ -9,11 +9,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	checks "github.com/aquasecurity/trivy-checks"
 	"github.com/aquasecurity/trivy/pkg/cache"
 	"github.com/aquasecurity/trivy/pkg/iac/detection"
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
+	docker "github.com/aquasecurity/trivy/pkg/iac/scanners/dockerfile/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
 	yamlv3 "gopkg.in/yaml.v3"
 	core "k8s.io/api/core/v1"
@@ -128,6 +130,40 @@ func strictManifest(data []byte, node *parser.ManifestNode) bool {
 	return yaml.UnmarshalStrict(data, target) == nil
 }
 
+func dockerCommands(path string, data []byte) []any {
+	if !utf8.Valid(data) || bytes.Contains(data, []byte("<<")) || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeDockerfile) {
+		return nil
+	}
+	files, err := docker.NewParser(docker.WithStrict()).Parse(context.Background(), bytes.NewReader(data), path)
+	if err != nil || len(files) != 1 {
+		return nil
+	}
+	var commands []any
+	for _, stage := range files[0].Stages {
+		for _, cmd := range stage.Commands {
+			switch cmd.Cmd {
+			case "arg":
+				for i, arg := range cmd.Value {
+					if strings.Count(arg, "=") > 1 {
+						return nil
+					}
+					cmd.Value[i], _, _ = strings.Cut(arg, "=")
+				}
+			case "env":
+				if len(cmd.Value) != 3 {
+					return nil
+				}
+				cmd.Value = cmd.Value[:1]
+			case "from", "user", "workdir", "expose", "copy", "add", "run":
+			default:
+				cmd.Value = nil
+			}
+			commands = append(commands, map[string]any{"cmd": cmd.Cmd, "args": cmd.Value, "flags": cmd.Flags, "line": cmd.StartLine})
+		}
+	}
+	return commands
+}
+
 var separator = regexp.MustCompile(`(?m:^---\r?\n)`)
 
 func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) []any {
@@ -142,7 +178,26 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) 
 	data, err := io.ReadAll(io.LimitReader(file, (1<<20)+1))
 	file.Close()
 	*remaining -= len(data)
-	if err != nil || *remaining < 0 || len(data) > 1<<20 || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeKubernetes) {
+	if err != nil || *remaining < 0 || len(data) > 1<<20 {
+		return nil
+	}
+	if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") {
+		if bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
+			return nil
+		}
+		var docs []any
+		if strings.HasSuffix(path, ".tf") {
+			docs = literalResources(path, data)
+		} else {
+			docs = dockerCommands(path, data)
+		}
+		*budget -= len(docs)
+		if *budget < 0 {
+			return nil
+		}
+		return docs
+	}
+	if !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeKubernetes) {
 		return nil
 	}
 	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || bytes.Contains(data, []byte("__defsec_metadata")) ||
@@ -193,7 +248,7 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) 
 }
 
 // Runs in the per-job sandbox, never inside the persistent Rego process.
-func decodePods(dir string) bool {
+func decodeConfigs(dir string) bool {
 	cacheDir := os.Getenv("TRIVY_CACHE_DIR")
 	if cacheDir == "" {
 		cacheDir = cache.DefaultDir()
@@ -216,13 +271,31 @@ func decodePods(dir string) bool {
 	r := review{Private: map[string][]int{}}
 	files := make([][]any, len(paths))
 	remaining, budget := 8<<20, 8192
+	dirs := map[string]bool{}
 	for i, path := range paths {
 		if remaining <= 0 || budget <= 0 {
 			break
 		}
 		files[i] = r.decodeFile(root, path, &remaining, &budget)
+		if files[i] == nil {
+			continue
+		}
+		switch filepath.Ext(path) {
+		case ".tf":
+			for _, service := range []string{"ec2", "efs", "kms", "sqs"} {
+				dirs["checks/cloud/aws/"+service] = true
+			}
+		case ".yaml", ".yml":
+			dirs["checks/kubernetes"] = true
+		default:
+			dirs["checks/docker"] = true
+		}
 	}
-	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem, "checks/kubernetes")
+	var pathsToLoad []string
+	for dir := range dirs {
+		pathsToLoad = append(pathsToLoad, dir)
+	}
+	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem, pathsToLoad...)
 	if err != nil {
 		return false
 	}
@@ -232,7 +305,7 @@ func decodePods(dir string) bool {
 		if err != nil {
 			return false
 		}
-		if meta != nil && strings.HasPrefix(meta.ID, "KSV-") {
+		if meta != nil && !meta.Deprecated && !strings.HasPrefix(meta.ID, "KCV-") {
 			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
 		}
 	}

@@ -47,8 +47,10 @@ def bundle(name, source):
     if source:
         shutil.copytree("/fixtures/repo", tree, dirs_exist_ok=True)
         (tree / "alias").symlink_to("Dockerfile")
+        (tree / "bucket.tf").write_text('resource "aws_s3_bucket" "logs" {}\n')
     else:
         (tree / "Dockerfile").write_text("FROM scratch\nUSER 1000\n")
+        (tree / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = false }\n')
         (tree / "native.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\n"
                                           "spec: {containers: [{name: app, image: 'example:1'}]}\n")
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
@@ -208,6 +210,8 @@ with tempfile.TemporaryDirectory() as work:
             data = (reports / "second" / filename).read_bytes()
             assert dummy.encode() not in data and deleted.encode() not in data
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
+        assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
+        assert sum(r["file"] == "main.tf" and r["rule_id"] == "AWS-0037" for r in rows) == 1
         assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
         credentials = [r for r in rows if r["rule_id"] == "k8s-inline-credential"]
         assert len({r["fingerprint"] for r in credentials}) == len(credentials)
@@ -248,7 +252,10 @@ with tempfile.TemporaryDirectory() as work:
         submit(dict(first, id="stalled"), "partial")
         partial = json.loads((reports / "stalled/findings.json").read_bytes())
         assert partial["failed_scopes"] == ["iac:acme/first"]
-        assert partial["findings"] == [r for r in complete if r["scope"] != "iac:acme/first"]
+        assert any(r["scope"] == "iac:acme/first" and r["file"] == "bucket.tf" for r in complete)
+        assert any(r["rule_id"] == "DS-0002" for r in partial["findings"])
+        assert partial["findings"] == [
+            r for r in complete if not (r["scope"] == "iac:acme/first" and r["file"] == "bucket.tf")]
         submit(dict(first, id="recovered"), "complete")
         compare(root / "first", reports / "recovered")
         assert proc.wait(timeout=10) == 0

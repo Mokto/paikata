@@ -71,8 +71,8 @@ func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, 
 }
 
 func main() {
-	if len(os.Args) == 3 && os.Args[1] == "pods" {
-		if !decodePods(os.Args[2]) {
+	if len(os.Args) == 3 && os.Args[1] == "decode" {
+		if !decodeConfigs(os.Args[2]) {
 			os.Exit(1)
 		}
 		return

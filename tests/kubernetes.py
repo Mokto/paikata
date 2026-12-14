@@ -160,7 +160,7 @@ items:
     assert not empty["findings"] and empty["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
 
 
-def compare_pods(root, repo, *, partial=None, mixed=False):
+def compare_iac(root, repo, *, partial=None, mixed=False):
     trivy = root / "trivy"
     on_config = f'printf "%s\\n" "$@" > "{root}/config-args"' if mixed else 'exit 2'
     trivy.write_text(f"""#!/bin/sh
@@ -186,6 +186,29 @@ exec "{shutil.which("trivy")}" "$@"
     return report, elapsed
 
 
+for group in ("fail", "pass"):
+    with tempfile.TemporaryDirectory() as working:
+        root = Path(working)
+        repo = root / "pods"
+        shutil.copytree(Path(__file__).resolve().parents[1] / "fixtures/iac" / group, repo)
+        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+        subprocess.run(["git", "add", "."], cwd=repo, check=True)
+        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "commit", "-qm", "policy controls"], cwd=repo, check=True)
+        report, _ = compare_iac(root, repo)
+        rows = [r for r in report["findings"] if r["scope"] == "iac:pods"]
+        assert len({r["rule_id"] for r in rows}) == (33 if group == "fail" else 0)
+        if group == "fail":
+            (repo / "variable.tf").write_text('variable "enabled" { default = false }\n')
+            (repo / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = var.enabled }\n')
+            (repo / "Dockerfile").write_text("ARG BASE=alpine\nFROM $BASE\nUSER root\n")
+            (repo / "other.Dockerfile").write_text("FROM scratch\nRUN apk add update\n")
+            (repo / "arg.Dockerfile").write_text("FROM scratch\nARG DEMO_SECRET=one=two\n")
+            compare_iac(root, repo, partial=[r for r in rows if r["file"] == "duplicate.Dockerfile"])
+            fallback, _ = compare_iac(root, repo, mixed=True)
+            assert any(r["rule_id"] == "AWS-0037" for r in fallback["findings"])
+
+
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
@@ -197,7 +220,7 @@ with tempfile.TemporaryDirectory() as working:
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "policy corpus"], cwd=repo, check=True)
-    report, elapsed = compare_pods(root, repo)
+    report, elapsed = compare_iac(root, repo)
     for path in cases.values():
         (repo / path).unlink()
     pod = repo / "pod.yaml"
@@ -224,11 +247,11 @@ spec:
   - name: etc
     hostPath: {path: /etc}
 """)
-    extra, _ = compare_pods(root, repo)
+    extra, _ = compare_iac(root, repo)
     counts = Counter(r["rule_id"] for r in extra["findings"])
     assert counts["KSV-0120"] == 4 and counts["KSV-0024"] == 2
     pod.write_text(pod.read_text().replace("  hostAliases: []", "  hostUsers: false"))
-    isolated, _ = compare_pods(root, repo)
+    isolated, _ = compare_iac(root, repo)
     ids = Counter(r["rule_id"] for r in isolated["findings"])
     assert counts["KSV-0020"] == 2 and ids["KSV-0020"] == 0 and ids["KSV-0012"] == 2
     template = """metadata:
@@ -290,7 +313,7 @@ spec:
     (repo / "secret.yaml").write_text("apiVersion: v1\nkind: Secret\n"
                                       "metadata: {name: demo, annotations: {copy: SENTINEL}}\n"
                                       "stringData: {demo: SENTINEL}\n")
-    decoded = subprocess.run(["paikata-trivy", "pods", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
+    decoded = subprocess.run(["paikata-trivy", "decode", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
     assert b"SENTINEL" not in decoded.stdout + decoded.stderr
     rbac = "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: demo}\nrules:\n"
     role = rbac + """- {apiGroups: [''], resources: [secrets, nodes/proxy], verbs: [get]}
@@ -330,7 +353,7 @@ spec:
 """
     (repo / "storage.yaml").write_text(legacy + "---\napiVersion: v1\nkind: PersistentVolume\n"
                                        "metadata: {name: demo}\nspec: {storageos: {secretName: ref}}\n")
-    workloads, _ = compare_pods(root, repo)
+    workloads, _ = compare_iac(root, repo)
     rows = [r for r in workloads["findings"] if r["scope"] == "iac:pods"]
     services = [r for r in rows if r["rule_id"] == "KSV-0108"]
     assert len(services) == 2 and all("line" not in r for r in services)
@@ -350,7 +373,7 @@ spec:
     chart = repo / "templates" / "app.yaml"
     chart.parent.mkdir(exist_ok=True)
     chart.write_text(legacy)
-    compare_pods(root, repo, partial=rows)
+    compare_iac(root, repo, partial=rows)
     chart.unlink()
     other = repo / "other.yaml"
     for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
@@ -367,7 +390,7 @@ spec:
                  pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
                  pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
         other.write_text(body)
-        compare_pods(root, repo, partial=rows)
+        compare_iac(root, repo, partial=rows)
 
     other.write_text(external + "---\n" + binding.replace("team", "system:anonymous"))
     (repo / "Dockerfile").write_text("FROM scratch\nUSER root\n")
@@ -377,11 +400,11 @@ spec:
     chart.parent.mkdir(parents=True)
     (chart.parent.parent / "Chart.yaml").write_text("apiVersion: v2\nname: demo\nversion: 1.0.0\n")
     chart.write_text(pod.read_text())
-    mixed, _ = compare_pods(root, repo, mixed=True)
+    mixed, _ = compare_iac(root, repo, mixed=True)
     args = (root / "config-args").read_text().splitlines()
     skipped = {Path(args[i+1]).relative_to(repo).as_posix() for i, arg in enumerate(args) if arg == "--skip-files"}
-    assert {"pod.yaml", "secret.yaml", "mixed.yaml"} <= skipped
-    assert not skipped.intersection({"other.yaml", "*.yaml", "chart/templates/pod.yaml", "chart/Chart.yaml"})
+    assert {"pod.yaml", "secret.yaml", "mixed.yaml", "Dockerfile"} <= skipped
+    assert not skipped.intersection({"other.yaml", "*.yaml", "chart/templates/pod.yaml", "chart/Chart.yaml", "main.tf"})
     targets = {r["file"] for r in mixed["findings"] if r["scope"] == "iac:pods"}
     assert {"pod.yaml", "other.yaml", "Dockerfile", "main.tf", "*.yaml"} <= targets
 

@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
@@ -89,6 +90,35 @@ func manifests(dir string) bool {
 	})
 	r.Incomplete = r.Incomplete || err != nil
 	return json.NewEncoder(os.Stdout).Encode(r) == nil
+}
+
+var literalValue = regexp.MustCompile(`^(true|false|[0-9]+|"[a-zA-Z0-9.:_/-]*")$`)
+
+func literalResources(path string, data []byte) []any {
+	file, diags := hclsyntax.ParseConfig(data, path, hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil
+	}
+	body := file.Body.(*hclsyntax.Body)
+	if len(body.Attributes) != 0 {
+		return nil
+	}
+	var resources []any
+	for _, b := range body.Blocks {
+		if b.Type != "resource" || len(b.Labels) != 2 || len(b.Body.Blocks) != 0 {
+			return nil
+		}
+		attrs := map[string]any{}
+		for name, attr := range b.Body.Attributes {
+			raw := attr.Expr.Range().SliceBytes(data)
+			if !literalValue.Match(raw) {
+				return nil
+			}
+			attrs[name] = map[string]any{"value": string(raw), "line": attr.SrcRange.Start.Line}
+		}
+		resources = append(resources, map[string]any{"kind": b.Labels[0], "name": b.Labels[1], "line": b.TypeRange.Start.Line, "attrs": attrs})
+	}
+	return resources
 }
 
 func (r *review) terraform(path string, data []byte) {
