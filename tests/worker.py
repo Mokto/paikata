@@ -50,11 +50,11 @@ def bundle(name, source):
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
     if not source:
         previous = tree / "previous.yaml"
-        previous.write_text("password: " + dummy + "\n")
+        previous.write_text("password: " + deleted + "\n")
         subprocess.run(["git", "add", previous.name], cwd=tree, check=True)
         subprocess.run(commit, cwd=tree, check=True)
         previous.unlink()
-        (tree / "current.yaml").write_text("# café\nclient_secret: " + dummy + "\n")
+        (tree / "current.yaml").write_text(f"# café\nclient_secret: {dummy}\npassword: {dummy}\n")
     subprocess.run(["git", "add", "."], cwd=tree, check=True)
     subprocess.run(commit, cwd=tree, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
@@ -105,6 +105,7 @@ with tempfile.TemporaryDirectory() as work:
     scratch = root / "scratch"
     scratch.mkdir()
     dummy = "DummyA9JhxT4PmN1cYwQ"
+    deleted = "DeletedB7GzxL5TnW2qKp"
     first, second = bundle("first", True), bundle("second", False)
     cold = []
     for req in [first] * args.repeat + [second]:
@@ -132,14 +133,21 @@ with tempfile.TemporaryDirectory() as work:
         pid = helper()
         submit(first, "complete")
         compare(root / "first", reports / "first")
+        order = ["secrets", "history", "sast", "iac"]
+        complete = json.loads((reports / "first/findings.json").read_bytes())["findings"]
+        scopes = [r["scope"].split(":")[0] for r in complete]
+        assert list(dict.fromkeys(s for s in scopes if s in order)) == order
         submit(second, "complete")
         compare(root / "second", reports / "second")
         for filename in ("findings.json", "findings.sarif"):
-            assert dummy.encode() not in (reports / "second" / filename).read_bytes()
+            data = (reports / "second" / filename).read_bytes()
+            assert dummy.encode() not in data and deleted.encode() not in data
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
-        assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in rows
-                      if r["rule_id"] == "k8s-inline-credential") == [
-            ("history", "current.yaml", 2), ("history", "previous.yaml", 1), ("secrets", "current.yaml", 2)
+        credentials = [r for r in rows if r["rule_id"] == "k8s-inline-credential"]
+        assert len({r["fingerprint"] for r in credentials}) == len(credentials)
+        assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in credentials) == [
+            ("history", "current.yaml", 2), ("history", "current.yaml", 3), ("history", "previous.yaml", 1),
+            ("secrets", "current.yaml", 2), ("secrets", "current.yaml", 3)
         ]
         submit(first, "failed")
         compare(root / "first", reports / "first")
@@ -173,7 +181,8 @@ with tempfile.TemporaryDirectory() as work:
             os.link(bundles / "first.bundle", bundles / (name + ".bundle"))
         submit(dict(first, id="stalled"), "partial")
         partial = json.loads((reports / "stalled/findings.json").read_bytes())
-        assert partial["failed_scopes"] == ["iac:acme/first"] and partial["findings"]
+        assert partial["failed_scopes"] == ["iac:acme/first"]
+        assert partial["findings"] == [r for r in complete if r["scope"] != "iac:acme/first"]
         submit(dict(first, id="recovered"), "complete")
         compare(root / "first", reports / "recovered")
         assert proc.wait(timeout=10) == 0

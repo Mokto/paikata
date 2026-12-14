@@ -1,0 +1,127 @@
+# Small warm jobs and native RE2
+
+Starting source analysis alongside Gitleaks reduced the mixed tiny-job
+median by 6–12% and p95 by 15–19% in three paired comparisons. It didn't
+reduce CPU consistently and made one of the two inputs slower.
+
+## Reproduction
+
+The first 200-job batch reproduced [#8](https://github.com/Mokto/paikata/issues/8):
+172 ms median with the upstream Gitleaks binary and 205 ms with native RE2.
+The two Gitleaks processes each spent about 15 ms longer starting up. That
+cost matters less as the input grows.
+
+Warm `tests/bundles.py` runs on a shared Apple M5 Max, OrbStack Linux arm64,
+2 CPU quota, 2 GiB cgroup limit, no swap, 1,200 MiB `/tmp` tmpfs, no network.
+Each row used a fresh container with the same read-only advisory snapshots,
+scanner and rules. Only the Gitleaks 8.28.0 executable changed. Native amd64
+was unavailable; emulation isn't a comparable timing environment.
+
+| Fixture | Gitleaks | Jobs | Median / p95 ms | Median CPU ms | Worker startup ms | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny | Upstream | 200 | 172 / 280 | 323 | 340 | 738 |
+| Tiny | Native | 200 | 205 / 325 | 354 | 301 | 505 |
+| Medium | Upstream | 5 | 2,794 / 2,847 | 5,047 | 288 | 406 |
+| Medium | Native | 5 | 1,666 / 1,712 | 2,870 | 288 | 407 |
+| Large | Upstream | 4 | 7,005 / 7,200 | 13,049 | 296 | 601 |
+| Large | Native | 4 | 3,589 / 3,627 | 6,454 | 300 | 548 |
+
+Job latency includes checkout and report writes, not worker startup. CPU is
+per-job cgroup usage. Peak is `memory.peak` for the whole container, including
+the driver, tmpfs and file cache, **not** process RSS. Medium and large p95s
+are the observed maxima. These samples aren't production tail estimates.
+Repeating the tiny batches in reverse order gave 216 ms native and 209 ms
+upstream. Interleaving the two builds in ten-job blocks (200 jobs each)
+reproduced the difference again: 185 ms upstream vs 215 ms native. The exact
+wall-time gap is sensitive to host load.
+
+## Where the time goes
+
+Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,
+redaction and the scanner's normal arguments. For timing only, passed an empty
+regular file instead of `/dev/null` as `--gitleaks-ignore-path`. Linux inotify
+`IN_OPEN` on that file marks the point after configuration and detector setup,
+before input traversal. Measured from just before process launch to that event,
+then through scan, JSON output and process exit. This is a startup proxy, not
+a direct measurement of regex compilation. The CLI's own timers start at
+different points in `dir` and `git` mode.
+
+Medians in ms, **startup / remaining time**. Each tiny input ran 30 times per
+mode and binary; medium ran three times and large twice. These are isolated
+measurements, not stages to sum with concurrent worker timings.
+
+| Fixture | Upstream tree | Native tree | Upstream history | Native history |
+| --- | ---: | ---: | ---: | ---: |
+| Tiny A | 16.9 / 1.4 | 30.8 / 1.4 | 16.3 / 2.1 | 30.9 / 2.7 |
+| Tiny B | 16.9 / 1.1 | 31.7 / 0.7 | 17.2 / 2.1 | 31.3 / 1.8 |
+| Medium | 16.4 / 624 | 31.8 / 61 | 16.8 / 666 | 33.1 / 110 |
+| Large | 21.2 / 1,852 | 34.5 / 183 | 17.2 / 1,852 | 35.7 / 335 |
+
+## Scheduling experiment
+
+Keep native RE2. Instead of making Opengrep wait for both Gitleaks processes,
+run it after infrastructure checks on the existing configuration thread.
+Gitleaks still checks the working tree and history in separate processes,
+sequentially. There is no new thread, persistent scanner or cross-job cache.
+The report merges results in their original order.
+
+To reduce host-load bias, ran two isolated workers with native RE2 and the
+same limits as above. Only one ran jobs at a time. Alternated blocks of ten
+tiny jobs (one job for the bigger inputs), reversing which worker went first
+each round. Synchronization was outside the timed region. The comparison is
+against the **previous native schedule**, not the upstream binary. Runs 1
+and 2 used the pinned scanner image below with only `wip-sec` replaced for
+the candidate. The final comparison rebuilt both schedules on `662f1f8`
+with the updated infrastructure helper, keeping the other inputs fixed.
+
+| Fixture | Schedule | Jobs | Median / p95 ms | Median CPU ms | Worker startup ms | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tiny, run 1 | Before | 200 | 211 / 341 | 366 | 353 | 628 |
+| Tiny, run 1 | After | 200 | 186 / 277 | 365 | 355 | 317 |
+| Tiny, run 2 | Before | 200 | 210 / 338 | 372 | 315 | 254 |
+| Tiny, run 2 | After | 200 | 197 / 288 | 382 | 319 | 521 |
+| Tiny, final | Before | 200 | 238 / 376 | 438 | 479 | 508 |
+| Tiny, final | After | 200 | 224 / 316 | 439 | 496 | 327 |
+| Medium, run 1 | Before | 5 | 1,793 / 2,849 | 3,071 | 509 | 455 |
+| Medium, run 1 | After | 5 | 1,781 / 2,617 | 3,064 | 509 | 366 |
+| Medium, final | Before | 5 | 2,056 / 2,185 | 3,572 | 389 | 390 |
+| Medium, final | After | 5 | 2,034 / 2,158 | 3,659 | 385 | 374 |
+| Large, run 1 | Before | 4 | 4,150 / 5,311 | 7,663 | 315 | 616 |
+| Large, run 1 | After | 4 | 4,094 / 4,437 | 7,587 | 317 | 702 |
+| Large, final | Before | 4 | 4,160 / 4,180 | 7,574 | 382 | 550 |
+| Large, final | After | 4 | 4,041 / 4,249 | 7,455 | 378 | 591 |
+
+This reduces time spent waiting, not the work of compiling rules. The tiny
+mix hides a consistent trade-off: in the final run A improved from 322 to
+262 ms median, while B regressed from 179 to 202 ms. The two earlier runs
+showed the same pattern (A: 281 → 227 and 284 → 229; B: 151 → 168 and 157 → 179).
+Slow infrastructure checks can now delay Opengrep.
+Don't infer a large-job speedup or a memory saving. In the final large batch
+the slowest job rose from 4,180 to 4,249 ms, the cgroup peak increased by
+41 MiB and the sampled anonymous maximum rose from 431 to 461 MiB.
+
+All timed jobs in the tables completed. The driver checked byte-identical JSON
+and SARIF within each run; private SHA-256 comparisons also matched across
+builds and schedules for each input. A separate experiment overlapping the
+two Gitleaks processes gave inconsistent results and was not retained. Three
+exploratory trials paired a cached binary with the wrong helper version,
+failed helper checks and were excluded. The comparisons used matching builds. Short exploratory batches under load
+had widely varying tiny medians (230–454 ms even for unchanged native code).
+
+`tests/worker.py` also checks one-shot vs warm reports for a synthetic deleted
+credential, Unicode before repeated matches, unique occurrence fingerprints,
+stable scope order and absence of either synthetic value in both formats.
+
+## Inputs
+
+- Tiny: the original alternating synthetic web (A) and service (B) bundles (1,025 and
+  571 bytes), `--mode warm --repeat 100` with two `--repo` arguments.
+- Medium: [Vue core](https://github.com/vuejs/core/tree/c38f697f17840716c2ce6cdaba26ed7853b1c1e3),
+  705 files. Large: [TanStack Query](https://github.com/TanStack/query/tree/750e7b3168be8a943eac41f1ebe44e19b860567f),
+  5,627 files. These are single-commit snapshots, not full upstream histories.
+- Scanner: `ghcr.io/mokto/paikata@sha256:9d97b69476d36e8585461ade7732a8d708b143d2a76d9b6546e56f34831ed3bc`.
+  The upstream control mounted `/usr/bin/gitleaks` from
+  `ghcr.io/gitleaks/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854`
+  over `/usr/local/bin/gitleaks`. It is not a second shipping configuration.
+- Trivy DB SHA-256 `fb1a7a6d1478d85c70ba7d05ff578d9e9b5f090daa4b658e65b1d0257b4ff21e`;
+  indexed npm OSV archive `fb22d26e62d1f55239403f7f5978b7b89bbca7791a85ce71a128cf17be408532`.
