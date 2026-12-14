@@ -1108,10 +1108,16 @@ thresholds affect scheduling only, not the files or policies scanned.
 [Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
 rules in a Git checkout. It checks syntax with Tree-sitter and uses
 the pinned rules' required substrings before examining calls, constructors
-and assignments at the root or directly under `src`, `lib` or `app`. Supported
-forms include nested calls, simple functions and callbacks, and default,
-namespace or `const` + `require` imports of `https` and `tls` under their
-original names, including the `node:` prefix.
+and assignments, including in nested sources such as `packages/web/src/api`.
+For scripts containing those substrings, Rust leaves directories with dots,
+leading underscores or Opengrep's built-in exclusions (such as `tests` and
+`vendor`) to Opengrep, even with `--no-git-ignore`.
+
+Supported forms include calls inside simple wrappers, arrays, ternaries,
+parameter defaults, callbacks, simple TypeScript annotations and
+`new Function` with or without parentheses. Imports of `https` and `tls`
+can use default, namespace or `const` + `require` under the original
+names, including the `node:` prefix.
 
 Discovery counts every script but retains only the first 1,024 paths in
 path order for native evaluation. Rust tries smaller files first, breaking
@@ -1124,6 +1130,8 @@ Only when Rust finishes every script can it omit the JS/TS rules. Otherwise
 Opengrep scans the original root, excluding up to 128 fully evaluated
 scripts by literal, root-anchored paths. Above 320 scripts that limit
 drops to 16 to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
+Once fallback is certain in these larger groups, Rust reserves remaining
+exclusions for scripts that pass Opengrep's substring filter.
 Rust discards results for files it hands back. Uncertain discovery, custom
 ignore files, Opengrep environment overrides or changed policies keep the
 whole group in Opengrep. Other languages still use Opengrep. Before changing

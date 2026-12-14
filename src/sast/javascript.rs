@@ -60,11 +60,8 @@ pub(super) fn scan(
 
     // Each exclusion costs a match against the scan tree. Limit that cost when the
     // remaining scripts alone would still require parallel Opengrep jobs.
-    let limit = if script_count > super::SERIAL_FILES + MAX_EXCLUSIONS {
-        16
-    } else {
-        MAX_EXCLUSIONS
-    };
+    let large = script_count > super::SERIAL_FILES + MAX_EXCLUSIONS;
+    let limit = if large { 16 } else { MAX_EXCLUSIONS };
     let mut budget = 1024 * 1024;
     let mut mixed = script_count > candidates.len() || total > budget;
     let mut remaining_matches = MAX_MATCHES;
@@ -77,11 +74,8 @@ pub(super) fn scan(
         {
             break;
         }
-        if mixed && !direct(file.strip_prefix(root)?) {
-            continue;
-        }
         budget -= size;
-        let Ok(matches) = analyze(root, file, size, deadline) else {
+        let Ok(matches) = analyze(root, file, size, deadline, mixed && large) else {
             mixed = true;
             continue;
         };
@@ -129,14 +123,13 @@ pub(super) fn scan(
 
 type Match = (usize, u64, &'static str);
 
-fn direct(relative: &Path) -> bool {
-    matches!(
-        relative.parent().and_then(Path::to_str),
-        Some("" | "src" | "lib" | "app")
-    )
-}
-
-fn analyze(root: &Path, file: &Path, size: u64, deadline: Instant) -> Result<Vec<Match>> {
+fn analyze(
+    root: &Path,
+    file: &Path,
+    size: u64,
+    deadline: Instant,
+    parsed_only: bool,
+) -> Result<Vec<Match>> {
     ensure!(Instant::now() < deadline && file.canonicalize()? == file);
     let relative = file.strip_prefix(root)?;
     let path = file.to_str().context("invalid path")?;
@@ -159,20 +152,30 @@ fn analyze(root: &Path, file: &Path, size: u64, deadline: Instant) -> Result<Vec
     let bytes = crate::evidence(file, size)?;
     let src = std::str::from_utf8(&bytes)?;
     ensure!(!src.contains('\0'));
-    let tree = crate::reachability::tree(src, ext, deadline)?;
     // Opengrep 2.1 prefilters these rules before parsing, including substring matches.
-    if ![
+    let relevant = [
         "Function",
         "NODE_TLS_REJECT_UNAUTHORIZED",
         "minVersion",
         "rejectUnauthorized",
     ]
     .iter()
-    .any(|token| src.contains(token))
-    {
+    .any(|token| src.contains(token));
+    // Reserve scarce exclusions in large mixed scans for files Opengrep would parse.
+    ensure!(relevant || !parsed_only);
+    let tree = crate::reachability::tree(src, ext, deadline)?;
+    if !relevant {
         return Ok(vec![]);
     }
-    ensure!(direct(relative));
+    // --no-git-ignore still applies Opengrep's built-in directory exclusions.
+    for dir in relative.parent().context("missing parent")? {
+        let name = dir.to_str().context("invalid directory")?;
+        ensure!(!name.starts_with('_') && !name.contains('.'));
+        ensure!(!matches!(
+            name,
+            "CVS" | "build" | "vendor" | "dist" | "node_modules" | "test" | "tests" | "testsuite"
+        ));
+    }
     ensure!(!path.ends_with(".min.js") && !path.ends_with(".d.ts"));
     ensure!(src.is_ascii() && !src.contains(['\\', '\r']));
 
@@ -198,15 +201,20 @@ fn visit(expr: Node, src: &str, depth: usize, matches: &mut Vec<Match>) -> Optio
         return None;
     }
     let text = |node: Node| &src[node.byte_range()];
+    // Tree-sitter can split `new\nFunction` into identifiers and accept bindings Opengrep rejects.
+    let identifier =
+        |node: Node| node.kind() == "identifier" && !matches!(text(node), "new" | "await" | "enum");
     let binding = |node: Node| {
-        node.kind() == "identifier"
+        identifier(node)
             && !matches!(
                 text(node),
                 "Function" | "https" | "tls" | "process" | "require"
             )
     };
     match expr.kind() {
-        "program" | "statement_block" => {
+        "identifier" => return identifier(expr).then_some(()),
+        "number" | "string" | "true" | "false" | "null" => return Some(()),
+        "program" | "statement_block" | "ternary_expression" | "array" => {
             for child in expr.named_children(&mut expr.walk()) {
                 visit(child, src, depth + 1, matches)?;
             }
@@ -241,7 +249,10 @@ fn visit(expr: Node, src: &str, depth: usize, matches: &mut Vec<Match>) -> Optio
         "lexical_declaration" if expr.named_child_count() == 1 => {
             let decl = expr.named_child(0)?;
             let name = decl.child_by_field_name("name")?;
-            if decl.named_child_count() != 2 {
+            let ty = decl.child_by_field_name("type");
+            if decl.named_child_count() != 2 + usize::from(ty.is_some())
+                || ty.is_some_and(|n| !simple_type(n))
+            {
                 return None;
             }
             if let Some(source) = crate::reachability::require(decl, src) {
@@ -274,12 +285,21 @@ fn visit(expr: Node, src: &str, depth: usize, matches: &mut Vec<Match>) -> Optio
                 for param in params.named_children(&mut params.walk()) {
                     let ident = if param.kind() == "required_parameter" {
                         let ty = param.child_by_field_name("type");
-                        if param.named_child_count() != 1 + usize::from(ty.is_some())
+                        let value = param.child_by_field_name("value");
+                        if param.named_child_count()
+                            != 1 + usize::from(ty.is_some()) + usize::from(value.is_some())
                             || ty.is_some_and(|n| !simple_type(n))
                         {
                             return None;
                         }
+                        if let Some(value) = value {
+                            visit(value, src, depth + 1, matches)?;
+                        }
                         param.child_by_field_name("pattern")?
+                    } else if param.kind() == "assignment_pattern" && param.named_child_count() == 2
+                    {
+                        visit(param.child_by_field_name("right")?, src, depth + 1, matches)?;
+                        param.child_by_field_name("left")?
                     } else {
                         param
                     };
@@ -292,12 +312,19 @@ fn visit(expr: Node, src: &str, depth: usize, matches: &mut Vec<Match>) -> Optio
         }
         _ => (),
     }
-    if expr.named_child_count() != 2 {
-        return None;
-    }
     let emit = |matches: &mut Vec<Match>, id| {
         matches.push((expr.start_byte(), expr.start_position().row as u64 + 1, id))
     };
+    if expr.kind() == "new_expression"
+        && expr.named_child_count() == 1
+        && text(expr.child_by_field_name("constructor")?) == "Function"
+    {
+        emit(matches, "js-dynamic-function");
+        return Some(());
+    }
+    if expr.named_child_count() != 2 {
+        return None;
+    }
     if expr.kind() == "assignment_expression"
         && text(expr.child_by_field_name("left")?) == "process.env.NODE_TLS_REJECT_UNAUTHORIZED"
     {
@@ -323,12 +350,17 @@ fn visit(expr: Node, src: &str, depth: usize, matches: &mut Vec<Match>) -> Optio
     for arg in args.named_children(&mut args.walk()) {
         match arg.kind() {
             "object" if options.is_none() => options = Some(arg),
-            "string" | "identifier" | "number" | "true" | "false" => (),
             _ => visit(arg, src, depth + 1, matches)?,
         }
     }
     if expr.kind() == "new_expression" && callee == "Function" && options.is_none() {
         emit(matches, "js-dynamic-function");
+        return Some(());
+    }
+    if expr.kind() == "call_expression"
+        && options.is_none()
+        && binding(expr.child_by_field_name("function")?)
+    {
         return Some(());
     }
     let object = options?;

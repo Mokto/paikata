@@ -563,7 +563,7 @@ assert compare_rules({"dockerfile"}) == js_rules | {"docker-mutable-base"}
 (tiny / "padding.ts").write_text("const data = '" + "x" * 40000 + "';\n")
 native = ["/" + p.relative_to(tiny).as_posix() for p in tiny.rglob("*") if p.suffix in (".ts", ".js")]
 (tiny / "other/src").mkdir(parents=True)
-(tiny / "other/src/repeat.ts").write_text("new Function(unrelated)\n")
+(tiny / "other/src/repeat.ts").write_text("new Function(unrelated); log.info(done);\n")
 (tiny / "a[1].js").write_text("new Function(brackets)\n")
 extra = tiny / "extra.ts"
 extra.write_text("new Function(first); const opts = {rejectUnauthorized: false}; https.get(url, opts)\n")
@@ -573,7 +573,7 @@ extra.write_text(alias)
 compare_rules({"javascript"}, excluded=native)
 extra.write_text(alias + "x(y,z);\n" * 4200)
 compare_rules({"javascript"}, excluded=native, jobs=3)
-extra.write_text("const build = (x = new Function(first)) => new Function(second)\n")
+extra.write_text("const build = ({x} = opts) => new Function(x)\n")
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
 assert compare_rules({"javascript", "dockerfile"}, excluded=native) == js_rules | {"docker-mutable-base"}
 (tiny / "Dockerfile").unlink()
@@ -584,6 +584,44 @@ assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
 extra.unlink()
 (tiny / ".semgrepignore").write_text("*.js\n")
 compare_rules(all_languages, jobs=3)
+
+tiny = fixture_repo("nested")
+api = tiny / "packages" / "web-ui" / "src" / "api"
+api.mkdir(parents=True)
+(api / "make.ts").write_text("""export function make(src: string = code): Function {
+  const result: Function = ready ? wrap(new Function(src)) : new Function;
+  return result;
+}
+const load = (fn: Function = new Function(body)) => [fn, new Function(next)];
+""")
+(api / "fetch.js").write_text("""import https from 'node:https';
+export function fetch(url, cb = () => new Function(body)) {
+  return ok ? https.get(url, {rejectUnauthorized:false}, cb) : null;
+}
+""")
+(api / "safe.ts").write_text("""const build: Function = ready ? makeFunction(code) : fallback;
+const fetch = (url: string = address) => https.get(url, {rejectUnauthorized:true}, done);
+""")
+nested_rules = {"js-dynamic-function", "node-https-request-tls"}
+assert compare_rules(set()) == nested_rules
+native = ["/" + p.relative_to(tiny).as_posix() for p in api.iterdir()]
+for folder in ("test", "tests", "testsuite", "vendor", "build", "dist", "node_modules",
+               "CVS", "_build", ".hidden", "a[1]", "another/packages/web-ui"):
+    other = tiny / "packages" / folder / "src" / "api"
+    other.mkdir(parents=True)
+    (other / "make.ts").write_text(alias if folder.startswith("another/") else "new Function(other);\n")
+(api / "split.ts").write_text("const make = ready ? fallback : new\nFunction;\n")
+(api / "skip.min.js").write_text("new Function(ignored);\n")
+(api / "lookalike.d.ts").write_text("new Function(other);\n")
+(api / "uncertain.ts").write_text("new Function(first); const f = wrap(new Function(second), ...args);\n")
+assert compare_rules({"javascript"}, excluded=native) == nested_rules
+(api / "reserved.js").write_text("new Function(await);\n")
+(api / "binding.js").write_text("const enum = new Function(src);\n")
+assert compare_rules({"javascript"}, excluded=native, failed=True) == nested_rules
+(api / "broken.ts").write_text("const FunctionFoo = ;\nnew Function(last);\n")
+assert compare_rules({"javascript"}, excluded=native, failed=True) == nested_rules
+(api / ".opengrepignore").write_text("make.ts\n")
+compare_rules(all_languages, failed=True, jobs=3)
 
 tiny = fixture_repo("budgets")
 scripts = [tiny / f"case{i:04}.ts" for i in range(1025)]
@@ -597,8 +635,10 @@ scripts[129].write_text("const FunctionFoo = ;\nnew Function(last);\n" + " " * 1
 assert compare_rules({"javascript"}, failed=True, excluded=["/" + p.name for p in scripts[:128]]) == dynamic
 for path in scripts[129:-1]:
     path.write_text("https.get(url, {rejectUnauthorized:true});\n")
+scripts[1].write_text("const idle = true;\n")
 scripts[-1].write_text("process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n")
-assert compare_rules({"javascript"}, excluded=["/" + p.name for p in scripts[:16]], jobs=3) == (
+parsed = [scripts[0], *scripts[2:17]]
+assert compare_rules({"javascript"}, excluded=["/" + p.name for p in parsed], jobs=3) == (
     dynamic | {"node-global-tls"})
 
 tiny = fixture_repo("matches")
