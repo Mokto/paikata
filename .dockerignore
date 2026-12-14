@@ -3,6 +3,8 @@
 !Cargo.lock
 !rules.yaml
 !gitleaks.toml
+!gitleaks.patch
+!osv.patch
 !src
 !src/**
 !psa
