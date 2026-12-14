@@ -1,43 +1,43 @@
 {
   "archives": {},
   "go": {
-    "package": "golang.org/x/text", "version": "0.3.7", "advisory": "GO-2022-1059",
+    "package": "golang.org/x/crypto", "version": "0.30.0", "advisory": "GO-2024-3321",
     "cases": {
-      "preference": {"source": "package locale\nimport tags \"golang.org/x/text/language\"\nfunc choose(s string) {\n    if s != \"\" { tags.ParseAcceptLanguage(s) }\n}", "imports": [2], "listed": {"ParseAcceptLanguage": [4]}},
-      "identifier": {"source": "package locale\nimport \"golang.org/x/text/language\"\nvar lang = language.Make(\"da\")", "imports": [2], "calls": [3]},
-      "args": {"source": "package locale\nimport L \"golang.org/x/text/language\"\nfunc match(m L.Matcher, args []string) {\n    L.MatchStrings(m, args...)\n}", "imports": [2], "listed": {"MatchStrings": [4]}},
-      "constant": {"source": "package locale\nimport (\n    id \"golang.org/x/text/language\"\n)\nvar preferred = id.English", "imports": [4]},
-      "replacement": {"source": "package locale\nimport \"golang.org/x/text/language\"\nvar fallback = language.French\nfunc read() {\n    language := struct{MatchStrings func()}{func(){}}\n    language.MatchStrings()\n}", "imports": [2]}
+      "session": {"source": "package transport\nimport s \"golang.org/x/crypto/ssh\"\nfunc serve() {\n    defer s.NewServerConn(nil, nil)\n}", "imports": [2], "listed": {"NewServerConn": [4]}},
+      "client": {"source": "package transport\nimport \"golang.org/x/crypto/ssh\"\nfunc open() { ssh.NewClient(nil, nil, nil) }", "imports": [2], "calls": [3]},
+      "factory": {"source": "package transport\nimport sshlib \"golang.org/x/crypto/ssh\"\nvar factory = sshlib.NewServerConn", "imports": [2]},
+      "parameter": {"source": "package transport\nimport wire \"golang.org/x/crypto/ssh\"\nvar cfg wire.ServerConfig\nfunc check(wire interface{ NewServerConn() }) { wire.NewServerConn() }", "imports": [2]},
+      "handler": {"source": "package transport\nimport (\n    remote \"golang.org/x/crypto/ssh\"\n)\nvar handler = func() { _, _, _, _ = remote.NewServerConn(nil, nil) }", "imports": [3], "listed": {"NewServerConn": [5]}}
     }
   },
   "npm": {
-    "package": "lodash-es", "version": "4.17.15", "advisory": "GHSA-p6mc-m468-83gw",
+    "package": "validator", "version": "13.11.0", "advisory": "GHSA-9965-vmph-33xx",
     "cases": {
-      "group": {"source": "import {get, setWith as put} from 'lodash-es';\nexport function attach(row, key, value) {\n  put(row, key, value);\n  return get(row, key);\n}", "imports": [1], "calls": [4], "listed": {"setWith": [3]}},
-      "join": {"source": "import * as helpers from 'lodash-es';\nexport const columns = names => helpers.zip(names);", "imports": [1], "calls": [2]},
-      "default": {"source": "import collate from 'lodash-es/zipObjectDeep.js';\nconst join = (keys, values) =>\n    collate(keys, values);", "imports": [1], "listed": {"zipObjectDeep": [3]}},
-      "assigned": {"source": "import {updateWith} from 'lodash-es';\nconst options = {updateWith};", "imports": [1]},
-      "parameter": {"source": "import {pick} from 'lodash-es';\nexport function walk(rows) { return rows.map(pick => pick()); }", "imports": [1]}
+      "named": {"source": "import { isURL as accepts } from 'validator';\nexport const first = rows => rows.find(row => accepts(row.link));", "imports": [1], "listed": {"isURL": [2]}},
+      "email": {"source": "const v = require('validator');\nmodule.exports = input => v.isEmail(input.address);", "imports": [1], "calls": [2]},
+      "member": {"source": "import * as rules from 'validator';\nexport const links = items => items.filter(item => rules.isURL(item));", "imports": [1], "listed": {"isURL": [2]}},
+      "pass": {"source": "import validator from 'validator';\nexport const all = items => items.every(validator.isURL);", "imports": [1]},
+      "local": {"source": "import { isURL } from 'validator';\nfunction visit(config) { const { isURL } = config; return isURL(config.link); }", "imports": [1]}
     }
   },
   "python": {
-    "package": "pyyaml", "version": "5.2", "advisory": "GHSA-8q59-q68h-6hv4",
+    "package": "pillow", "version": "9.5.0", "advisory": "GHSA-8ghj-p4vj-mr35",
     "cases": {
-      "group": {"source": "from yaml import (safe_dump, full_load as unpack)\n\ndef convert(text):\n    return safe_dump(unpack(text))", "imports": [1], "calls": [4], "listed": {"full_load": [4]}},
-      "output": {"source": "import yaml as output\n\ndef save(stream, doc):\n    output.safe_dump(doc, stream)", "imports": [1], "calls": [4]},
-      "reader": {"source": "def read_all(streams):\n    import yaml as documents\n    return [documents.full_load(item) for item in streams]", "imports": [2], "listed": {"full_load": [3]}},
-      "lookup": {"source": "import yaml as io_yaml\nloaders = {'.yaml': io_yaml.full_load}", "imports": [1]},
-      "binding": {"source": "from yaml import full_load as build\n\ndef dispatch(fn, item):\n    build = fn\n    return build(item)", "imports": [1]}
+      "named": {"source": "from PIL.ImageFont import truetype as font_for\n\ndef face(path):\n    return font_for(path, size=16)", "imports": [1], "listed": {"truetype": [4]}},
+      "module": {"source": "import PIL.ImageFont as faces\n\ndef title(name):\n    return faces.truetype(name, 12)", "imports": [1], "listed": {"truetype": [4]}},
+      "default": {"source": "from PIL import ImageFont\nfont = ImageFont.load_default()", "imports": [1], "calls": [2]},
+      "callback": {"source": "from PIL.ImageFont import truetype\n\ndef select(loader=truetype):\n    return loader", "imports": [1]},
+      "shadow": {"source": "import PIL.ImageFont as font\n\ndef resolve(font, family):\n    return font.truetype(family)", "imports": [1]}
     }
   },
   "rust": {
-    "package": "shlex", "version": "1.1.0", "advisory": "RUSTSEC-2024-0006",
+    "package": "time", "version": "0.1.44", "advisory": "RUSTSEC-2020-0071",
     "cases": {
-      "format": {"source": "use shlex as tokens;\nfn display(value: &str) -> String {\n    tokens::quote(value).into_owned()\n}", "imports": [1], "listed": {"quote": [3]}},
-      "split": {"source": "fn parts(s: &str) -> Option<Vec<String>> {\n    shlex::split(s)\n}", "calls": [2]},
-      "group": {"source": "use shlex::{split, join as stitch};\nfn roundtrip(s: &str) -> String {\n    let words = split(s).unwrap_or_default();\n    stitch(words.iter().map(String::as_str))\n}", "imports": [1], "calls": [3], "listed": {"join": [4]}},
-      "export": {"source": "pub use shlex::quote as render_word;", "imports": [1]},
-      "binding": {"source": "use shlex::join;\nfn format() {\n    let join = || String::new();\n    let _ = join();\n}", "imports": [1]}
+      "clock": {"source": "use time as local;\nfn display() {\n    let _stamp = local::now();\n}", "imports": [1], "listed": {"now": [3]}},
+      "utc": {"source": "use time::{at_utc as stamp, Timespec};\nfn render(ts: Timespec) { let _ = stamp(ts); }", "imports": [1], "listed": {"at_utc": [2]}},
+      "empty": {"source": "pub fn reset() { let _ = time::empty_tm(); }", "calls": [1]},
+      "pass": {"source": "use time::now;\nfn install() { let _read = now; }", "imports": [1]},
+      "closure": {"source": "use time::now;\nfn run() { let apply = |now: fn()| now(); }", "imports": [1]}
     }
   }
 }

@@ -60,6 +60,14 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
                                       'import { isURL as check } from "validator";\n'
                                       'merge(a, b);\n defaultsDeep(a, b);\n omit(a, keys);\n check(url);\n')
 
+    (repo / "other/length.js").write_text('import { isLength as valid } from "validator";\nvalid(input);\n')
+    for folder, alternate in (("same", "load"), ("mixed", "safe_load")):
+        base = repo / folder
+        base.mkdir()
+        (base / "requirements.txt").write_text("PyYAML==3.13\n")
+        (base / "main.py").write_text("try:\n    from yaml import load as read\nexcept ImportError:\n"
+                                      f"    from yaml import {alternate} as read\nread(data)\n")
+
     nested = repo / "app/nested"
     nested.mkdir()
     (nested / "package-lock.json").write_bytes(Path("/fixtures/transitive/package-lock.json").read_bytes())
@@ -163,6 +171,13 @@ const s = 'require("lodash").template()';
         assert cases["other/" + manifest, advisory]["level"] == other
         assert cases["unused/" + manifest, advisory] == {"level": "unknown"}
     assert cases["app/Cargo.lock", "RUSTSEC-2021-0074"]["level"] == "package_call"
+    assert cases["other/package-lock.json", "GHSA-vghf-hv5q-vc2g"] == dict(
+        level="affected_call", symbol="isLength", file="other/length.js", line=2)
+    assert cases["app/package-lock.json", "GHSA-vghf-hv5q-vc2g"]["level"] == "package_call"
+    assert cases["same/requirements.txt", "GHSA-rprw-h62v-c2w7"] == dict(
+        level="affected_call", symbol="load", file="same/main.py", line=5)
+    assert cases["mixed/requirements.txt", "GHSA-rprw-h62v-c2w7"] == dict(
+        level="package_call", file="mixed/main.py", line=5)
 
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
     subprocess.run(["git", "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)

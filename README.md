@@ -834,17 +834,28 @@ CommonJS `const` and `var` bindings. Calls through `var` must follow the
 initializer and the binding must not be reassigned or shadowed.
 [Reviewed mappings](src/reachability.rs) cover selected lodash family,
 validator and jsonwebtoken advisories, including direct lodash subpath
-imports. Unmapped calls stay at package level.
+imports. [GHSA-vghf-hv5q-vc2g](https://github.com/advisories/GHSA-vghf-hv5q-vc2g)
+names validator's `isLength`, not other validators. Unmapped calls stay at
+package level.
 
 Python supports static imports, aliases and named imports, including
 function-local imports. An import inside a conditional branch only supports
-later calls within that branch. Selected advisories name PyYAML's `full_load`
-and NumPy's `load`. Rust supports crate-qualified calls, top-level and
+later calls within that branch. For simple `from` imports with a single
+`ImportError` or `ModuleNotFoundError` fallback, both paths must bind the
+same names from the same package. Different exports or submodules support
+package evidence only. Selected advisories name PyYAML's `full_load`,
+[PyYAML's `load`](https://github.com/advisories/GHSA-rprw-h62v-c2w7)
+and NumPy's `load`.
+
+Rust supports crate-qualified calls, top-level and
 block-local `use` paths, aliases and simple grouped imports. It recognizes
 direct qualified calls in arguments to standard formatting macros such as
 `println!`, without expanding macros. It matches free functions from OSV's
 RustSec `ecosystem_specific.affects.functions` on a single matching affected
-block. That list doesn't establish function-specific version ranges.
+block **and** requires the installed stable Cargo version to match a
+[pinned function requirement](src/reachability/rustsec.json) for the same
+RustSec ID and path. Missing requirements or unsupported versions leave the
+call at package level.
 Neither language resolves dynamic loading, re-exports or a full module graph.
 
 Candidates are direct dependencies in the enclosing module or lockfile,
@@ -1043,6 +1054,12 @@ Advisory data includes [OSV](https://osv.dev/) and the
 findings. Individual upstream sources may have additional terms. Lifecycle
 dates are from [endoflife.date](https://endoflife.date/).
 
+The offline function table extracts advisory IDs, crate-level function
+paths and nonempty version requirements from the [RustSec database](https://github.com/RustSec/advisory-db/tree/9af89d8dc6de67777f9d58b78106c8add835ea2b)
+([CC0 with exceptions](https://github.com/RustSec/advisory-db/blob/9af89d8dc6de67777f9d58b78106c8add835ea2b/LICENSE.txt)).
+RUSTSEC-2026-0333 adapts [GHSA-4xcc-23fx-w2wj](https://github.com/advisories/GHSA-4xcc-23fx-w2wj)
+from the GitHub Advisory Database under CC BY 4.0.
+
 ## Development
 
 ```sh
@@ -1217,13 +1234,13 @@ never run upstream code. An incomplete scan is not a negative result.
   used during development, not a held-out estimate of production accuracy.
   The same test independently scores direct calls in 94 pinned NumPy and
   Requests snippets using reviewed call-line labels, not Ruff's diagnostics.
-  One NumPy example with conditional fallback imports remains unresolved.
+  The conditional NumPy fallback now resolves to package evidence only.
   These measure static package calls, not affected functions or exploitability.
 - [Dependency usage evidence](tests/usage/README.md) measures package calls
   separately from advisory-listed calls in Go, npm, Python and Rust. The
   first run used 18 whole upstream files and 32 original controls.
-  These 50 cases are now regression data. The Docker suite never scans the
-  20 reserved cases. See the [scorecard](tests/usage/score.py) for per-language
+  The 50 original cases and 20 subsequently evaluated controls are now
+  regression data. The Docker suite never scans the 20 replacement cases. See the [scorecard](tests/usage/score.py) for per-language
   confusion matrices, abstentions, incomplete cases and location checks.
   The [nightly audit](.github/workflows/usage-gaps.yml) rescans the published
   cases against their labels and updates one GitHub issue with missed calls,
@@ -1241,7 +1258,10 @@ never run upstream code. An incomplete scan is not a negative result.
   RustSec, so this is a feed and remediation consistency check, **not** a
   second independent precision estimate. The same script checks 25 pairs
   of listed and unlisted Rust calls against simple function bounds in that
-  archive. Scores can change with the database.
+  archive, plus two pairs where only one of two listed functions is affected
+  at the installed version. It checks the embedded requirements against the
+  archive; mount `src/reachability/rustsec.json` at `/src/reachability/rustsec.json`
+  when running the script from `/tests`. Scores can change with the database.
   The initial Trivy-only run had 188 TP, 271 TN, 2 FP and 85 FN. With both
   feeds, all 273 affected versions were detected. Three fixed boundaries
   still matched GitHub advisories. The test names these disagreements and

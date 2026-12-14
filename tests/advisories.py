@@ -24,6 +24,7 @@ with (Path(sys.argv[1]).open("rb") if len(sys.argv) > 1 else urlopen(url, timeou
 if hashlib.sha256(data).hexdigest() != checksum:
     sys.exit("Unexpected RustSec archive checksum")
 
+bounds_by_id = {}
 functions = []
 cases = []
 coordinates = set()
@@ -34,6 +35,11 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         body = archive.extractfile(member).read().decode()
         doc = tomllib.loads(body.split("```toml", 1)[1].split("```", 1)[0])
         advisory = doc["advisory"]
+        if "withdrawn" not in advisory and advisory.get("informational") not in ("notice", "unmaintained"):
+            for path, bounds in doc.get("affected", {}).get("functions", {}).items():
+                crate, _, symbol = path.partition("::")
+                if crate == advisory["package"].replace("-", "_") and symbol.isidentifier() and bounds:
+                    bounds_by_id.setdefault(advisory["id"], {})[path] = bounds
         versions = doc.get("versions", {})
         if "withdrawn" in advisory or "informational" in advisory or versions.get("unaffected"):
             continue
@@ -53,10 +59,16 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
                 functions.append((name, prior, advisory["id"], crate, symbol))
 
 
+snapshot = Path(__file__).resolve().parents[1] / "src/reachability/rustsec.json"
+assert json.loads(snapshot.read_bytes()) == bounds_by_id, "Review RustSec function requirements"
+
+
 def check_usage(repo):
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
     expected = {}
-    for i, (name, version, advisory, crate, symbol) in enumerate(functions):
+    ranges = [("rand", v, "RUSTSEC-2026-0097", "rand", symbol)
+              for v, symbol in (("0.8.5", "thread_rng"), ("0.10.0", "rng"))]
+    for i, (name, version, advisory, crate, symbol) in enumerate(functions + ranges):
         for match in (True, False):
             folder = repo / f"case{i}-{int(match)}"
             folder.mkdir()
@@ -67,7 +79,10 @@ def check_usage(repo):
                 f'version = 3\n[[package]]\nname = "fixture"\nversion = "1.0.0"\ndependencies = ["{name}"]\n'
                 f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
                 'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
-            export = symbol if match else "unlisted_fixture_function"
+            control = "unlisted_fixture_function"
+            if advisory == "RUSTSEC-2026-0097":
+                control = "rng" if symbol == "thread_rng" else "thread_rng"
+            export = symbol if match else control
             (folder / "lib.rs").write_text(f'use {crate}::{export} as check;\nfn example() {{ check(); }}\n')
             evidence = dict(level="package_call", file=f"{folder.name}/lib.rs", line=2)
             if match:
@@ -86,7 +101,7 @@ def check_usage(repo):
             if key in expected:
                 assert row["reachability"] == expected.pop(key), (key, row["reachability"])
     assert not expected, expected
-    return len(functions)
+    return len(functions) + len(ranges)
 
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
@@ -172,5 +187,5 @@ print(json.dumps(dict(revision=revision, function_pairs=checked, db_updated=upda
                       disagreements=sorted(disagreements)), indent=2, sort_keys=True))
 # GitHub advisories still flag these RustSec patch boundaries. Keep both feeds visible.
 conflicts = {"FP RUSTSEC-2020-0111", "FP RUSTSEC-2021-0083", "FP RUSTSEC-2025-0015"}
-if checked != 25 or len(cases) != 273 or set(disagreements) - conflicts or not targets or tp != len(cases):
+if checked != 27 or len(cases) != 273 or set(disagreements) - conflicts or not targets or tp != len(cases):
     sys.exit("Review RustSec coverage or remediation regression")

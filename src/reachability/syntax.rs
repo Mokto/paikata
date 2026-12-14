@@ -188,11 +188,64 @@ impl<'a> File<'a> {
         }
     }
 
-    fn python_import(&mut self, node: Node, src: &'a str) {
+    fn python_fallback(&mut self, node: Node, src: &'a str) -> Option<()> {
+        let scope = node.parent()?;
+        if scope.kind() != "module" && scope.parent()?.kind() != "function_definition" {
+            return None;
+        }
+        let handler = node.named_child(1)?;
+        if node.named_child_count() != 2
+            || handler.kind() != "except_clause"
+            || handler.child_count() != 4
+            || !matches!(
+                &src[handler.child_by_field_name("value")?.byte_range()],
+                "ImportError" | "ModuleNotFoundError"
+            )
+        {
+            return None;
+        }
+        let imports = |block: Node| {
+            let mut branch = Self::default();
+            for statement in block.named_children(&mut block.walk()) {
+                match statement.kind() {
+                    "import_from_statement" => branch.python_import(statement, src, true),
+                    "comment" => (),
+                    _ => return None,
+                }
+            }
+            (!branch.wildcard && branch.shadowed.is_empty()).then_some(branch.bindings)
+        };
+        let primary = imports(node.child_by_field_name("body")?)?;
+        let fallback = imports(handler.named_child(1)?)?;
+        if primary.len() != fallback.len()
+            || primary.iter().any(|(name, (module, _))| {
+                !fallback
+                    .get(name)
+                    .is_some_and(|(other, _)| module.split('.').next() == other.split('.').next())
+            })
+        {
+            return None;
+        }
+        for (local, binding) in primary {
+            let (module, export) = if binding == fallback[local] {
+                binding
+            } else {
+                // Both paths call this package, but no particular export is certain.
+                (binding.0.split('.').next().unwrap(), Some(""))
+            };
+            self.bind(local, module, export);
+            self.scopes
+                .insert(local, node.end_position()..scope.end_position());
+        }
+        Some(())
+    }
+
+    fn python_import(&mut self, node: Node, src: &'a str, fallback: bool) {
         let text = |n: Node| &src[n.byte_range()];
         let from = node.child_by_field_name("module_name");
         let scope = node.parent().unwrap();
-        let supported = scope.kind() == "module"
+        let supported = fallback
+            || scope.kind() == "module"
             || scope.parent().is_some_and(|owner| match owner.kind() {
                 "function_definition" => true,
                 "if_statement" | "elif_clause" | "else_clause" => {
@@ -292,6 +345,9 @@ impl<'a> File<'a> {
     fn visit(&mut self, n: Node, src: &'a str, depth: usize) -> Result<()> {
         ensure!(depth < 192);
         let text = |node: Node| &src[node.byte_range()];
+        if n.kind() == "try_statement" && self.python_fallback(n, src).is_some() {
+            return Ok(());
+        }
         let mut call = |base, field| {
             self.calls.push(Call {
                 name: text(base),
@@ -304,7 +360,7 @@ impl<'a> File<'a> {
             "import_from_statement" | "import_statement"
                 if n.child_by_field_name("source").is_none() =>
             {
-                self.python_import(n, src);
+                self.python_import(n, src, false);
                 return Ok(());
             }
             "type_spec" | "type_alias" | "type_parameter_declaration" => {
@@ -662,6 +718,30 @@ mod tests {
             calls("py", "import numpy as np\nnp.random.load(x)"),
             [("numpy", "random.load")]
         );
+    }
+
+    #[test]
+    fn python_fallback_requires_every_binding_to_agree() {
+        let src = "try:\n    from numpy import load as read\nexcept ImportError:\n    from numpy import load as read\nread(data)";
+        assert_eq!(calls("py", src), [("numpy", "load")]);
+        for fallback in ["from numpy.compat import load", "from numpy import other"] {
+            let changed = src.replacen("from numpy import load", fallback, 1);
+            assert_eq!(calls("py", &changed), [("numpy", "")]);
+        }
+        for changed in [
+            src.replacen("numpy", "other", 1),
+            src.replace("except ImportError", "except Exception"),
+            src.replace("except ImportError", "except ImportError as read"),
+            src.replace("except ImportError", "    read = local\nexcept ImportError"),
+            src.replace("read(data)", "read = local\nread(data)"),
+            src.replacen("as read", "as other", 1),
+            src.replace(
+                "except ImportError",
+                "except RuntimeError:\n    pass\nexcept ImportError",
+            ),
+        ] {
+            assert!(calls("py", &changed).is_empty(), "{changed}");
+        }
     }
 
     #[test]

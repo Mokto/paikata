@@ -51,7 +51,19 @@ impl Finding {
     }
 }
 
-pub fn symbols(out: &mut Symbols, affected: &[serde_json::Value], ecosystem: &str, package: &str) {
+type RustBounds = BTreeMap<&'static str, BTreeMap<&'static str, Vec<semver::VersionReq>>>;
+static RUST_BOUNDS: std::sync::LazyLock<RustBounds> = std::sync::LazyLock::new(|| {
+    serde_json::from_str(include_str!("reachability/rustsec.json")).unwrap()
+});
+
+pub fn symbols(
+    out: &mut Symbols,
+    affected: &[serde_json::Value],
+    ecosystem: &str,
+    package: &str,
+    advisory: &str,
+    version: &str,
+) {
     let mut entries = affected
         .iter()
         .filter(|a| a["package"]["ecosystem"] == ecosystem && a["package"]["name"] == package);
@@ -61,6 +73,15 @@ pub fn symbols(out: &mut Symbols, affected: &[serde_json::Value], ecosystem: &st
         return;
     }
     if ecosystem == "crates.io" {
+        let Some(bounds) = RUST_BOUNDS.get(advisory) else {
+            return;
+        };
+        let Ok(version) = semver::Version::parse(version) else {
+            return;
+        };
+        if !version.pre.is_empty() {
+            return;
+        }
         let krate = package.replace('-', "_");
         for function in entry["ecosystem_specific"]["affects"]["functions"]
             .as_array()
@@ -71,6 +92,9 @@ pub fn symbols(out: &mut Symbols, affected: &[serde_json::Value], ecosystem: &st
             if let Some((root, name)) = function.split_once("::")
                 && root == krate
                 && !name.contains("::")
+                && bounds
+                    .get(function)
+                    .is_some_and(|ranges| ranges.iter().any(|r| r.matches(&version)))
             {
                 out.entry(krate.clone())
                     .or_default()
@@ -127,6 +151,7 @@ fn npm_symbol(package: &str, symbol: &str, ids: &[String]) -> bool {
                     "unset" | "omit" | "pullAt"
                 )
                 | ("validator", "GHSA-9965-vmph-33xx", "isURL")
+                | ("validator", "GHSA-vghf-hv5q-vc2g", "isLength")
                 | (
                     "jsonwebtoken",
                     "GHSA-qwph-4952-7xr6" | "GHSA-27h2-hvpr-p74q",
@@ -189,7 +214,8 @@ fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: syntax:
                                     "yaml",
                                     "GHSA-8q59-q68h-6hv4" | "PYSEC-2021-142",
                                     "full_load"
-                                ) | ("numpy", "GHSA-9fq2-x9r6-wfmf", "load")
+                                ) | ("yaml", "GHSA-rprw-h62v-c2w7" | "PYSEC-2018-49", "load")
+                                    | ("numpy", "GHSA-9fq2-x9r6-wfmf", "load")
                             )
                         })
                         .then_some(symbol),
@@ -473,21 +499,58 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn rust_functions_require_matching_osv_and_rustsec_evidence() {
+        let block = json!({
+            "package":{"name":"rand","ecosystem":"crates.io"},
+            "ecosystem_specific":{"affects":{"functions":["rand::rng","rand::thread_rng","rand::other"]}}
+        });
+        let resolve = |blocks: &[_], advisory, version| {
+            let mut names = Symbols::new();
+            symbols(&mut names, blocks, "crates.io", "rand", advisory, version);
+            names.remove("rand").unwrap_or_default()
+        };
+        let id = "RUSTSEC-2026-0097";
+        let blocks = std::slice::from_ref(&block);
+        assert_eq!(
+            resolve(blocks, id, "0.8.5"),
+            BTreeSet::from(["thread_rng".into()])
+        );
+        assert_eq!(
+            resolve(blocks, id, "0.10.0"),
+            BTreeSet::from(["rng".into()])
+        );
+        for version in ["0.6.1", "0.9", "0.9.0-beta.1", "bad"] {
+            assert!(resolve(blocks, id, version).is_empty());
+        }
+        assert!(resolve(blocks, "unknown", "0.9.0").is_empty());
+        assert!(resolve(&[block.clone(), block], id, "0.9.0").is_empty());
+    }
+
+    #[test]
     fn affected_symbols_are_package_and_advisory_specific() {
         let block = json!({
             "package":{"name":"example.com/lib","ecosystem":"Go"},
             "ecosystem_specific":{"imports":[{"path":"example.com/lib/sub","symbols":["Parse","Parser.Parse"]}]}
         });
         let mut names = Symbols::new();
-        symbols(&mut names, std::slice::from_ref(&block), "Go", "other");
+        symbols(
+            &mut names,
+            std::slice::from_ref(&block),
+            "Go",
+            "other",
+            "",
+            "",
+        );
         symbols(
             &mut names,
             &[block.clone(), block.clone()],
             "Go",
             "example.com/lib",
+            "",
+            "",
         );
         assert!(names.is_empty());
-        symbols(&mut names, &[block], "Go", "example.com/lib");
+        symbols(&mut names, &[block], "Go", "example.com/lib", "", "");
         assert_eq!(
             names["example.com/lib/sub"],
             BTreeSet::from(["Parse".into()])
@@ -496,5 +559,8 @@ mod tests {
         assert!(npm_symbol("jsonwebtoken", "verify", &ids));
         assert!(!npm_symbol("unrelated", "verify", &ids));
         assert!(!npm_symbol("jsonwebtoken", "sign", &ids));
+        let ids = ["GHSA-vghf-hv5q-vc2g".to_owned()];
+        assert!(npm_symbol("validator", "isLength", &ids));
+        assert!(!npm_symbol("validator", "isURL", &ids));
     }
 }
