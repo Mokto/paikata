@@ -43,7 +43,8 @@ pub struct Sast {
     languages: BTreeSet<&'static str>,
     targets: usize,
     weighted_bytes: u64,
-    scripts: Vec<(PathBuf, u64)>,
+    script_count: usize,
+    scripts: BTreeMap<PathBuf, Option<u64>>,
 }
 
 impl Sast {
@@ -52,7 +53,7 @@ impl Sast {
             languages: GROUPS.iter().map(|g| g.0).collect(),
             targets: GROUPS.len(),
             weighted_bytes: u64::MAX,
-            scripts: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -75,16 +76,19 @@ impl Sast {
         if let Some(&(language, _)) = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix)) {
             self.languages.insert(language);
             self.targets += 1;
-            let script = language == JS && self.scripts.len() <= javascript::MAX_FILES;
-            if !script && self.targets > SERIAL_FILES + javascript::MAX_FILES {
-                return;
+            let bytes = (self.targets <= SERIAL_FILES + javascript::MAX_FILES)
+                .then(|| entry.metadata().map_or(u64::MAX, |m| m.len()));
+            if let Some(size) = bytes {
+                self.weighted_bytes = self
+                    .weighted_bytes
+                    .saturating_add(weighted_bytes(language, size));
             }
-            let bytes = entry.metadata().map_or(u64::MAX, |m| m.len());
-            self.weighted_bytes = self
-                .weighted_bytes
-                .saturating_add(weighted_bytes(language, bytes));
-            if script {
-                self.scripts.push((entry.path(), bytes));
+            if language == JS {
+                self.script_count += 1;
+                self.scripts.insert(entry.path(), bytes);
+                if self.scripts.len() > javascript::MAX_FILES {
+                    self.scripts.pop_last();
+                }
             }
         }
     }
@@ -139,12 +143,12 @@ impl Analysis for Sast {
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let (native, mut excluded, native_bytes) =
             if self.languages.len() < GROUPS.len() && !self.scripts.is_empty() {
-                javascript::scan(ctx, &self.scripts).unwrap_or_default()
+                javascript::scan(ctx, &self.scripts, self.script_count).unwrap_or_default()
             } else {
                 Default::default()
             };
         let start = findings.len();
-        let all_scripts = !excluded.is_empty() && excluded.len() == self.scripts.len();
+        let all_scripts = !excluded.is_empty() && excluded.len() == self.script_count;
         let selected = self.selected(all_scripts);
         let single_job = if selected.is_some() {
             findings.extend(native);

@@ -466,13 +466,19 @@ assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["fil
 for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
     assert b"SENTINEL" not in data
 
-tiny = root / "tiny"
-tiny.mkdir()
-(tiny / "README.md").write_text("Example\n")
-subprocess.run(["git", "init", "-q", "--template=", tiny], check=True)
-subprocess.run(["git", "add", "."], cwd=tiny, check=True)
-subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                "commit", "-qm", "tiny"], cwd=tiny, check=True)
+
+def fixture_repo(name):
+    tiny = root / name / "tiny"
+    tiny.mkdir(parents=True)
+    (tiny / "README.md").write_text("Example\n")
+    subprocess.run(["git", "init", "-q", "--template=", tiny], check=True)
+    subprocess.run(["git", "add", "."], cwd=tiny, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "tiny"], cwd=tiny, check=True)
+    return tiny
+
+
+tiny = fixture_repo("selection")
 probe = root / "opengrep"
 probe.write_text(f"""#!/bin/sh
 set -eu
@@ -578,3 +584,29 @@ assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
 extra.unlink()
 (tiny / ".semgrepignore").write_text("*.js\n")
 compare_rules(all_languages, jobs=3)
+
+tiny = fixture_repo("budgets")
+scripts = [tiny / f"case{i:04}.ts" for i in range(1025)]
+for path in scripts[:129]:
+    path.write_text("https.get(url, {rejectUnauthorized:true});\n")
+scripts[0].write_text("new Function(first);\n")
+scripts[128].write_text("new Function(first); new Function(second); new Function(third);\n")
+dynamic = {"js-dynamic-function"}
+assert compare_rules(set()) == dynamic
+scripts[129].write_text("const FunctionFoo = ;\nnew Function(last);\n" + " " * 100)
+assert compare_rules({"javascript"}, failed=True, excluded=["/" + p.name for p in scripts[:128]]) == dynamic
+for path in scripts[129:-1]:
+    path.write_text("https.get(url, {rejectUnauthorized:true});\n")
+scripts[-1].write_text("process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n")
+assert compare_rules({"javascript"}, excluded=["/" + p.name for p in scripts[:16]], jobs=3) == (
+    dynamic | {"node-global-tls"})
+
+tiny = fixture_repo("matches")
+(tiny / "a.js").write_text("new Function(first);\n")
+(tiny / "b.js").write_text("new Function(repeated);\n" * 128)
+assert compare_rules({"javascript"}, excluded=["/a.js"]) == dynamic
+
+tiny = fixture_repo("bytes")
+for i in range(5):
+    (tiny / f"large{i}.js").write_text("new Function(value);\n" + " " * 220000)
+assert compare_rules({"javascript"}, excluded=[f"/large{i}.js" for i in range(4)]) == dynamic

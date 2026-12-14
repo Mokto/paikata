@@ -8,13 +8,15 @@ use std::{
 };
 use tree_sitter::Node;
 
-pub(super) const MAX_FILES: usize = 128;
+pub(super) const MAX_FILES: usize = 1024;
+const MAX_EXCLUSIONS: usize = 128;
+const MAX_MATCHES: usize = 128;
 
 pub(super) fn scan(
     ctx: &Context,
-    scripts: &[(PathBuf, u64)],
+    scripts: &BTreeMap<PathBuf, Option<u64>>,
+    script_count: usize,
 ) -> Result<(Vec<Finding>, Vec<String>, u64)> {
-    ensure!(scripts.len() <= MAX_FILES);
     ensure!(!std::env::vars_os().any(|(key, _)| {
         let key = key.as_encoded_bytes();
         key.starts_with(b"OPENGREP_") || key.starts_with(b"SEMGREP_")
@@ -44,20 +46,62 @@ pub(super) fn scan(
     let root = Path::new(&ctx.input);
     ensure!(root.join(".git").symlink_metadata()?.is_dir());
     let deadline = Instant::now() + Duration::from_millis(100);
-    let mut budget: u64 = 1024 * 1024;
+    let mut candidates = Vec::new();
+    let mut total = 0u64;
+    for (file, size) in scripts {
+        if Instant::now() >= deadline {
+            break;
+        }
+        let size = size.unwrap_or_else(|| file.symlink_metadata().map_or(u64::MAX, |m| m.len()));
+        total = total.saturating_add(size);
+        candidates.push((size, file));
+    }
+    candidates.sort_unstable();
+
+    // Each exclusion costs a match against the scan tree. Limit that cost when the
+    // remaining scripts alone would still require parallel Opengrep jobs.
+    let limit = if script_count > super::SERIAL_FILES + MAX_EXCLUSIONS {
+        16
+    } else {
+        MAX_EXCLUSIONS
+    };
+    let mut budget = 1024 * 1024;
+    let mut mixed = script_count > candidates.len() || total > budget;
+    let mut remaining_matches = MAX_MATCHES;
+    let mut completed = Vec::new();
+    for (size, file) in candidates {
+        if Instant::now() >= deadline
+            || size > 256 * 1024
+            || size > budget
+            || (mixed && completed.len() >= limit)
+        {
+            break;
+        }
+        if mixed && !direct(file.strip_prefix(root)?) {
+            continue;
+        }
+        budget -= size;
+        let Ok(matches) = analyze(root, file, size, deadline) else {
+            mixed = true;
+            continue;
+        };
+        if Instant::now() >= deadline {
+            break;
+        }
+        if matches.len() > remaining_matches {
+            mixed = true;
+            continue;
+        }
+        remaining_matches -= matches.len();
+        completed.push((file, size, matches));
+    }
+    if completed.len() != script_count {
+        completed.truncate(limit);
+    }
     let mut findings = Vec::new();
     let mut excluded = Vec::new();
     let mut native_bytes = 0;
-    for &(ref file, size) in scripts {
-        ensure!(Instant::now() < deadline && size != u64::MAX);
-        if size > 256 * 1024 {
-            continue;
-        }
-        budget = budget.checked_sub(size).context("script budget exceeded")?;
-        let Ok(mut matches) = analyze(root, file, size, deadline) else {
-            continue;
-        };
-        ensure!(findings.len() + matches.len() <= 128);
+    for (file, size, mut matches) in completed {
         let path = file.to_str().context("invalid path")?;
         let relative = file.strip_prefix(root)?.to_str().context("invalid path")?;
         excluded.push(format!("/{relative}"));
@@ -78,13 +122,19 @@ pub(super) fn scan(
             ));
         }
     }
-    ensure!(Instant::now() < deadline);
     findings.sort_by(|a, b| a.file.cmp(&b.file));
     excluded.sort_unstable();
     Ok((findings, excluded, native_bytes))
 }
 
 type Match = (usize, u64, &'static str);
+
+fn direct(relative: &Path) -> bool {
+    matches!(
+        relative.parent().and_then(Path::to_str),
+        Some("" | "src" | "lib" | "app")
+    )
+}
 
 fn analyze(root: &Path, file: &Path, size: u64, deadline: Instant) -> Result<Vec<Match>> {
     ensure!(Instant::now() < deadline && file.canonicalize()? == file);
@@ -122,10 +172,7 @@ fn analyze(root: &Path, file: &Path, size: u64, deadline: Instant) -> Result<Vec
     {
         return Ok(vec![]);
     }
-    ensure!(matches!(
-        relative.parent().and_then(Path::to_str),
-        Some("" | "src" | "lib" | "app")
-    ));
+    ensure!(direct(relative));
     ensure!(!path.ends_with(".min.js") && !path.ends_with(".d.ts"));
     ensure!(src.is_ascii() && !src.contains(['\\', '\r']));
 
@@ -147,7 +194,7 @@ fn simple_type(node: Node) -> bool {
 }
 
 fn visit(expr: Node, src: &str, depth: usize, matches: &mut Vec<Match>) -> Option<()> {
-    if depth > 32 || matches.len() >= 128 {
+    if depth > 32 || matches.len() >= MAX_MATCHES {
         return None;
     }
     let text = |node: Node| &src[node.byte_range()];

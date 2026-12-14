@@ -1086,22 +1086,28 @@ Larger or uncertain workloads use the CPU budget, capped at 16 jobs. These
 thresholds affect scheduling only, not the files or policies scanned.
 
 [Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
-rules for a small Git checkout. It checks syntax with Tree-sitter and uses
+rules in a Git checkout. It checks syntax with Tree-sitter and uses
 the pinned rules' required substrings before examining calls, constructors
 and assignments at the root or directly under `src`, `lib` or `app`. Supported
 forms include nested calls, simple functions and callbacks, and default,
 namespace or `const` + `require` imports of `https` and `tls` under their
 original names, including the `node:` prefix.
 
-Files with unsupported constructs (including aliases and indirect options),
-parse errors or more than 256 KiB go to Opengrep. Rust discards any tentative
-matches from those files. In mixed scans only fully evaluated scripts are
-excluded by literal paths anchored at the scan root. Uncertain discovery,
-custom ignore files, Opengrep environment overrides, changed policies or
-exceeding the group budget (128 scripts, 1 MiB, 128 matches, 100 ms) keep
-the whole group in Opengrep. Other languages still use Opengrep. Before
-changing the rule digest, compare both paths with
-[the policy fixtures](tests/coverage.py).
+Discovery counts every script but retains only the first 1,024 paths in
+path order for native evaluation. Rust tries smaller files first, breaking
+ties by path. The native budget is 256 KiB per script, 1 MiB total, 128
+matches and 100 ms. Files outside the budget, unsupported constructs
+(including aliases and indirect options) and parse errors go to Opengrep.
+Rust never keeps a partial file's matches.
+
+Only when Rust finishes every script can it omit the JS/TS rules. Otherwise
+Opengrep scans the original root, excluding up to 128 fully evaluated
+scripts by literal, root-anchored paths. Above 320 scripts that limit
+drops to 16 to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
+Rust discards results for files it hands back. Uncertain discovery, custom
+ignore files, Opengrep environment overrides or changed policies keep the
+whole group in Opengrep. Other languages still use Opengrep. Before changing
+the rule digest, compare both paths with [the policy fixtures](tests/coverage.py).
 
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
