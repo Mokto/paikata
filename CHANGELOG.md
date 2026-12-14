@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.5.0](https://github.com/Mokto/paikata/compare/v0.4.0...v0.5.0) (2026-12-14)
+
+
+### Features
+
+* scan Terraform across ten providers natively with pinned Trivy fallback ([#38](https://github.com/Mokto/paikata/issues/38)) ([ae60116](https://github.com/Mokto/paikata/commit/ae601162ffb42acd4ce3f06c928a4145d447eeb2))
+
+
+### Bug Fixes
+
+* close four usage evidence gaps found by a second held-out benchmark ([#45](https://github.com/Mokto/paikata/issues/45)) ([3df3a6c](https://github.com/Mokto/paikata/commit/3df3a6c38e6ac998eefc7fb8ebe4d6f82c0ce739))
+
+
+### Performance Improvements
+
+* evaluate JavaScript and TypeScript policies natively for small checkouts with Opengrep fallback ([#41](https://github.com/Mokto/paikata/issues/41)) ([13b2460](https://github.com/Mokto/paikata/commit/13b24607e8e63e07794d46e591ca029acb782e8c))
+* evaluate local Terraform modules natively and skip redundant manifest review ([#42](https://github.com/Mokto/paikata/issues/42)) ([4cebf8a](https://github.com/Mokto/paikata/commit/4cebf8a613e06df823c734e2fb61591b26982841))
+* fall back to Opengrep per JavaScript and TypeScript file instead of per language group ([#43](https://github.com/Mokto/paikata/issues/43)) ([3cfbdcf](https://github.com/Mokto/paikata/commit/3cfbdcfec8729e555eb6485ecaaa0ade88d3312d))
+* index Gitleaks keywords and OSV advisories by package name in the scanner image ([#40](https://github.com/Mokto/paikata/issues/40)) ([a70d845](https://github.com/Mokto/paikata/commit/a70d845a64d4e42553036e2ddd50f67478381e83))
+* run Opengrep alongside IaC and batch TypeScript repair rescans ([#39](https://github.com/Mokto/paikata/issues/39)) ([fb7e0f5](https://github.com/Mokto/paikata/commit/fb7e0f584feebc71711a75764d35b0690a5a9f12))
+* run small Opengrep workloads on one job instead of the full CPU budget ([#46](https://github.com/Mokto/paikata/issues/46)) ([46b2547](https://github.com/Mokto/paikata/commit/46b25474a7d0b82f08d812075876a9070f0e4b85))
+
 ## [0.4.0](https://github.com/Mokto/paikata/compare/v0.3.0...v0.4.0) (2026-12-14)
 
 
