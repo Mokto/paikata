@@ -11,5 +11,6 @@
 !psa/main.go
 !trivy
 !trivy/main.go
+!trivy/shared.go
 !trivy/pods.go
 !trivy/manifests.go

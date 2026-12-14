@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"io"
 	"os"
@@ -11,12 +12,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	checks "github.com/aquasecurity/trivy-checks"
-	"github.com/aquasecurity/trivy/pkg/cache"
 	"github.com/aquasecurity/trivy/pkg/iac/detection"
-	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	docker "github.com/aquasecurity/trivy/pkg/iac/scanners/dockerfile/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
+	"github.com/hashicorp/hcl/v2"
+	"github.com/hashicorp/hcl/v2/hclsyntax"
 	yamlv3 "gopkg.in/yaml.v3"
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -128,6 +128,35 @@ func strictManifest(data []byte, node *parser.ManifestNode) bool {
 		}
 	}
 	return yaml.UnmarshalStrict(data, target) == nil
+}
+
+var literalValue = regexp.MustCompile(`^(true|false|[0-9]+|"[a-zA-Z0-9.:_/-]*")$`)
+
+func literalResources(path string, data []byte) []any {
+	file, diags := hclsyntax.ParseConfig(data, path, hcl.InitialPos)
+	if diags.HasErrors() {
+		return nil
+	}
+	body := file.Body.(*hclsyntax.Body)
+	if len(body.Attributes) != 0 {
+		return nil
+	}
+	var resources []any
+	for _, b := range body.Blocks {
+		if b.Type != "resource" || len(b.Labels) != 2 || len(b.Body.Blocks) != 0 {
+			return nil
+		}
+		attrs := map[string]any{}
+		for name, attr := range b.Body.Attributes {
+			raw := attr.Expr.Range().SliceBytes(data)
+			if !literalValue.Match(raw) {
+				return nil
+			}
+			attrs[name] = map[string]any{"value": string(raw), "line": attr.SrcRange.Start.Line}
+		}
+		resources = append(resources, map[string]any{"kind": b.Labels[0], "name": b.Labels[1], "line": b.TypeRange.Start.Line, "attrs": attrs})
+	}
+	return resources
 }
 
 func dockerCommands(path string, data []byte) []any {
@@ -247,11 +276,25 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) 
 	return manifests
 }
 
+//go:embed rules.json
+var rules json.RawMessage
+
 // Runs in the per-job sandbox, never inside the persistent Rego process.
+func main() {
+	if len(os.Args) != 2 || !decodeConfigs(os.Args[1]) {
+		os.Exit(1)
+	}
+}
+
 func decodeConfigs(dir string) bool {
 	cacheDir := os.Getenv("TRIVY_CACHE_DIR")
 	if cacheDir == "" {
-		cacheDir = cache.DefaultDir()
+		// Match Trivy's cache.DefaultDir without linking its filesystem scanners.
+		base, err := os.UserCacheDir()
+		if err != nil {
+			base = os.TempDir()
+		}
+		cacheDir = filepath.Join(base, "trivy")
 	}
 	if !filepath.IsAbs(cacheDir) {
 		return false
@@ -271,43 +314,11 @@ func decodeConfigs(dir string) bool {
 	r := review{Private: map[string][]int{}}
 	files := make([][]any, len(paths))
 	remaining, budget := 8<<20, 8192
-	dirs := map[string]bool{}
 	for i, path := range paths {
 		if remaining <= 0 || budget <= 0 {
 			break
 		}
 		files[i] = r.decodeFile(root, path, &remaining, &budget)
-		if files[i] == nil {
-			continue
-		}
-		switch filepath.Ext(path) {
-		case ".tf":
-			for _, service := range []string{"ec2", "efs", "kms", "sqs"} {
-				dirs["checks/cloud/aws/"+service] = true
-			}
-		case ".yaml", ".yml":
-			dirs["checks/kubernetes"] = true
-		default:
-			dirs["checks/docker"] = true
-		}
-	}
-	var pathsToLoad []string
-	for dir := range dirs {
-		pathsToLoad = append(pathsToLoad, dir)
-	}
-	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem, pathsToLoad...)
-	if err != nil {
-		return false
-	}
-	rules := map[string]any{}
-	for _, module := range modules {
-		meta, err := rego.MetadataFromAnnotations(module)
-		if err != nil {
-			return false
-		}
-		if meta != nil && !meta.Deprecated && !strings.HasPrefix(meta.ID, "KCV-") {
-			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
-		}
 	}
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "rules": rules, "private": r.Private}) == nil
 }

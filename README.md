@@ -342,12 +342,15 @@ then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
-`PAIKATA_TRIVY_BIN` and `CURL_BIN` override PATH for one-shot commands. Use the Docker image for
-`worker`; its child processes use the image tools. For native `psa`, build
+`PAIKATA_TRIVY_BIN`, `PAIKATA_DECODE_BIN` and `CURL_BIN` override PATH for
+one-shot commands. Use the Docker image for `worker`; its child processes
+use the image tools. For native `psa`, build
 the separate helper from this checkout with Go 1.25 or
 later: `(cd psa && go build -mod=readonly -o "$HOME/.local/bin/paikata-psa" .)`.
-For full source IaC coverage also install `paikata-trivy` using the pinned
-Trivy module and build command in the [Dockerfile](Dockerfile) `warm` stage.
+For source IaC scans, build `paikata-trivy` and `paikata-decode` together
+using the pinned Trivy module and commands in the [Dockerfile](Dockerfile)
+`warm` stage. The first helper generates the rule metadata embedded in the
+second. Without the decoder, source scans fall back to Trivy.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -722,10 +725,11 @@ RBAC combinations, potentially sensitive ConfigMap data and unknown top-level
 spec fields on extensions fall back to Trivy. The native path treats template
 markers in YAML strings as literal data. Chart templates still use full Trivy.
 
-A short-lived `paikata-trivy` process checks manifest structure and uses
-Trivy's parser and embedded rule metadata. This is not API server validation:
-for legacy FC, RBD, ScaleIO and StorageOS Pod volumes and StorageOS persistent
-volumes, Trivy checks the source type, not the plugin's options.
+A short-lived `paikata-decode` process checks manifest structure using
+Trivy's parsers and rule metadata extracted at build time. This is not API
+server validation: for legacy FC, RBD, ScaleIO and StorageOS Pod volumes and
+StorageOS persistent volumes, Trivy checks the source type, not the plugin's
+options.
 
 Reports keep Trivy IDs, locations and fingerprints. Trivy 0.77 counts document
 separators in file locations and leaves checks without a source range unlocated.
@@ -754,9 +758,12 @@ Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 skip lists, cached policy bundles and decoder process failures can send the
 whole tree to Trivy.
 
-Whenever Trivy runs, the per-job helper also reviews YAML, JSON, `.tf` and
-`.tofu` files (16 MiB per file, 128 MiB total, 500,000 tree entries). Failed
-configuration scans or reviews mark `iac` incomplete without discarding
+When Trivy runs, `paikata-trivy` also reviews YAML, JSON, `.tf` and `.tofu`
+files (16 MiB per file, 128 MiB total, 500,000 tree entries). A Dockerfile
+fallback skips this process only if discovery found no such files. With a
+single Dockerfile candidate and no manifests, a heredoc marker or variable
+base image can send the file straight to Trivy without starting the decoder.
+Failed configuration scans or reviews mark `iac` incomplete without discarding
 independent findings. Run `tests/kubernetes.py` in the scanner image to
 compare JSON and SARIF byte for byte with forced full Trivy.
 
