@@ -30,14 +30,17 @@ pub fn check(ctx: &Context, level: &str, minor: u8, report: &mut Report) {
     let version = format!("v1.{minor}");
     let scope = ctx.scope(&format!("psa-{level}-{version}"));
     let cmd = &mut tool::binary("paikata-psa");
-    let Ok(result) = tool::json::<Output>(
+    let result = match tool::json::<Output>(
         cmd.args([level, &version, &ctx.input]),
         ctx.cli.timeout,
         &[0],
-    ) else {
-        eprintln!("Pod Security: incomplete");
-        report.failed_scopes.push(scope);
-        return;
+    ) {
+        Ok(result) => result,
+        Err(error) => {
+            eprintln!("Pod Security: incomplete");
+            report.fail(scope, crate::Reason::classify(&error));
+            return;
+        }
     };
     report.pod_security = Some(Summary {
         level: level.into(),
@@ -86,6 +89,6 @@ pub fn check(ctx: &Context, level: &str, minor: u8, report: &mut Report) {
     }
     report.findings.extend(iac::distinct(findings));
     if incomplete {
-        report.failed_scopes.push(scope);
+        report.fail(scope, crate::Reason::ExtractionFailed);
     }
 }

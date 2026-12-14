@@ -43,9 +43,109 @@ impl Severity {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reason {
+    Timeout,
+    ResourceLimit,
+    MissingAdvisoryData,
+    OfflineLookupDisabled,
+    UnsupportedInput,
+    ExtractionFailed,
+    ToolUnavailable,
+    InternalError,
+}
+
+impl Reason {
+    pub fn classify(error: &anyhow::Error) -> Self {
+        if let Some(reason) = error.downcast_ref::<Self>() {
+            return *reason;
+        }
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            match io.raw_os_error() {
+                Some(
+                    libc::ENOMEM
+                    | libc::ENOSPC
+                    | libc::EMFILE
+                    | libc::ENFILE
+                    | libc::EFBIG
+                    | libc::EDQUOT,
+                ) => return Self::ResourceLimit,
+                Some(libc::ETIMEDOUT) => return Self::Timeout,
+                _ => {}
+            }
+        }
+        if error.is::<serde_json::Error>() || error.is::<std::str::Utf8Error>() {
+            return Self::ExtractionFailed;
+        }
+        Self::InternalError
+    }
+
+    fn message(self) -> &'static str {
+        match self {
+            Self::Timeout => {
+                "The analysis timed out. Check worker load or increase the scan timeout."
+            }
+            Self::ResourceLimit => {
+                "A resource limit was reached. Check input size and worker memory, disk and file limits."
+            }
+            Self::MissingAdvisoryData => {
+                "Required advisory data was unavailable. Refresh the advisory snapshot and verify its mount and ecosystem coverage."
+            }
+            Self::OfflineLookupDisabled => {
+                "A required lookup is disabled offline. Run this check with approved feed access."
+            }
+            Self::UnsupportedInput => {
+                "Check the supported formats, ecosystems and versions. History checks require a full Git checkout."
+            }
+            Self::ExtractionFailed => {
+                "The scanner could not fully read or parse the input or results. Check input validity and scanner versions."
+            }
+            Self::ToolUnavailable => {
+                "A required executable could not be started. Verify the scanner installation and permissions."
+            }
+            Self::InternalError => {
+                "The analysis failed unexpectedly. Retry with a healthy worker and check the scanner installation."
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Reason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.message())
+    }
+}
+impl std::error::Error for Reason {}
+
+#[derive(Serialize)]
+pub struct Diagnostic {
+    scope: String,
+    code: Reason,
+    message: &'static str,
+}
+
+#[derive(Serialize, PartialEq, Eq)]
+pub struct Source {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fingerprint: Option<String>,
+    pub tool: String,
+    pub rule_id: String,
+    pub severity: Severity,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fixed_version: Option<String>,
+}
+
 #[derive(Default, Serialize)]
 pub struct Finding {
     pub fingerprint: String,
+    pub issue_id: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<Source>,
+    #[serde(skip)]
+    pub package_type: Option<String>,
+    #[serde(skip)]
+    pub license_file_only: bool,
     pub scope: String,
     pub title: String,
     pub severity: Severity,
@@ -93,6 +193,36 @@ impl Finding {
             Sha256::digest(serde_json::to_vec(&identity).unwrap())
         );
         self
+    }
+
+    pub fn issue(&self) -> String {
+        let kind = self.scope.split(':').next().unwrap();
+        let package = self.package.as_deref();
+        let version = self.installed_version.as_deref();
+        let data = match kind {
+            "deps" | "image" | "malware" => {
+                let category = if kind == "malware" {
+                    "malware"
+                } else {
+                    "vulnerability"
+                };
+                let coordinate = crate::osv::Package::identity(self);
+                let advisory = crate::osv::advisory(&self.rule_id, &self.ids);
+                json!([category, coordinate, advisory])
+            }
+            "license" => json!([
+                kind,
+                self.rule_id,
+                package.filter(|_| !self.license_file_only)
+            ]),
+            "eol" => json!([kind, package, version]),
+            "secrets" | "history" => json!(["credential", self.tool, self.rule_id]),
+            _ => json!([kind, self.tool, self.rule_id]),
+        };
+        format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&("paikata/issue/v1", data)).unwrap())
+        )
     }
 
     fn package_guidance(&self, image: bool) -> String {
@@ -166,8 +296,14 @@ impl Finding {
         let mut result = json!({"ruleId":format!("{}/{}",self.tool,self.rule_id),"level":level,
           "message":{"text":message},
           "partialFingerprints":{"wipSec/v1":self.fingerprint},
-          "properties":{"scope":self.scope,"severity":self.severity,"epss":self.epss,"kev":self.kev,
+          "properties":{"scope":self.scope,"issue_id":self.issue_id,"severity":self.severity,"epss":self.epss,"kev":self.kev,
                         "remediation":self.remediation}});
+        if !self.sources.is_empty() {
+            result["properties"]["sources"] = json!(self.sources);
+        }
+        if !self.ids.is_empty() {
+            result["properties"]["ids"] = json!(self.ids);
+        }
         if let Some(dep) = &self.dependency {
             result["properties"]["dependency"] = json!(dep);
         }
@@ -201,6 +337,7 @@ pub struct Report {
     pub source: Option<crate::runner::Source>,
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
+    pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub deployments: BTreeMap<String, BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -236,13 +373,32 @@ impl Report {
             source: None,
             findings: vec![],
             failed_scopes: vec![],
+            diagnostics: vec![],
             deployments: BTreeMap::new(),
             pod_security: None,
             cloud: None,
         }
     }
+    pub fn fail(&mut self, scope: String, code: Reason) {
+        if !self.failed_scopes.contains(&scope) {
+            self.failed_scopes.push(scope.clone());
+        } else if self
+            .diagnostics
+            .iter()
+            .any(|d| d.scope == scope && d.code == code)
+        {
+            return;
+        }
+        self.diagnostics.push(Diagnostic {
+            scope,
+            code,
+            message: code.message(),
+        });
+    }
+
     pub fn write(&self, out: &Path) -> Result<()> {
-        let mut properties = json!({"failed_scopes":self.failed_scopes});
+        let mut properties =
+            json!({"failed_scopes":self.failed_scopes, "diagnostics":self.diagnostics});
         if !self.deployments.is_empty() {
             properties["deployments"] = serde_json::to_value(&self.deployments)?;
         }
@@ -279,8 +435,38 @@ pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
 
 pub fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     let s = v[key].as_str().unwrap_or_default();
-    ensure!(!s.is_empty(), "missing required string");
+    ensure!(!s.is_empty(), Reason::ExtractionFailed);
     Ok(s)
+}
+
+#[test]
+fn issue_keys_separate_rules_products_versions_and_policy_levels() {
+    let make = |scope: &str, rule: &str, package: &str, version: &str| {
+        Finding {
+            scope: format!("{scope}:target"),
+            rule_id: rule.into(),
+            package: Some(package.into()),
+            installed_version: Some(version.into()),
+            ..Default::default()
+        }
+        .issue()
+    };
+    assert_eq!(
+        make("secrets", "token", "", ""),
+        make("history", "token", "", "")
+    );
+    assert_ne!(
+        make("eol", "end-of-life", "python", "3.7"),
+        make("eol", "end-of-life", "python", "3.8")
+    );
+    assert_ne!(
+        make("license", "license/MIT", "one", ""),
+        make("license", "license/MIT", "two", "")
+    );
+    assert_ne!(
+        make("psa-baseline-v1.34", "check", "", ""),
+        make("psa-restricted-v1.34", "check", "", "")
+    );
 }
 
 #[test]
@@ -297,6 +483,18 @@ fn identity_does_not_depend_on_line_or_wording() {
         .identify("")
     };
     assert_eq!(make(1).fingerprint, make(10).fingerprint);
+    let mut moved = make(10);
+    moved.scope = "sast:another".into();
+    moved.file = Some("moved.rs".into());
+    moved.severity = Severity::Critical;
+    moved.detail = "new description".into();
+    moved.remediation = "new fix".into();
+    let moved = moved.identify("2");
+    assert_ne!(make(1).fingerprint, moved.fingerprint);
+    assert_eq!(make(1).issue(), moved.issue());
+    let mut different = moved;
+    different.rule_id = "other".into();
+    assert_ne!(make(1).issue(), different.issue());
     assert_eq!(
         make(1).sarif()["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
         "src/%C3%A9%20%23.rs"

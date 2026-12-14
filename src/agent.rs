@@ -248,7 +248,7 @@ impl Analysis for Agent {
                 Err(_) => complete = false,
             }
         }
-        ensure!(complete, "incomplete agent settings");
+        ensure!(complete, crate::Reason::ExtractionFailed);
         Ok(())
     }
 }

@@ -12,9 +12,12 @@ impl Analysis for History {
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let git = Path::new(&ctx.input).join(".git");
-        ensure!(git.exists(), "full checkout required");
+        ensure!(git.exists(), crate::Reason::UnsupportedInput);
         findings.extend(secrets::scan(ctx, "git", "history")?);
-        ensure!(!git.join("shallow").exists(), "shallow history");
+        ensure!(
+            !git.join("shallow").exists(),
+            crate::Reason::UnsupportedInput
+        );
         Ok(())
     }
 }

@@ -25,7 +25,7 @@ mod worker;
 
 use anyhow::{Result, ensure};
 use clap::{Parser, Subcommand};
-use report::{Finding, Report, Severity};
+use report::{Finding, Reason, Report, Severity};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -125,10 +125,8 @@ fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
     regular_file(path)?
         .take(limit + 1)
         .read_to_end(&mut bytes)?;
-    ensure!(
-        !bytes.is_empty() && bytes.len() as u64 <= limit,
-        "invalid input size"
-    );
+    ensure!(!bytes.is_empty(), Reason::ExtractionFailed);
+    ensure!(bytes.len() as u64 <= limit, Reason::ResourceLimit);
     Ok(bytes)
 }
 
@@ -166,24 +164,20 @@ trait Analysis {
 }
 
 fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
-    if ctx
-        .cli
-        .timed(analysis.prefixes()[0], || {
-            analysis.run(ctx, &mut report.findings)
-        })
-        .is_err()
-    {
+    if let Err(error) = ctx.cli.timed(analysis.prefixes()[0], || {
+        analysis.run(ctx, &mut report.findings)
+    }) {
         eprintln!("{}: incomplete", analysis.name());
-        report
-            .failed_scopes
-            .extend(analysis.prefixes().iter().map(|p| ctx.scope(p)));
+        for prefix in analysis.prefixes() {
+            report.fail(ctx.scope(prefix), Reason::classify(&error));
+        }
     }
 }
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
     let mut code = Report::new();
     let mut iac = Report::new();
-    let (findings, failures, bom) = std::thread::scope(|scope| {
+    let (failures, bom) = std::thread::scope(|scope| {
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
         let config = scope.spawn(|| check(&iac::Iac, ctx, &mut iac));
         let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
@@ -196,11 +190,11 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let inventory = ctx
             .cli
             .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
-            .inspect_err(|_| {
+            .inspect_err(|error| {
                 eprintln!("dependencies and licenses: incomplete");
-                report
-                    .failed_scopes
-                    .extend([ctx.scope("deps"), ctx.scope("license")]);
+                for prefix in ["deps", "license"] {
+                    report.fail(ctx.scope(prefix), Reason::classify(error));
+                }
             })
             .ok();
         // Don't publish an inventory into a tree that other checks are still reading.
@@ -210,7 +204,6 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 .out
                 .canonicalize()
                 .is_ok_and(|out| !out.starts_with(&ctx.input));
-        let findings = report.findings.len();
         let failures = report.failed_scopes.len();
         let mut generate = || check(&sbom::Inventory(inventory.as_ref()), ctx, report);
         if outside {
@@ -222,16 +215,18 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             source.join().unwrap();
             generate();
         }
-        (
-            findings,
-            failures,
-            sbom::packages(ctx, report, 0, Some(scan)),
-        )
+        (failures, sbom::packages(ctx, report, 0, Some(scan)))
     });
     check(&reachability::Usage, ctx, report);
+    // Alias resolution can remove Trivy duplicates; insert before the remaining OSV-only rows.
+    let findings = report.findings.partition_point(|f| f.tool == "trivy");
     report.findings.splice(
         findings..findings,
         code.findings.into_iter().chain(iac.findings),
+    );
+    report.diagnostics.splice(
+        failures..failures,
+        code.diagnostics.into_iter().chain(iac.diagnostics),
     );
     report.failed_scopes.splice(
         failures..failures,
@@ -397,6 +392,9 @@ fn main() -> Result<ExitCode> {
         cli.timed("enrichment", || enrich::apply(&ctx, &mut report));
     }
     for finding in &mut report.findings {
+        if finding.issue_id.is_empty() {
+            finding.issue_id = finding.issue();
+        }
         finding.remediate();
     }
     cli.timed("report", || report.write(&cli.out))?;

@@ -40,6 +40,79 @@ exit "$STATUS"
 }
 
 #[test]
+fn diagnostics_are_classified_without_disclosing_subprocess_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let stub = dir.path().join("osv-scanner");
+    fs::write(&stub,r#"#!/bin/sh
+echo "PRIVATE_SENTINEL: $CAUSE" >&2
+echo '{"results":[{"source":{"path":"lock"},"packages":[{"package":{"ecosystem":"npm","name":"example","version":"1.0.0"},"vulnerabilities":[{"id":"MAL-2022-1153"}]}]}]}'
+exit 1
+"#).unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    for (cause, expected) in [
+        (
+            "could not load db for npm ecosystem",
+            "missing_advisory_data",
+        ),
+        ("unsupported ecosystem", "unsupported_input"),
+        ("failed to parse lockfile", "extraction_failed"),
+        ("context deadline exceeded", "timeout"),
+        ("no space left on device", "resource_limit"),
+        ("unexpected failure", "internal_error"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_wip-sec"))
+            .env_clear()
+            .env("PATH", dir.path())
+            .env("CAUSE", cause)
+            .args([
+                "scan",
+                "fixtures/web",
+                "--offline",
+                "--target",
+                "owner/repo",
+                "--out",
+            ])
+            .arg(dir.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        for bytes in [&output.stdout, &output.stderr] {
+            assert!(!String::from_utf8_lossy(bytes).contains("PRIVATE_SENTINEL"));
+        }
+        let read = |file: &str| -> Value {
+            let bytes = fs::read_to_string(dir.path().join(file)).unwrap();
+            assert!(!bytes.contains("PRIVATE_SENTINEL") && !bytes.contains(cause));
+            serde_json::from_str(&bytes).unwrap()
+        };
+        let report = read("findings.json");
+        let sarif = read("findings.sarif");
+        assert_eq!(
+            report["diagnostics"],
+            sarif["runs"][0]["properties"]["diagnostics"]
+        );
+        assert_eq!(report["findings"][0]["rule_id"], "MAL-2022-1153");
+        for scope in ["malware:owner/repo", "deps:owner/repo"] {
+            let diagnostics = report["diagnostics"].as_array().unwrap();
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d["scope"] == scope && d["code"] == expected),
+                "{diagnostics:?}"
+            );
+            assert_eq!(
+                report["failed_scopes"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter(|s| *s == scope)
+                    .count(),
+                1
+            );
+        }
+    }
+}
+
+#[test]
 fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
     let dir = tempfile::tempdir().unwrap();
     let stub = dir.path().join("opengrep");

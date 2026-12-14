@@ -27,6 +27,86 @@ families = {
 }
 
 
+packages = {
+    "numpy": ("1.16.0", "GHSA-9fq2-x9r6-wfmf"),
+    "requests": ("2.21.0", "PYSEC-2023-74"),
+}
+
+
+# Reviewed direct call lines in the pinned snippets, not Ruff diagnostic locations.
+call_lines = {
+    "flake8-async/blocking-http-call-in-async-function.md:1": {8, 9, 10},
+    "flake8-async/blocking-http-call-in-async-function.md:2": {6},
+    # Example 3 calls a parameter named requests, not the import.
+    "flake8-import-conventions/unconventional-import-alias.md:24": {9},
+    "flake8-type-checking/typing-only-third-party-import.md:3": {30, 51},
+    **{f"numpy/numpy-deprecated-function.md:{i}": {5} for i in range(1, 11)},
+    "numpy/numpy-deprecated-type-alias.md:6": {4},
+    "numpy/numpy-legacy-random.md:1": {3},
+    "numpy/numpy-legacy-random.md:2": {4, 6, 7},
+    "numpy/numpy-legacy-random.md:3": {4, 6, 8},
+    "numpy/numpy2-deprecation.md:2": {11},
+    "numpy/numpy2-deprecation.md:3": {5},
+    "numpy/numpy2-deprecation.md:4": {5, 8, 14},
+    "numpy/numpy2-deprecation.md:6": {5},
+    "numpy/numpy2-deprecation.md:8": {8},
+    "numpy/numpy2-deprecation.md:10": {5, 8},
+    "numpy/numpy2-deprecation.md:11": {9, 18, 19},
+    "numpy/numpy2-deprecation.md:12": {5},
+    "numpy/numpy2-deprecation.md:14": {5},
+    "numpy/numpy2-deprecation.md:16": {5, 8, 17},
+    "numpy/numpy2-deprecation.md:17": {5, 8, 11, 14, 17, 20},
+    "numpy/numpy2-deprecation.md:18": {5, 8},
+    "numpy/numpy2-deprecation.md:20": {5, 8, 13, 16},
+    "pandas-vet/pandas-use-of-dot-stack.md:3": {3, 4},
+    "pycodestyle/type-comparison.md:13": {5},
+    "pylint/len-test.md:12": {5},
+}
+
+
+def usage_cases(archive):
+    seen = set()
+    for member in archive:
+        if "/crates/ruff_linter/resources/mdtest/" not in member.name or not member.name.endswith(".md"):
+            continue
+        body = archive.extractfile(member).read().decode()
+        for i, code in enumerate(re.findall(r"^```py\n(.*?)^```$", body, re.M | re.S), 1):
+            if code in seen or Path(member.name).stem in families:
+                continue
+            for package in packages:
+                if re.search(rf"\b(?:from|import)\s+{package}\b", code):
+                    seen.add(code)
+                    label = f"{member.name.split('/mdtest/')[1]}:{i}"
+                    yield package, label, code, call_lines.get(label, set())
+
+
+def usage_score(package, cases, report):
+    labels = {f"usage/{i}/requirements.txt": (label, lines)
+              for i, (name, label, _, lines) in enumerate(cases) if name == package}
+    found = {}
+    for row in report["findings"]:
+        if row.get("file") not in labels or packages[package][1] not in row.get("ids", []):
+            continue
+        path = row["file"]
+        assert path not in found, path
+        found[path] = row["reachability"]
+    assert labels and found.keys() == labels.keys(), f"Missing {package} fixture advisories"
+    counts = Counter()
+    errors = []
+    for path, (label, lines) in labels.items():
+        evidence = found[path]
+        hit = evidence["level"] in ("package_call", "affected_call")
+        if hit:
+            assert evidence["file"] == path.replace("requirements.txt", "sample.py")
+            assert evidence["line"] in lines or not lines, label
+            assert evidence["level"] == "package_call", label
+        outcome = ("TP" if hit else "FN") if lines else ("FP" if hit else "TN")
+        counts[outcome] += 1
+        if outcome.startswith("F"):
+            errors.append(f"{outcome} {label}")
+    return dict(cases=len(labels), scores=score(counts), disagreements=sorted(errors))
+
+
 def fixtures(repo):
     with (Path(sys.argv[1]).open("rb") if len(sys.argv) > 1 else urlopen(url, timeout=60)) as src:
         data = src.read(32 * 1024 * 1024)
@@ -52,7 +132,13 @@ def fixtures(repo):
                     positive.add(i if prefix.strip() else i + 1)
             assert positive and positive < lines, family
             cases[family] = (lines, positive)
-    return cases
+        usage = list(usage_cases(archive))
+        for i, (package, _, snippet, _) in enumerate(usage):
+            folder = repo / "usage" / str(i)
+            folder.mkdir(parents=True)
+            (folder / "requirements.txt").write_text(f"{package}=={packages[package][0]}\n")
+            (folder / "sample.py").write_text(snippet)
+    return cases, usage
 
 
 def score(counts):
@@ -65,7 +151,7 @@ with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     repo = root / "source"
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    cases = fixtures(repo)
+    cases, usage = fixtures(repo)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "external fixtures"], cwd=repo, check=True)
@@ -92,7 +178,11 @@ for family, (lines, positive) in cases.items():
     total.update(counts)
     scores[family] = score(counts)
 scores["all"] = score(total)
-print(json.dumps(dict(revision=revision, cases=total.total(), seconds=round(elapsed, 3),
+calls = {name: usage_score(name, usage, report) for name in packages}
+print(json.dumps(dict(revision=revision, cases=total.total(), seconds=round(elapsed, 3), usage=calls,
                       scores=scores, disagreements=disagreements), indent=2, sort_keys=True))
+if (calls["numpy"]["cases"], calls["requests"]["cases"]) != (78, 16) or calls["requests"]["disagreements"] or (
+        set(calls["numpy"]["disagreements"]) - {"FN numpy/numpy2-deprecation.md:11"}):
+    sys.exit("Review usage benchmark disagreements")
 if total.total() != 116 or total["TP"] + total["FN"] != 56 or disagreements:
     sys.exit("Review source benchmark disagreements")

@@ -24,6 +24,7 @@ with (Path(sys.argv[1]).open("rb") if len(sys.argv) > 1 else urlopen(url, timeou
 if hashlib.sha256(data).hexdigest() != checksum:
     sys.exit("Unexpected RustSec archive checksum")
 
+functions = []
 cases = []
 coordinates = set()
 with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
@@ -45,9 +46,51 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
         prior = f"{prefix}.{int(patch) - 1}"
         cases.append((name, prior, fixed, advisory["id"], set(advisory.get("aliases", []))))
         coordinates.update([(name, prior), (name, fixed)])
+        for path, bounds in doc.get("affected", {}).get("functions", {}).items():
+            crate, _, symbol = path.partition("::")
+            if crate == name.replace("-", "_") and symbol.isidentifier() and len(bounds) == 1 and (
+                    bounds[0].replace(" ", "") in {"<" + fixed, "<=" + prior}):
+                functions.append((name, prior, advisory["id"], crate, symbol))
+
+
+def check_usage(repo):
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    expected = {}
+    for i, (name, version, advisory, crate, symbol) in enumerate(functions):
+        for match in (True, False):
+            folder = repo / f"case{i}-{int(match)}"
+            folder.mkdir()
+            (folder / "Cargo.toml").write_text(
+                f'[package]\nname = "fixture"\nversion = "1.0.0"\nedition = "2021"\n'
+                f'[dependencies]\n{name} = "={version}"\n')
+            (folder / "Cargo.lock").write_text(
+                f'version = 3\n[[package]]\nname = "fixture"\nversion = "1.0.0"\ndependencies = ["{name}"]\n'
+                f'[[package]]\nname = "{name}"\nversion = "{version}"\n'
+                'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+            export = symbol if match else "unlisted_fixture_function"
+            (folder / "lib.rs").write_text(f'use {crate}::{export} as check;\nfn example() {{ check(); }}\n')
+            evidence = dict(level="package_call", file=f"{folder.name}/lib.rs", line=2)
+            if match:
+                evidence.update(level="affected_call", symbol=symbol)
+            expected[f"{folder.name}/Cargo.lock", advisory] = evidence
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "RustSec fixtures"], cwd=repo, check=True)
+    out = repo.parent / "calls"
+    subprocess.run(["wip-sec", "scan", repo, "--offline", "--out", out], check=True)
+    report = json.loads((out / "findings.json").read_text())
+    assert not report["failed_scopes"], report["failed_scopes"]
+    for row in report["findings"]:
+        for advisory in row.get("ids", []):
+            key = row.get("file"), advisory
+            if key in expected:
+                assert row["reachability"] == expected.pop(key), (key, row["reachability"])
+    assert not expected, expected
+    return len(functions)
 
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
+    checked = check_usage(root / "usage")
     repo = root / "repo"
     repo.mkdir()
     lock = 'version = 3\n' + ''.join(
@@ -69,10 +112,15 @@ with tempfile.TemporaryDirectory() as working:
     subprocess.run(["wip-sec", "sbom", inventory, "--offline", "--out", root / "partial"],
                    env={**os.environ, "OSV_SCANNER_BIN": str(root / "missing")}, check=True)
     partial = json.loads((root / "partial/findings.json").read_text())
-    expected = sorted(f["fingerprint"] for f in report["findings"] if f["tool"] != "osv-scanner")
+    def trivy_fingerprints(data):
+        return sorted(source["fingerprint"] for row in data["findings"]
+                      for source in row.get("sources", [row]) if source["tool"] == "trivy")
+
+    expected = trivy_fingerprints(report)
     if (partial["failed_scopes"] != [f"deps:{inventory.name}", f"remediation:{inventory.name}"]
             or any("upgrade" in f for f in partial["findings"])
-            or sorted(f["fingerprint"] for f in partial["findings"]) != expected):
+            or trivy_fingerprints(partial) != expected
+            or {d["code"] for d in partial["diagnostics"]} != {"tool_unavailable"}):
         sys.exit("An unavailable OSV check must flag detection and withhold upgrades without dropping Trivy findings")
 
 if report["failed_scopes"]:
@@ -117,12 +165,12 @@ for (name, installed), target in targets.items():
 db = Path(os.environ.get("TRIVY_CACHE_DIR", Path.home() / ".cache/trivy")) / "db/metadata.json"
 updated = json.loads(db.read_text())["UpdatedAt"] if db.is_file() else None
 tp = scores["TP"]
-print(json.dumps(dict(revision=revision, db_updated=updated, advisories=len(cases), coordinates=len(coordinates),
+print(json.dumps(dict(revision=revision, function_pairs=checked, db_updated=updated, advisories=len(cases), coordinates=len(coordinates),
                       recheck_seconds=round(elapsed, 3), scores=scores,
                       precision=round(tp / (tp + scores["FP"]), 4) if tp + scores["FP"] else None,
                       recall=round(tp / len(cases), 4), flagged_coordinates=len(upgrades), proposed=len(targets),
                       disagreements=sorted(disagreements)), indent=2, sort_keys=True))
 # GitHub advisories still flag these RustSec patch boundaries. Keep both feeds visible.
 conflicts = {"FP RUSTSEC-2020-0111", "FP RUSTSEC-2021-0083", "FP RUSTSEC-2025-0015"}
-if len(cases) != 273 or set(disagreements) - conflicts or not targets or tp != len(cases):
+if checked != 25 or len(cases) != 273 or set(disagreements) - conflicts or not targets or tp != len(cases):
     sys.exit("Review RustSec coverage or remediation regression")

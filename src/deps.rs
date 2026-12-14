@@ -63,7 +63,7 @@ pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
         RECHECK,
         path,
     ]);
-    let mut rows: Vec<Row> = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+    let mut rows: Vec<Row> = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
     take_findings(ctx, &mut rows, kind)
 }
 
@@ -80,8 +80,8 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
     };
     let mut cmd = scan(ctx, "fs", scanners);
     cmd.args(["--list-all-pkgs=true", "--format", "json", &ctx.input]);
-    let mut report: TrivyReport = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
-    ensure!(report.schema_version == 2, "unsupported Trivy report");
+    let mut report: TrivyReport = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
+    ensure!(report.schema_version == 2, crate::Reason::ExtractionFailed);
     let mut labels = Relationships::new();
     for row in report.results.iter().flatten() {
         let Some(file) = ctx.file(&row.target) else {
@@ -220,6 +220,7 @@ fn take_findings(ctx: &Context, rows: &mut [Row], kind: &str) -> Result<Vec<Find
             findings.push(
                 Finding {
                     scope: ctx.scope(kind),
+                    package_type: row.package_type.clone(),
                     ecosystem: crate::upgrade::ecosystem(
                         row.package_type.as_deref().unwrap_or_default(),
                     ),
@@ -258,6 +259,7 @@ fn take_findings(ctx: &Context, rows: &mut [Row], kind: &str) -> Result<Vec<Find
                         lic["Category"].as_str().unwrap_or("unclassified")
                     ),
                     package: Some(pkg.into()),
+                    license_file_only: lic["PkgName"].as_str().is_none(),
                     file: file.clone(),
                     ..Default::default()
                 }

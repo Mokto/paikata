@@ -48,7 +48,7 @@ impl Analysis for Sast {
                 .all(|e| partial_ts(e).is_some_and(|p| recovered.contains(p)))
         });
         findings.extend(parse(ctx, &data)?);
-        ensure!(complete, "partial analysis");
+        ensure!(complete, crate::Reason::ExtractionFailed);
         Ok(())
     }
 }

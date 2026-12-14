@@ -17,6 +17,9 @@ struct File<'a> {
     shadowed: HashSet<&'a str>,
     calls: Vec<(&'a str, Option<&'a str>, usize)>,
     common: HashSet<&'a str>,
+    python_scopes: HashMap<&'a str, std::ops::RangeInclusive<usize>>,
+    wildcard: bool,
+    local_modules: HashSet<&'a str>,
 }
 
 fn literal(s: &str) -> Option<&str> {
@@ -130,11 +133,124 @@ impl<'a> File<'a> {
         }
     }
 
+    fn python_import(&mut self, node: Node, src: &'a str) {
+        let text = |n: Node| &src[n.byte_range()];
+        let from = node.child_by_field_name("module_name");
+        let parent = node.parent().unwrap();
+        let scope = match parent.kind() {
+            "module" => Some(parent),
+            "block" => parent
+                .parent()
+                .filter(|n| n.kind() == "function_definition"),
+            _ => None,
+        };
+        if node
+            .named_children(&mut node.walk())
+            .any(|n| n.kind() == "wildcard_import")
+        {
+            self.wildcard = true;
+        }
+        for item in node.children_by_field_name("name", &mut node.walk()) {
+            let name = text(item.child_by_field_name("name").unwrap_or(item));
+            let local = item
+                .child_by_field_name("alias")
+                .map(text)
+                .unwrap_or_else(|| name.split('.').next().unwrap());
+            let module = from.map(text).unwrap_or(name);
+            let Some(scope) = scope.filter(|_| !module.starts_with('.')) else {
+                self.shadowed.insert(local);
+                continue;
+            };
+            let line = node.start_position().row + 1;
+            self.imports.push(Usage {
+                module,
+                call: None,
+                line,
+            });
+            if from.is_none() && name.contains('.') && item.kind() != "aliased_import" {
+                self.shadowed.insert(local);
+                continue;
+            }
+            self.bind(local, module, from.map(|_| name));
+            self.python_scopes
+                .insert(local, line..=scope.end_position().row + 1);
+        }
+    }
+
+    fn rust_import(&mut self, node: Node, src: &'a str) {
+        let Some(arg) = node.child_by_field_name("argument") else {
+            return;
+        };
+        let text = |n: Node| &src[n.byte_range()];
+        let top = node.parent().is_some_and(|p| p.kind() == "source_file");
+        let mut bind = |item: Node, prefix: Option<&'a str>| {
+            let path = text(
+                item.child_by_field_name("path")
+                    .filter(|_| item.kind() == "use_as_clause")
+                    .unwrap_or(item),
+            );
+            let (module, export) = if let Some(prefix) = prefix {
+                (prefix, Some(path))
+            } else if let Some((module, symbol)) = path.split_once("::") {
+                (module, Some(symbol))
+            } else {
+                (path, None)
+            };
+            let local = item
+                .child_by_field_name("alias")
+                .map(text)
+                .unwrap_or_else(|| path.rsplit("::").next().unwrap());
+            if !top || matches!(module, "self" | "super" | "crate") || module.contains("::") {
+                self.shadowed.insert(local);
+                return;
+            }
+            self.imports.push(Usage {
+                module,
+                call: None,
+                line: node.start_position().row + 1,
+            });
+            if export.is_some_and(|s| s.contains("::")) {
+                self.shadowed.insert(local);
+            } else {
+                self.bind(local, module, export);
+            }
+        };
+        match arg.kind() {
+            "use_as_clause" | "identifier" | "scoped_identifier" => bind(arg, None),
+            "scoped_use_list" => {
+                if let (Some(path), Some(list)) = (
+                    arg.child_by_field_name("path"),
+                    arg.child_by_field_name("list"),
+                ) {
+                    for item in list.named_children(&mut list.walk()) {
+                        bind(item, Some(text(path)));
+                    }
+                }
+            }
+            _ => self.wildcard = true,
+        }
+    }
+
     fn visit(&mut self, n: Node, src: &'a str, depth: usize) -> Result<()> {
         ensure!(depth < 192);
         let text = |node: Node| &src[node.byte_range()];
         let line = n.start_position().row + 1;
         match n.kind() {
+            "import_from_statement" | "import_statement"
+                if n.child_by_field_name("source").is_none() =>
+            {
+                self.python_import(n, src);
+                return Ok(());
+            }
+            "mod_item" => {
+                if let Some(name) = n.child_by_field_name("name") {
+                    self.local_modules.insert(text(name));
+                }
+            }
+            "use_declaration" => {
+                self.rust_import(n, src);
+                return Ok(());
+            }
             "import_spec" | "import_statement" => {
                 self.import(n, src);
                 return Ok(());
@@ -177,18 +293,42 @@ impl<'a> File<'a> {
                     return Ok(());
                 }
             }
+            "call" => {
+                if let Some(function) = n.child_by_field_name("function") {
+                    let mut base = function;
+                    while base.kind() == "attribute" {
+                        base = base
+                            .child_by_field_name("object")
+                            .context("missing receiver")?;
+                    }
+                    if base.kind() == "identifier" {
+                        let member = (function != base).then(|| text(function));
+                        self.calls.push((text(base), member, line));
+                    }
+                }
+            }
             "call_expression" => {
                 if let Some(f) = n.child_by_field_name("function") {
+                    let f = if f.kind() == "generic_function" {
+                        f.child_by_field_name("function")
+                            .context("missing generic function")?
+                    } else {
+                        f
+                    };
                     if f.kind() == "identifier" {
                         self.calls.push((text(f), None, line));
-                    } else if matches!(f.kind(), "member_expression" | "selector_expression")
-                        && let Some(obj) = f
-                            .child_by_field_name("object")
-                            .or_else(|| f.child_by_field_name("operand"))
-                            .filter(|o| o.kind() == "identifier")
+                    } else if matches!(
+                        f.kind(),
+                        "member_expression" | "selector_expression" | "scoped_identifier"
+                    ) && let Some(obj) = f
+                        .child_by_field_name("object")
+                        .or_else(|| f.child_by_field_name("operand"))
+                        .or_else(|| f.child_by_field_name("path"))
+                        .filter(|o| o.kind() == "identifier")
                         && let Some(field) = f
                             .child_by_field_name("property")
                             .or_else(|| f.child_by_field_name("field"))
+                            .or_else(|| f.child_by_field_name("name"))
                     {
                         self.calls.push((text(obj), Some(text(field)), line));
                     }
@@ -197,10 +337,15 @@ impl<'a> File<'a> {
             // A second binding anywhere in the file makes the alias unsafe to resolve.
             "identifier" | "shorthand_property_identifier_pattern"
                 if !n.parent().is_some_and(|p| {
-                    (matches!(p.kind(), "member_expression" | "selector_expression")
-                        && !p
-                            .parent()
-                            .is_some_and(|parent| parent.child_by_field_name("left") == Some(p)))
+                    (matches!(
+                        p.kind(),
+                        "member_expression"
+                            | "selector_expression"
+                            | "attribute"
+                            | "scoped_identifier"
+                    ) && !p
+                        .parent()
+                        .is_some_and(|parent| parent.child_by_field_name("left") == Some(p)))
                         || p.child_by_field_name("function") == Some(n)
                 }) =>
             {
@@ -219,6 +364,8 @@ fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
         "go" => tree_sitter_go::LANGUAGE,
+        "py" => tree_sitter_python::LANGUAGE,
+        "rs" => tree_sitter_rust::LANGUAGE,
         "ts" | "cts" | "mts" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
         "tsx" => tree_sitter_typescript::LANGUAGE_TSX,
         _ => tree_sitter_javascript::LANGUAGE,
@@ -299,16 +446,36 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
         if ext == "go" && field.is_none() {
             continue;
         }
-        if !file.shadowed.contains(name)
-            && let Some(&(module, export)) = file.bindings.get(name)
-            && !(field.is_some() && export.is_some())
+        if file.wildcard
+            || file.shadowed.contains(name)
+            || file
+                .python_scopes
+                .get(name)
+                .is_some_and(|scope| !scope.contains(&line))
         {
-            file.imports.push(Usage {
-                module,
-                call: Some(export.or(field).unwrap_or("default")),
-                line,
-            });
+            continue;
         }
+        let (module, export) = match file.bindings.get(name) {
+            Some(&binding) => binding,
+            None if ext == "rs" && field.is_some() => (name, None),
+            None => continue,
+        };
+        let symbol = match (ext, field, export) {
+            // Keep nested attributes qualified so they cannot match a top-level advisory symbol.
+            ("py", Some(path), None) => path.split_once('.').context("missing attribute")?.1.trim(),
+            ("py", Some(path), Some(_)) => path,
+            (_, Some(_), Some(_)) | ("rs" | "py", None, None) => continue,
+            _ => export.or(field).unwrap_or("default"),
+        };
+        file.imports.push(Usage {
+            module,
+            call: Some(symbol),
+            line,
+        });
+    }
+    if !file.local_modules.is_empty() {
+        file.imports
+            .retain(|u| !file.local_modules.contains(u.module));
     }
     if file.shadowed.contains("require") || file.bindings.contains_key("require") {
         file.imports.retain(|u| !file.common.contains(u.module));
@@ -368,6 +535,54 @@ mod tests {
         assert_eq!(calls("ts", &usage), [("example", "render")]);
         for invalid in ["const broken = {", "const s = `x\n  <T>`", "a\n  <b>()"] {
             assert!(overloads(&format!("{src}{invalid}"), deadline).is_err());
+        }
+    }
+
+    #[test]
+    fn python_bindings_do_not_escape_or_resolve_through_shadowing() {
+        for src in [
+            "import yaml as y\ny.full_load(data)",
+            "from yaml import full_load as read\nread(data)",
+            "def f():\n    from yaml import full_load\n    full_load(data)",
+        ] {
+            assert_eq!(calls("py", src), [("yaml", "full_load")]);
+        }
+        for src in [
+            "import yaml\ndef f(yaml): yaml.full_load(data)",
+            "from .yaml import full_load\nfull_load(data)",
+            "def f():\n    import yaml\nyaml.full_load(data)",
+            "from yaml import full_load\nfull_load = local\nfull_load(data)",
+            "from yaml import *\nfull_load(data)",
+            "if TYPE_CHECKING:\n    import yaml\nyaml.full_load(data)",
+        ] {
+            assert!(calls("py", src).is_empty(), "{src}");
+        }
+        assert_eq!(
+            calls("py", "import numpy as np\nnp.random.load(x)"),
+            [("numpy", "random.load")]
+        );
+    }
+
+    #[test]
+    fn rust_crate_calls_require_unambiguous_paths() {
+        for src in [
+            "fn f(){ example::render(); }",
+            "fn f(){ example::render::<u32>(); }",
+            "use example as e; fn f(){ e::render(); }",
+            "use example::render as draw; fn f(){ draw(); }",
+            "use example::{render, other}; fn f(){ render(); }",
+        ] {
+            assert_eq!(calls("rs", src), [("example", "render")]);
+        }
+        for src in [
+            "mod example {} fn f(){ example::render(); }",
+            "mod example {} use example::render; fn f(){ render(); }",
+            "use crate::example; fn f(){ example::render(); }",
+            "use example::render; fn f(render: fn()){ render(); }",
+            "fn f(){ example.render(); }",
+            "fn f(){ let _ = \"example::render()\"; }",
+        ] {
+            assert!(calls("rs", src).is_empty(), "{src}");
         }
     }
 

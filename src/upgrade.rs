@@ -142,7 +142,7 @@ fn verify(ctx: &Context, requested: &BTreeSet<Release>) -> Result<BTreeMap<Relea
         "json",
         "--list-all-pkgs=true",
     ]);
-    let result: Value = tool::json(cmd.arg(inventory.path()), ctx.cli.timeout, &[0])?;
+    let result: Value = tool::advisory_json(cmd.arg(inventory.path()), ctx.cli.timeout)?;
     checked(&result, requested)
 }
 
@@ -339,7 +339,7 @@ fn plan(
             .cloned()
             .collect();
         if !pending.is_empty() {
-            ensure!(pending.len() <= 10_000, "too many upgrade candidates");
+            ensure!(pending.len() <= 10_000, crate::Reason::ResourceLimit);
             known.extend(verify(&pending)?);
         }
         for (current, group) in &mut plans {

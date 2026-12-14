@@ -58,4 +58,5 @@ direct = scan("direct", "sbom", bom, "--target", key)
 assert deployed.pop("deployments") == {key: ["default/fixture/fixture"]}
 assert deployed == direct
 assert deployed["failed_scopes"] == [f"eol:{key}"]
+assert [d["code"] for d in deployed["diagnostics"]] == ["offline_lookup_disabled"]
 assert any(f["scope"] == f"image:{key}" for f in deployed["findings"])

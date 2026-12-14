@@ -128,15 +128,18 @@ impl Analysis for Lifecycle<'_> {
         &["eol"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let mut complete = true;
+        let mut problem = None;
         for (product, cycles) in runtimes(self.0) {
-            ensure!(!ctx.cli.offline, "no lifecycle feed offline");
-            let Ok(data) = tool::fetch(
+            ensure!(!ctx.cli.offline, crate::Reason::OfflineLookupDisabled);
+            let data = match tool::fetch(
                 &format!("https://endoflife.date/api/v1/products/{product}/"),
                 ctx.cli.timeout,
-            ) else {
-                complete = false;
-                continue;
+            ) {
+                Ok(data) => data,
+                Err(error) => {
+                    problem.get_or_insert(crate::Reason::classify(&error));
+                    continue;
+                }
             };
             for cycle in cycles {
                 match evaluate(
@@ -147,12 +150,13 @@ impl Analysis for Lifecycle<'_> {
                     OffsetDateTime::now_utc().date(),
                 ) {
                     Ok(result) => findings.extend(result),
-                    Err(_) => complete = false,
+                    Err(_) => {
+                        problem.get_or_insert(crate::Reason::ExtractionFailed);
+                    }
                 }
             }
         }
-        ensure!(complete, "incomplete lifecycle data");
-        Ok(())
+        problem.map_or(Ok(()), |reason| Err(reason.into()))
     }
 }
 

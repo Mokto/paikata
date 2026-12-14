@@ -164,7 +164,7 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
         else {
             complete = false;
             for scope in ["image", "license", "eol"] {
-                report.failed_scopes.push(format!("{scope}:{target}"));
+                report.fail(format!("{scope}:{target}"), crate::Reason::ExtractionFailed);
             }
             continue;
         };
@@ -177,7 +177,7 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
         sbom::analyze(&image, report, start)?;
     }
     if !complete {
-        report.failed_scopes.push(ctx.scope("deployed"));
+        report.fail(ctx.scope("deployed"), crate::Reason::ExtractionFailed);
     }
     Ok(())
 }
