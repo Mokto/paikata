@@ -246,6 +246,7 @@ spec:
   initContainers:
   - name: init
     image: example:latest
+    securityContext: {capabilities: {drop: []}}
   volumes:
   - name: etc
     hostPath: {path: /etc}
@@ -262,21 +263,52 @@ spec:
             (repo / f"{kind}.yaml").write_text(
                 f"apiVersion: {version}\nkind: {kind}\nmetadata: {{name: demo}}\n" + spec)
     service = "apiVersion: v1\nkind: Service\nmetadata: {name: demo}\nspec:\n  ports: [{port: 80}]\n"
-    (repo / "services.yml").write_text(
-        service + "---\n" + service + "  externalIPs: [192.0.2.1]\n---\n" + service + "  externalName: example.invalid\n")
-    (repo / "mixed.yaml").write_bytes(("---\n" + pod.read_text() + "---\n" + service + "---\n" +
-                                        (repo / "Deployment.yaml").read_text()).replace("\n", "\r\n").encode())
+    external = service + "  externalName: example.invalid\n"
+    (repo / "services.yml").write_text("---\n".join([
+        service, service + "  externalIPs: [192.0.2.1]\n", external, external.replace("demo", "other")]))
+    prefix = "---\n" + pod.read_text() + "---\n" + service + "---\n"
+    mixed = prefix + (repo / "Deployment.yaml").read_text()
+    (repo / "mixed.yaml").write_bytes(mixed.replace("\n", "\r\n").encode())
+    (repo / "legacy.yaml").write_text((repo / "DaemonSet.yaml").read_text().replace("apps/v1", "extensions/v1beta1"))
+    resources = []
+    for version, kinds in {
+        "v1": ["Endpoints", "Namespace", "PersistentVolume", "PersistentVolumeClaim", "ServiceAccount"],
+        "storage.k8s.io/v1": ["StorageClass"], "storage.k8s.io/v1beta1": ["StorageClass"],
+        "autoscaling/v2": ["HorizontalPodAutoscaler"], "networking.k8s.io/v1": ["Ingress"],
+        "policy/v1": ["PodDisruptionBudget"], "policy/v1beta1": ["PodDisruptionBudget"],
+    }.items():
+        for kind in kinds:
+            resources.append(f"apiVersion: {version}\nkind: {kind}\nmetadata: {{name: demo, namespace: kube-system}}\n")
+            if kind not in {"Endpoints", "ServiceAccount", "StorageClass", "Namespace"}:
+                resources[-1] += "spec: {}\n"
+    (repo / "resources.yaml").write_text("---\n".join(resources))
+    system = pod.read_text().replace("sandbox", "kube-system")
+    core = system.replace("name: demo,", "name: core, labels: {tier: control-plane, component: etcd},").replace(
+        "spec:\n", "spec:\n  priorityClassName: system-node-critical\n")
+    (repo / "system.yaml").write_text("---\n".join([system, system, core]))
+    (repo / "secret.yaml").write_text("apiVersion: v1\nkind: Secret\n"
+                                      "metadata: {name: demo, annotations: {copy: SENTINEL}}\n"
+                                      "stringData: {demo: SENTINEL}\n")
+    decoded = subprocess.run(["paikata-trivy", "pods", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
+    assert b"SENTINEL" not in decoded.stdout + decoded.stderr
     workloads, _ = compare_pods(root, repo, True)
     rows = [r for r in workloads["findings"] if r["scope"] == "iac:pods"]
-    assert sum(r["rule_id"] == "KSV-0108" for r in rows) == 2
+    services = [r for r in rows if r["rule_id"] == "KSV-0108"]
+    assert len(services) == 2 and all("line" not in r for r in services)
+    assert Counter(r["file"] for r in rows if r["rule_id"] == "KSV-0037") == {"resources.yaml": 6, "system.yaml": 2}
+    assert sum(r["rule_id"] == "KSV-0119" and r["file"] == "system.yaml" for r in rows) == 4
+    assert sum(r["rule_id"] == "KSV-0004" and r["file"] == "Deployment.yaml" for r in rows) == 2
+    assert [r["line"] for r in rows if r["file"] == "mixed.yaml" and r["rule_id"] == "KSV-0010"] == [
+        len(prefix.splitlines()) + 4]
     assert {r["file"] for r in rows if r["rule_id"] == "KSV-0010"} == {
         "ReplicationController.yaml", "Deployment.yaml", "DaemonSet.yaml", "StatefulSet.yaml",
-        "ReplicaSet.yaml", "Job.yaml", "CronJob.yaml", "mixed.yaml"}
+        "ReplicaSet.yaml", "Job.yaml", "CronJob.yaml", "mixed.yaml", "legacy.yaml"}
     other = repo / "other.yaml"
     for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
                  "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: example}\n",
                  (repo / "Deployment.yaml").read_text().replace("containers:", "unknownField:"),
-                 pod.read_text().replace("sandbox", "kube-system"),
+                 "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata: {name: demo}\nspec: {ingressClassName: nginx}\n",
+                 "apiVersion: v1\nkind: Secret\nmetadata: {name: demo}\nspec: {containers: []}\n",
                  pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
                  pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
         other.write_text(body)

@@ -217,7 +217,6 @@ func (r *review) kubernetes(path string, data []byte) {
 	if !checkPrivate || bytes.Contains(data, []byte("__defsec_metadata")) {
 		return
 	}
-	// Match Trivy's document-relative locations, which exclude separator lines.
 	docs, err := parser.Parse(context.Background(), bytes.NewReader(data), path)
 	if err != nil {
 		r.Incomplete = true
@@ -225,7 +224,7 @@ func (r *review) kubernetes(path string, data []byte) {
 	}
 	for _, doc := range docs {
 		if spec, known := podSpec(doc.Content); known && !legacy(doc.Content) {
-			r.private(path, spec, doc.Content.Offset)
+			r.private(path, spec)
 		}
 	}
 }
@@ -234,7 +233,7 @@ func legacy(node *parser.ManifestNode) bool {
 	return field(node, "kind").Value == "DeploymentConfig" && field(node, "apiVersion").Value == "v1"
 }
 
-func (r *review) private(path string, spec *parser.ManifestNode, offset int) {
+func (r *review) private(path string, spec *parser.ManifestNode) {
 	if host := field(spec, "hostUsers"); host == nil || host.Value != false {
 		return
 	}
@@ -242,7 +241,7 @@ func (r *review) private(path string, spec *parser.ManifestNode, offset int) {
 		if list := field(spec, name); list != nil {
 			containers, _ := list.Value.([]*parser.ManifestNode)
 			for _, c := range containers {
-				r.Private[path] = append(r.Private[path], offset+c.StartLine)
+				r.Private[path] = append(r.Private[path], c.StartLine)
 			}
 		}
 	}

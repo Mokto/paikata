@@ -286,6 +286,12 @@ fn kubernetes_fallbacks() -> Result<()> {
     let common: BTreeSet<_> = pinned.targets.intersection(&latest.targets).collect();
     ensure!(pinned.targets.is_subset(&files) && latest.targets.is_subset(&files));
     ensure!(!common.is_empty(), "no comparable Kubernetes files");
+    let invalid: BTreeSet<_> = super::manifests(&ctx)?
+        .issues
+        .into_iter()
+        .filter(|issue| matches!(issue.code, super::IssueCode::InvalidKubernetesSyntax))
+        .map(|issue| issue.file)
+        .collect();
     let split = |findings: Vec<Finding>| -> (Vec<_>, Vec<_>) {
         findings
             .into_iter()
@@ -329,14 +335,22 @@ fn kubernetes_fallbacks() -> Result<()> {
         if parity { "byte-identical" } else { "MISMATCH" }
     );
     for (label, targets) in [("Pinned", &pinned.targets), ("Latest", &latest.targets)] {
-        let absent: Vec<_> = files.difference(targets).cloned().collect();
-        if !absent.is_empty() {
-            writeln!(
-                report,
-                "\n{label}: no result for {} files, including {}.",
-                absent.len(),
-                examples(&absent)
-            )?;
+        let (invalid, unknown): (Vec<_>, Vec<_>) = files
+            .difference(targets)
+            .cloned()
+            .partition(|p| invalid.contains(p));
+        for (reason, absent) in [
+            ("invalid Kubernetes syntax", invalid),
+            ("unexplained", unknown),
+        ] {
+            if !absent.is_empty() {
+                writeln!(
+                    report,
+                    "\n{label}: {} files without results ({reason}), including {}.",
+                    absent.len(),
+                    examples(&absent)
+                )?;
+            }
         }
     }
     writeln!(

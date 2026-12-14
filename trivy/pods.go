@@ -16,9 +16,8 @@ import (
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
 	yamlv3 "gopkg.in/yaml.v3"
-	apps "k8s.io/api/apps/v1"
-	batch "k8s.io/api/batch/v1"
-	core "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/yaml"
 )
 
@@ -54,34 +53,13 @@ func unambiguous(n *yamlv3.Node) bool {
 }
 
 func strictManifest(data []byte, node *parser.ManifestNode) bool {
-	kind := field(node, "kind")
-	if kind == nil {
+	kind, api := field(node, "kind"), field(node, "apiVersion")
+	if kind == nil || api == nil || kind.Type != parser.TagStr || api.Type != parser.TagStr {
 		return false
 	}
-	var target any
-	switch kind.Value {
-	case "Pod":
-		target = new(core.Pod)
-	case "Service":
-		target = new(core.Service)
-	case "ReplicationController":
-		target = new(core.ReplicationController)
-	case "Deployment":
-		target = new(apps.Deployment)
-	case "DaemonSet":
-		target = new(apps.DaemonSet)
-	case "ReplicaSet":
-		target = new(apps.ReplicaSet)
-	case "StatefulSet":
-		target = new(apps.StatefulSet)
-	case "Job":
-		target = new(batch.Job)
-	case "CronJob":
-		target = new(batch.CronJob)
-	default:
-		return false
-	}
-	return yaml.UnmarshalStrict(data, target) == nil
+	gvk := schema.FromAPIVersionAndKind(api.Value.(string), kind.Value.(string))
+	target, err := scheme.Scheme.New(gvk)
+	return err == nil && yaml.UnmarshalStrict(data, target) == nil
 }
 
 // Runs in the per-job sandbox, never inside the persistent Rego process.
@@ -139,7 +117,7 @@ func decodePods(dir string) bool {
 		for _, part := range parts {
 			var doc yamlv3.Node
 			decoder := yamlv3.NewDecoder(strings.NewReader(part))
-			if strings.Contains(part, "---") || decoder.Decode(&doc) != nil || !unambiguous(&doc) || decoder.Decode(&doc) != io.EOF {
+			if decoder.Decode(&doc) != nil || !unambiguous(&doc) || decoder.Decode(&doc) != io.EOF {
 				return false
 			}
 		}
@@ -153,9 +131,20 @@ func decodePods(dir string) bool {
 				return false
 			}
 			if spec, known := podSpec(doc.Content); known {
-				r.private(path, spec, doc.Content.Offset)
+				r.private(path, spec)
 			}
-			manifests[i] = doc.ToRego()
+			if field(doc.Content, "kind").Value == "Secret" {
+				// Annotations can contain a complete last-applied Secret.
+				meta := map[string]any{}
+				for _, key := range []string{"name", "namespace"} {
+					if value := field(doc.Content, "metadata", key); value != nil {
+						meta[key] = value.Value
+					}
+				}
+				manifests[i] = map[string]any{"kind": "Secret", "apiVersion": field(doc.Content, "apiVersion").Value, "metadata": meta}
+			} else {
+				manifests[i] = doc.ToRego()
+			}
 		}
 		files = append(files, manifests)
 	}
