@@ -216,6 +216,7 @@ fn recorded_findings_survive_job_boundaries() {
         "git",
         "gitleaks",
         "trivy",
+        "paikata-trivy",
         "opengrep",
         "osv-scanner",
         "curl",

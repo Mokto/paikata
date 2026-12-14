@@ -179,7 +179,12 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let mut iac = Report::new();
     let (failures, bom) = std::thread::scope(|scope| {
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
-        let config = scope.spawn(|| check(&iac::Iac, ctx, &mut iac));
+        let config = scope.spawn(|| {
+            if let Err(error) = ctx.cli.timed("iac", || iac::scan(ctx, &mut iac)) {
+                eprintln!("infrastructure as code: incomplete");
+                iac.fail(ctx.scope("iac"), Reason::classify(&error));
+            }
+        });
         let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
         let source = scope.spawn(|| {
             check(&secrets::Tree, ctx, &mut code);
@@ -227,6 +232,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         findings..findings,
         code.findings.into_iter().chain(iac.findings),
     );
+    report.configuration_issues = iac.configuration_issues;
     report.diagnostics.splice(
         failures..failures,
         code.diagnostics.into_iter().chain(iac.diagnostics),

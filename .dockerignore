@@ -12,3 +12,4 @@
 !trivy
 !trivy/main.go
 !trivy/pods.go
+!trivy/manifests.go

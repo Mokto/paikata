@@ -76,18 +76,13 @@ func main() {
 		}
 		return
 	}
-	opts := misconf.ScannerOption{RegoErrorLimit: rego.DefaultAllowedRegoErrors}
-	if root := os.Getenv("TRIVY_CACHE_DIR"); root != "" {
-		path := filepath.Join(root, "policy", "content")
-		if _, err := os.Stat(path); err == nil {
-			opts.DisableEmbeddedPolicies = true
-			opts.DisableEmbeddedLibraries = true
-			opts.PolicyPaths = []string{path}
-		} else if !os.IsNotExist(err) {
+	if len(os.Args) == 3 && os.Args[1] == "manifests" {
+		if !manifests(os.Args[2]) {
 			os.Exit(1)
 		}
+		return
 	}
-	policies, err := misconf.InitRegoScanner(opts)
+	policies, err := loadPolicies()
 	if err != nil {
 		os.Exit(1)
 	}
@@ -106,4 +101,19 @@ func main() {
 			os.Exit(1)
 		}
 	}
+}
+
+func loadPolicies() (*rego.Scanner, error) {
+	opts := misconf.ScannerOption{RegoErrorLimit: rego.DefaultAllowedRegoErrors}
+	if root := os.Getenv("TRIVY_CACHE_DIR"); root != "" {
+		path := filepath.Join(root, "policy", "content")
+		if _, err := os.Stat(path); err == nil {
+			opts.DisableEmbeddedPolicies = true
+			opts.DisableEmbeddedLibraries = true
+			opts.PolicyPaths = []string{path}
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	return misconf.InitRegoScanner(opts)
 }

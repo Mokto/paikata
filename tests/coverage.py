@@ -258,6 +258,7 @@ contexts = {
     "other.py": "requests.fixture(url, verify=False)\nhttpx.fake(verify=False)\nrequests.Session()",
     "settings/local.py": "SECURE_HSTS_SECONDS = 0\nSECURE_SSL_REDIRECT = False",
     "rbac.yaml": 'kind: Example\napiVersion: rbac.authorization.k8s.io/v1\nrules:\n  - verbs: ["*"]',
+    "protected.tf": 'resource "google_bigquery_table" "sample" {\n  dataset_id = "demo"\n  table_id = "events"\n}',
     "other.js": "client.get(url, {rejectUnauthorized: false})",
     ".github/workflows/other.yaml": step.replace("actions/checkout", "example/other") + "true",
 }
@@ -281,6 +282,17 @@ terraform("GCP-0041", "google_compute_instance",
           "shielded_instance_config {\n    enable_vtpm = @\n  }", "false", "true")
 terraform("GCP-0078", "google_storage_bucket", "versioning {\n    enabled = @\n  }", "false", "true")
 
+bucket = '''resource "google_storage_bucket" "bad" {
+  versioning = { enabled = true }
+}'''
+disabled = '''resource "google_storage_bucket" "disabled" {
+  versioning {
+    enabled = false
+  }
+}'''
+sample("GCP-0078", "mixed.tf", bucket + "\n" + disabled, bucket)
+(tree / "empty.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\nspec:\n  containers:\n")
+
 sample("DS-0002", "Dockerfile", "FROM scratch\nUSER root", "FROM scratch\nUSER 1000")
 stack = """AWSTemplateFormatVersion: "2010-09-09"
 Resources:
@@ -301,6 +313,22 @@ spec:
       securityContext:
         allowPrivilegeEscalation: """
 sample("KSV-0001", "pod.yaml", pod + "true", pod + "false")
+deployment = """apiVersion: VERSION
+kind: DeploymentConfig
+metadata: {name: demo}
+spec:
+  template:
+    spec:
+      containers:
+      - name: job
+        image: example:1
+"""
+for version in ("v1", "apps.openshift.io/v1"):
+    workload = deployment.replace("VERSION", version)
+    sample("KSV-0001", version + "/dc.yaml", workload,
+           workload + "        securityContext: {allowPrivilegeEscalation: false}")
+    sample("KSV-0020", version + "/dc.yaml", workload,
+           workload.replace("containers:", "hostUsers: false\n      containers:"))
 uid = """apiVersion: v1
 kind: Pod
 metadata: {name: demo}
@@ -310,6 +338,19 @@ spec:
     - name: job
       image: example:1
 """
+sample("KSV-0001", "omitted.yaml", uid, uid + "      securityContext: {allowPrivilegeEscalation: false}")
+caps = uid + "      securityContext:\n        capabilities: "
+sample("KSV-0003", "drop.yaml", caps + "{drop: [NET_RAW]}", caps + "{drop: [ALL]}")
+sample("KSV-0005", "add.yaml", caps + "{add: [SYS_ADMIN]}", caps + "{add: [NET_BIND_SERVICE]}")
+sample("KSV-0020", "boundary.yaml", uid.replace("1001", "10000"), uid.replace("1001", "10001"))
+private = uid.replace("securityContext: {runAsUser: 1001}", "hostUsers: false")
+sample("KSV-0020", "private.yaml", private.replace("false", "true"), private)
+sample("KSV-0020", "mixed.yaml", uid + "---\n" + private, private + "---\n" + private)
+sample("KSV-0012", "private.yaml", private, private + "      securityContext: {runAsNonRoot: true}")
+profile = uid.replace("runAsUser: 1001", "runAsUser: 1001, seccompProfile: {type: RuntimeDefault}")
+for rule, legacy in (("KSV-0030", "docker/default"), ("KSV-0104", "runtime/default")):
+    annotation = "annotations: {seccomp.security.alpha.kubernetes.io/pod: " + legacy + "}"
+    sample(rule, "seccomp.yaml", uid.replace("name: demo", "name: demo, " + annotation), profile)
 sample("KSV-0012", "inherited.yaml", uid.replace("runAsUser: 1001", "runAsUser: 0"), uid)
 sample("KSV-0012", "overridden.yaml", uid + "      securityContext: {runAsUser: 0}",
        uid + "      securityContext: {runAsUser: 1002}")
@@ -364,6 +405,15 @@ def scan(name, *args):
     elapsed = time.monotonic() - start
     report = json.loads((out / "findings.json").read_text())
     assert not report["failed_scopes"], report["failed_scopes"]
+    issues = report["configuration_issues"]
+    assert issues == json.loads((out / "findings.sarif").read_text())["runs"][0]["properties"]["configuration_issues"]
+    assert [i for i in issues if i["file"].endswith(("mixed.tf", "empty.yaml"))] == [
+        {"file": "control/GCP-0078/mixed.tf", "line": 1, "code": "terraform_versioning_block_required"},
+        {"file": "empty.yaml", "line": 1, "code": "kubernetes_containers_required"},
+        {"file": "flagged/GCP-0078/mixed.tf", "line": 1, "code": "terraform_versioning_block_required"},
+    ]
+    assert [(r["file"], r["line"]) for r in report["findings"]
+            if r["rule_id"] == "GCP-0078" and r["file"].endswith("mixed.tf")] == [("flagged/GCP-0078/mixed.tf", 6)]
     print(f"{name}: {len(report['findings'])} findings in {elapsed:.2f}s")
     return sorted(report["findings"], key=lambda row: row["fingerprint"])
 
@@ -402,3 +452,15 @@ if "--worker" in sys.argv:
     for filename in ["findings.json", "findings.sarif"]:
         assert (root / "hosted" / filename).read_bytes() == (root / "jobs/source" / filename).read_bytes()
     print(f"worker: {len(hosted)} identical hosted findings")
+
+(tree / "bad.yaml").write_text("apiVersion: v1\nkind: Pod\nspec: [SENTINEL\n")
+(tree / "bad.tf").write_text('resource "google_storage_bucket" "SENTINEL" {\n')
+out = root / "partial"
+result = subprocess.run(["wip-sec", "scan", tree, "--offline", "--out", out], capture_output=True, check=True)
+report = json.loads((out / "findings.json").read_bytes())
+assert "iac:repo" in report["failed_scopes"]
+assert any(f["rule_id"] == "KSV-0001" for f in report["findings"])
+assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["file"].startswith("bad.")} == {
+    ("bad.tf", "invalid_terraform_syntax"), ("bad.yaml", "invalid_kubernetes_syntax")}
+for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
+    assert b"SENTINEL" not in data

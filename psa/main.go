@@ -95,10 +95,16 @@ func (r *report) object(ev policy.Evaluator, level api.LevelVersion, path string
 		if err := json.Unmarshal(raw, &pod); err != nil {
 			return err
 		}
-	case "ReplicaSet", "StatefulSet", "DaemonSet", "Deployment", "Job", "ReplicationController", "CronJob":
+	case "ReplicaSet", "StatefulSet", "DaemonSet", "Deployment", "Job", "ReplicationController", "CronJob", "DeploymentConfig":
 		version := "apps/v1"
 		if header.Kind == "Job" || header.Kind == "CronJob" {
 			version = "batch/v1"
+		}
+		if header.Kind == "DeploymentConfig" {
+			version = "apps.openshift.io/v1"
+			if header.APIVersion == "v1" {
+				version = "v1"
+			}
 		}
 		if header.Kind == "ReplicationController" {
 			version = "v1"
