@@ -57,7 +57,23 @@ impl Package {
         TYPES.iter().find(|p| p.1 == self.ecosystem).map(|p| p.0)
     }
 
+    fn debian(&self) -> Option<&str> {
+        let suite = self.ecosystem.strip_prefix("Debian:")?;
+        match suite {
+            "7" | "8" | "9" | "10" | "11" | "12" | "13" | "14" => Some(suite),
+            _ => None,
+        }
+    }
+
     fn normalize(mut self) -> Self {
+        // OSV uses major suites from Debian 7 onward. Older releases include e.g. 3.0 and 3.1.
+        if let Some((major, minor)) = self.ecosystem.split_once('.')
+            && major.starts_with("Debian:")
+            && !minor.is_empty()
+            && minor.bytes().all(|b| b.is_ascii_digit())
+        {
+            self.ecosystem.truncate(major.len());
+        }
         if self.ecosystem == "Go" && self.version.starts_with('v') {
             self.version.remove(0);
         }
@@ -71,7 +87,18 @@ impl Package {
     }
 
     fn valid(&self) -> bool {
-        !self.name.is_empty()
+        let supported = if self.debian().is_some() {
+            self.name.len() >= 2
+                && self.name.as_bytes()[0].is_ascii_alphanumeric()
+                && self
+                    .name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b))
+        } else {
+            self.kind().is_some()
+        };
+        supported
+            && !self.name.is_empty()
             && !self.version.is_empty()
             && self.name.len() <= 512
             && self.version.len() <= 128
@@ -261,13 +288,37 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     } else if !ctx.cli.cached_databases() {
         cmd.arg("--download-offline-databases");
     }
-    let file;
+    let (file, debian);
     if let Input::Packages(keys) = input {
-        file = tempfile::NamedTempFile::new()?;
-        let packages: Vec<_> = keys.iter().map(|p| json!({"package":p})).collect();
-        tool::write_input(&file, &json!({"results":[{"packages":packages}]}))?;
-        cmd.arg("-L")
-            .arg(format!("osv-scanner:{}", file.path().display()));
+        let mut packages = Vec::new();
+        let mut components = Vec::new();
+        for p in keys {
+            if let Some(suite) = p.debian() {
+                // The pinned osv-scanner: JSON extractor routes Debian coordinates to GIT.
+                let purl = format!(
+                    "pkg:deb/debian/{}@{}?distro=debian-{suite}",
+                    p.name, p.version
+                );
+                components
+                    .push(json!({"type":"library","name":p.name,"version":p.version,"purl":purl}));
+            } else {
+                packages.push(json!({"package":p}));
+            }
+        }
+        if !packages.is_empty() {
+            file = tempfile::NamedTempFile::new()?;
+            tool::write_input(&file, &json!({"results":[{"packages":packages}]}))?;
+            cmd.arg("-L")
+                .arg(format!("osv-scanner:{}", file.path().display()));
+        }
+        if !components.is_empty() {
+            debian = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+            tool::write_input(
+                &debian,
+                &json!({"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":components}),
+            )?;
+            cmd.arg("-L").arg(debian.path());
+        }
     } else {
         cmd.args([
             "--recursive",
@@ -308,7 +359,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             {
                 scan.needs_source = true;
             }
-            if !key.valid() || key.kind().is_none() {
+            if !key.valid() {
                 scan.incomplete = true;
                 continue;
             }
@@ -317,6 +368,10 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                     .entry(key.clone())
                     .or_default()
                     .insert(path.clone());
+            }
+            // An empty point-release match is not evidence about the major suite.
+            if key.debian().is_some() && key.ecosystem != entry.package.key.ecosystem {
+                continue;
             }
             if let std::collections::btree_map::Entry::Vacant(slot) = scan.alerts.entry(key) {
                 match alerts(entry) {
@@ -476,12 +531,10 @@ fn catalog(
     for p in list(&bom["metadata"], "properties")? {
         if p["name"] == EXTRA {
             let (pkg, file): (Package, String) = serde_json::from_str(required(p, "value")?)?;
-            ensure!(
-                pkg.kind().is_some() && pkg.valid(),
-                "invalid package property"
-            );
+            let pkg = pkg.normalize();
+            ensure!(pkg.valid(), "invalid package property");
             files
-                .entry(pkg.normalize())
+                .entry(pkg)
                 .or_default()
                 .insert(ctx.file(&file).context("invalid package path")?);
         }
@@ -524,9 +577,8 @@ pub fn inventory(ctx: &Context, bom: &mut Value) -> Result<()> {
 pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> Scan {
     let native = source.is_some();
     let mut scan = source.unwrap_or_default();
-    if native && scan.incomplete {
-        scan.failed_scopes.push(ctx.scope("malware"));
-    }
+    let pending_source = scan.alerts.len() < scan.files.len();
+    let source_incomplete = scan.incomplete;
     if let Some(bom) = bom {
         if let Ok(files) = catalog(ctx, bom, &mut scan.incomplete) {
             if native
@@ -565,6 +617,9 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
             }
             Err(_) => scan.incomplete = true,
         }
+    }
+    if native && (source_incomplete || (pending_source && scan.incomplete)) {
+        scan.failed_scopes.push(ctx.scope("malware"));
     }
     scan
 }
@@ -683,6 +738,25 @@ pub fn merge(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn debian_suites_are_distinct_and_not_semver_upgrades() {
+        let pkg = |release: &str| {
+            Package {
+                ecosystem: format!("Debian:{release}"),
+                name: "python3.7".into(),
+                version: "3.7.3-2+deb10u1".into(),
+            }
+            .normalize()
+        };
+        assert_eq!(pkg("10.13"), pkg("10"));
+        assert_ne!(pkg("10.13"), pkg("11.13"));
+        assert!(pkg("10.13").valid());
+        assert_eq!(pkg("10").kind(), None);
+        for invalid in ["", "3.1", "10.", "10.1.1", "10.x", "10/../../", "99"] {
+            assert!(!pkg(invalid).valid());
+        }
+    }
 
     #[test]
     fn only_fix_events_for_this_package_and_active_advisories_count() {

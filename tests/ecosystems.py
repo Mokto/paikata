@@ -94,6 +94,14 @@ version = "1.0.0"
 }
 
 
+for suite, version in (("10.13", "3.7.3-2"), ("12", "3.7.3-2"), ("10", "3.7.3-2+deb10u7")):
+    purl = f"pkg:deb/debian/python3.7@{version}?arch=arm64&distro=debian-{suite}"
+    manifests[f"debian-{suite}.cdx.json"] = json.dumps({
+        "bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1,
+        "components": [{"type": "library", "name": "python3.7", "version": version, "purl": purl}],
+    })
+
+
 def run(command, path, out, **env):
     subprocess.run(["wip-sec", command, path, "--target", "languages", "--out", out, *sys.argv[1:]],
                    env={**os.environ, **env}, check=True)
@@ -108,6 +116,10 @@ def run(command, path, out, **env):
         assert len(found) == 1, (kind, rule, len(found))
         if path.name != "languages.cdx.json":
             assert found[0]["file"] in manifests
+    if path.name != "languages.cdx.json":
+        matches = [f for f in rows if "DLA-3175-1" in f["ids"]]
+        assert len(matches) == 1 and matches[0]["file"] == "debian-10.13.cdx.json"
+        assert matches[0]["fixed_version"] == "3.7.3-2+deb10u4" and "upgrade" not in matches[0]
     indexed = {f["fingerprint"]: f for f in rows}
     assert len(indexed) == len(rows)
     return indexed
@@ -142,12 +154,23 @@ with tempfile.TemporaryDirectory() as working:
     for source in ("local", "inventory"):
         checked = run("sbom", root / source / "sbom.cdx.json", root / "recheck")
         assert checked == local, f"Source-free {source} findings changed"
-    print(f"{len(cases)} ecosystems matched by advisory ID; {len(local)} matching source and rechecked findings")
+    print(f"{len(cases)} application ecosystems plus embedded Debian SBOMs; {len(local)} matching source and rechecked findings")
+
+    debian = root / "debian"
+    debian.mkdir()
+    (debian / "image.cdx.json").write_text(manifests["debian-10.13.cdx.json"])
+    env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / "empty")}
+    for mode, source in [("scan", debian), ("sbom", root / "scan/sbom.cdx.json")]:
+        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "debian", "--out", root / mode],
+                       check=True, env=env)
+        partial = json.loads((root / mode / "findings.json").read_text())
+        assert "deps:debian" in partial["failed_scopes"]
+        if mode == "scan":
+            assert "malware:debian" in partial["failed_scopes"]
 
     conan = root / "cpp"
     conan.mkdir()
     (conan / "conan.lock").write_text('{"version":"0.5","requires":["openssl/1.1.1"]}')
-    env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / "empty")}
     for mode, source in [("scan", conan), ("sbom", root / "scan/sbom.cdx.json")]:
         subprocess.run(["wip-sec", mode, source, "--offline", "--target", "cpp", "--out", root / mode],
                        check=True, env=env)

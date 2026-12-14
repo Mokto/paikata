@@ -524,14 +524,24 @@ The [ecosystem test](tests/ecosystems.py) checks these examples end to end:
 | Julia | Julia | Manifest.toml |
 | opam | OCaml | .opam-switch/install |
 | SwiftURL | Swift | Package.resolved |
+| Debian | Distribution packages | CycloneDX files inside a repository, Debian 10.13 and 12 |
 
 These are dependency checks, not source-code analysis for every language.
 Prefer resolved versions. The scanner doesn't build projects, resolve ranges
 online or infer dependencies from imports. Unrecognized files may yield no
 packages. A recognized Conan package needs a ConanCenter snapshot, which
 was unavailable from OSV during testing. The C/C++ Conan fixture verifies
-that Trivy matches survive and coverage is marked incomplete. OS distribution
-packages still use Trivy.
+that Trivy matches survive and coverage is marked incomplete.
+
+Trivy still checks OS packages in images and standalone image SBOMs.
+For Debian coordinates extracted from SBOMs **inside a source tree**, warm
+the OSV `Debian` database too (`python3 tests/ecosystems.py --warm` includes
+it), then rebuild the snapshot. Paikata maps numeric point releases to
+OSV suites 7–14, e.g. `Debian:10.13` to `Debian:10`. It keeps the package
+name and installed Debian version intact and saves the suite for rechecks.
+It doesn't infer source-package names from binary names, apply SemVer
+upgrades or assume historical OSV data covers all advisories for EOL releases.
+Unknown suites and missing databases leave coverage incomplete.
 
 Keep CycloneDX package URLs, versions, graph edges and properties intact.
 When Trivy omits a language package or its manifest association, Paikata

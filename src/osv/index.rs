@@ -23,10 +23,15 @@ pub fn select<'a>(
 ) -> Result<Option<tempfile::TempDir>> {
     let mut keys = BTreeMap::<_, BTreeSet<[u8; 8]>>::new();
     for pkg in packages {
-        if !pkg.valid() || pkg.kind().is_none() {
+        if !pkg.valid() {
             return Ok(None);
         }
-        let names = keys.entry(&pkg.ecosystem).or_default();
+        let archive = if pkg.debian().is_some() {
+            "Debian"
+        } else {
+            &pkg.ecosystem
+        };
+        let names = keys.entry(archive).or_default();
         names.insert(key(&pkg.name));
         if pkg.ecosystem == "Go" && pkg.name == "go" {
             names.insert(key("stdlib"));
