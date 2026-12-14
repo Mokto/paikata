@@ -291,11 +291,54 @@ spec:
                                       "stringData: {demo: SENTINEL}\n")
     decoded = subprocess.run(["paikata-trivy", "pods", repo], input=b'["secret.yaml"]', capture_output=True, check=True)
     assert b"SENTINEL" not in decoded.stdout + decoded.stderr
+    rbac = "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: demo}\nrules:\n"
+    role = rbac + """- {apiGroups: [''], resources: [secrets, nodes/proxy], verbs: [get]}
+- {apiGroups: ['*'], resources: ['*'], verbs: ['*']}
+- {apiGroups: ['apps'], resources: [deployments], verbs: [list, watch]}
+- {apiGroups: ['policy'], resources: [podsecuritypolicies], verbs: [use]}
+"""
+    binding = """apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: sample}
+subjects: [{kind: Group, name: team}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: edit}
+"""
+    config = "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: demo}\ndata:\n"
+    (repo / "rbac.yaml").write_text("---\n".join([
+        role, role.replace("kind: Role", "kind: ClusterRole"), binding,
+        binding.replace("RoleBinding", "ClusterRoleBinding").replace("edit", "view"),
+        config + "  config.yaml: |\n    metrics: <<.GroupBy>>\n"]))
+    monitor = "apiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata: {name: demo, namespace: kube-system}\n"
+    (repo / "extensions.yml").write_text("---\n".join([
+        monitor + "spec: {endpoints: [{port: metrics}]}\n",
+        monitor.replace("ServiceMonitor", "PrometheusRule") + "spec: {groups: []}\n",
+        "apiVersion: apiregistration.k8s.io/v1\nkind: APIService\nmetadata: {name: demo}\nspec: {version: v1}\n",
+        "apiVersion: policy/v1beta1\nkind: PodSecurityPolicy\nmetadata: {name: demo}\nspec: {privileged: true}\n",
+        "apiVersion: admissionregistration.k8s.io/v1alpha1\nkind: InitializerConfiguration\n"
+        "metadata: {name: demo}\ninitializers: [{name: example.invalid}]\n"]))
+    legacy = """apiVersion: v1
+kind: Pod
+metadata: {name: 'pod-{{suffix}}'}
+spec:
+  containers: [{name: app, image: 'example:1', command: ['echo', '{{message}}']}]
+  volumes:
+  - {name: disk, fc: {lun: legacy}}
+  - {name: block, rbd: {imageformat: old}}
+  - {name: data, storageos: {pool: test}}
+  - {name: storage, scaleIO: {legacyOption: test}}
+"""
+    (repo / "storage.yaml").write_text(legacy + "---\napiVersion: v1\nkind: PersistentVolume\n"
+                                       "metadata: {name: demo}\nspec: {storageos: {secretName: ref}}\n")
     workloads, _ = compare_pods(root, repo, True)
     rows = [r for r in workloads["findings"] if r["scope"] == "iac:pods"]
     services = [r for r in rows if r["rule_id"] == "KSV-0108"]
     assert len(services) == 2 and all("line" not in r for r in services)
-    assert Counter(r["file"] for r in rows if r["rule_id"] == "KSV-0037") == {"resources.yaml": 6, "system.yaml": 2}
+    assert Counter(r["file"] for r in rows if r["rule_id"] == "KSV-0037") == {
+        "resources.yaml": 6, "system.yaml": 2, "extensions.yml": 2}
+    assert Counter(r["rule_id"] for r in rows if r["file"] == "rbac.yaml") == {
+        "KSV-0041": 1, "KSV-0044": 2, "KSV-0046": 1, "KSV-0047": 2,
+        "KSV-0111": 1, "KSV-0112": 1, "KSV-0113": 1}
+    assert any(r["file"] == "storage.yaml" and r["rule_id"] == "KSV-0028" for r in rows)
     assert sum(r["rule_id"] == "KSV-0119" and r["file"] == "system.yaml" for r in rows) == 4
     assert sum(r["rule_id"] == "KSV-0004" and r["file"] == "Deployment.yaml" for r in rows) == 2
     assert [r["line"] for r in rows if r["file"] == "mixed.yaml" and r["rule_id"] == "KSV-0010"] == [
@@ -303,9 +346,20 @@ spec:
     assert {r["file"] for r in rows if r["rule_id"] == "KSV-0010"} == {
         "ReplicationController.yaml", "Deployment.yaml", "DaemonSet.yaml", "StatefulSet.yaml",
         "ReplicaSet.yaml", "Job.yaml", "CronJob.yaml", "mixed.yaml", "legacy.yaml"}
+    chart = repo / "templates" / "app.yaml"
+    chart.parent.mkdir(exist_ok=True)
+    chart.write_text(legacy)
+    compare_pods(root, repo, False)
+    chart.unlink()
     other = repo / "other.yaml"
     for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
                  "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: example}\n",
+                 config + "  password: SENTINEL\n", config + "  settings: 'token=SENTINEL'\n",
+                 monitor + "spec: {containers: []}\n", monitor + "spec: {endpoints: invalid}\n",
+                 monitor.replace("/v1", "/v2") + "spec: {}\n",
+                 rbac + "- {apiGroups: [''], resources: [pods], verbs: [create]}\n",
+                 binding.replace("team", "system:anonymous"), legacy.replace("'pod-{{suffix}}'", "{{suffix}}"),
+                 legacy.replace("fc: {lun: legacy}", "fc: invalid"), legacy.replace("volumes:", "unknownField:"),
                  (repo / "Deployment.yaml").read_text().replace("containers:", "unknownField:"),
                  "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata: {name: demo}\nspec: {ingressClassName: nginx}\n",
                  "apiVersion: v1\nkind: Secret\nmetadata: {name: demo}\nspec: {containers: []}\n",

@@ -16,6 +16,8 @@ import (
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
 	yamlv3 "gopkg.in/yaml.v3"
+	core "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/yaml"
@@ -52,14 +54,78 @@ func unambiguous(n *yamlv3.Node) bool {
 	return true
 }
 
+type extension[T any] struct {
+	metav1.TypeMeta
+	metav1.ObjectMeta `json:"metadata"`
+	Spec              T `json:"spec"`
+}
+
 func strictManifest(data []byte, node *parser.ManifestNode) bool {
 	kind, api := field(node, "kind"), field(node, "apiVersion")
 	if kind == nil || api == nil || kind.Type != parser.TagStr || api.Type != parser.TagStr {
 		return false
 	}
 	gvk := schema.FromAPIVersionAndKind(api.Value.(string), kind.Value.(string))
-	target, err := scheme.Scheme.New(gvk)
-	return err == nil && yaml.UnmarshalStrict(data, target) == nil
+	var target any
+	switch gvk.Kind {
+	case "ServiceMonitor":
+		target = new(extension[struct {
+			Selector, NamespaceSelector map[string]any
+			Endpoints                   []map[string]any
+		}])
+	case "PrometheusRule":
+		target = new(extension[struct{ Groups []map[string]any }])
+	case "APIService":
+		target = new(extension[struct {
+			Service                               map[string]any
+			Group, Version                        string
+			InsecureSkipTLSVerify                 bool
+			GroupPriorityMinimum, VersionPriority int32
+		}])
+	case "PodSecurityPolicy":
+		target = new(extension[struct {
+			FSGroup, RunAsUser, SELinux, SupplementalGroups map[string]any
+			Privileged, HostPID, HostIPC, HostNetwork       bool
+			Volumes, AllowedCapabilities                    []string
+			HostPorts                                       []map[string]any
+		}])
+	case "InitializerConfiguration":
+		target = &struct {
+			metav1.TypeMeta
+			metav1.ObjectMeta `json:"metadata"`
+			Initializers      []map[string]any `json:"initializers"`
+		}{}
+	// Trivy checks the volume source, not the plugin-specific options, which changed across Kubernetes versions.
+	case "Pod":
+		target = &struct {
+			core.Pod
+			Spec struct {
+				core.PodSpec
+				Volumes []struct {
+					core.Volume
+					FC        map[string]any `json:"fc"`
+					RBD       map[string]any `json:"rbd"`
+					ScaleIO   map[string]any `json:"scaleIO"`
+					StorageOS map[string]any `json:"storageos"`
+				} `json:"volumes"`
+			} `json:"spec"`
+		}{}
+	case "PersistentVolume":
+		target = &struct {
+			core.PersistentVolume
+			Spec struct {
+				core.PersistentVolumeSpec
+				StorageOS map[string]any `json:"storageos"`
+			} `json:"spec"`
+		}{}
+	default:
+		var err error
+		target, err = scheme.Scheme.New(gvk)
+		if err != nil {
+			return false
+		}
+	}
+	return yaml.UnmarshalStrict(data, target) == nil
 }
 
 // Runs in the per-job sandbox, never inside the persistent Rego process.
@@ -103,7 +169,8 @@ func decodePods(dir string) bool {
 		if err != nil || remaining < 0 || len(data) > 1<<20 || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeKubernetes) {
 			return false
 		}
-		if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || bytes.Contains(data, []byte("{{")) || bytes.Contains(data, []byte("__defsec_metadata")) {
+		if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || bytes.Contains(data, []byte("__defsec_metadata")) ||
+			(strings.Contains("/"+path, "/templates/") && bytes.Contains(data, []byte("{{"))) {
 			return false
 		}
 		parts := separator.Split(string(data), budget+2)

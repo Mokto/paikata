@@ -672,11 +672,21 @@ ServiceAccounts, `storage.k8s.io` StorageClasses and `policy` PodDisruptionBudge
 (both `v1` and `v1beta1`), `autoscaling/v2` HorizontalPodAutoscalers and
 `networking.k8s.io/v1` Ingresses without `ingressClassName`.
 
-A short-lived `paikata-trivy` process validates the schemas and uses Trivy's
-parser and embedded rule metadata. Reports keep Trivy IDs, locations and
-fingerprints. Trivy 0.77 counts document separators in file locations and
-leaves checks without a source range unlocated. This doesn't replace
-versioned `psa` or change live cluster scans.
+The native path also handles a subset of `rbac.authorization.k8s.io/v1`
+roles and bindings, plain `v1` ConfigMaps, ServiceMonitors, PrometheusRules,
+APIServices, PodSecurityPolicies and InitializerConfigurations. Unsupported
+RBAC combinations, potentially sensitive ConfigMap data and unknown top-level
+spec fields on extensions fall back to Trivy. The native path treats template
+markers in YAML strings as literal data. Chart templates still use full Trivy.
+
+A short-lived `paikata-trivy` process checks manifest structure and uses
+Trivy's parser and embedded rule metadata. This is not API server validation:
+for legacy FC, RBD, ScaleIO and StorageOS Pod volumes and StorageOS persistent
+volumes, Trivy checks the source type, not the plugin's options.
+
+Reports keep Trivy IDs, locations and fingerprints. Trivy 0.77 counts document
+separators in file locations and leaves checks without a source range unlocated.
+This doesn't replace versioned `psa` or change live cluster scans.
 
 Other configuration formats, unsupported documents, ambiguous input,
 cached policy bundles and decoder failures fall back to full Trivy
