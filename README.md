@@ -1029,6 +1029,14 @@ External tools and data retain their own licences.
 Opengrep pass. These findings use the `sast` scope, including the `terraform-*` rules.
 Trivy checks infrastructure separately under `iac`.
 
+The infrastructure discovery walk also selects whole language groups from
+our embedded rules. Opengrep still receives the original scan root, not a
+list of changed files. With no candidate files the scanner skips Opengrep;
+with one or two it uses one Opengrep job. Extensionless executables, links,
+uncertain discovery and unrecognized rule layouts keep the full rule set.
+When upgrading Opengrep, check its filename and interpreter matching against
+`GROUPS` in [src/sast.rs](src/sast.rs).
+
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
 `.ts` files (1 MiB each) using temporary copies. It replaces one indentation
@@ -1237,7 +1245,8 @@ produce a job summary. The audit uses no customer data.
 ### Offline performance
 
 See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
-costs, scheduling trade-offs and report parity checks.
+costs, scheduling trade-offs, [Opengrep benchmarks](tests/small-jobs.md#opengrep-language-selection)
+and report parity checks.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
 with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
