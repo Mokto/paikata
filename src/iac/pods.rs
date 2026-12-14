@@ -1,6 +1,17 @@
 use super::{Context, Finding, Value, finding, list, required, tool};
 use anyhow::{Result, ensure};
-use std::{collections::BTreeSet, env, io::Seek};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    env,
+    io::Seek,
+};
+
+#[derive(serde::Deserialize)]
+struct Decoded {
+    files: Vec<Vec<Value>>,
+    rules: Value,
+    private: BTreeMap<String, BTreeSet<u64>>,
+}
 
 pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<Vec<Finding>> {
     ensure!(
@@ -15,19 +26,24 @@ pub(super) fn scan(ctx: &Context, paths: Vec<String>) -> Result<Vec<Finding>> {
     let mut cmd = tool::binary("paikata-trivy");
     crate::deps::tune_trivy(&mut cmd);
     cmd.args(["pods", &ctx.input]).stdin(input);
-    let data: Value = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
-    let pods = list(&data, "pods")?;
-    ensure!(pods.len() == paths.len());
+    let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+    ensure!(data.files.len() == paths.len());
     let mut findings = Vec::new();
-    for (pod, path) in pods.iter().zip(paths) {
-        let mut hits = evaluate(pod)?;
+    for (docs, path) in data.files.iter().zip(paths) {
+        ensure!(!docs.is_empty());
+        let mut hits = Vec::new();
+        for doc in docs {
+            evaluate(doc, &mut hits)?;
+            ensure!(findings.len() + hits.len() <= 250_000);
+        }
         hits.sort_unstable();
-        ensure!(findings.len() + hits.len() <= 250_000);
         for (id, line) in hits {
-            let rule = &data["rules"][format!("KSV-{id:04}")];
+            let rule = &data.rules[format!("KSV-{id:04}")];
             findings.push(finding(ctx, rule, "iac", &path, "", line)?);
         }
     }
+    let mut findings = super::finish(ctx, findings);
+    super::filter_private(&mut findings, &data.private);
     Ok(findings)
 }
 
@@ -53,30 +69,56 @@ const INHERITED: [&str; 6] = [
     "windowsOptions",
 ];
 
-fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
-    let meta = &pod["metadata"];
-    let labels = &meta["labels"];
-    let annotations = &meta["annotations"];
-    let spec = &pod["spec"];
-    let security = &spec["securityContext"];
+fn evaluate(doc: &Value, hits: &mut Vec<(u16, Option<u64>)>) -> Result<()> {
+    let meta = &doc["metadata"];
+    let outer = &doc["spec"];
     let namespace = meta["namespace"].as_str().unwrap_or("default");
-    ensure!(pod["kind"] == "Pod" && pod["apiVersion"] == "v1" && line(spec).is_some());
-    ensure!(
-        !required(meta, "name")?.contains("tiller")
-            && labels["app"] != "helm"
-            && labels["name"] != "tiller"
-            && namespace != "kube-system"
-    );
-
-    let containers = list(spec, "containers")?;
-    let init = list(spec, "initContainers")?;
-    ensure!(!containers.is_empty() && containers.len() + init.len() <= 64);
-    let mut hits = Vec::new();
+    ensure!(meta.get("namespace").is_none_or(Value::is_string) && namespace != "kube-system");
+    required(meta, "name")?;
+    ensure!(line(outer).is_some());
+    let offset = doc["__defsec_metadata"]["offset"]
+        .as_u64()
+        .ok_or(crate::Reason::ExtractionFailed)?;
     let mut check = |id, cause: &Value, failed: bool| {
         if failed {
-            hits.push((id, line(cause)))
+            // Trivy adds the document offset even to results without a cause location.
+            let start = offset + line(cause).unwrap_or_default();
+            hits.push((id, (start > 0).then_some(start)))
         }
     };
+    let pod = match (required(doc, "apiVersion")?, required(doc, "kind")?) {
+        ("v1", "Service") => {
+            check(
+                108,
+                &Value::Null,
+                present(outer, "externalName") || !list(outer, "externalIPs")?.is_empty(),
+            );
+            return Ok(());
+        }
+        ("v1", "Pod") => doc,
+        ("v1", "ReplicationController")
+        | ("apps/v1", "Deployment" | "DaemonSet" | "ReplicaSet" | "StatefulSet")
+        | ("batch/v1", "Job") => &outer["template"],
+        ("batch/v1", "CronJob") => &outer["jobTemplate"]["spec"]["template"],
+        _ => anyhow::bail!("unsupported manifest"),
+    };
+    for m in [meta, &pod["metadata"]] {
+        ensure!(
+            !m["name"].as_str().is_some_and(|s| s.contains("tiller"))
+                && m["labels"]["app"] != "helm"
+                && m["labels"]["name"] != "tiller"
+        );
+    }
+    let annotations = &pod["metadata"]["annotations"];
+    let spec = &pod["spec"];
+    let security = &spec["securityContext"];
+    let containers = list(spec, "containers")?;
+    let init = list(spec, "initContainers")?;
+    ensure!(
+        !containers.is_empty()
+            && containers.len() + init.len() <= 64
+            && list(spec, "ephemeralContainers")?.is_empty()
+    );
     let mut names = BTreeSet::new();
     let mut locations = BTreeSet::new();
     let mut host_ports = 0;
@@ -94,7 +136,6 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
         selinux_identity |= present(options, "role") || present(options, "user");
     };
     selinux(&security["seLinuxOptions"]);
-    ensure!(meta.get("namespace").is_none_or(Value::is_string));
     ensure!(annotations.as_object().is_none_or(|a| {
         a.iter()
             .all(|(k, v)| k == "__defsec_metadata" || v.is_string())
@@ -171,11 +212,7 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
         check(16, c, !present(&resources["requests"], "memory"));
         check(17, c, sc["privileged"] == true);
         check(18, c, !present(&resources["limits"], "memory"));
-        check(
-            20,
-            c,
-            spec["hostUsers"] != false && uid.is_none_or(|n| n <= 10000),
-        );
+        check(20, c, uid.is_none_or(|n| n <= 10000));
         check(21, c, gid.is_none_or(|n| n <= 10000));
         check(22, c, !add.is_empty());
         check(27, c, present(sc, "procMount"));
@@ -270,16 +307,16 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
     });
     check(
         6,
-        spec,
+        outer,
         volumes
             .iter()
             .any(|v| v["hostPath"]["path"] == "/var/run/docker.sock"),
     );
     check(7, spec, present(spec, "hostAliases"));
-    check(8, spec, spec["hostIPC"] == true);
-    check(9, spec, spec["hostNetwork"] == true);
-    check(10, spec, spec["hostPID"] == true);
-    check(23, spec, volumes.iter().any(|v| present(v, "hostPath")));
+    check(8, outer, spec["hostIPC"] == true);
+    check(9, outer, spec["hostNetwork"] == true);
+    check(10, outer, spec["hostPID"] == true);
+    check(23, outer, volumes.iter().any(|v| present(v, "hostPath")));
     // Trivy pairs each offending name with every container for KSV-0024,
     // and each offending container with every offender for KSV-0120.
     for _ in &modules {
@@ -293,18 +330,22 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
         }
     }
     for _ in 0..selinux_types.len() + usize::from(selinux_identity) {
-        check(25, spec, true);
+        check(25, outer, true);
     }
     check(26, pod, unsafe_sysctl);
-    check(28, spec, non_core);
+    check(28, outer, non_core);
     check(
         36,
-        spec,
-        spec["automountServiceAccountToken"]
+        outer,
+        outer["automountServiceAccountToken"]
             .as_bool()
             .unwrap_or(token_mount),
     );
-    check(103, spec, security["windowsOptions"]["hostProcess"] == true);
+    check(
+        103,
+        outer,
+        outer["securityContext"]["windowsOptions"]["hostProcess"] == true,
+    );
     check(105, security, security["runAsUser"] == 0);
     check(110, meta, namespace == "default");
     check(
@@ -318,7 +359,7 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
     check(118, spec, empty(security));
     check(
         121,
-        spec,
+        outer,
         volumes.iter().any(|v| {
             matches!(
                 v["hostPath"]["path"].as_str(),
@@ -335,5 +376,5 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
             )
         }),
     );
-    Ok(hits)
+    Ok(())
 }
