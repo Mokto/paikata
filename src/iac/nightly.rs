@@ -365,7 +365,7 @@ fn docker_and_terraform() -> Result<()> {
         else {
             anyhow::bail!("non-native fixture plan");
         };
-        let (findings, handled) = native(&ctx, paths.clone())?;
+        let (findings, handled, _) = native(&ctx, paths.clone())?;
         ensure!(paths == handled, "unexpected fallback");
         let mut actual = crate::Report::new();
         actual.findings = findings;
@@ -420,7 +420,7 @@ fn kubernetes_fallbacks() -> Result<()> {
         fs::write(&path, body)?;
         let supported = match plan(dir.path())? {
             Plan::Native { paths, .. } => {
-                native(&ctx, paths).is_ok_and(|(_, handled)| handled.len() == 1)
+                native(&ctx, paths).is_ok_and(|(_, handled, _)| handled.len() == 1)
             }
             Plan::Trivy => false,
             Plan::Skip => anyhow::bail!("manifest was not discovered"),
@@ -542,7 +542,7 @@ fn kubernetes_fallbacks() -> Result<()> {
     stable.findings = latest_native;
     super::review(&ctx, &mut stable)?;
     let mut native = crate::Report::new();
-    let (findings, handled) = super::native(&ctx, paths.clone())?;
+    let (findings, handled, _) = super::native(&ctx, paths.clone())?;
     ensure!(handled == paths, "incomplete native batch");
     native.findings = findings;
     let mut reference = crate::Report::new();
@@ -741,12 +741,13 @@ fn terraform_parity() -> Result<()> {
         let Plan::Native {
             paths,
             mixed: false,
-            manifests: true,
+            manifests,
         } = plan(&root)?
         else {
             anyhow::bail!("non-native Terraform fixture plan")
         };
-        let (findings, handled) = native(&ctx, paths.clone())?;
+        let (findings, handled, reviewed) = native(&ctx, paths.clone())?;
+        ensure!(manifests == reviewed);
         let mut actual = crate::Report::new();
         if case == "fallback" {
             ensure!(handled.is_empty() && findings.is_empty());

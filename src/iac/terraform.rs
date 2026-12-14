@@ -1077,8 +1077,11 @@ impl Checks {
             .map(|b| value(&b["logging"]["logbucket"]))
             .collect();
         for b in buckets.iter().filter(|b| managed(b)) {
-            for member in items(&b["members"]) {
-                let m = &member["member"];
+            let members = items(&b["members"]).iter().map(|member| &member["member"]);
+            let bindings = items(&b["bindings"])
+                .iter()
+                .flat_map(|binding| items(&binding["members"]));
+            for m in members.chain(bindings) {
                 self.fail(
                     "GCP-0001",
                     m,
