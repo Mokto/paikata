@@ -10,7 +10,10 @@ use tree_sitter::Node;
 
 pub(super) const MAX_FILES: usize = 128;
 
-pub(super) fn scan(ctx: &Context, scripts: &[PathBuf]) -> Result<(Vec<Finding>, Vec<String>)> {
+pub(super) fn scan(
+    ctx: &Context,
+    scripts: &[(PathBuf, u64)],
+) -> Result<(Vec<Finding>, Vec<String>, u64)> {
     ensure!(scripts.len() <= MAX_FILES);
     ensure!(!std::env::vars_os().any(|(key, _)| {
         let key = key.as_encoded_bytes();
@@ -44,9 +47,9 @@ pub(super) fn scan(ctx: &Context, scripts: &[PathBuf]) -> Result<(Vec<Finding>, 
     let mut budget: u64 = 1024 * 1024;
     let mut findings = Vec::new();
     let mut excluded = Vec::new();
-    for file in scripts {
-        ensure!(Instant::now() < deadline);
-        let size = file.symlink_metadata()?.len();
+    let mut native_bytes = 0;
+    for &(ref file, size) in scripts {
+        ensure!(Instant::now() < deadline && size != u64::MAX);
         if size > 256 * 1024 {
             continue;
         }
@@ -58,6 +61,7 @@ pub(super) fn scan(ctx: &Context, scripts: &[PathBuf]) -> Result<(Vec<Finding>, 
         let path = file.to_str().context("invalid path")?;
         let relative = file.strip_prefix(root)?.to_str().context("invalid path")?;
         excluded.push(format!("/{relative}"));
+        native_bytes += size;
         matches.sort_unstable();
         let mut ordinals = BTreeMap::new();
         for (_, line, id) in matches {
@@ -77,7 +81,7 @@ pub(super) fn scan(ctx: &Context, scripts: &[PathBuf]) -> Result<(Vec<Finding>, 
     ensure!(Instant::now() < deadline);
     findings.sort_by(|a, b| a.file.cmp(&b.file));
     excluded.sort_unstable();
-    Ok((findings, excluded))
+    Ok((findings, excluded, native_bytes))
 }
 
 type Match = (usize, u64, &'static str);

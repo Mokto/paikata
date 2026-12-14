@@ -1071,11 +1071,17 @@ Trivy checks infrastructure separately under `iac`.
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Opengrep receives the original scan root, not a
-list of changed files. With no remaining candidates Paikata skips Opengrep;
-with one or two it uses one Opengrep job. Extensionless executables, links,
-uncertain discovery and unrecognized rule layouts keep the full rule set.
+list of changed files. Extensionless executables, links, uncertain discovery
+and unrecognized rule layouts keep the full rule set.
 When upgrading Opengrep, check its filename and interpreter matching against
 `GROUPS` in [src/sast.rs](src/sast.rs).
+
+Paikata skips Opengrep when no candidates remain. It uses one job for one
+or two files, and for [small workloads](tests/small-jobs.md#adaptive-opengrep-parallelism)
+of up to 192 files and 64 KiB after subtracting scripts evaluated in Rust.
+JavaScript, TypeScript, Ruby, C# and Java bytes count twice in this estimate.
+Larger or uncertain workloads use the CPU budget, capped at 16 jobs. These
+thresholds affect scheduling only, not the files or policies scanned.
 
 [Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
 rules for a small Git checkout. It checks syntax with Tree-sitter and uses

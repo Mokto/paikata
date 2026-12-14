@@ -28,11 +28,22 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("yaml", &["yaml", "yml"]),
 ];
 
+const SERIAL_FILES: usize = 192;
+const SERIAL_BYTES: u64 = 64 * 1024;
+
+fn weighted_bytes(language: &str, bytes: u64) -> u64 {
+    match language {
+        JS | "ruby" | "csharp" | "java" => bytes.saturating_mul(2),
+        _ => bytes,
+    }
+}
+
 #[derive(Default)]
 pub struct Sast {
     languages: BTreeSet<&'static str>,
     targets: usize,
-    scripts: Vec<PathBuf>,
+    weighted_bytes: u64,
+    scripts: Vec<(PathBuf, u64)>,
 }
 
 impl Sast {
@@ -40,6 +51,7 @@ impl Sast {
         Self {
             languages: GROUPS.iter().map(|g| g.0).collect(),
             targets: GROUPS.len(),
+            weighted_bytes: u64::MAX,
             scripts: Vec::new(),
         }
     }
@@ -63,10 +75,29 @@ impl Sast {
         if let Some(&(language, _)) = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix)) {
             self.languages.insert(language);
             self.targets += 1;
-            if language == JS && self.scripts.len() <= javascript::MAX_FILES {
-                self.scripts.push(entry.path());
+            let script = language == JS && self.scripts.len() <= javascript::MAX_FILES;
+            if !script && self.targets > SERIAL_FILES + javascript::MAX_FILES {
+                return;
+            }
+            let bytes = entry.metadata().map_or(u64::MAX, |m| m.len());
+            self.weighted_bytes = self
+                .weighted_bytes
+                .saturating_add(weighted_bytes(language, bytes));
+            if script {
+                self.scripts.push((entry.path(), bytes));
             }
         }
+    }
+
+    fn single_job(&self, native_files: usize, native_bytes: u64) -> bool {
+        let remaining = self.targets - native_files;
+        remaining <= 2
+            || (remaining <= SERIAL_FILES
+                && self.languages.len() < GROUPS.len()
+                && self
+                    .weighted_bytes
+                    .saturating_sub(weighted_bytes(JS, native_bytes))
+                    <= SERIAL_BYTES)
     }
 
     fn selected(&self, native_js: bool) -> Option<String> {
@@ -106,7 +137,7 @@ impl Analysis for Sast {
         &["sast"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let (native, mut excluded) =
+        let (native, mut excluded, native_bytes) =
             if self.languages.len() < GROUPS.len() && !self.scripts.is_empty() {
                 javascript::scan(ctx, &self.scripts).unwrap_or_default()
             } else {
@@ -115,11 +146,12 @@ impl Analysis for Sast {
         let start = findings.len();
         let all_scripts = !excluded.is_empty() && excluded.len() == self.scripts.len();
         let selected = self.selected(all_scripts);
-        let mut targets = self.targets;
-        if selected.is_some() {
-            targets -= excluded.len();
+        let single_job = if selected.is_some() {
             findings.extend(native);
-        }
+            self.single_job(excluded.len(), native_bytes)
+        } else {
+            self.targets <= 2
+        };
         if all_scripts || selected.is_none() {
             excluded.clear();
         }
@@ -129,7 +161,7 @@ impl Analysis for Sast {
         }
         let rules = tempfile::Builder::new().suffix(".yaml").tempfile()?;
         std::fs::write(rules.path(), config)?;
-        let jobs = if targets <= 2 {
+        let jobs = if single_job {
             1
         } else {
             tool::parallelism().min(16)
@@ -332,6 +364,32 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
             ))
         })
         .collect()
+}
+
+#[test]
+fn sizes_opengrep_after_native_exclusions() -> Result<()> {
+    let repo = tempfile::tempdir()?;
+    let discover = || crate::iac::discover(repo.path()).unwrap().1;
+    for name in ["a.py", "b.py", "c.py", "file.ts"] {
+        std::fs::write(repo.path().join(name), vec![b' '; 16 * 1024])?;
+    }
+    let mixed = discover();
+    assert!(!mixed.single_job(0, 0));
+    assert!(mixed.single_job(1, 16 * 1024));
+    std::fs::rename(repo.path().join("file.ts"), repo.path().join("file.py"))?;
+    assert!(discover().single_job(0, 0));
+    std::fs::write(repo.path().join("extra.go"), "x")?;
+    assert!(!discover().single_job(0, 0));
+
+    let mut tiny = Sast {
+        targets: SERIAL_FILES,
+        ..Default::default()
+    };
+    assert!(tiny.single_job(0, 0));
+    tiny.targets += 1;
+    assert!(!tiny.single_job(0, 0));
+    assert!(!Sast::all().single_job(0, 0));
+    Ok(())
 }
 
 #[test]

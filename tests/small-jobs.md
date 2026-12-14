@@ -351,4 +351,78 @@ these tiny files (six interleaved runs per setting, all complete, equal
 JSON and SARIF). Median SAST stage time fell from 187 to 70 ms with 50
 fallbacks and 244 to 106 ms with 129 scripts. These are stage times, not
 end-to-end gains. File count alone does not distinguish these inputs from
-large files, so the production parallelism threshold is unchanged.
+large files, so that change left the production threshold unchanged.
+
+## Adaptive Opengrep parallelism
+
+The scanner now schedules one Opengrep job for up to 192 remaining targets
+and 64 KiB of weighted input. JS/TS, Ruby, C# and Java count twice. The
+existing one- and two-file shortcut still applies regardless of size. The
+estimate uses file sizes, not a second read or a prediction of which files
+will match. It subtracts only scripts fully handled in Rust.
+
+Calibration: standalone Opengrep 2.1, one versus three jobs, two runs per
+setting in reverse order on the second pair. Dense TypeScript (one dynamic
+constructor followed by short calls) took 148 vs 222 ms at 32 KiB and
+420 vs 300 ms at 128 KiB. Ruby already took 285 vs 274 ms at 64 KiB, C#
+218 vs 219 ms. At 64 KiB, Python, Go, Rust, Terraform, PHP, Dockerfile and
+workflow YAML still favored one job. The 192-file probes (JS, TS, Python, Go,
+Terraform, Rust and YAML, each under 16 KiB total) favored one job. The
+limits are conservative scheduling estimates, not universal crossover points.
+
+Baseline `4cebf8a`, same offline interleaved Linux arm64 setup with 3 CPUs
+and 3 GiB per container. Reused the 50-alias, 129-script, eight-repair,
+Web, Hello Git World, Vue and Query bundles above. New one-commit bundles:
+
+- Python: 32 files with a requests call and 90 assignments each.
+- Small and large TS: 32 files with a dynamic constructor followed by
+  120 or 480 short calls each. Only the smaller case switched to one job.
+- Native + Python: six tiny Python files and a 50 KB TypeScript literal
+  handled in Rust. The 193-file control contains tiny Python files only.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache, not RSS.
+Cold means one-shot.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 aliases | warm | 10 | 237 → 87 | 247 → 119 | 269 → 262 | 226 → 71 | 0 → 0 | 278 → 257 | 205 → 349 |
+| 50 aliases | cold | 10 | 241 → 91 | 245 → 99 | 287 → 273 | 231 → 77 | 0 → 0 | — | 130 → 110 |
+| 129 scripts | warm | 10 | 243 → 105 | 256 → 118 | 327 → 292 | 231 → 92 | 0 → 0 | 262 → 280 | 220 → 197 |
+| 129 scripts | cold | 10 | 236 → 104 | 250 → 120 | 316 → 293 | 225 → 93 | 0 → 0 | — | 131 → 154 |
+| Python | warm | 10 | 237 → 132 | 245 → 144 | 320 → 313 | 226 → 124 | 0 → 0 | 308 → 281 | 249 → 198 |
+| Python | cold | 10 | 232 → 132 | 245 → 168 | 321 → 323 | 224 → 124 | 0 → 0 | — | 176 → 112 |
+| Small TS | warm | 10 | 238 → 179 | 245 → 185 | 322 → 362 | 229 → 170 | 0 → 0 | 282 → 273 | 233 → 205 |
+| Small TS | cold | 10 | 250 → 166 | 257 → 175 | 328 → 339 | 240 → 155 | 0 → 0 | — | 151 → 110 |
+| Large TS | warm | 10 | 377 → 373 | 381 → 381 | 589 → 590 | 364 → 361 | 0 → 0 | 254 → 248 | 252 → 301 |
+| Large TS | cold | 10 | 376 → 384 | 400 → 404 | 594 → 587 | 361 → 371 | 0 → 0 | — | 168 → 189 |
+| Native + Python | warm | 10 | 195 → 81 | 245 → 100 | 240 → 228 | 183 → 57 | 0 → 0 | 248 → 242 | 201 → 187 |
+| Native + Python | cold | 10 | 200 → 82 | 250 → 89 | 244 → 233 | 191 → 60 | 0 → 0 | — | 108 → 99 |
+| 8 repairs | warm | 10 | 281 → 119 | 317 → 131 | 306 → 280 | 273 → 110 | 0 → 0 | 249 → 250 | 213 → 226 |
+| 8 repairs | cold | 10 | 248 → 116 | 310 → 118 | 293 → 276 | 242 → 109 | 0 → 0 | — | 127 → 115 |
+| 193 files | warm | 10 | 263 → 269 | 273 → 273 | 338 → 343 | 247 → 249 | 0 → 0 | 247 → 249 | 234 → 200 |
+| 193 files | cold | 10 | 266 → 264 | 269 → 271 | 340 → 339 | 249 → 248 | 0 → 0 | — | 113 → 115 |
+| Web | warm | 10 | 232 → 151 | 245 → 187 | 424 → 421 | 225 → 60 | 39 → 41 | 246 → 247 | 246 → 269 |
+| Web | cold | 10 | 328 → 336 | 369 → 355 | 764 → 756 | 180 → 62 | 322 → 329 | — | 553 → 159 |
+| Hello Git World | warm | 10 | 112 → 110 | 157 → 142 | 340 → 336 | 64 → 57 | 38 → 39 | 248 → 265 | 225 → 263 |
+| Hello Git World | cold | 10 | 343 → 319 | 401 → 334 | 678 → 667 | 65 → 59 | 332 → 308 | — | 148 → 152 |
+| Vue core | warm | 4 | 1345 → 1324 | 1370 → 1354 | 3156 → 3117 | 1247 → 1227 | 78 → 110 | 256 → 258 | 483 → 482 |
+| Vue core | cold | 4 | 1436 → 1479 | 1480 → 1496 | 3516 → 3500 | 1342 → 1380 | 618 → 628 | — | 333 → 342 |
+| Query | warm | 4 | 2468 → 2465 | 2639 → 2486 | 5941 → 5952 | 2088 → 2095 | 593 → 576 | 248 → 246 | 1124 → 644 |
+| Query | cold | 4 | 2543 → 2607 | 2566 → 2740 | 6282 → 6343 | 2169 → 2233 | 1182 → 1222 | — | 613 → 602 |
+| 50 aliases | warm, reversed | 10 | 244 → 83 | 269 → 103 | 267 → 247 | 232 → 68 | 0 → 0 | 243 → 251 | 210 → 210 |
+| 129 scripts | warm, reversed | 10 | 254 → 98 | 270 → 108 | 299 → 267 | 240 → 84 | 0 → 0 | 242 → 245 | 284 → 229 |
+| Small TS | warm, reversed | 10 | 260 → 158 | 267 → 171 | 309 → 327 | 248 → 148 | 0 → 0 | 243 → 248 | 225 → 194 |
+
+With 50 aliases the warm median fell from 237 to 87 ms, but CPU fell by
+only 7 ms and the cgroup peak rose from 205 to 349 MiB. Reversing which
+build went first reproduced the latency gain (244 to 83 ms) with equal
+peaks. Small TS took less wall time but 40 ms more CPU warm (18 ms more
+on repeat). With 193 files the warm median rose by 6 ms. One-shot Vue and
+Query medians rose by 43 and 64 ms respectively. Both retained parallel
+scans. These four-sample comparisons do not show a large-repository gain.
+
+All 492 timed scans completed. JSON and SARIF digests matched per input
+across builds, one-shot runs and workers. Separate local scans matched
+across builds. The malformed TypeScript and nine-file overload controls
+remained incomplete and were excluded from timings.

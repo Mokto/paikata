@@ -479,25 +479,26 @@ set -eu
 cp "$3" "{root}/selected.yaml"
 if [ ! -f "{root}/args" ]; then printf '%s\\n' "$@" > "{root}/args"; fi
 if [ "$FULL" = 1 ]; then
-    shift 3
-    exec opengrep scan --config /rules.yaml "$@"
+    shift 5
+    exec opengrep scan --config /rules.yaml --jobs 3 "$@"
 fi
 exec /usr/local/bin/opengrep "$@"
 """)
 probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False, excluded=()):
+def compare_rules(languages, failed=False, excluded=(), jobs=1):
     selected = root / "selected.yaml"
     for mode in ("selected", "full"):
         selected.unlink(missing_ok=True)
         (root / "args").unlink(missing_ok=True)
         env = {"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected" else {"OPENGREP_BIN": str(probe)}
         subprocess.run(["wip-sec", "scan", tiny, "--offline", "--out", root / mode], check=True,
-                       env={**os.environ, **env, "FULL": str(int(mode == "full"))})
+                       env={**os.environ, **env, "PAIKATA_WORKER_CPUS": "3", "FULL": str(int(mode == "full"))})
         if mode == "selected":
             if languages:
                 args = (root / "args").read_text().splitlines()
+                assert args[args.index("--jobs") + 1] == str(jobs)
                 assert [args[i + 1] for i, arg in enumerate(args) if arg == "--exclude"] == sorted(excluded)
                 assert yaml.safe_load(selected.read_text())["rules"] == [
                     rule for rule in rules if languages.intersection(rule["languages"])]
@@ -519,7 +520,8 @@ assert "docker-mutable-base" in compare_rules({"dockerfile", "terraform"})
 script = tiny / "script"
 script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n")
 script.chmod(0o755)
-assert "python-requests-timeout" in compare_rules({lang for rule in rules for lang in rule["languages"]})
+all_languages = {lang for rule in rules for lang in rule["languages"]}
+assert "python-requests-timeout" in compare_rules(all_languages, jobs=3)
 
 script.unlink()
 (tiny / "Dockerfile").unlink()
@@ -552,6 +554,7 @@ assert compare_rules(set()) == js_rules
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
 assert compare_rules({"dockerfile"}) == js_rules | {"docker-mutable-base"}
 (tiny / "Dockerfile").unlink()
+(tiny / "padding.ts").write_text("const data = '" + "x" * 40000 + "';\n")
 native = ["/" + p.relative_to(tiny).as_posix() for p in tiny.rglob("*") if p.suffix in (".ts", ".js")]
 (tiny / "other/src").mkdir(parents=True)
 (tiny / "other/src/repeat.ts").write_text("new Function(unrelated)\n")
@@ -559,8 +562,11 @@ native = ["/" + p.relative_to(tiny).as_posix() for p in tiny.rglob("*") if p.suf
 extra = tiny / "extra.ts"
 extra.write_text("new Function(first); const opts = {rejectUnauthorized: false}; https.get(url, opts)\n")
 compare_rules({"javascript"}, excluded=native)
-extra.write_text("import * as h from 'https'; h.get(url, {rejectUnauthorized: false})\n")
+alias = "import * as h from 'https'; h.get(url, {rejectUnauthorized: false})\n"
+extra.write_text(alias)
 compare_rules({"javascript"}, excluded=native)
+extra.write_text(alias + "x(y,z);\n" * 4200)
+compare_rules({"javascript"}, excluded=native, jobs=3)
 extra.write_text("const build = (x = new Function(first)) => new Function(second)\n")
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
 assert compare_rules({"javascript", "dockerfile"}, excluded=native) == js_rules | {"docker-mutable-base"}
@@ -571,4 +577,4 @@ extra.write_text("const FunctionFoo = ;\n")
 assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
 extra.unlink()
 (tiny / ".semgrepignore").write_text("*.js\n")
-compare_rules({lang for rule in rules for lang in rule["languages"]})
+compare_rules(all_languages, jobs=3)
