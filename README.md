@@ -577,6 +577,10 @@ colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
+`tool` identifies the policy family, not a process log. For example, native
+JavaScript and TypeScript findings keep `tool: opengrep` so their issue IDs
+remain stable across [execution paths](#static-policy-coverage).
+
 #### Occurrences and issues
 
 Use `fingerprint` to reconcile individual occurrences, never `issue_id`.
@@ -1047,18 +1051,30 @@ External tools and data retain their own licences.
 
 ### Static policy coverage
 
-`scan`, `run` and `worker` apply [rules.yaml](rules.yaml) in the existing
-Opengrep pass. These findings use the `sast` scope, including the `terraform-*` rules.
+`scan`, `run` and `worker` apply [rules.yaml](rules.yaml) under the `sast`
+scope, including the `terraform-*` rules.
 Trivy checks infrastructure separately under `iac`.
 
 The infrastructure discovery walk also selects whole language groups from
-our embedded rules. After discovery, Opengrep and infrastructure checks
-run concurrently. Opengrep still receives the original scan root, not a
-list of changed files. With no candidate files the scanner skips Opengrep;
+our embedded rules. After discovery, static analysis and infrastructure
+checks run concurrently. Opengrep receives the original scan root, not a
+list of changed files. With no remaining candidates Paikata skips Opengrep;
 with one or two it uses one Opengrep job. Extensionless executables, links,
 uncertain discovery and unrecognized rule layouts keep the full rule set.
 When upgrading Opengrep, check its filename and interpreter matching against
 `GROUPS` in [src/sast.rs](src/sast.rs).
+
+[Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
+rules for a small Git checkout. It checks syntax with Tree-sitter and uses
+the pinned rules' required substrings before examining direct, single-line
+calls, constructors and assignments with simple arguments. Candidate files
+must be at the root or directly under `src`, `lib` or `app`. The limits are
+128 scripts, 256 KiB per script, 1 MiB total, 128 matches and 100 ms.
+Unsupported syntax, uncertain targeting, custom ignore files, Opengrep
+environment overrides or changed rules send the **whole language group**
+to Opengrep. No provisional matches are kept. Other languages still use
+Opengrep. Before changing the rule digest, compare both paths with
+[the policy fixtures](tests/coverage.py).
 
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
@@ -1316,7 +1332,8 @@ produce a job summary. The audit uses no customer data.
 
 See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
 costs, scheduling trade-offs, [rule selection](tests/small-jobs.md#opengrep-language-selection),
-[Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs)
+[Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs),
+[native JS/TS results](tests/small-jobs.md#native-javascript-and-typescript)
 and report parity checks.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker

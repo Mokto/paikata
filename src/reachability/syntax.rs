@@ -496,7 +496,7 @@ impl<'a> File<'a> {
     }
 }
 
-fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub(crate) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
         "go" => tree_sitter_go::LANGUAGE,

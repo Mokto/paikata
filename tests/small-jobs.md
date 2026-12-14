@@ -232,3 +232,61 @@ eight-repair case saved both time and CPU; the single-repair case did not.
 All 272 timed jobs completed with byte-identical JSON and SARIF across
 builds and modes per input. Separate local scans matched across builds,
 including the incomplete nine-file control.
+
+## Native JavaScript and TypeScript
+
+Baseline `ae60116`, same offline interleaved setup (Linux arm64, 3 CPUs and
+3 GiB per container). The synthetic Git bundles have one commit each.
+Scripts alternate TypeScript and JavaScript under `src/`, cycling through
+a dynamic function, HTTPS request, HTTPS agent with two findings, TLS client,
+process-wide TLS setting and a clean export. Mixed is 12 such scripts plus
+one package.json. Unsupported adds a third script passing an options
+variable instead of a literal. Web is the small synthetic web input above.
+Vue and Query are the same single-commit public snapshots.
+
+An untimed executable probe confirmed no Opengrep launch for two and 100
+scripts. On Mixed, only the two JSON rules remained and Opengrep used one
+job. On Web, 21 of 27 rules remained. Unsupported and 129 scripts reverted
+to all six JS/TS rules. Vue and Query kept the same 24 and 82 Opengrep rules
+as before. These results don't show faster parsing on large repositories.
+
+Before → after. Wall, CPU and stage times are job medians in ms. The p95 is
+the maximum for the 4- and 10-job rows. Worker startup is separate. Peak is
+whole-cgroup MiB including file cache, not RSS. Cold means one-shot. The
+reversed rows rerun warm jobs starting with the other build.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two scripts | warm | 10 | 83 → 77 | 99 → 85 | 248 → 171 | 60 → 0 | 0 → 0 | 276 → 320 | 260 → 208 |
+| Two scripts | cold | 10 | 80 → 81 | 85 → 85 | 237 → 174 | 58 → 0 | 0 → 0 | — | 104 → 86 |
+| 100 scripts | warm | 10 | 235 → 91 | 246 → 100 | 297 → 199 | 225 → 1 | 0 → 0 | 258 → 271 | 213 → 172 |
+| 100 scripts | cold | 10 | 232 → 83 | 242 → 97 | 273 → 180 | 222 → 1 | 0 → 0 | — | 113 → 88 |
+| Mixed | warm | 10 | 226 → 82 | 256 → 86 | 248 → 239 | 218 → 60 | 0 → 0 | 275 → 267 | 341 → 199 |
+| Mixed | cold | 10 | 222 → 81 | 227 → 86 | 245 → 236 | 215 → 59 | 0 → 0 | — | 103 → 109 |
+| 129 scripts | warm | 10 | 239 → 238 | 255 → 246 | 286 → 286 | 226 → 225 | 0 → 0 | 257 → 276 | 205 → 218 |
+| 129 scripts | cold | 10 | 253 → 250 | 258 → 261 | 300 → 300 | 236 → 234 | 0 → 0 | — | 110 → 115 |
+| Unsupported | warm | 10 | 130 → 181 | 233 → 227 | 243 → 243 | 122 → 172 | 0 → 0 | 260 → 291 | 185 → 226 |
+| Unsupported | cold | 10 | 175 → 129 | 231 → 244 | 249 → 253 | 169 → 120 | 0 → 0 | — | 105 → 104 |
+| Web | warm | 10 | 204 → 231 | 275 → 261 | 425 → 433 | 194 → 222 | 38 → 39 | 247 → 260 | 276 → 227 |
+| Web | cold | 10 | 393 → 377 | 423 → 414 | 866 → 857 | 220 → 220 | 382 → 368 | — | 183 → 185 |
+| Vue core | warm | 4 | 1519 → 1503 | 1582 → 1559 | 3660 → 3627 | 1414 → 1399 | 122 → 123 | 296 → 283 | 451 → 467 |
+| Vue core | cold | 4 | 1625 → 1687 | 1748 → 1889 | 4072 → 4333 | 1522 → 1579 | 749 → 790 | — | 354 → 367 |
+| Query | warm | 4 | 3029 → 3093 | 3313 → 3150 | 7817 → 7975 | 2616 → 2666 | 679 → 689 | 301 → 314 | 765 → 663 |
+| Query | cold | 4 | 2928 → 2883 | 2968 → 2991 | 7526 → 7453 | 2543 → 2511 | 1337 → 1286 | — | 592 → 636 |
+| 100 scripts | warm, reversed | 20 | 244 → 87 | 258 → 96 | 294 → 188 | 232 → 1 | 0 → 0 | 309 → 292 | 235 → 180 |
+| Unsupported | warm, reversed | 20 | 183 → 186 | 235 → 239 | 248 → 252 | 173 → 176 | 0 → 0 | 273 → 261 | 211 → 236 |
+| Web | warm, reversed | 20 | 232 → 236 | 302 → 287 | 507 → 507 | 214 → 227 | 45 → 46 | 296 → 340 | 268 → 281 |
+
+The largest improvement was on 100 small scripts (235 → 91 ms warm,
+244 → 87 ms on repeat). Two scripts saved CPU but barely moved overall
+latency. Mixed dropped from 226 to 82 ms warm, with only 9 ms less CPU.
+Unsupported and Web were slower warm by 51 and 27 ms; those gaps shrank
+to 3 and 4 ms with the starting order reversed. Unsupported still used
+more peak memory in both warm batches. Don't extrapolate these synthetic
+gains to the public snapshots.
+
+All 392 timed scans completed. JSON and SARIF digests matched per input
+across builds, modes and repetitions. Separate local scans matched across
+builds. [Policy tests](coverage.py) compare both formats with forced full
+Opengrep and check fallback for indirect options, a malformed script and
+custom ignore rules.
