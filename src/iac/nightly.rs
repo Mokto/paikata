@@ -13,11 +13,15 @@ struct Snapshot {
     version: String,
     catalog: BTreeSet<String>,
     observed: BTreeSet<String>,
+    excluded: BTreeSet<String>,
+    paired: BTreeSet<String>,
+    controls: Vec<Finding>,
     targets: BTreeSet<String>,
     findings: Vec<Finding>,
 }
 
-fn catalog(key: &str) -> Result<BTreeSet<String>> {
+fn catalog(key: &str) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+    let mut excluded = BTreeSet::new();
     let mut ids = BTreeSet::new();
     for entry in fs::read_dir(env::var(key)?)? {
         let entry = entry?;
@@ -38,21 +42,27 @@ fn catalog(key: &str) -> Result<BTreeSet<String>> {
                 && id.len() <= 64
                 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
         );
+        let disabled = match id {
+            "KSV-0032" | "KSV-0033" | "KSV-0034" | "KSV-0035" => {
+                policy.lines().any(|s| s == "#   deprecated: true")
+            }
+            "KCV-0013" => {
+                policy.contains("#   frameworks:\n#     k8s-cis-1.23:")
+                    && !policy.contains("#     default:")
+            }
+            _ => false,
+        };
+        if disabled {
+            excluded.insert(id.to_owned());
+        }
         ensure!(ids.insert(id.to_owned()));
     }
     ensure!(!ids.is_empty());
-    Ok(ids)
+    Ok((ids, excluded))
 }
 
-fn snapshot(ctx: &Context, binary: &str, policies: &str) -> Result<Snapshot> {
-    let info: Value = tool::json(
-        tool::binary(binary).args(["version", "--format", "json"]),
-        15,
-        &[0],
-    )?;
-    let version = required(&info, "Version")?.to_owned();
-    ensure!(version.len() <= 32 && version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
-    let data: Value = tool::json(
+fn config(ctx: &Context, binary: &str) -> Result<Value> {
+    tool::json(
         tool::binary(binary).args([
             "config",
             "--quiet",
@@ -72,7 +82,71 @@ fn snapshot(ctx: &Context, binary: &str, policies: &str) -> Result<Snapshot> {
         ]),
         ctx.cli.timeout,
         &[0],
+    )
+}
+
+fn control_ids() -> BTreeSet<String> {
+    (48..=92)
+        .map(|n| format!("KCV-{n:04}"))
+        .chain(["KSV-0039".into(), "KSV-0040".into()])
+        .collect()
+}
+
+fn paired(data: &Value) -> Result<BTreeSet<String>> {
+    let mut ids = control_ids();
+    let mut seen = BTreeSet::new();
+    for row in results(data)? {
+        let target = required(row, "Target")?;
+        let expected = match target {
+            "fail.yaml" => "FAIL",
+            "pass.yaml" => "PASS",
+            _ => anyhow::bail!("unexpected control file"),
+        };
+        ensure!(seen.insert(target));
+        let mut checks = BTreeMap::new();
+        for check in list(row, "Misconfigurations")? {
+            let status = required(check, "Status")?;
+            ensure!(matches!(status, "PASS" | "FAIL"));
+            let id = required(check, "ID")?;
+            if ids.contains(id) {
+                ensure!(checks.insert(id, status).is_none());
+            }
+        }
+        ids.retain(|id| checks.get(id.as_str()) == Some(&expected));
+    }
+    if seen.len() != 2 {
+        ids.clear();
+    }
+    Ok(ids)
+}
+
+#[test]
+fn controls_require_both_explicit_verdicts() -> Result<()> {
+    let mut data = serde_json::json!({"SchemaVersion": 2, "Results": [
+        {"Target": "fail.yaml", "Misconfigurations": [
+            {"ID": "KSV-0039", "Status": "FAIL"}, {"ID": "KSV-0040", "Status": "FAIL"}
+        ]},
+        {"Target": "pass.yaml", "Misconfigurations": [
+            {"ID": "KSV-0039", "Status": "PASS"}, {"ID": "KSV-0040", "Status": "FAIL"}
+        ]}
+    ]});
+    assert_eq!(paired(&data)?, BTreeSet::from(["KSV-0039".to_owned()]));
+    data["Results"][1]["Misconfigurations"] = serde_json::json!([]);
+    assert!(paired(&data)?.is_empty());
+    data["Results"].as_array_mut().unwrap().pop();
+    assert!(paired(&data)?.is_empty());
+    Ok(())
+}
+
+fn snapshot(ctx: &Context, fixtures: &Context, binary: &str, policies: &str) -> Result<Snapshot> {
+    let info: Value = tool::json(
+        tool::binary(binary).args(["version", "--format", "json"]),
+        15,
+        &[0],
     )?;
+    let version = required(&info, "Version")?.to_owned();
+    ensure!(version.len() <= 32 && version.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+    let data = config(ctx, binary)?;
     let mut observed = BTreeSet::new();
     let mut targets = BTreeSet::new();
     for row in results(&data)? {
@@ -85,13 +159,95 @@ fn snapshot(ctx: &Context, binary: &str, policies: &str) -> Result<Snapshot> {
         }
     }
     ensure!(!observed.is_empty(), "empty Kubernetes rule inventory");
+    let (catalog, excluded) = catalog(policies)?;
+    let controls = config(fixtures, binary)?;
     Ok(Snapshot {
         version,
-        catalog: catalog(policies)?,
+        catalog,
+        excluded,
+        paired: paired(&controls)?,
+        controls: super::parse(fixtures, &controls)?,
         observed,
         targets,
         findings: super::parse(ctx, &data)?,
     })
+}
+
+fn coverage(pinned: &Snapshot, latest: &Snapshot) -> Result<(String, bool)> {
+    let mut report = String::new();
+    writeln!(
+        report,
+        "\n### Kubernetes rule IDs\n\nPublic observations include passes. Synthetic controls require both FAIL and PASS for the same ID. They test LimitRange and ResourceQuota (KSV-0039–0040) and synthetic NodeInfo (KCV-0048–0092), not native coverage or live nodes.\n\nReviewed profile exclusions in Trivy 0.77.0: KCV-0013 (CIS only), KSV-0032–0035 (deprecated).\n\n| Scope | Pinned | Latest | Latest only | Pinned only |\n| --- | ---: | ---: | --- | --- |"
+    )?;
+    let difference = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
+        let ids = a.difference(b).cloned().collect::<Vec<_>>().join(", ");
+        if ids.is_empty() {
+            "none".to_owned()
+        } else {
+            ids
+        }
+    };
+    let pinned_covered = &pinned.observed | &pinned.paired;
+    let latest_covered = &latest.observed | &latest.paired;
+    let expected = control_ids();
+    for (label, a, b) in [
+        ("Policy catalog", &pinned.catalog, &latest.catalog),
+        (
+            "Outside default profile",
+            &pinned.excluded,
+            &latest.excluded,
+        ),
+        ("Public examples", &pinned.observed, &latest.observed),
+        ("Synthetic pairs", &pinned.paired, &latest.paired),
+        ("Combined coverage", &pinned_covered, &latest_covered),
+    ] {
+        writeln!(
+            report,
+            "| {label} | {} | {} | {} | {} |",
+            a.len(),
+            b.len(),
+            difference(b, a),
+            difference(a, b)
+        )?;
+    }
+    let mut covered = true;
+    for (name, snapshot, combined) in [
+        ("Pinned", pinned, &pinned_covered),
+        ("Latest", latest, &latest_covered),
+    ] {
+        let active = &snapshot.catalog - &snapshot.excluded;
+        for (reason, missing) in [
+            (
+                "missing or wrong control verdicts",
+                &expected - &snapshot.paired,
+            ),
+            ("unexercised default IDs", &active - combined),
+            ("unexpected IDs", combined - &active),
+        ] {
+            if !missing.is_empty() {
+                covered = false;
+                writeln!(
+                    report,
+                    "\n{name} {reason}: {}.",
+                    missing.into_iter().collect::<Vec<_>>().join(", ")
+                )?;
+            }
+        }
+    }
+    Ok((report, covered))
+}
+
+fn identical(actual: &crate::Report, expected: &crate::Report) -> Result<bool> {
+    let a = tempfile::tempdir()?;
+    let b = tempfile::tempdir()?;
+    actual.write(a.path())?;
+    expected.write(b.path())?;
+    for name in ["findings.json", "findings.sarif"] {
+        if fs::read(a.path().join(name))? != fs::read(b.path().join(name))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn compare(
@@ -295,8 +451,14 @@ fn kubernetes_fallbacks() -> Result<()> {
         anyhow::bail!("no native Kubernetes examples");
     };
     ctx.input = samples.path().to_str().unwrap().to_owned();
-    let pinned = snapshot(&ctx, "trivy", "PINNED_CHECKS")?;
-    let latest = snapshot(&ctx, "trivy-latest", "LATEST_CHECKS")?;
+    let mut fixtures = crate::fixture();
+    fixtures.input = fs::canonicalize("fixtures/kubernetes")?
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let pinned = snapshot(&ctx, &fixtures, "trivy", "PINNED_CHECKS")?;
+    let latest = snapshot(&ctx, &fixtures, "trivy-latest", "LATEST_CHECKS")?;
+    let (inventory, covered) = coverage(&pinned, &latest)?;
     let common: BTreeSet<_> = pinned.targets.intersection(&latest.targets).collect();
     ensure!(pinned.targets.is_subset(&files) && latest.targets.is_subset(&files));
     ensure!(!common.is_empty(), "no comparable Kubernetes files");
@@ -324,13 +486,12 @@ fn kubernetes_fallbacks() -> Result<()> {
     native.findings = findings;
     let mut reference = crate::Report::new();
     super::fallback(&ctx, &mut reference, &[])?;
-    let expected = tempfile::tempdir()?;
-    native.write(dir.path())?;
-    reference.write(expected.path())?;
-    let mut parity = true;
-    for name in ["findings.json", "findings.sarif"] {
-        parity &= fs::read(dir.path().join(name))? == fs::read(expected.path().join(name))?;
-    }
+    let parity = identical(&native, &reference)?;
+    let mut actual = crate::Report::new();
+    super::scan(&fixtures, &mut actual)?;
+    let mut expected = crate::Report::new();
+    expected.findings = pinned.controls;
+    let control_parity = identical(&actual, &expected)?;
     let count: usize = gaps.values().map(Vec::len).sum();
     let source = "https://github.com/kubernetes/examples";
     let examples = |paths: &[String]| {
@@ -369,34 +530,25 @@ fn kubernetes_fallbacks() -> Result<()> {
             }
         }
     }
-    writeln!(
-        report,
-        "\n### Kubernetes rule IDs\n\nThe catalog includes policies not exercised by these examples. Observed IDs include passing checks.\n\n| Scope | Pinned | Latest | Latest only | Pinned only |\n| --- | ---: | ---: | --- | --- |"
-    )?;
-    let difference = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
-        let ids = a.difference(b).cloned().collect::<Vec<_>>().join(", ");
-        if ids.is_empty() {
-            "none".to_owned()
-        } else {
-            ids
-        }
-    };
-    for (label, a, b) in [
-        ("Policy catalog", &pinned.catalog, &latest.catalog),
-        ("Observed", &pinned.observed, &latest.observed),
-    ] {
-        writeln!(
-            report,
-            "| {label} | {} | {} | {} | {} |",
-            a.len(),
-            b.len(),
-            difference(b, a),
-            difference(a, b)
-        )?;
-    }
+    report.push_str(&inventory);
     writeln!(
         report,
         "\nMissing and extra are relative to the second scanner. Changed means the same fingerprint has different fields, including locations."
+    )?;
+    writeln!(
+        report,
+        "\nSynthetic JSON and SARIF vs pinned Trivy: **{}**.",
+        if control_parity {
+            "byte-identical"
+        } else {
+            "MISMATCH"
+        }
+    )?;
+    let controls_match = compare(
+        &mut report,
+        "Scanner vs latest Trivy · synthetic controls",
+        &actual.findings,
+        &latest.controls,
     )?;
     if !parity {
         compare(
@@ -444,6 +596,10 @@ fn kubernetes_fallbacks() -> Result<()> {
     }
     ensure!(report.len() < 60_000);
     let matched = parity
+        && control_parity
+        && controls_match
+        && covered
+        && pinned.excluded == latest.excluded
         && native_match
         && fallback_match
         && pinned.catalog == latest.catalog
@@ -456,5 +612,9 @@ fn kubernetes_fallbacks() -> Result<()> {
     let result = serde_json::json!({"body":report, "matched":matched});
     fs::write(env::var("FALLBACK_REPORT")?, serde_json::to_vec(&result)?)?;
     ensure!(parity, "native reports differ from pinned Trivy");
+    ensure!(
+        control_parity && pinned.paired == control_ids(),
+        "pinned synthetic controls failed"
+    );
     Ok(())
 }

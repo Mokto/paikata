@@ -69,7 +69,7 @@ jobs:
           repository: kubernetes/examples
           path: examples
           persist-credentials: false
-      - name: Probe public manifests
+      - name: Compare public manifests and paired policy controls
         env:
           EXAMPLES_SHA: ${{ steps.examples.outputs.commit }}
           KUBE_EXAMPLES: ${{ github.workspace }}/examples

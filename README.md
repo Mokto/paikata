@@ -1141,11 +1141,21 @@ behavioral parity. Files missing a result from either version are counted
 separately, not treated as clean. The tracker distinguishes invalid Kubernetes
 syntax reported by the manifest decoder from unexplained omissions.
 
+The [synthetic controls](fixtures/kubernetes) exercise 47 additional policies
+through Trivy fallback: LimitRange and ResourceQuota (`KSV-0039` and `KSV-0040`)
+and simulated NodeInfo data (`KCV-0048` through `KCV-0092`). Each ID must
+explicitly fail in `fail.yaml` and pass in `pass.yaml` on both versions.
+A missing check is not a pass. These fixtures neither inspect live nodes nor
+count toward native coverage. Trivy 0.77.0 excludes four deprecated registry
+checks (`KSV-0032` through `KSV-0035`) and a CIS-only check (`KCV-0013`)
+from its default profile.
+
 Default-branch runs close and unpin [the tracker](https://github.com/Mokto/paikata/issues/22)
-when the rule inventories and findings match, pinned reports are byte-identical
-and Rust covers every file with a Trivy result. Only confirmed syntax errors
-may lack results from both versions. Drift or unexplained gaps reopen and pin
-the same issue. An incomplete audit keeps it open and marks the last report stale.
+when the rule inventories and findings match, pinned reports are byte-identical,
+the controls pass and every default policy is exercised. Rust must cover every
+public example with a Trivy result. Only confirmed syntax errors may lack
+results from both versions. Drift or unexplained gaps reopen and pin the same
+issue. An incomplete audit keeps it open and marks the last report stale.
 Pinned parity failures still fail the job; latest-release drift is advisory
 and never changes the production pin. Manual runs on other branches only
 produce a job summary. The audit uses no customer data.
