@@ -29,6 +29,7 @@ case "${0##*/}:$1" in
         /usr/bin/grep -q 'pkg:npm/lodash@4.17.10' "$last"
         if /usr/bin/grep -q 'Vulnerabilities' "$last"; then exit 2; fi
         result=repo.cdx ;;
+    paikata-trivy:manifests) echo '{"Checks":[],"Private":{},"Issues":[],"Incomplete":false}'; exit 0 ;;
     trivy:config) result=iac ;;
     trivy:k8s) result=cluster ;;
     trivy:image) result=image.cdx ;;

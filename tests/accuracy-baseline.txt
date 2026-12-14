@@ -1,10 +1,9 @@
-FN kubernetes/AllowPrivilegeEscalation/oc-deploymentConfig-FAILED.yml
 FN kubernetes/AllowedCapabilitiesSysAdmin/pod-FAILED2.yaml
 FN terraform/gcp/BigQueryTableDeletionProtection/google_bigquery_table.fail
+FN terraform/gcp/CloudStorageVersioningEnabled/google_storage_bucket.fail
 FP kubernetes/DropCapabilities/pod-drop-NET_RAW-capabilities-PASSED.yaml
 FP kubernetes/RootContainersHighUID/rootContainersHighUIDPASSED.yaml
 FP kubernetes/Seccomp/cronjob-seccomp-PASSED.yaml
 FP kubernetes/Seccomp/pod-seccomp-PASSED.yaml
 FP kubernetes/Seccomp/pod-seccomp-PASSED2.yaml
 FP kubernetes/Seccomp/pod-seccomp-PASSED6.yaml
-FP terraform/gcp/CloudStorageVersioningEnabled/google_storage_bucket.pass

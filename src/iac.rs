@@ -3,7 +3,7 @@ mod nightly;
 mod pods;
 
 use crate::{
-    Analysis, Context, Finding, Severity,
+    Context, Finding, Report, Severity,
     deps::{list, results, trivy},
     report::required,
     tool,
@@ -175,41 +175,106 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     assert!(plan(root.path()).is_err());
 }
 
-pub struct Iac;
-impl Analysis for Iac {
-    fn name(&self) -> &'static str {
-        "infrastructure as code"
-    }
-    fn prefixes(&self) -> &'static [&'static str] {
-        &["iac"]
-    }
-    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        match plan(Path::new(&ctx.input)) {
-            Ok(Plan::Skip) => return Ok(()),
-            Ok(Plan::Pods(paths)) => {
-                if let Ok(native) = pods::scan(ctx, paths) {
-                    findings.extend(finish(ctx, native));
-                    return Ok(());
-                }
+#[derive(serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum IssueCode {
+    InvalidKubernetesSyntax,
+    InvalidTerraformSyntax,
+    KubernetesContainersRequired,
+    TerraformVersioningBlockRequired,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct ConfigurationIssue {
+    file: String,
+    code: IssueCode,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    line: Option<std::num::NonZeroU64>,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Review {
+    checks: Vec<Value>,
+    private: BTreeMap<String, BTreeSet<u64>>,
+    issues: Vec<ConfigurationIssue>,
+    incomplete: bool,
+}
+
+pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
+    let findings = &mut report.findings;
+    match plan(Path::new(&ctx.input)) {
+        Ok(Plan::Skip) => return Ok(()),
+        Ok(Plan::Pods(paths)) => {
+            if let Ok(native) = pods::scan(ctx, paths) {
+                findings.extend(finish(ctx, native));
+                return Ok(());
             }
-            _ => {}
         }
-        if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
-            findings.extend(parse(ctx, &crate::worker::config(ctx)?)?);
-            return Ok(());
-        }
-        let mut cmd = trivy(ctx, "config");
-        cmd.args([
-            "--format",
-            "json",
-            "--skip-check-update",
-            "--cache-backend",
-            "memory",
-            &ctx.input,
-        ]);
-        findings.extend(parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)?);
-        Ok(())
+        _ => {}
     }
+    let config = config(ctx).map(|rows| findings.extend(rows));
+    let mut cmd = tool::binary("paikata-trivy");
+    crate::deps::tune_trivy(&mut cmd);
+    cmd.args(["manifests", &ctx.input]);
+    let data: Review = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
+    let mut deployments = Vec::new();
+    for row in &data.checks {
+        deployments.push(finding(
+            ctx,
+            row,
+            "iac",
+            required(row, "Path")?,
+            "DeploymentConfig",
+            row["Line"].as_u64().filter(|n| *n > 0),
+        )?);
+    }
+    deployments.sort_by(|a, b| (&a.file, &a.rule_id, a.line).cmp(&(&b.file, &b.rule_id, b.line)));
+    let mut invalid_buckets = BTreeSet::new();
+    for issue in &data.issues {
+        anyhow::ensure!(
+            ctx.file(&issue.file).as_ref() == Some(&issue.file),
+            crate::Reason::ExtractionFailed
+        );
+        if matches!(issue.code, IssueCode::TerraformVersioningBlockRequired)
+            && let Some(line) = issue.line
+        {
+            invalid_buckets.insert((&issue.file, line.get()));
+        }
+    }
+    findings.retain(|f| {
+        let Some((path, line)) = f.file.as_ref().zip(f.line) else {
+            return true;
+        };
+        match f.rule_id.as_str() {
+            "KSV-0020" => !data
+                .private
+                .get(path)
+                .is_some_and(|lines| lines.contains(&line)),
+            "GCP-0078" => !invalid_buckets.contains(&(path, line)),
+            _ => true,
+        }
+    });
+    findings.extend(finish(ctx, deployments));
+    report.configuration_issues = data.issues;
+    anyhow::ensure!(!data.incomplete, crate::Reason::ExtractionFailed);
+    config
+}
+
+fn config(ctx: &Context) -> Result<Vec<Finding>> {
+    if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
+        return parse(ctx, &crate::worker::config(ctx)?);
+    }
+    let mut cmd = trivy(ctx, "config");
+    cmd.args([
+        "--format",
+        "json",
+        "--skip-check-update",
+        "--cache-backend",
+        "memory",
+        &ctx.input,
+    ]);
+    parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)
 }
 
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {

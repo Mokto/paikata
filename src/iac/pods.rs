@@ -171,7 +171,11 @@ fn evaluate(pod: &Value) -> Result<Vec<(u16, Option<u64>)>> {
         check(16, c, !present(&resources["requests"], "memory"));
         check(17, c, sc["privileged"] == true);
         check(18, c, !present(&resources["limits"], "memory"));
-        check(20, c, uid.is_none_or(|n| n <= 10000));
+        check(
+            20,
+            c,
+            spec["hostUsers"] != false && uid.is_none_or(|n| n <= 10000),
+        );
         check(21, c, gid.is_none_or(|n| n <= 10000));
         check(22, c, !add.is_empty());
         check(27, c, present(sc, "procMount"));

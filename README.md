@@ -302,11 +302,13 @@ For a native install on macOS or Linux, install a C compiler and Rust 1.90 or ne
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN` and
-`CURL_BIN` override PATH for one-shot commands. Use the Docker image for
+(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
+`PAIKATA_TRIVY_BIN` and `CURL_BIN` override PATH for one-shot commands. Use the Docker image for
 `worker`; its child processes use the image tools. For native `psa`, build
 the separate helper from this checkout with Go 1.25 or
 later: `(cd psa && go build -mod=readonly -o "$HOME/.local/bin/paikata-psa" .)`.
+For full source IaC coverage also install `paikata-trivy` using the pinned
+Trivy module and build command in the [Dockerfile](Dockerfile) `warm` stage.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -412,7 +414,8 @@ an explicit default proc mount can pass admission but trigger a recommendation.
 
 Supply one rendered manifest or a directory of YAML and JSON manifests.
 Supported workloads: v1 Pods and ReplicationControllers, apps/v1 Deployments,
-DaemonSets, ReplicaSets and StatefulSets, and batch/v1 Jobs and CronJobs.
+DaemonSets, ReplicaSets and StatefulSets, batch/v1 Jobs and CronJobs, and
+OpenShift DeploymentConfigs (apps.openshift.io/v1 or legacy v1).
 Multi-document YAML, Lists and PodLists are supported. The helper evaluates
 Pod specs or templates locally; it doesn't render charts, contact a cluster,
 validate the entire Kubernetes schema or model admission mutations, exemptions
@@ -572,6 +575,26 @@ SARIF keeps `partialFingerprints["wipSec/v1"]` and adds `issue_id`, `ids` and
 `sources` to result properties where applicable. No grouping is done across
 files, scopes or rule families.
 
+#### Configuration issues
+
+Source scans (`scan`, `run` and worker jobs) put input problems in the optional
+`configuration_issues` array in JSON and SARIF run properties. Entries have a
+relative `file`, a fixed `code` and a one-based `line` when available. They
+are not security findings, have no severity and do not count toward `--fail-on`.
+
+| Code | Meaning |
+| --- | --- |
+| `invalid_kubernetes_syntax` | A Kubernetes YAML or JSON candidate could not be decoded. |
+| `invalid_terraform_syntax` | Terraform HCL or Terraform JSON could not be parsed. |
+| `kubernetes_containers_required` | A Pod or workload template lacks a nonempty list of container objects. |
+| `terraform_versioning_block_required` | A Google Storage bucket uses an HCL attribute instead of a `versioning { ... }` block. |
+
+Syntax failures also mark `iac` incomplete. The two structural checks run on
+parsed inputs and do not by themselves mean the scan failed. An invalid
+versioning assignment is not evidence that versioning is disabled: Paikata
+withholds `GCP-0078` at that resource's declaration, not other checks or
+other buckets. These checks are not a complete API or provider validator.
+
 #### Incomplete coverage
 
 `diagnostics` is an array in JSON and SARIF run properties. Join by `scope`,
@@ -632,7 +655,10 @@ doesn't replace versioned `psa` or change live cluster scans.
 
 Mixed configurations, workload templates, unsupported Pods, ambiguous
 input, cached policy bundles and decoder failures fall back to full Trivy
-for the whole tree. The fast path is bounded to 8,192 files, 1 MiB per file,
+for the whole tree. On this path the per-job helper also reviews YAML, JSON,
+`.tf` and `.tofu` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
+A helper failure or exceeded limit marks `iac` incomplete without discarding
+Trivy results. The fast path is bounded to 8,192 files, 1 MiB per file,
 8 MiB total and 64 containers per Pod. Run `tests/kubernetes.py` in the
 scanner image to compare JSON and SARIF byte for byte with Trivy.
 
@@ -915,6 +941,13 @@ protection setting from explicit false and leave variable expressions alone.
 They don't resolve overrides or effective cloud state. No cloud credentials
 or Terraform execution are needed.
 
+Source scans use Trivy's Pod template checks for OpenShift DeploymentConfigs.
+Trivy recognizes `apps.openshift.io/v1` directly; the helper normalizes only
+legacy `v1` objects in memory. An explicit `hostUsers: false` on a Pod or
+template requests a private user namespace. Paikata then omits the host UID
+collision warning (`KSV-0020`) for its containers, not the non-root checks
+or warnings for other workloads in the same file.
+
 For Trivy's `KSV-0012` in source scans, the bundled `paikata-psa` helper
 checks Pod and container UID inheritance. The scanner drops the warning only
 when every decoded container in the file, including init and ephemeral
@@ -1100,7 +1133,7 @@ An incomplete scan is not a negative result.
   and label are unchanged. Both the previous and current scanner detect it
   after this correction; this is not a detection improvement. Review new
   [disagreements](tests/accuracy-baseline.txt) individually. The
-  [case-by-case review](tests/accuracy-review.md) explains the seven false
+  [case-by-case review](tests/accuracy-review.md) explains the six false
   positives and three misses against the pinned labels.
 - [Python policy fixtures](tests/source_accuracy.py) use five
   [Ruff Markdown tests](https://github.com/astral-sh/ruff/tree/bab77822f0922be81b6a7eb80601c5638b75a3aa/crates/ruff_linter/resources/mdtest/flake8-bandit)

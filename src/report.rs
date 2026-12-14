@@ -345,6 +345,8 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub configuration_issues: Vec<crate::iac::ConfigurationIssue>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub deployments: BTreeMap<String, BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -381,6 +383,7 @@ impl Report {
             findings: vec![],
             failed_scopes: vec![],
             diagnostics: vec![],
+            configuration_issues: vec![],
             deployments: BTreeMap::new(),
             pod_security: None,
             cloud: None,
@@ -406,6 +409,9 @@ impl Report {
     pub fn write(&self, out: &Path) -> Result<()> {
         let mut properties =
             json!({"failed_scopes":self.failed_scopes, "diagnostics":self.diagnostics});
+        if !self.configuration_issues.is_empty() {
+            properties["configuration_issues"] = serde_json::to_value(&self.configuration_issues)?;
+        }
         if !self.deployments.is_empty() {
             properties["deployments"] = serde_json::to_value(&self.deployments)?;
         }

@@ -136,7 +136,8 @@ items:
     ]}}
     objects = []
     for version, kinds in {
-        "v1": ["ReplicationController"],
+        "v1": ["ReplicationController", "DeploymentConfig"],
+        "apps.openshift.io/v1": ["DeploymentConfig"],
         "apps/v1": ["Deployment", "DaemonSet", "StatefulSet", "ReplicaSet"],
         "batch/v1": ["CronJob", "Job"],
     }.items():
@@ -177,7 +178,7 @@ exec "{shutil.which("trivy")}" "$@"
         return
     assert not report["failed_scopes"], report["failed_scopes"]
     subprocess.run([*cmd, root / "reference"], check=True,
-                   env={**os.environ, "PAIKATA_TRIVY_BIN": "/bin/false"})
+                   env={**os.environ, "TRIVY_NO_PROGRESS": "true"})
     for name in ("findings.json", "findings.sarif"):
         assert (root / "out" / name).read_bytes() == (root / "reference" / name).read_bytes(), name
     return report, elapsed
@@ -224,6 +225,10 @@ spec:
     extra, _ = compare_pods(root, repo, True)
     counts = Counter(r["rule_id"] for r in extra["findings"])
     assert counts["KSV-0120"] == 4 and counts["KSV-0024"] == 2
+    pod.write_text(pod.read_text().replace("  hostAliases: []", "  hostUsers: false"))
+    isolated, _ = compare_pods(root, repo, True)
+    ids = Counter(r["rule_id"] for r in isolated["findings"])
+    assert counts["KSV-0020"] == 2 and ids["KSV-0020"] == 0 and ids["KSV-0012"] == 2
     other = repo / "other.yaml"
     for body in ["kind: [", pod.read_text() + "---\\n" + pod.read_text(),
                  "apiVersion: v1\\nkind: Service\\nmetadata: {name: example}\\n",

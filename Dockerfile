@@ -46,13 +46,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM golang:1.26.10-bookworm@sha256:5de7c99eb78ca5e515a4c340235d0955ec5964a5071c492c15503d7c267da473 AS warm
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOEXPERIMENT=jsonv2
-COPY trivy/main.go trivy/pods.go /
+COPY trivy/main.go trivy/pods.go trivy/manifests.go /
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod download -json github.com/aquasecurity/trivy@v0.74.0 > /tmp/module && \
     grep -Fq 'h1:B2/h1Aehsq/zykg0jxpWUlOX7e3UXpbxjZZs/0vNlC4=' /tmp/module && \
     cd /go/pkg/mod/github.com/aquasecurity/trivy@v0.74.0 && \
     grep -Fq 'github.com/aquasecurity/trivy-checks v1.12.2-0.20251219190323-79d27547baf5' go.mod && \
-    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.74.0" -o /paikata-trivy /main.go /pods.go
+    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.74.0" -o /paikata-trivy /main.go /pods.go /manifests.go
 
 FROM osv AS psa
 WORKDIR /psa
