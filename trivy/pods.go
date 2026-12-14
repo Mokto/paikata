@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	checks "github.com/aquasecurity/trivy-checks"
@@ -14,6 +16,8 @@ import (
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
 	yamlv3 "gopkg.in/yaml.v3"
+	apps "k8s.io/api/apps/v1"
+	batch "k8s.io/api/batch/v1"
 	core "k8s.io/api/core/v1"
 	"sigs.k8s.io/yaml"
 )
@@ -49,6 +53,37 @@ func unambiguous(n *yamlv3.Node) bool {
 	return true
 }
 
+func strictManifest(data []byte, node *parser.ManifestNode) bool {
+	kind := field(node, "kind")
+	if kind == nil {
+		return false
+	}
+	var target any
+	switch kind.Value {
+	case "Pod":
+		target = new(core.Pod)
+	case "Service":
+		target = new(core.Service)
+	case "ReplicationController":
+		target = new(core.ReplicationController)
+	case "Deployment":
+		target = new(apps.Deployment)
+	case "DaemonSet":
+		target = new(apps.DaemonSet)
+	case "ReplicaSet":
+		target = new(apps.ReplicaSet)
+	case "StatefulSet":
+		target = new(apps.StatefulSet)
+	case "Job":
+		target = new(batch.Job)
+	case "CronJob":
+		target = new(batch.CronJob)
+	default:
+		return false
+	}
+	return yaml.UnmarshalStrict(data, target) == nil
+}
+
 // Runs in the per-job sandbox, never inside the persistent Rego process.
 func decodePods(dir string) bool {
 	cacheDir := os.Getenv("TRIVY_CACHE_DIR")
@@ -70,8 +105,11 @@ func decodePods(dir string) bool {
 		return false
 	}
 	defer root.Close()
-	var pods []any
+	r := review{Private: map[string][]int{}}
+	var files [][]any
 	remaining := 8 << 20
+	separator := regexp.MustCompile(`(?m:^---\r?\n)`)
+	budget := 8192
 	for _, path := range paths {
 		info, err := root.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
@@ -87,22 +125,39 @@ func decodePods(dir string) bool {
 		if err != nil || remaining < 0 || len(data) > 1<<20 || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeKubernetes) {
 			return false
 		}
-		var pod core.Pod
-		if bytes.Contains(data, []byte("---")) || bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) ||
-			bytes.Contains(data, []byte("{{")) ||
-			yaml.UnmarshalStrict(data, &pod) != nil || pod.APIVersion != "v1" || pod.Kind != "Pod" || pod.Name == "" || len(pod.Spec.Containers) == 0 || len(pod.Spec.EphemeralContainers) > 0 {
+		if bytes.HasPrefix(bytes.TrimSpace(data), []byte("{")) || bytes.Contains(data, []byte("{{")) || bytes.Contains(data, []byte("__defsec_metadata")) {
 			return false
 		}
-		var doc yamlv3.Node
-		var node parser.ManifestNode
-		if yamlv3.Unmarshal(data, &doc) != nil || !unambiguous(&doc) || doc.Decode(&node) != nil {
+		parts := separator.Split(string(data), budget+2)
+		if parts[0] == "" {
+			parts = parts[1:]
+		}
+		budget -= len(parts)
+		if budget < 0 || len(parts) == 0 {
 			return false
 		}
-		m, err := parser.NewManifest("", &node)
-		if err != nil || m.Content == nil {
+		for _, part := range parts {
+			var doc yamlv3.Node
+			decoder := yamlv3.NewDecoder(strings.NewReader(part))
+			if strings.Contains(part, "---") || decoder.Decode(&doc) != nil || !unambiguous(&doc) || decoder.Decode(&doc) != io.EOF {
+				return false
+			}
+		}
+		docs, err := parser.Parse(context.Background(), bytes.NewReader(data), "")
+		if err != nil || len(docs) != len(parts) {
 			return false
 		}
-		pods = append(pods, m.ToRego())
+		manifests := make([]any, len(docs))
+		for i, doc := range docs {
+			if !strictManifest([]byte(parts[i]), doc.Content) {
+				return false
+			}
+			if spec, known := podSpec(doc.Content); known {
+				r.private(path, spec, doc.Content.Offset)
+			}
+			manifests[i] = doc.ToRego()
+		}
+		files = append(files, manifests)
 	}
 	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem, "checks/kubernetes")
 	if err != nil {
@@ -118,5 +173,5 @@ func decodePods(dir string) bool {
 			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"pods": pods, "rules": rules}) == nil
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "rules": rules, "private": r.Private}) == nil
 }

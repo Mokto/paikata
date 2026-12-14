@@ -13,6 +13,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from pathlib import Path
+from textwrap import indent
 from urllib.request import urlopen
 
 
@@ -229,9 +230,52 @@ spec:
     isolated, _ = compare_pods(root, repo, True)
     ids = Counter(r["rule_id"] for r in isolated["findings"])
     assert counts["KSV-0020"] == 2 and ids["KSV-0020"] == 0 and ids["KSV-0012"] == 2
+    template = """metadata:
+  annotations:
+    container.apparmor.security.beta.kubernetes.io/first: unconfined
+spec:
+  hostPID: true
+  hostAliases: []
+  automountServiceAccountToken: true
+  securityContext:
+    sysctls: [{name: kernel.example, value: '1'}]
+  containers:
+  - name: first
+    image: example:1
+    ports: [{containerPort: 80}]
+  initContainers:
+  - name: init
+    image: example:latest
+  volumes:
+  - name: etc
+    hostPath: {path: /etc}
+"""
+    for version, kinds in {
+        "v1": ["ReplicationController"],
+        "apps/v1": ["Deployment", "DaemonSet", "StatefulSet", "ReplicaSet"],
+        "batch/v1": ["Job", "CronJob"],
+    }.items():
+        for kind in kinds:
+            spec = "spec:\n  template:\n" + indent(template, "    ")
+            if kind == "CronJob":
+                spec = "spec:\n  jobTemplate:\n" + indent(spec, "    ")
+            (repo / f"{kind}.yaml").write_text(
+                f"apiVersion: {version}\nkind: {kind}\nmetadata: {{name: demo}}\n" + spec)
+    service = "apiVersion: v1\nkind: Service\nmetadata: {name: demo}\nspec:\n  ports: [{port: 80}]\n"
+    (repo / "services.yml").write_text(
+        service + "---\n" + service + "  externalIPs: [192.0.2.1]\n---\n" + service + "  externalName: example.invalid\n")
+    (repo / "mixed.yaml").write_bytes(("---\n" + pod.read_text() + "---\n" + service + "---\n" +
+                                        (repo / "Deployment.yaml").read_text()).replace("\n", "\r\n").encode())
+    workloads, _ = compare_pods(root, repo, True)
+    rows = [r for r in workloads["findings"] if r["scope"] == "iac:pods"]
+    assert sum(r["rule_id"] == "KSV-0108" for r in rows) == 2
+    assert {r["file"] for r in rows if r["rule_id"] == "KSV-0010"} == {
+        "ReplicationController.yaml", "Deployment.yaml", "DaemonSet.yaml", "StatefulSet.yaml",
+        "ReplicaSet.yaml", "Job.yaml", "CronJob.yaml", "mixed.yaml"}
     other = repo / "other.yaml"
-    for body in ["kind: [", pod.read_text() + "---\\n" + pod.read_text(),
-                 "apiVersion: v1\\nkind: Service\\nmetadata: {name: example}\\n",
+    for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
+                 "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: example}\n",
+                 (repo / "Deployment.yaml").read_text().replace("containers:", "unknownField:"),
                  pod.read_text().replace("sandbox", "kube-system"),
                  pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
                  pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:

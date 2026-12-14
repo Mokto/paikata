@@ -660,18 +660,20 @@ package sources is a successful empty OSV result; extraction failures still
 mark the malware and dependency scopes incomplete.
 
 Source scans skip configuration analysis when discovery finds no potential
-infrastructure files. If all candidate files are single-document v1 Pod
-YAML, `scan` and `run` can evaluate the pinned Trivy checks in Rust. A
-short-lived `paikata-trivy` process uses Trivy's parser and embedded rule
-metadata. Reports keep the Trivy IDs, locations and fingerprints. This
-doesn't replace versioned `psa` or change live cluster scans.
+infrastructure files. `scan`, `run` and `worker` can evaluate the pinned
+Trivy checks in Rust for single- or multi-document Kubernetes YAML:
+`v1` Pods, Services and ReplicationControllers; `apps/v1` Deployments,
+DaemonSets, ReplicaSets and StatefulSets; and `batch/v1` Jobs and CronJobs.
+A short-lived `paikata-trivy` process uses Trivy's parser and embedded rule
+metadata. Reports keep Trivy IDs, locations and fingerprints. This doesn't
+replace versioned `psa` or change live cluster scans.
 
-Mixed configurations, workload templates, unsupported Pods, ambiguous
-input, cached policy bundles and decoder failures fall back to full Trivy
+Other configuration formats, unsupported documents, ambiguous input,
+cached policy bundles and decoder failures fall back to full Trivy
 for the whole tree. On this path the per-job helper also reviews YAML, JSON,
 `.tf` and `.tofu` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
 A helper failure or exceeded limit marks `iac` incomplete without discarding
-Trivy results. The fast path is bounded to 8,192 files, 1 MiB per file,
+Trivy results. The fast path is bounded to 8,192 documents, 1 MiB per file,
 8 MiB total and 64 containers per Pod. Run `tests/kubernetes.py` in the
 scanner image to compare JSON and SARIF byte for byte with Trivy.
 
@@ -900,7 +902,7 @@ still run separately with the same rules and redaction.
 | cloud-… | Paikata · MIT | [AWS, Azure and Google Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
-| iac | Trivy config and native Pod checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
+| iac | Trivy config and native Kubernetes checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
@@ -1061,8 +1063,10 @@ recall. The generated examples are never built or executed.
 The [nightly audit](.github/workflows/kubernetes-fallbacks.yml) probes
 public YAML files from `kubernetes/examples`, including archived examples,
 one at a time. It selects files with top-level `apiVersion:` and `kind:`
-lines. The Rust scanner decides whether it needs full Trivy. This measures
-fallback, not security findings or repository-wide performance.
+lines. The Rust scanner decides whether it needs full Trivy for each file.
+The audit then scans the supported files together and requires byte-identical
+JSON and SARIF from Rust and forced Trivy fallback. The fallback count
+measures native coverage, not missing findings or repository-wide performance.
 
 The default branch maintains one GitHub issue with counts by kind and
 links to the sampled revision. It closes the issue at zero and reopens it

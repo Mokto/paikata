@@ -3,7 +3,7 @@ use anyhow::{Result, ensure};
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::PathBuf};
 
 #[test]
-#[ignore = "requires a public kubernetes/examples checkout and the pinned paikata-trivy helper"]
+#[ignore = "requires kubernetes/examples, pinned Trivy and the paikata-trivy helper"]
 fn kubernetes_fallbacks() -> Result<()> {
     let root = PathBuf::from(env::var("KUBE_EXAMPLES")?);
     let revision = env::var("EXAMPLES_SHA")?;
@@ -29,6 +29,7 @@ fn kubernetes_fallbacks() -> Result<()> {
         "native Pod scanner unavailable"
     );
 
+    let supported = tempfile::tempdir()?;
     let mut pending = vec![root.clone()];
     let mut gaps = BTreeMap::<String, Vec<String>>::new();
     let mut total = 0;
@@ -63,6 +64,9 @@ fn kubernetes_fallbacks() -> Result<()> {
             ensure!(total <= 2000);
             let relative = path.strip_prefix(&root)?.to_str().unwrap();
             if probe(relative, &body)? {
+                let copy = supported.path().join(relative);
+                fs::create_dir_all(copy.parent().unwrap())?;
+                fs::write(copy, body)?;
                 continue;
             }
             let kind = if kinds.next().is_some() {
@@ -89,10 +93,27 @@ fn kubernetes_fallbacks() -> Result<()> {
         total > 0 && probe("control.yaml", control)?,
         "empty corpus or unavailable scanner"
     );
+    let Plan::Pods(paths) = plan(supported.path())? else {
+        anyhow::bail!("no native Kubernetes examples");
+    };
+    ctx.input = supported.path().to_str().unwrap().to_owned();
+    let mut native = crate::Report::new();
+    native.findings = pods::scan(&ctx, paths)?;
+    let mut reference = crate::Report::new();
+    super::fallback(&ctx, &mut reference)?;
+    let expected = tempfile::tempdir()?;
+    native.write(dir.path())?;
+    reference.write(expected.path())?;
+    for name in ["findings.json", "findings.sarif"] {
+        ensure!(
+            fs::read(dir.path().join(name))? == fs::read(expected.path().join(name))?,
+            "native Kubernetes examples differ from Trivy in {name}"
+        );
+    }
     let count: usize = gaps.values().map(Vec::len).sum();
     let source = "https://github.com/kubernetes/examples";
     let mut report = format!(
-        "**{count} of {total}** public [Kubernetes examples]({source}/tree/{revision}) would use full Trivy instead of native Rust. This measures fast-path coverage, not missing security findings.\n\nFiles are tested separately, including archived examples. Mixed trees can also trigger fallback.\n"
+        "**{count} of {total}** public [Kubernetes examples]({source}/tree/{revision}) would use full Trivy instead of native Rust. Files are tested separately, including archived examples. Mixed trees can also trigger fallback.\n\nNative examples produced byte-identical JSON and SARIF to forced Trivy fallback.\n"
     );
     if count > 0 {
         writeln!(

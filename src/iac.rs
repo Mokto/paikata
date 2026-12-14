@@ -201,18 +201,32 @@ struct Review {
     incomplete: bool,
 }
 
+fn filter_private(findings: &mut Vec<Finding>, private: &BTreeMap<String, BTreeSet<u64>>) {
+    // Number repeated findings before suppressing any so later fingerprints remain stable.
+    findings.retain(|f| {
+        f.rule_id != "KSV-0020"
+            || !f.file.as_ref().zip(f.line).is_some_and(|(path, line)| {
+                private.get(path).is_some_and(|lines| lines.contains(&line))
+            })
+    });
+}
+
 pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
-    let findings = &mut report.findings;
     match plan(Path::new(&ctx.input)) {
         Ok(Plan::Skip) => return Ok(()),
         Ok(Plan::Pods(paths)) => {
             if let Ok(native) = pods::scan(ctx, paths) {
-                findings.extend(finish(ctx, native));
+                report.findings.extend(native);
                 return Ok(());
             }
         }
         _ => {}
     }
+    fallback(ctx, report)
+}
+
+fn fallback(ctx: &Context, report: &mut Report) -> Result<()> {
+    let findings = &mut report.findings;
     let config = config(ctx).map(|rows| findings.extend(rows));
     let mut cmd = tool::binary("paikata-trivy");
     crate::deps::tune_trivy(&mut cmd);
@@ -242,18 +256,14 @@ pub fn scan(ctx: &Context, report: &mut Report) -> Result<()> {
             invalid_buckets.insert((&issue.file, line.get()));
         }
     }
+    filter_private(findings, &data.private);
     findings.retain(|f| {
-        let Some((path, line)) = f.file.as_ref().zip(f.line) else {
-            return true;
-        };
-        match f.rule_id.as_str() {
-            "KSV-0020" => !data
-                .private
-                .get(path)
-                .is_some_and(|lines| lines.contains(&line)),
-            "GCP-0078" => !invalid_buckets.contains(&(path, line)),
-            _ => true,
-        }
+        f.rule_id != "GCP-0078"
+            || !f
+                .file
+                .as_ref()
+                .zip(f.line)
+                .is_some_and(|key| invalid_buckets.contains(&key))
     });
     findings.extend(finish(ctx, deployments));
     report.configuration_issues = data.issues;
