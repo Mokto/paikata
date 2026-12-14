@@ -551,3 +551,69 @@ input across builds, one-shot runs and workers. Separate local comparisons
 matched across builds. Forced full Opengrep matched on both public
 snapshots and on nested controls, including malformed TypeScript (still
 incomplete) and a successful overload repair. Neither control was timed.
+
+## Opengrep parser heap
+
+Compared with `8bd1c8a` using the same offline interleaved Linux arm64
+setup, 3 CPUs and 3 GiB per container. Reused the single-commit Vue and
+Query snapshots, the shallow 100-script native control, the two mixed
+nested bundles and the 32-file Python control. Opengrep parsed the same
+scripts; the change avoids duplicate parsing in Rust and changes when
+Opengrep allocates its minor heap.
+
+[Opengrep 2.1.0](https://github.com/opengrep/opengrep/blob/v2.1.0/libs/parallelism/Domainslib_.ml)
+sets a 4,000,000-word minor heap when each domain starts work. Minor
+collections pause all domains. Starting the parallel process at that size
+(`OCAMLRUNPARAM=s=4000000`, about 30.5 MiB per domain on 64-bit machines)
+also covers setup. No change to major heap policy. An earlier trial with
+`s=1M,o=300` reduced collection counts but increased median warm job time
+by 100 ms on Vue and 98 ms on Query (10 jobs per build). We discarded it.
+
+In three separately instrumented Vue runs per build, SAST in Rust
+previously built 57 syntax trees per run before falling back on every
+one of those files. All contained `import {`. Checking for those
+imports before parsing eliminated all 57 attempts (14.5–22.0 ms in the
+parser per run). The native control still built 100 trees and never
+launched Opengrep. Query's links already caused full fallback.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache, not RSS.
+Cold means one-shot.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 native | warm | 10 | 80 → 82 | 84 → 88 | 171 → 175 | 2 → 2 | 0 → 0 | 243 → 251 | 212 → 167 |
+| 100 native | cold | 10 | 78 → 82 | 81 → 91 | 172 → 176 | 2 → 2 | 0 → 0 | — | 78 → 89 |
+| 250 mixed | warm | 10 | 123 → 124 | 147 → 136 | 303 → 308 | 109 → 112 | 0 → 0 | 262 → 246 | 206 → 236 |
+| 250 mixed | cold | 10 | 129 → 126 | 135 → 136 | 320 → 315 | 117 → 114 | 0 → 0 | — | 114 → 106 |
+| 500 mixed | warm | 10 | 266 → 285 | 330 → 341 | 412 → 408 | 244 → 258 | 1 → 1 | 246 → 251 | 278 → 528 |
+| 500 mixed | cold | 10 | 265 → 254 | 325 → 319 | 403 → 389 | 245 → 234 | 1 → 1 | — | 151 → 177 |
+| Python | warm | 10 | 123 → 122 | 131 → 137 | 292 → 291 | 114 → 114 | 0 → 0 | 249 → 256 | 205 → 206 |
+| Python | cold | 10 | 120 → 120 | 125 → 138 | 288 → 290 | 113 → 113 | 0 → 0 | — | 116 → 104 |
+| Vue core | warm | 10 | 1316 → 1305 | 1409 → 1358 | 3126 → 3089 | 1214 → 1203 | 111 → 113 | 293 → 261 | 706 → 470 |
+| Vue core | cold | 10 | 1449 → 1405 | 1490 → 1454 | 3553 → 3495 | 1347 → 1298 | 627 → 618 | — | 393 → 445 |
+| Query | warm | 10 | 2469 → 2498 | 2970 → 3063 | 6004 → 5954 | 2081 → 2109 | 611 → 616 | 246 → 246 | 1131 → 674 |
+| Query | cold | 10 | 2677 → 2649 | 2786 → 2738 | 6553 → 6527 | 2278 → 2247 | 1244 → 1266 | — | 618 → 626 |
+
+A separate instrumented set of 10 one-shot jobs per build and snapshot
+used Opengrep `--time` and OCaml's exit statistics (`v=0x400`). Medians
+below are for the Opengrep process. Parse time sums JS/TS target times
+across parallel jobs, not CPU time. The parsed path sets matched exactly.
+
+| Input | Parsed | Minor collections | Major collections | Parse ms | CPU ms | Wall ms | Max RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vue core | 131 | 200 → 153.5 | 34 → 25 | 2738 → 2798 | 2210 → 2186 | 1315 → 1309 | 329 → 322 |
+| Query | 185 | 299.5 → 199.5 | 40.5 → 31.5 | 4176 → 4139 | 3205 → 3148 | 2200 → 2171 | 370 → 370 |
+
+The drop in collections is clearer than the change in latency. Opengrep
+used slightly less CPU on both inputs but summed parser time rose 60 ms
+on Vue. Query's warm job median rose 29 ms and p95 rose 93 ms. The
+500-script mixed case took 19 ms longer warm and peaked 250 MiB higher;
+sampled file cache rose from 9 to 249 MiB while sampled anonymous memory
+fell from 270 to 252 MiB. The native control's warm median rose 2 ms
+without starting Opengrep. These small samples don't establish a general
+speedup or memory reduction.
+
+All 240 timed jobs and 40 Opengrep profiles completed. JSON and SARIF
+digests matched across builds per input, including between one-shot and
+worker runs in the timing set.
