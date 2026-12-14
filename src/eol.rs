@@ -9,12 +9,23 @@ pub struct Lifecycle<'a>(pub &'a Value);
 fn runtimes(bom: &Value) -> BTreeMap<&'static str, BTreeSet<String>> {
     let mut products = BTreeMap::new();
     let root = &bom["metadata"]["component"];
-    let components = bom["components"].as_array().into_iter().flatten().map(|c| {
-        (
-            c["name"].as_str().unwrap_or_default(),
-            c["version"].as_str().unwrap_or_default(),
-        )
-    });
+    let components = bom["components"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            // CycloneDX splits @types/node and other scoped npm packages into group and name.
+            if c["group"]
+                .as_str()
+                .is_some_and(|group| group.starts_with('@'))
+                && c["purl"]
+                    .as_str()
+                    .is_none_or(|url| url.starts_with("pkg:npm/"))
+            {
+                return None;
+            }
+            Some((c["name"].as_str()?, c["version"].as_str()?))
+        });
     let tags = root["properties"]
         .as_array()
         .into_iter()
@@ -143,6 +154,16 @@ impl Analysis for Lifecycle<'_> {
         ensure!(complete, "incomplete lifecycle data");
         Ok(())
     }
+}
+
+#[test]
+fn scoped_npm_packages_are_not_runtimes() {
+    let bom = serde_json::json!({"components":[
+        {"group":"@types","name":"node","version":"22.1.0","purl":"pkg:npm/%40types/node@22.1.0"},
+        {"group":"@humanfs","name":"node","version":"0.16.0"},
+        {"name":"node","version":"20.1.0","purl":"pkg:npm/node@20.1.0"}
+    ]});
+    assert_eq!(runtimes(&bom)["nodejs"], BTreeSet::from(["20".to_owned()]));
 }
 
 #[test]
