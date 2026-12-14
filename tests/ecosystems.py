@@ -102,6 +102,12 @@ for suite, version in (("10.13", "3.7.3-2"), ("12", "3.7.3-2"), ("10", "3.7.3-2+
     })
 
 
+def commit(repo):
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
+
+
 def run(command, path, out, **env):
     subprocess.run(["wip-sec", command, path, "--target", "languages", "--out", out, *sys.argv[1:]],
                    env={**os.environ, **env}, check=True)
@@ -142,9 +148,7 @@ with tempfile.TemporaryDirectory() as working:
                                 stdout=subprocess.DEVNULL)
         sys.exit(0 if result.returncode in (0, 1) else result.returncode)
     run("sbom", path, root / "external")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                    "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
+    commit(repo)
     local = run("scan", repo, root / "local")
     if full := os.environ.get("FULL_OSV_CACHE"):
         baseline = run("scan", repo, root / "full", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=full)
@@ -170,19 +174,45 @@ with tempfile.TemporaryDirectory() as working:
     assert any(f["tool"] == "osv-scanner" for f in partial["findings"])
 
     debian = root / "debian"
-    debian.mkdir()
-    (debian / "image.cdx.json").write_text(manifests["debian-10.13.cdx.json"])
-    env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(root / "empty")}
-    for mode, source in [("scan", debian), ("sbom", root / "scan/sbom.cdx.json")]:
-        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "debian", "--out", root / mode],
-                       check=True, env=env)
-        partial = json.loads((root / mode / "findings.json").read_text())
-        assert "deps:debian" in partial["failed_scopes"]
-        missing = {d["scope"] for d in partial["diagnostics"] if d["code"] == "missing_advisory_data"}
-        assert "deps:debian" in missing, partial["diagnostics"]
-        if mode == "scan":
-            assert "malware:debian" in partial["failed_scopes"] and "malware:debian" in missing
+    subprocess.run(["git", "init", "-q", "--template=", debian], check=True)
+    (debian / "go.mod").write_text(manifests["go.mod"])
+    embedded = debian / "image.cdx.json"
+    valid = manifests["debian-10.13.cdx.json"]
+    embedded.write_text(valid)
+    commit(debian)
+    cache = "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY"
+    snapshot = Path(os.environ[cache])
+    subset = root / "go-only" / "osv-scalibr"
+    shutil.copytree(snapshot / "osv-scalibr/Go", subset / "Go")
+    (subset / "paikata-v1").touch()
 
+    def coverage(mode, source, out, feeds, reason=None):
+        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "debian", "--out", out],
+                       check=True, env={**os.environ, cache: str(feeds)})
+        report = json.loads((out / "findings.json").read_bytes())
+        sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
+        scopes = []
+        if reason:
+            scopes = ["malware:debian", "deps:debian"] if mode == "scan" else ["deps:debian"]
+        assert report["failed_scopes"] == sarif["properties"]["failed_scopes"] == scopes
+        assert report["diagnostics"] == sarif["properties"]["diagnostics"]
+        assert [(d["scope"], d["code"]) for d in report["diagnostics"]] == [(s, reason) for s in scopes]
+        assert [f["fingerprint"] for f in report["findings"]] == [
+            r["partialFingerprints"]["wipSec/v1"] for r in sarif["results"]
+        ]
+        if not reason:
+            assert any("DLA-3175-1" in f.get("ids", []) for f in report["findings"])
+        return [f for f in report["findings"] if f.get("file") == "go.mod"]
+
+    for mode, source in [("scan", debian), ("sbom", root / "partial-scan/sbom.cdx.json")]:
+        matches = coverage(mode, source, root / f"complete-{mode}", snapshot)
+        retained = coverage(mode, source, root / f"partial-{mode}", subset.parent, "missing_advisory_data")
+        assert any("GO-2024-3250" in f.get("ids", []) for f in matches) and retained == matches
+    for reason, body in [("extraction_failed", "{"), ("unsupported_input", valid.replace("10.13", "99"))]:
+        embedded.write_text(body)
+        coverage("scan", debian, root / reason, snapshot, reason)
+
+    env = {**os.environ, cache: str(root / "empty")}
     conan = root / "cpp"
     conan.mkdir()
     (conan / "conan.lock").write_text('{"version":"0.5","requires":["openssl/1.1.1"]}')

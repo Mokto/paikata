@@ -223,6 +223,19 @@ not the snapshot; point new jobs at the new snapshot and retire old snapshots
 after their jobs finish. Never share writable caches or store source or reports
 in the snapshot.
 
+Include ecosystems from **embedded SBOMs**, not just language lockfiles.
+For example, scanning this repository offline needs OSV `Debian` alongside
+`crates.io`, `Go` and `npm`. Trivy's database does not replace any of them.
+Verify that the worker can read `osv-scalibr/Debian/all.zip` under
+`OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` in the mounted snapshot. Changing the
+refresh configuration alone does not update an existing snapshot.
+
+With a missing Debian archive, a mixed source scan can report both `malware`
+and `deps` as `missing_advisory_data` while retaining valid matches. Those
+codes alone don't identify the missing archive. Repeat the same offline job
+with the rebuilt snapshot and check `failed_scopes` in JSON or SARIF. An
+SBOM recheck can verify `deps`, but cannot establish source malware coverage.
+
 ## Published scanner images
 
 Pull requests run Rust formatting, Clippy, tests and the Docker regression
