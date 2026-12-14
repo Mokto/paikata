@@ -41,6 +41,10 @@ Linux arm64, v0.5.0 source, [frozen Trivy and OSV snapshots](usage/README.md#rep
 
 Source and recheck each matched all six positives, with no false positives among seven negatives, no duplicates and no misses on the scored controls. Do not pool these two runs: they use the same inventory and feeds. This is a small, deliberately selected regression panel, not a population precision estimate. The two incomplete controls are excluded from both scores. The runner fails on a change to the expected failed scopes or reason, lost partial evidence, unexpected coordinates, missing required components or an advisory disagreement.
 
+## Python coverage after the first measurement
+
+The original Gunicorn declarations now produce one versionless CycloneDX library per snapshot. Source scans and rechecks both diagnose `unresolved_python_version`. Rechecks now keep `deps` incomplete; they still retain the older snapshot's Flask match. The two controls remain unscored and the exact-version totals above do not change.
+
 ## Reproduction
 
 Run `python3 /tests/repositories.py` in the scanner image with warm databases to download the six checksummed archives. For an isolated run, save each `https://codeload.github.com/<project>/tar.gz/<revision>` as `$ARCHIVES/<snapshot>.tgz` using the table in [the runner](repositories.py). From the repository root:
