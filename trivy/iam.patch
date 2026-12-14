@@ -1,0 +1,71 @@
+--- a/executor/executor.go
++++ b/executor/executor.go
+@@ -3,3 +3,4 @@
+ import (
+ 	"context"
++	"encoding/json"
+ 	"fmt"
+@@ -40,3 +41,44 @@
+ }
+
++// iamgo always emits resource lists, but AWS-0346 expects a scalar wildcard.
++func normalizeResources(owner map[string]any) error {
++	policies, _ := owner["policies"].([]any)
++	for _, item := range policies {
++		policy, _ := item.(map[string]any)
++		field, _ := policy["document"].(map[string]any)
++		value, _ := field["value"].(string)
++		if !strings.Contains(value, `"Resource":["*"]`) {
++			continue
++		}
++		if len(value) > 16<<20 {
++			return fmt.Errorf("IAM document exceeds size limit")
++		}
++		var doc map[string]json.RawMessage
++		if err := json.Unmarshal([]byte(value), &doc); err != nil {
++			return err
++		}
++
++		var statements []map[string]json.RawMessage
++		if err := json.Unmarshal(doc["Statement"], &statements); err != nil {
++			return err
++		}
++		for _, statement := range statements {
++			if string(statement["Resource"]) == `["*"]` {
++				statement["Resource"] = json.RawMessage(`"*"`)
++			}
++		}
++		data, err := json.Marshal(statements)
++		if err != nil {
++			return err
++		}
++		doc["Statement"] = data
++		data, err = json.Marshal(doc)
++		if err != nil {
++			return err
++		}
++		field["value"] = string(data)
++	}
++	return nil
++}
++
+ func (e *Executor) Execute(ctx context.Context, modules terraform.Modules, basePath string) (scan.Results, error) {
+@@ -47,4 +89,17 @@
+ 	e.logger.Debug("Scan state data")
++	input := infra.ToRego().(map[string]any)
++	aws, _ := input["aws"].(map[string]any)
++	iam, _ := aws["iam"].(map[string]any)
++	if err := normalizeResources(iam); err != nil {
++		return nil, err
++	}
++	roles, _ := iam["roles"].([]any)
++	for _, item := range roles {
++		role, _ := item.(map[string]any)
++		if err := normalizeResources(role); err != nil {
++			return nil, err
++		}
++	}
+ 	results, err := e.regoScanner.ScanInput(ctx, types.SourceCloud, rego.Input{
+-		Contents: infra.ToRego(),
++		Contents: input,
+ 		Path:     basePath,

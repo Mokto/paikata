@@ -114,7 +114,7 @@ aws	iam	AWS-0168	LOW	disabled	-	cloud,expiration	-	non-default framework	remove_
 aws	iam	AWS-0169	LOW	deprecated	-	-	-	deprecated upstream	require_support_role
 aws	iam	AWS-0342	MEDIUM	native	aws_iam_policy	policy	PASS	PassRole allow without exact deny	filter_iam_pass_role
 aws	iam	AWS-0345	HIGH	native	aws_iam_policy,aws_iam_role_policy,aws_iam_role,aws_iam_role_policy_attachment	policy,inline_policy,policy_arn	PASS	standalone and role documents; S3 allow without deny	limit_s3_full_access
-aws	iam	AWS-0346	HIGH	adapter-blocked	aws_iam_policy,aws_iam_role_policy,aws_iam_role,aws_iam_role_policy_attachment	policy,inline_policy,policy_arn	PASS	iamgo serializes Resource as an array; pinned check requires scalar wildcard	unauthorized_bucket_access
+aws	iam	AWS-0346	HIGH	native	aws_iam_policy,aws_iam_role_policy,aws_iam_role,aws_iam_role_policy_attachment	policy,inline_policy,policy_arn	PASS	standalone and role documents; same Allow statement with s3:Get*, s3:Put* and scalar or singleton wildcard Resource	unauthorized_bucket_access
 aws	kinesis	AWS-0064	HIGH	native	aws_kinesis_stream	encryption_type,kms_key_id	FAIL	resource fields	enable_in_transit_encryption
 aws	kms	AWS-0065	MEDIUM	native	aws_kms_key	key_usage,enable_key_rotation	FAIL	resource fields	auto_rotate_keys
 aws	lambda	AWS-0066	LOW	native	aws_lambda_function	mode,tracing_config	FAIL	function and permission	enable_tracing

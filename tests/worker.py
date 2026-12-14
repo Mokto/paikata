@@ -59,6 +59,10 @@ def bundle(name, source):
         for directory in ("fallback", "another"):
             (tree / directory).mkdir()
             (tree / directory / "main.tf").write_text('data "aws_ami" "image" { name_regex = basename(path.cwd) }\n')
+        (tree / "fallback/policy.tf").write_text(
+            'resource "aws_iam_policy" "access" {\n'
+            '  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = ["s3:Get*", "s3:Put*"], Resource = "*" }] })\n'
+            '}\n')
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
     commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
@@ -230,7 +234,9 @@ with tempfile.TemporaryDirectory() as work:
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
         policies = {r["rule_id"] for r in rows if r["scope"].startswith("iac:") and r["file"].startswith("modules/fail/")}
-        assert len(policies) == 319, len(policies)
+        assert len(policies) == 320, len(policies)
+        assert [(r["file"], r["line"]) for r in rows if r["rule_id"] == "AWS-0346"] == [
+            ("fallback/policy.tf", 2), ("modules/fail/services.tf", 113), ("modules/fail/services.tf", 122)]
         assert [r["file"] for r in rows if r["rule_id"] == "AWS-0344"] == [
             "another/main.tf", "fallback/main.tf", "modules/defaults/services.tf", "modules/fail/services.tf"]
         assert sum(r["file"] == "main.tf" and r["rule_id"] == "AWS-0037" for r in rows) == 1

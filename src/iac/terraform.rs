@@ -91,7 +91,7 @@ fn actions(statement: &Value) -> impl Iterator<Item = &str> {
 }
 
 fn allows_bucket_access(statement: &Value) -> bool {
-    statement["Resource"] == "*"
+    (statement["Resource"] == "*" || items(&statement["Resource"]) == ["*"])
         && statement["Effect"]
             .as_str()
             .is_some_and(|s| s.eq_ignore_ascii_case("allow"))
@@ -1861,7 +1861,7 @@ impl Checks {
 }
 
 #[test]
-fn bucket_access_requires_a_scalar_wildcard_in_one_statement() {
+fn bucket_access_requires_both_actions_and_a_wildcard_in_one_statement() {
     let mut statement =
         serde_json::json!({"Effect":"Allow","Action":["s3:Get*","s3:Put*"],"Resource":"*"});
     let hits = |statement: &Value| {
@@ -1871,13 +1871,16 @@ fn bucket_access_requires_a_scalar_wildcard_in_one_statement() {
         checks.iam_policy(&field, false).unwrap();
         checks.0
     };
-    assert_eq!(
-        hits(&statement),
-        [("iam.tf".into(), "AWS-0346", "aws_iam_policy.test".into(), 7)]
-    );
+    let expected = [("iam.tf".into(), "AWS-0346", "aws_iam_policy.test".into(), 7)];
+    assert_eq!(hits(&statement), expected);
     statement["Resource"] = serde_json::json!(["*"]);
+    assert_eq!(hits(&statement), expected);
+    statement["Resource"] = serde_json::json!(["arn:aws:s3:::example/*"]);
     assert!(hits(&statement).is_empty());
     statement["Resource"] = "*".into();
+    statement["Effect"] = "Deny".into();
+    assert!(hits(&statement).is_empty());
+    statement["Effect"] = "Allow".into();
     statement["Action"] = serde_json::json!(["s3:Put*"]);
     assert!(hits(&statement).is_empty());
 }

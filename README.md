@@ -1087,8 +1087,10 @@ separately with the same rules and redaction.
 The [Terraform fallback patch](trivy/roots.patch) lets the pinned Trivy
 helper parse and evaluate at most two roots concurrently, bounded by
 `GOMAXPROCS`. Each parser has its own options and evaluation context.
-Policy evaluation stays in Trivy's original root order. The helpers disable
-Trivy's deferred log buffer before processing inputs.
+Policy evaluation stays in Trivy's original root order. The [IAM adapter
+correction](trivy/iam.patch) restores singleton wildcard resources for the
+pinned AWS-0346 check in Terraform fallback. The helpers disable Trivy's
+deferred log buffer before processing inputs.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
@@ -1339,26 +1341,25 @@ in Trivy 0.77.0. The inventory below uses the numeric part of each `DS-` ID.
 ### Terraform coverage
 
 The [policy matrix](tests/terraform.tsv) inventories the 366 cloud policies
-in Trivy 0.77.0's embedded `trivy-checks` revision `671ed08f30d4`. Of the
-320 default policies mapped to Terraform, **319 have paired native controls**.
-Rust evaluates all 320 IDs, but one lacks a positive Terraform verdict.
+in Trivy 0.77.0's embedded `trivy-checks` revision `671ed08f30d4`. **All 320
+default policies mapped to Terraform have paired native controls.**
 No policy family alone requires fallback. Individual configurations still can.
 The separate Kubernetes Terraform adapter is for network policies, not
 Kubernetes YAML. Oracle means classic `opc_compute_ip_address_reservation`, not
 modern `oci_*`. There is no Alibaba Terraform adapter in this pin.
 
-| Provider | Paired native | Adapter blocked | Unsupported | Disabled | Deprecated |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| AWS | 130 | 1 | 10 | 27 | 7 |
-| Azure | 72 | 0 | 1 | 0 | 0 |
-| Google | 74 | 0 | 0 | 0 | 1 |
-| DigitalOcean | 9 | 0 | 0 | 0 | 0 |
-| Nifcloud | 21 | 0 | 0 | 0 | 0 |
-| OpenStack | 5 | 0 | 0 | 0 | 0 |
-| GitHub | 4 | 0 | 0 | 0 | 0 |
-| Kubernetes | 2 | 0 | 0 | 0 | 0 |
-| CloudStack | 1 | 0 | 0 | 0 | 0 |
-| Oracle | 1 | 0 | 0 | 0 | 0 |
+| Provider | Paired native | Unsupported | Disabled | Deprecated |
+| --- | ---: | ---: | ---: | ---: |
+| AWS | 131 | 10 | 27 | 7 |
+| Azure | 72 | 1 | 0 | 0 |
+| Google | 74 | 0 | 0 | 1 |
+| DigitalOcean | 9 | 0 | 0 | 0 |
+| Nifcloud | 21 | 0 | 0 | 0 |
+| OpenStack | 5 | 0 | 0 | 0 |
+| GitHub | 4 | 0 | 0 | 0 |
+| Kubernetes | 2 | 0 | 0 | 0 |
+| CloudStack | 1 | 0 | 0 | 0 |
+| Oracle | 1 | 0 | 0 | 0 |
 
 The [historical measurements](tests/terraform-performance.md) predate native
 AMI and API Gateway checks. They cover small and large inputs, all ten
@@ -1379,12 +1380,18 @@ instead of the value. Unsupported means SAM or missing adapter evidence
 (IAM last access and Azure contact activation);
 disabled means a non-default framework. Neither is counted as native.
 
-**AWS-0346 is adapter blocked.** The [fixture](fixtures/terraform/fail/services.tf)
-grants both `s3:Get*` and `s3:Put*` on `"Resource": "*"`. Trivy's IAM adapter
-serializes that field as `["*"]`, but its policy tests for a scalar `"*"`.
-Pinned Trivy therefore returns PASS. The Rust test checks both shapes; the
-audit requires that PASS on Terraform and keeps coverage incomplete until
-the upstream verdict and positive control change together.
+**AWS-0346 differs from stock Trivy.** Its IAM adapter serializes `"*"` as
+`["*"]`, but the pinned policy expects a scalar. Rust accepts either form.
+For Terraform fallback, Paikata converts only singleton wildcard resources
+in standalone and role policy statements back to scalars before running
+the unchanged policy. The [positive controls](fixtures/terraform/fail/services.tf)
+grant both `s3:Get*` and `s3:Put*` in one Allow statement. A bucket ARN,
+a Deny statement or actions split across statements do not trigger the check.
+
+The audit requires both findings from Paikata and its fallback. It also
+checks that stock Trivy still returns PASS and accounts for exactly those
+two extra findings, including their locations and fingerprints. An upstream
+fix fails the audit so the correction can be reviewed.
 
 The [nightly audit](.github/workflows/kubernetes-fallbacks.yml) resolves both
 binaries' policy modules by checksum, checks the inventory and cloud library

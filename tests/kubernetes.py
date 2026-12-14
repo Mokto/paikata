@@ -197,7 +197,7 @@ with tempfile.TemporaryDirectory() as working:
                     "commit", "-qm", "policy controls"], cwd=repo, check=True)
     native, _ = compare_iac(root, repo)
     assert len({r["rule_id"] for r in native["findings"]
-                if r["scope"] == "iac:pods" and r["file"].startswith("fail/")}) == 319
+                if r["scope"] == "iac:pods" and r["file"].startswith("fail/")}) == 320
     expressions = [r for r in native["findings"]
                    if r["scope"] == "iac:pods" and r["file"].startswith("expressions/")]
     linked = [r for r in expressions if r["file"].startswith("expressions/linked/")]
@@ -207,7 +207,9 @@ with tempfile.TemporaryDirectory() as working:
         "expressions/linked/main.tf", "expressions/linked/storage/main.tf"]
     services = Counter(r["rule_id"] for r in native["findings"]
                        if r["scope"] == "iac:pods" and r["file"] == "fail/services.tf")
-    assert len(services) == 33 and services["AWS-0345"] == 2 and "AWS-0346" not in services
+    assert len(services) == 34 and services["AWS-0345"] == services["AWS-0346"] == 2
+    assert [(r["file"], r["line"]) for r in native["findings"] if r["rule_id"] == "AWS-0346"] == [
+        ("fail/services.tf", 113), ("fail/services.tf", 122)]
     for name in ("findings.json", "findings.sarif"):
         assert b"SYNTHETIC-DEMO" not in (root / "out" / name).read_bytes()
     permissions = Counter(r["rule_id"] for r in expressions if r["file"].startswith("expressions/permissions/"))
