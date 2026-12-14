@@ -68,6 +68,10 @@ pub(super) enum Plan {
     Trivy,
 }
 
+fn terraform_input(path: &str) -> bool {
+    path.ends_with(".tf") || path.ends_with(".tofu")
+}
+
 #[cfg(test)]
 fn plan(root: &Path) -> Result<Plan> {
     discover(root).map(|(plan, _)| plan)
@@ -115,7 +119,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             sast.observe(&entry, &lower, ext);
             // Match manifests.go even for JSON files excluded from native discovery.
-            manifests |= matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu");
+            manifests |= matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars");
             if matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
@@ -131,6 +135,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 || matches!(ext, "dockerfile" | "containerfile");
             if matches!(ext, "tf" | "tfvars" | "tofu" | "tfplan")
                 || lower.ends_with(".tf.json")
+                || lower.ends_with(".tfvars.json")
                 || lower.ends_with(".tofu.json")
                 || lower == "modules.json"
             {
@@ -144,7 +149,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                     ))
             {
                 mixed = true;
-            } else if docker || matches!(ext, "yaml" | "yml" | "tf") {
+            } else if docker || matches!(ext, "yaml" | "yml" | "tf" | "tofu") {
                 let path = entry.path();
                 let Some(relative) = path.strip_prefix(root)?.to_str() else {
                     return Ok((Plan::Trivy, Sast::all()));
@@ -162,7 +167,6 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 || matches!(
                     ext,
                     "" | "tfvars"
-                        | "tofu"
                         | "tfplan"
                         | "json"
                         | "tpl"
@@ -180,13 +184,16 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     // Never split a Terraform module or remove chart/Ansible inputs from Trivy.
     let count = paths.len();
     paths.retain(|p| {
-        (!p.ends_with(".tf")
-            || (terraform_inputs == 1
-                && !p
-                    .split('/')
-                    .any(|s| s.starts_with('.') || s.ends_with("override.tf"))))
+        (!terraform_input(p)
+            || !p.split('/').any(|s| {
+                s.starts_with('.') || s.ends_with("override.tf") || s.ends_with("override.tofu")
+            }))
             && !Path::new(p).ancestors().any(|dir| projects.contains(dir))
     });
+    if paths.iter().filter(|p| terraform_input(p)).count() != terraform_inputs {
+        paths.retain(|p| !terraform_input(p));
+        mixed = true;
+    }
     mixed |= paths.len() != count;
     let plan = if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
@@ -214,7 +221,6 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
     for name in [
-        "main.tofu",
         "vars.tfvars",
         "plan.tfplan",
         "DocKerfile.dev",
@@ -231,7 +237,12 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy), "{name}");
         fs::remove_file(file).unwrap();
     }
-    for name in ["main.tf", "Dockerfile.dev", "test.Containerfile"] {
+    for name in [
+        "main.tf",
+        "main.tofu",
+        "Dockerfile.dev",
+        "test.Containerfile",
+    ] {
         let file = dir.join(name);
         fs::write(&file, "").unwrap();
         assert!(matches!(
@@ -240,7 +251,21 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         ));
         if name == "main.tf" {
             fs::write(dir.join("other.tf"), "").unwrap();
-            assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+            assert!(
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: true } if paths.len() == 2)
+            );
+            for extra in [
+                "example.tfvars",
+                "other.tf.json",
+                "override.tf",
+                "example.tofu.json",
+                ".hidden.tf",
+                "modules.json",
+            ] {
+                fs::write(dir.join(extra), "").unwrap();
+                assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+                fs::remove_file(dir.join(extra)).unwrap();
+            }
             fs::remove_file(dir.join("other.tf")).unwrap();
         }
         fs::remove_file(file).unwrap();
@@ -301,6 +326,7 @@ type Hit = (u16, String, Option<u64>);
 #[derive(serde::Deserialize)]
 struct Decoded {
     files: Vec<Option<Vec<Value>>>,
+    terraform: Option<Vec<Value>>,
     rules: Value,
     private: BTreeMap<String, BTreeSet<u64>>,
 }
@@ -322,12 +348,27 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     ensure!(data.files.len() == paths.len());
     let mut findings = Vec::new();
     let mut handled = Vec::new();
+    if let Some(states) = data.terraform
+        && let Ok(hits) = terraform::checks(&states)
+    {
+        for (path, id, resource, line) in hits {
+            ensure!(terraform_input(&path) && paths.binary_search(&path).is_ok());
+            findings.push(finding(
+                ctx,
+                &data.rules[id],
+                "iac",
+                &path,
+                &resource,
+                Some(line),
+            )?);
+        }
+        handled.extend(paths.iter().filter(|p| terraform_input(p)).cloned());
+    }
     for (docs, path) in data.files.iter().zip(paths) {
         let Some(docs) = docs else { continue };
         ensure!(!docs.is_empty());
         let (prefix, hits) = match Path::new(&path).extension().and_then(|s| s.to_str()) {
             Some("yaml" | "yml") => ("KSV", pods::checks(docs)),
-            Some("tf") => ("AWS", terraform::checks(docs)),
             _ => ("DS", docker::checks(docs)),
         };
         let Ok(mut hits) = hits else { continue };
@@ -339,6 +380,8 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
         }
         handled.push(path);
     }
+    handled.sort_unstable();
+    findings.sort_by(|a, b| a.file.cmp(&b.file));
     let mut findings = finish(ctx, findings);
     filter_private(&mut findings, &data.private);
     Ok((findings, handled))

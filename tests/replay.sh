@@ -3,7 +3,7 @@ set -eu
 for last do :; done
 if [ -f "${0%/*}/cached-only" ]; then
     case "${0##*/}:$1" in
-        trivy:fs|trivy:sbom|trivy:config)
+        trivy:fs|trivy:sbom|paikata-trivy:config)
             test "$TRIVY_SKIP_DB_UPDATE:$TRIVY_SKIP_JAVA_DB_UPDATE:$TRIVY_SKIP_CHECK_UPDATE" = true:true:true ;;
         osv-scanner:scan)
             case " $* " in *" --download-offline-databases "*) exit 2 ;; esac ;;
@@ -33,7 +33,7 @@ case "${0##*/}:$1" in
     paikata-decode:*)
         echo '{"files":[null,[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"rules":{},"private":{}}'
         exit 0 ;;
-    trivy:config)
+    paikata-trivy:config)
         if [ -f "$last/native.yaml" ]; then
             case " $* " in *" --skip-files $last/native.yaml "*) ;; *) exit 2 ;; esac
             case " $* " in *" --skip-files $last/other.yaml "*) exit 2 ;; esac

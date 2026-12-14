@@ -17,6 +17,8 @@ jobs:
       contents: read
     outputs:
       report: ${{ steps.audit.outputs.report }}
+      terraform: ${{ steps.terraform.outputs.report }}
+      terraform_status: ${{ steps.terraform.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -51,7 +53,7 @@ jobs:
           echo "${digest#sha256:}  latest.tar.gz" | sha256sum -c -
           tar -xOzf latest.tar.gz trivy > trivy-latest
           chmod +x trivy-latest
-      - name: Resolve each binary's Kubernetes policies by Go module checksum
+      - name: Resolve each binary's policies by Go module checksum
         working-directory: ${{ runner.temp }}/reference
         run: |
           set -euo pipefail
@@ -65,6 +67,23 @@ jobs:
             if [[ $binary == trivy-latest ]]; then key=LATEST_CHECKS; fi
             echo "$key=$dir/checks/kubernetes" >> "$GITHUB_ENV"
           done
+      - name: Audit Terraform inventory, paired controls, defaults and native parity
+        id: terraform
+        continue-on-error: true
+        env:
+          PAIKATA_TRIVY_BIN: ${{ runner.temp }}/paikata-trivy
+          TERRAFORM_REPORT: ${{ runner.temp }}/terraform.json
+        run: |
+          set -euo pipefail
+          python3 tests/terraform.py
+          for folder in checks/cloud lib/cloud; do
+            diff -qr "$PINNED_CHECKS/../../$folder" "$LATEST_CHECKS/../../$folder"
+          done
+          status=0
+          cargo test --locked --bin wip-sec iac::nightly::terraform_parity -- --ignored --exact --nocapture || status=$?
+          jq -er .body "$TERRAFORM_REPORT" >> "$GITHUB_STEP_SUMMARY"
+          echo "report=$(jq -c . "$TERRAFORM_REPORT")" >> "$GITHUB_OUTPUT"
+          exit "$status"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         id: examples
         with:
@@ -137,4 +156,49 @@ jobs:
             gh issue pin 22
           elif [[ $state == closed && $pinned == true ]]; then
             gh issue unpin 22
+          fi
+
+  terraform-issue:
+    needs: audit
+    if: always() && github.repository == 'Mokto/paikata' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Maintain the Terraform tracker independently of Kubernetes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPORT: ${{ needs.audit.outputs.terraform }}
+          AUDIT: ${{ needs.audit.outputs.terraform_status }}
+        run: |
+          set -euo pipefail
+          title="Terraform Rust coverage and Trivy parity"
+          marker="<!-- paikata:terraform-coverage -->"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          header="$marker"$'\n'"[Latest audit]($run) · scanner \`$GITHUB_SHA\`"
+          state=open
+          if [[ -n $REPORT ]]; then
+            content=$(jq -er .body <<< "$REPORT")
+            if [[ $AUDIT == success ]] && jq -e '.matched and .complete' <<< "$REPORT" >/dev/null; then
+              state=closed
+            fi
+          else
+            content="**Audit incomplete.** Coverage and parity are unknown. See the run above."
+          fi
+          body="$header"$'\n\n'"$content"
+          endpoint="repos/$GITHUB_REPOSITORY/issues"
+          ids=$(gh api --paginate "$endpoint?state=all&per_page=100" --jq '.[] | select(.pull_request == null and .user.login == "github-actions[bot]" and (.body // "" | startswith("<!-- paikata:terraform-coverage -->"))) | .number')
+          if [[ -z $ids ]]; then
+            [[ $state == open ]] || exit 0
+            ids=$(gh api -X POST "$endpoint" -f title="$title" -f body="$body" --jq .number)
+          fi
+          [[ $ids =~ ^[1-9][0-9]*$ && $ids != 22 ]] || exit 1
+          gh api -X PATCH "$endpoint/$ids" -f state="$state" -f body="$body" --silent
+          pinned=$(gh issue view "$ids" --json isPinned --jq .isPinned)
+          if [[ $state == open && $pinned == false ]]; then
+            gh issue pin "$ids"
+          elif [[ $state == closed && $pinned == true ]]; then
+            gh issue unpin "$ids"
           fi

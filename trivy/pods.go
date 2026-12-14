@@ -10,13 +10,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"testing/fstest"
 	"unicode/utf8"
 
 	"github.com/aquasecurity/trivy/pkg/iac/detection"
 	docker "github.com/aquasecurity/trivy/pkg/iac/scanners/dockerfile/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
-	"github.com/hashicorp/hcl/v2"
-	"github.com/hashicorp/hcl/v2/hclsyntax"
 	yamlv3 "gopkg.in/yaml.v3"
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -130,35 +129,6 @@ func strictManifest(data []byte, node *parser.ManifestNode) bool {
 	return yaml.UnmarshalStrict(data, target) == nil
 }
 
-var literalValue = regexp.MustCompile(`^(true|false|[0-9]+|"[a-zA-Z0-9.:_/-]*")$`)
-
-func literalResources(path string, data []byte) []any {
-	file, diags := hclsyntax.ParseConfig(data, path, hcl.InitialPos)
-	if diags.HasErrors() {
-		return nil
-	}
-	body := file.Body.(*hclsyntax.Body)
-	if len(body.Attributes) != 0 {
-		return nil
-	}
-	var resources []any
-	for _, b := range body.Blocks {
-		if b.Type != "resource" || len(b.Labels) != 2 || len(b.Body.Blocks) != 0 {
-			return nil
-		}
-		attrs := map[string]any{}
-		for name, attr := range b.Body.Attributes {
-			raw := attr.Expr.Range().SliceBytes(data)
-			if !literalValue.Match(raw) {
-				return nil
-			}
-			attrs[name] = map[string]any{"value": string(raw), "line": attr.SrcRange.Start.Line}
-		}
-		resources = append(resources, map[string]any{"kind": b.Labels[0], "name": b.Labels[1], "line": b.TypeRange.Start.Line, "attrs": attrs})
-	}
-	return resources
-}
-
 func dockerCommands(path string, data []byte) []any {
 	if !utf8.Valid(data) || bytes.Contains(data, []byte("<<")) || !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeDockerfile) {
 		return nil
@@ -195,7 +165,7 @@ func dockerCommands(path string, data []byte) []any {
 
 var separator = regexp.MustCompile(`(?m:^---\r?\n)`)
 
-func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) []any {
+func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS) []any {
 	info, err := root.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return nil
@@ -211,13 +181,11 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) 
 		return nil
 	}
 	if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") {
-		if bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
-			return nil
-		}
 		var docs []any
-		if strings.HasSuffix(path, ".tf") {
-			docs = literalResources(path, data)
-		} else {
+		if strings.HasSuffix(path, ".tf") || strings.HasSuffix(path, ".tofu") {
+			tf[path] = &fstest.MapFile{Data: data}
+			return nil
+		} else if !bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
 			docs = dockerCommands(path, data)
 		}
 		*budget -= len(docs)
@@ -314,11 +282,19 @@ func decodeConfigs(dir string) bool {
 	r := review{Private: map[string][]int{}}
 	files := make([][]any, len(paths))
 	remaining, budget := 8<<20, 8192
+	tf := fstest.MapFS{}
+	inputs := 0
 	for i, path := range paths {
-		if remaining <= 0 || budget <= 0 {
-			break
+		if filepath.Ext(path) == ".tf" || filepath.Ext(path) == ".tofu" {
+			inputs++
 		}
-		files[i] = r.decodeFile(root, path, &remaining, &budget)
+		if remaining > 0 && budget > 0 {
+			files[i] = r.decodeFile(root, path, &remaining, &budget, tf)
+		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "rules": rules, "private": r.Private}) == nil
+	var states []any
+	if len(tf) == inputs && inputs > 0 {
+		states = terraformState(tf, &budget)
+	}
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "rules": rules, "private": r.Private}) == nil
 }

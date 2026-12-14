@@ -161,11 +161,12 @@ items:
 
 
 def compare_iac(root, repo, *, partial=None, mixed=False):
-    trivy = root / "trivy"
+    trivy = root / "paikata-trivy"
     on_config = f'printf "%s\\n" "$@" > "{root}/config-args"' if mixed else 'exit 2'
     trivy.write_text(f"""#!/bin/sh
 if [ "$1" = config ]; then {on_config}; fi
-exec "{shutil.which("trivy")}" "$@"
+if [ "$1" = manifests ]; then echo manifests >> "{root}/calls"; fi
+exec "{shutil.which("paikata-trivy")}" "$@"
 """)
     trivy.chmod(0o700)
     cmd = ["wip-sec", "scan", repo, "--offline", "--out"]
@@ -186,6 +187,37 @@ exec "{shutil.which("trivy")}" "$@"
     return report, elapsed
 
 
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    repo = root / "pods"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "fixtures/terraform", repo)
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "policy controls"], cwd=repo, check=True)
+    native, _ = compare_iac(root, repo)
+    assert len({r["rule_id"] for r in native["findings"]
+                if r["scope"] == "iac:pods" and r["file"].startswith("fail/")}) == 286
+    for case in ["fail", "pass", "defaults"]:
+        shutil.rmtree(repo / case)
+    for name, body in [
+        ("extra.tf", 'resource "aws_api_gateway_stage" "example" {}'),
+        ("extra.tofu", 'resource "aws_efs_file_system" "other" { encrypted = var.unknown }'),
+        ("extra.tf", 'module "remote" { source = "https://example.invalid/module.zip" }'),
+        ("extra.tfvars", "encrypted = true"),
+    ]:
+        (repo / name).write_text(body + "\n")
+        (root / "config-args").unlink(missing_ok=True)
+        compare_iac(root, repo, mixed=True)
+        assert not any(p.endswith((".tf", ".tofu")) for p in (root / "config-args").read_text().splitlines())
+        if name == "extra.tf" and body.startswith("module "):
+            subprocess.run(["paikata-trivy", "config", "--skip-check-update", "--disable-telemetry",
+                            "--quiet", "--format", "json", repo], stdout=subprocess.DEVNULL,
+                           check=True, timeout=15, env={**os.environ, "TMPDIR": str(root)})
+            assert not (root / ".aqua").exists()
+        (repo / name).unlink()
+
+
 for group in ("fail", "pass"):
     with tempfile.TemporaryDirectory() as working:
         root = Path(working)
@@ -201,17 +233,19 @@ for group in ("fail", "pass"):
         if group == "fail":
             (repo / "variable.tf").write_text('variable "enabled" { default = false }\n')
             (repo / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = var.enabled }\n')
+            native, _ = compare_iac(root, repo)
+            assert any(r["rule_id"] == "AWS-0037" for r in native["findings"])
+            (repo / "variable.tf").write_text('variable "enabled" { default = !true }\n')
             (repo / "Dockerfile").write_text("ARG BASE=alpine\nFROM $BASE\nUSER root\n")
             (repo / "other.Dockerfile").write_text("FROM scratch\nRUN apk add update\n")
             (repo / "arg.Dockerfile").write_text("FROM scratch\nARG DEMO_SECRET=one=two\n")
             compare_iac(root, repo, partial=[r for r in rows if r["file"] == "duplicate.Dockerfile"])
             fallback, _ = compare_iac(root, repo, mixed=True)
             assert any(r["rule_id"] == "AWS-0037" for r in fallback["findings"])
+            assert not any(p.endswith(".tf") for p in (root / "config-args").read_text().splitlines())
             (repo / "variable.tf").unlink()
             (repo / "main.tf").unlink()
-            helper = root / "paikata-trivy"
-            helper.write_text(f'#!/bin/sh\necho "$1" >> "{root}/calls"\nexec "{shutil.which("paikata-trivy")}" "$@"\n')
-            helper.chmod(0o700)
+            (root / "calls").unlink(missing_ok=True)
             for path in repo.glob("*.Dockerfile"):
                 path.unlink()
             decoder = root / "paikata-decode"
@@ -221,9 +255,12 @@ for group in ("fail", "pass"):
             assert any(r["rule_id"] == "DS-0002" for r in docker_only["findings"])
             assert not (root / "calls").exists()
             decoder.unlink()
-            (repo / "package.json").write_text("{}")
-            compare_iac(root, repo, mixed=True)
-            assert (root / "calls").read_text().splitlines() == ["manifests"]
+            for name, body in [("package.json", "{}"), ("extra.tfvars", "encrypted = true")]:
+                (repo / name).write_text(body)
+                compare_iac(root, repo, mixed=True)
+                assert (root / "calls").read_text().splitlines() == ["manifests"]
+                (root / "calls").unlink()
+                (repo / name).unlink()
 
 
 with tempfile.TemporaryDirectory() as working:
@@ -420,8 +457,8 @@ spec:
     mixed, _ = compare_iac(root, repo, mixed=True)
     args = (root / "config-args").read_text().splitlines()
     skipped = {Path(args[i+1]).relative_to(repo).as_posix() for i, arg in enumerate(args) if arg == "--skip-files"}
-    assert {"pod.yaml", "secret.yaml", "mixed.yaml", "Dockerfile"} <= skipped
-    assert not skipped.intersection({"other.yaml", "*.yaml", "chart/templates/pod.yaml", "chart/Chart.yaml", "main.tf"})
+    assert {"pod.yaml", "secret.yaml", "mixed.yaml", "Dockerfile", "main.tf"} <= skipped
+    assert not skipped.intersection({"other.yaml", "*.yaml", "chart/templates/pod.yaml", "chart/Chart.yaml"})
     targets = {r["file"] for r in mixed["findings"] if r["scope"] == "iac:pods"}
     assert {"pod.yaml", "other.yaml", "Dockerfile", "main.tf", "*.yaml"} <= targets
 

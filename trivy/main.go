@@ -12,6 +12,7 @@ import (
 	checks "github.com/aquasecurity/trivy-checks"
 	db "github.com/aquasecurity/trivy-db/pkg/types"
 	"github.com/aquasecurity/trivy/pkg/cache"
+	"github.com/aquasecurity/trivy/pkg/commands"
 	"github.com/aquasecurity/trivy/pkg/fanal/analyzer"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/config/all"
 	"github.com/aquasecurity/trivy/pkg/fanal/applier"
@@ -74,8 +75,7 @@ func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, 
 
 func metadata() bool {
 	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem,
-		"checks/kubernetes", "checks/docker", "checks/cloud/aws/ec2",
-		"checks/cloud/aws/efs", "checks/cloud/aws/kms", "checks/cloud/aws/sqs")
+		"checks/kubernetes", "checks/docker", "checks/cloud")
 	if err != nil {
 		return false
 	}
@@ -93,6 +93,14 @@ func metadata() bool {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		err := commands.Run(commands.NotifyContext(context.Background()))
+		commands.Cleanup()
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 2 && os.Args[1] == "metadata" {
 		if !metadata() {
 			os.Exit(1)

@@ -679,3 +679,154 @@ fn kubernetes_fallbacks() -> Result<()> {
     );
     Ok(())
 }
+
+fn terraform_inventory() -> Result<BTreeMap<String, Vec<String>>> {
+    let mut rows = BTreeMap::new();
+    for line in fs::read_to_string("tests/terraform.tsv")?.lines().skip(1) {
+        let row: Vec<_> = line.split('\t').map(String::from).collect();
+        ensure!(row.len() == 10 && rows.insert(row[2].clone(), row).is_none());
+    }
+    ensure!(rows.len() == 366);
+    Ok(rows)
+}
+
+#[test]
+fn terraform_matrix_covers_rust_rules() -> Result<()> {
+    let inventory = terraform_inventory()?;
+    let ids = inventory
+        .values()
+        .filter(|r| r[4] == "native")
+        .map(|r| r[2].as_str())
+        .collect::<BTreeSet<_>>();
+    let implemented = include_str!("terraform.rs")
+        .split('"')
+        .filter(|s| {
+            s.split_once('-').is_some_and(|(prefix, n)| {
+                prefix.bytes().all(|b| b.is_ascii_uppercase())
+                    && n.len() == 4
+                    && n.bytes().all(|b| b.is_ascii_digit())
+            })
+        })
+        .collect::<BTreeSet<_>>();
+    assert_eq!(ids, implemented);
+    ensure!(ids.len() >= 286);
+    Ok(())
+}
+
+#[test]
+#[ignore = "requires trivy, trivy-latest, paikata-trivy and paikata-decode"]
+fn terraform_parity() -> Result<()> {
+    let mut ctx = crate::fixture();
+    let mut report = String::new();
+    let mut matched = true;
+    let inventory = terraform_inventory()?;
+    let mut controls = 0;
+    let mut gaps = Vec::new();
+    for row in inventory.values() {
+        if row[4] == "native" {
+            controls += 1;
+        }
+        if row[4] == "fallback-only" {
+            gaps.push(row[2].as_str());
+        }
+    }
+    ensure!(controls >= 286);
+    for case in ["fail", "pass", "defaults", "expressions", "fallback"] {
+        let root = if case == "fallback" {
+            fs::canonicalize("fixtures/terraform-fallback")?
+        } else {
+            fs::canonicalize(format!("fixtures/terraform/{case}"))?
+        };
+        ctx.input = root.to_str().unwrap().to_owned();
+        let Plan::Native {
+            paths,
+            mixed: false,
+            manifests: true,
+        } = plan(&root)?
+        else {
+            anyhow::bail!("non-native Terraform fixture plan")
+        };
+        let (findings, handled) = native(&ctx, paths.clone())?;
+        let mut actual = crate::Report::new();
+        if case == "fallback" {
+            ensure!(handled.is_empty() && findings.is_empty());
+            super::scan(&ctx, &mut actual, plan(&root)?)?;
+            ensure!(actual.findings.iter().any(|f| f.rule_id == "AWS-0037"));
+        } else {
+            ensure!(paths == handled, "unexpected fallback in {case}");
+            actual.findings = findings;
+            let mut reference = crate::Report::new();
+            super::fallback(&ctx, &mut reference, &[], true)?;
+            matched &= identical(&actual, &reference)?;
+        }
+        for binary in ["trivy", "trivy-latest"] {
+            let data = config(&ctx, binary, "terraform")?;
+            let mut observed = BTreeMap::new();
+            for result in results(&data)? {
+                for check in list(result, "Misconfigurations")? {
+                    let id = required(check, "ID")?;
+                    let status = required(check, "Status")?;
+                    ensure!(matches!(status, "PASS" | "FAIL"));
+                    let row = inventory
+                        .get(id)
+                        .ok_or_else(|| anyhow::anyhow!("unknown policy: {id}"))?;
+                    ensure!(
+                        required(check, "Severity")? == row[3],
+                        "severity drift: {id}"
+                    );
+                    let prior = observed.entry(id).or_insert("PASS");
+                    if status == "FAIL" {
+                        *prior = status;
+                    }
+                }
+            }
+            if case == "fallback" {
+                for id in &gaps {
+                    ensure!(
+                        observed.contains_key(id),
+                        "missing fallback verdict for {id}"
+                    );
+                }
+            }
+            for row in inventory.values().filter(|r| r[4] == "native") {
+                let id = row[2].as_str();
+                let expected = match case {
+                    "fail" => "FAIL",
+                    "pass" => "PASS",
+                    "defaults" => &row[7],
+                    _ => continue,
+                };
+                if observed.get(id).copied().unwrap_or("-") != expected {
+                    writeln!(
+                        report,
+                        "{binary}: missing or changed {case} control for {id} (expected {expected})."
+                    )?;
+                    matched = false;
+                }
+            }
+            matched &= compare(
+                &mut report,
+                &format!("{case}: Paikata vs {binary}"),
+                &actual.findings,
+                &super::parse(&ctx, &data)?,
+            )?;
+        }
+    }
+    println!("{report}");
+    if let Some(path) = env::var_os("TERRAFORM_REPORT") {
+        let summary = format!(
+            "**{controls} native IDs, {} fallback-only, {} total catalog entries.**\n\nFallback-only: {}.\n\n{report}",
+            gaps.len(),
+            inventory.len(),
+            gaps.join(", ")
+        );
+        fs::write(
+            path,
+            serde_json::to_vec(
+                &serde_json::json!({"body":summary,"matched":matched,"complete":matched && gaps.is_empty()}),
+            )?,
+        )?;
+    }
+    ensure!(matched, "Terraform drift or missing controls");
+    Ok(())
+}

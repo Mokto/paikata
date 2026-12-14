@@ -40,7 +40,7 @@ func manifests(dir string) bool {
 		}
 		ext := strings.ToLower(filepath.Ext(path))
 		switch ext {
-		case ".yaml", ".yml", ".json", ".tf", ".tofu":
+		case ".yaml", ".yml", ".json", ".tf", ".tofu", ".tfvars":
 		default:
 			return nil
 		}
@@ -58,7 +58,7 @@ func manifests(dir string) bool {
 			r.Incomplete = true
 			return nil
 		}
-		if ext == ".tf" || ext == ".tofu" || strings.HasSuffix(path, ".tf.json") {
+		if ext == ".tf" || ext == ".tofu" || ext == ".tfvars" || strings.HasSuffix(path, ".tf.json") || strings.HasSuffix(path, ".tofu.json") || strings.HasSuffix(path, ".tfvars.json") {
 			r.terraform(path, data)
 		} else if bytes.Contains(data, []byte("apiVersion")) && bytes.Contains(data, []byte("kind")) {
 			r.kubernetes(path, data)
@@ -75,7 +75,7 @@ func manifests(dir string) bool {
 func (r *review) terraform(path string, data []byte) {
 	var file *hcl.File
 	var diags hcl.Diagnostics
-	if strings.HasSuffix(path, ".tf.json") {
+	if strings.HasSuffix(path, ".json") {
 		file, diags = hcljson.Parse(data, path)
 	} else {
 		file, diags = hclsyntax.ParseConfig(data, path, hcl.InitialPos)
