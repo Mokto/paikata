@@ -30,6 +30,7 @@ export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
 wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
 python3 /tests/bundles.py acme --repo demo "$commit" "$PWD/source.bundle" --repeat 2
 rm source.bundle
+python3 /tests/bundles.py acme --sbom demo "$PWD/hosted/sbom.cdx.json" --repeat 2
 printf '%s\n' '#!/bin/sh' 'set -eu' \
     'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
     'exec osv-scanner "$@"' > check-subset

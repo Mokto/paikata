@@ -284,7 +284,7 @@ fn fallback(ctx: &Context, report: &mut Report, skip: &[String]) -> Result<()> {
 
 fn manifests(ctx: &Context) -> Result<Review> {
     let mut cmd = tool::binary("paikata-trivy");
-    crate::deps::tune_trivy(&mut cmd);
+    crate::deps::tune_go(&mut cmd);
     cmd.args(["manifests", &ctx.input]);
     tool::json(&mut cmd, ctx.cli.timeout, &[0])
 }

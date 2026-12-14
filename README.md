@@ -69,12 +69,14 @@ reports and deleting job storage.
 ### Warm bundle workers
 
 Use `worker` when you have repeated jobs for **one tenant and GitHub owner**
-and can supply offline bundles. Keep the process running between jobs. It
-starts a private `paikata-trivy` subprocess, compiles Trivy 0.77.0's Rego
+and can supply offline bundles or saved CycloneDX inventories. Keep the
+process running between jobs. It starts a private `paikata-trivy`
+subprocess, compiles Trivy 0.77.0's Rego
 policies once and waits for work on stdin. Each request gets a fresh Rust
-`run` child, checkout, scratch space, home, report directory and Trivy
-artifact cache. Dependency, inventory and upgrade checks still use the
-ordinary Trivy CLI. There is no scanner server port or shared verdict cache.
+child, scratch space, home, report directory and Trivy artifact cache.
+Only a bundle job gets a checkout. Dependency, inventory and upgrade
+checks still use the ordinary Trivy CLI. There is no scanner server port
+or shared verdict cache.
 
 Use the Docker image with [prewarmed databases](#offline-worker-snapshots).
 The runtime must allow Linux Landlock ABI 3 or newer. The worker fails
@@ -105,7 +107,31 @@ Use a new ID of 1–96 ASCII letters, digits, underscores or hyphens. Stage
 commit, not the bundle's origin. Use the trusted startup flag `--github-host`
 for Enterprise. Requests cannot set paths, hosts, flags or tokens. The
 private platform owns authorization, fetching, scheduling and deleting the
-staged bundles and collected reports.
+staged inputs and collected reports.
+
+**Recheck after an advisory refresh.** Start a replacement worker with the
+new Trivy and OSV snapshots mounted read-only. The platform can then stage
+the saved `sbom.cdx.json` as `<id>.cdx.json` in the same read-only input
+directory, without staging any source. Send its SHA-256 **instead of** a
+commit. For example, from a trusted producer:
+
+```sh
+digest=$(sha256sum bundles/job-43.cdx.json | cut -d' ' -f1)
+printf '{"id":"job-43","repository":"acme/demo","sbom_sha256":"%s"}\n' "$digest"
+```
+
+The sandboxed child checks the digest and runs the normal offline `sbom`
+analysis on a private copy (regular file, at most 128 MiB). A mismatch or
+invalid inventory fails the job. The digest identifies bytes, not their
+origin. Keep the authorized repository, revision, inventory digest and
+snapshot version together in the platform. The platform triggers these
+jobs; workers never poll feeds or retain inventories between requests.
+
+This is inventory coverage only. The scope target includes the configured
+Enterprise host just as it does for `run`. No `source`, reachability, manifest
+compatibility or replacement SBOM is emitted. Never use a recheck to clear
+source findings. Missing advisory coverage stays incomplete. If no suitable
+inventory exists or extraction changed, schedule a full scan instead.
 
 Wait for `{"id":"job-42","status":"complete"}` before collecting
 `reports/job-42/`. **Complete means all scopes ran, not zero findings.**
@@ -659,10 +685,12 @@ severity filter.
 
 Source jobs run up to four scanners at a time. Trivy configuration checks
 use a process-local memory cache and run alongside dependency analysis,
-OSV and credential checks. Source policy checks start after configuration
-checks, without waiting for Gitleaks. Trivy commands that use vulnerability
-databases stay serialized. Report ordering doesn't depend on which scanner
-finishes first.
+OSV and history checks. Whichever finishes first, history or dependency
+inventory, starts the working-tree credential scan. Source policies start
+after configuration checks. Dependency usage can run as soon as package
+matching finishes, without waiting for unrelated checks. Trivy commands
+that use vulnerability databases stay serialized. Report ordering doesn't
+depend on which scanner finishes first.
 Workers detect the available CPUs before sandboxing, when the Linux cgroup
 quota is still visible. Gitleaks and the worker's Go tools default to that
 count for `GOMAXPROCS`; an explicit `GOMAXPROCS` takes precedence. OpenGrep
@@ -670,10 +698,11 @@ uses the detected count up to its usual 16 jobs. These are per-process
 limits, not a shared CPU budget.
 
 Budget memory for simultaneous processes. Unless you set `GOGC` or
-`GOMEMLIMIT`, Trivy filesystem and configuration scans use `GOGC=200` with
-a 200 MiB soft Go memory limit per process, not an RSS cap. No supported
-package sources is a successful empty OSV result; extraction failures still
-mark the malware and dependency scopes incomplete.
+`GOMEMLIMIT`, Trivy filesystem and configuration scans and indexed OSV
+lookups use `GOGC=200` with a 200 MiB soft Go memory limit per process,
+not an RSS cap. A scan with no supported package sources is a successful
+empty OSV result; extraction failures still mark the malware and dependency
+scopes incomplete.
 
 Source scans skip configuration analysis when discovery finds no potential
 infrastructure files. `scan`, `run` and `worker` can evaluate the pinned
@@ -1175,6 +1204,8 @@ requests and stops the helper mid-session to verify timeout recovery.
 
 See the [full-history baseline](tests/history.md) for a reproducible synthetic
 comparison with identical tip trees, separate cgroups and fixed snapshots.
+The [full scan and recheck measurements](tests/stateless.md) compare job
+latency, CPU cost and memory for one-shot processes and warm workers.
 
 Run the following inside a fresh Linux worker container with cgroup v2,
 networking disabled, prewarmed read-only databases and authorized full Git
@@ -1186,10 +1217,14 @@ python3 /tests/bundles.py acme --repeat 10 \
   --repo web "$WEB_COMMIT" /inputs/web.bundle
 ```
 
-Each mode runs the repositories in order for each repetition, up to 10,000
-jobs per mode. The default compares fresh `run` processes with a single warm
-worker. The driver checks byte-identical JSON and SARIF for each revision
-across repetitions and modes, then removes each job's reports. A failed
+For source-free timings, replace the `--repo` arguments with one or more
+`--sbom api /inputs/api.cdx.json` arguments. The driver hashes staged files
+before timing; worker verification is included in job latency.
+
+Each mode runs the inputs in order for each repetition, up to 10,000
+jobs per mode. The default compares fresh `run` or `sbom` processes with a
+single warm worker. The driver checks byte-identical JSON and SARIF for each
+input across repetitions and modes, then removes each job's reports. A failed
 request, partial scan, OOM event or changed report fails the benchmark. No
 findings or repository metadata are printed. The driver enables `--metrics`
 in both modes.
