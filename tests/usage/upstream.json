@@ -1,0 +1,41 @@
+{
+  "archives": {
+    "ssh": ["golang/crypto", "7042ebcbe097f305ba3a93f9a22b4befa4b83d29", "c4670d60d93d87a05c8b98b02f6c339ace497e068094dd0b18cf60180f56e3d1", "BSD-3-Clause", "LICENSE"],
+    "jwks": ["auth0/node-jwks-rsa", "527d44fa803bce5376a0397ef4407b01b81af2c2", "bcbd3c9f78a258953a1497975cb84f77edb9e85afaf339e036a17ea87ceb4cae", "MIT", "LICENSE"],
+    "yaml": ["yaml/pyyaml", "41309b0bcb4559edb1d691d47199035ef539d785", "93770ddc907957b37cefeeac25a80a2b9ae98821fded5b357d61648e67fd71c6", "MIT", "LICENSE"],
+    "time": ["time-rs/time", "4235bd860d6c0fe074b06e172010d34e3399ffd8", "3415da0e89eef9a06cdc620132976b5ad41fb05057220947680434fa44c389a3", "MIT", "LICENSE-MIT"]
+  },
+  "go": {
+    "package": "golang.org/x/crypto", "version": "0.30.0", "advisory": "GO-2024-3321",
+    "cases": {
+      "ssh/ssh/agent/server_test.go": {"imports": [16], "calls": [64, 66, 70, 83, 220, 251], "listed": {"NewServerConn": [55]}},
+      "ssh/ssh/test/server_test.go": {"imports": [10], "calls": [59, 80], "listed": {"NewServerConn": [55]}},
+      "ssh/ssh/test/cert_test.go": {"imports": [14], "calls": [34, 47]},
+      "ssh/ssh/knownhosts/knownhosts_test.go": {"imports": [14], "calls": [38, 42, 46]},
+      "ssh/ssh/test/banner_test.go": {}
+    }
+  },
+  "npm": {
+    "package": "jsonwebtoken", "version": "8.5.1", "advisory": "GHSA-qwph-4952-7xr6",
+    "cases": {
+      "jwks/tests/mocks/tokens.js": {"imports": [1], "calls": [4, 8]},
+      "jwks/tests/utils.tests.js": {}
+    }
+  },
+  "python": {
+    "package": "pyyaml", "version": "5.2", "advisory": "GHSA-8q59-q68h-6hv4",
+    "cases": {
+      "yaml/examples/yaml-highlight/yaml_hl.py": {"imports": [3], "calls": [32, 34, 60, 61], "listed": {"full_load": [40]}},
+      "yaml/tests/legacy_tests/test_input_output.py": {"imports": [2], "calls": [56, 59, 61, 68, 76, 94, 97, 100, 104, 123, 128], "listed": {"full_load": [9, 11, 19, 21, 35, 42]}},
+      "yaml/tests/legacy_tests/test_tokens.py": {"imports": [2], "calls": [51, 69]},
+      "yaml/tests/legacy_tests/test_mark.py": {"imports": [2], "calls": [18]},
+      "yaml/tests/legacy_tests/test_appliance.py": {}
+    }
+  },
+  "rust": {
+    "package": "time", "version": "0.1.44", "advisory": "RUSTSEC-2020-0071",
+    "cases": {
+      "time/benches/precise_time_ns.rs": {"imports": [4], "calls": [11, 12]}
+    }
+  }
+}

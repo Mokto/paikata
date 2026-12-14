@@ -216,6 +216,11 @@ fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: syntax:
                                     "full_load"
                                 ) | ("yaml", "GHSA-rprw-h62v-c2w7" | "PYSEC-2018-49", "load")
                                     | ("numpy", "GHSA-9fq2-x9r6-wfmf", "load")
+                                    | (
+                                        "PIL.ImageFont",
+                                        "GHSA-8ghj-p4vj-mr35" | "PYSEC-2023-227",
+                                        "truetype"
+                                    )
                             )
                         })
                         .then_some(symbol),

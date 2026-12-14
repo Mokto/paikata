@@ -945,11 +945,13 @@ function-local imports. An import inside a conditional branch only supports
 later calls within that branch. For simple `from` imports with a single
 `ImportError` or `ModuleNotFoundError` fallback, both paths must bind the
 same names from the same package. Different exports or submodules support
-package evidence only. Selected advisories name PyYAML's `full_load`,
-[PyYAML's `load`](https://github.com/advisories/GHSA-rprw-h62v-c2w7)
-and NumPy's `load`.
+package evidence only. Reading a module with `getattr` doesn't invalidate
+a separate direct call or count as one. Selected advisories name PyYAML's `full_load`,
+[PyYAML's `load`](https://github.com/advisories/GHSA-rprw-h62v-c2w7),
+NumPy's `load` and [Pillow's `PIL.ImageFont.truetype`](https://github.com/advisories/GHSA-8ghj-p4vj-mr35)
+via a named import or module alias.
 
-Rust supports crate-qualified calls, top-level and
+Rust supports crate-qualified calls, explicit `extern crate` declarations, top-level and
 block-local `use` paths, aliases and simple grouped imports. It recognizes
 direct qualified calls in arguments to standard formatting macros such as
 `println!`, without expanding macros. It matches free functions from OSV's
@@ -1468,8 +1470,12 @@ never run upstream code. An incomplete scan is not a negative result.
 - [Dependency usage evidence](tests/usage/README.md) measures package calls
   separately from advisory-listed calls in Go, npm, Python and Rust. The
   first run used 18 whole upstream files and 32 original controls.
-  The 50 original cases and 20 subsequently evaluated controls are now
-  regression data. The Docker suite never scans the 20 replacement cases. See the [scorecard](tests/usage/score.py) for per-language
+  The [second evaluation](tests/usage/README.md#second-reserve-and-new-upstream-files)
+  adds 13 test, example and benchmark files from four other repositories
+  and a second set of 20 controls. All 103 scored cases are now regression
+  data. The Docker suite never scores the next 20 reserved cases. The
+  [inventory check](tests/ecosystems.py) separately pairs six affected
+  versions with fixed controls. See the [scorecard](tests/usage/score.py) for per-language
   confusion matrices, abstentions, incomplete cases and location checks.
   The [nightly audit](.github/workflows/usage-gaps.yml) rescans the published
   cases against their labels and updates one GitHub issue with missed calls,

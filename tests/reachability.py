@@ -40,7 +40,7 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
                          "node_modules/lodash": {"version": "4.17.10"},
                          "node_modules/validator": {"version": "13.6.0"}},
         }))
-        (base / "requirements.txt").write_text("PyYAML==5.3.1\nnumpy==1.16.0\n")
+        (base / "requirements.txt").write_text("PyYAML==5.3.1\nnumpy==1.16.0\npillow==9.5.0\n")
         (base / "Cargo.toml").write_text(f'[package]\nname = "{project}"\nversion = "1.0.0"\n'
                                         '[dependencies]\nammonia = "=2.0.0"\n')
         (base / "Cargo.lock").write_text(
@@ -50,11 +50,13 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
 
     (repo / "app/main.py").write_text("from yaml import full_load as read\nif enabled:\n"
                                       "    import numpy as np\n    np.load(data)\nread('PRIVATE_SENTINEL')\n")
-    (repo / "other/main.py").write_text("import yaml\nyaml.safe_load(data)\nimport numpy\n")
+    (repo / "other/main.py").write_text("import yaml\ngetattr(yaml, name)\nyaml.safe_load(data)\nimport numpy\n")
+    (repo / "app/font.py").write_text("from PIL.ImageFont import truetype as load\nload(path, 12)\n")
+    (repo / "other/font.py").write_text("import PIL.Image as other\nother.truetype(path, 12)\n")
     (repo / "unused/yaml.py").write_text("def full_load(data): return data\n")
     (repo / "unused/main.py").write_text("import yaml\nyaml.full_load(data)\n")
     (repo / "app/lib.rs").write_text('fn f(){ use ammonia::clean as tidy;\n tidy("PRIVATE_SENTINEL"); }\n')
-    (repo / "other/lib.rs").write_text('fn f(){ println!("{}", ammonia::is_html("fixture")); }\n')
+    (repo / "other/lib.rs").write_text('extern crate ammonia;\nfn f(){ println!("{}", ammonia::is_html("fixture")); }\n')
     (repo / "unused/lib.rs").write_text('mod ammonia {}\nfn f(){ ammonia::clean("fixture"); }\n')
     (repo / "app/more.js").write_text('import merge from "lodash/merge.js";\n'
                                       'import { defaultsDeep, omit } from "lodash";\n'
@@ -194,6 +196,7 @@ exec opengrep "$@"
     for manifest, advisory, symbol, source, line, other in [
         ("requirements.txt", "GHSA-8q59-q68h-6hv4", "full_load", "main.py", 5, "package_call"),
         ("requirements.txt", "GHSA-9fq2-x9r6-wfmf", "load", "main.py", 4, "imported"),
+        ("requirements.txt", "GHSA-8ghj-p4vj-mr35", "truetype", "font.py", 2, "package_call"),
         ("Cargo.lock", "RUSTSEC-2019-0001", "clean", "lib.rs", 2, "package_call"),
     ]:
         assert cases["app/" + manifest, advisory] == dict(

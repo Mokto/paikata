@@ -1,43 +1,43 @@
 {
   "archives": {},
   "go": {
-    "package": "golang.org/x/crypto", "version": "0.30.0", "advisory": "GO-2024-3321",
+    "package": "golang.org/x/image", "version": "0.17.0", "advisory": "GO-2024-2937",
     "cases": {
-      "session": {"source": "package transport\nimport s \"golang.org/x/crypto/ssh\"\nfunc serve() {\n    defer s.NewServerConn(nil, nil)\n}", "imports": [2], "listed": {"NewServerConn": [4]}},
-      "client": {"source": "package transport\nimport \"golang.org/x/crypto/ssh\"\nfunc open() { ssh.NewClient(nil, nil, nil) }", "imports": [2], "calls": [3]},
-      "factory": {"source": "package transport\nimport sshlib \"golang.org/x/crypto/ssh\"\nvar factory = sshlib.NewServerConn", "imports": [2]},
-      "parameter": {"source": "package transport\nimport wire \"golang.org/x/crypto/ssh\"\nvar cfg wire.ServerConfig\nfunc check(wire interface{ NewServerConn() }) { wire.NewServerConn() }", "imports": [2]},
-      "handler": {"source": "package transport\nimport (\n    remote \"golang.org/x/crypto/ssh\"\n)\nvar handler = func() { _, _, _, _ = remote.NewServerConn(nil, nil) }", "imports": [3], "listed": {"NewServerConn": [5]}}
+      "preview": {"source": "package gallery\nimport (\"io\"; picture \"golang.org/x/image/tiff\")\nfunc preview(r io.Reader) {\n    _, _ = picture.Decode(r)\n}", "imports": [2], "listed": {"Decode": [4]}},
+      "header": {"source": "package gallery\nimport \"golang.org/x/image/tiff\"\nfunc dimensions() { _, _ = tiff.DecodeConfig(nil) }", "imports": [2], "calls": [3]},
+      "both": {"source": "package gallery\nimport \"golang.org/x/image/tiff\"\nfunc examine() {\n    tiff.DecodeConfig(nil)\n    tiff.Decode(nil)\n}", "imports": [2], "calls": [4], "listed": {"Decode": [5]}},
+      "handler": {"source": "package gallery\nimport fmtimage \"golang.org/x/image/tiff\"\nvar decoder = fmtimage.Decode", "imports": [2]},
+      "local": {"source": "package gallery\nimport \"golang.org/x/image/tiff\"\nvar _ = tiff.Decode\nfunc render(tiff interface{ Decode() }) { tiff.Decode() }", "imports": [2]}
     }
   },
   "npm": {
-    "package": "validator", "version": "13.11.0", "advisory": "GHSA-9965-vmph-33xx",
+    "package": "lodash", "version": "4.17.20", "advisory": "GHSA-35jh-r3h4-6jhm",
     "cases": {
-      "named": {"source": "import { isURL as accepts } from 'validator';\nexport const first = rows => rows.find(row => accepts(row.link));", "imports": [1], "listed": {"isURL": [2]}},
-      "email": {"source": "const v = require('validator');\nmodule.exports = input => v.isEmail(input.address);", "imports": [1], "calls": [2]},
-      "member": {"source": "import * as rules from 'validator';\nexport const links = items => items.filter(item => rules.isURL(item));", "imports": [1], "listed": {"isURL": [2]}},
-      "pass": {"source": "import validator from 'validator';\nexport const all = items => items.every(validator.isURL);", "imports": [1]},
-      "local": {"source": "import { isURL } from 'validator';\nfunction visit(config) { const { isURL } = config; return isURL(config.link); }", "imports": [1]}
+      "layout": {"source": "const {template: compile} = require('lodash');\nmodule.exports = () => compile('Welcome');", "imports": [1], "listed": {"template": [2]}},
+      "range": {"source": "import tools from 'lodash';\nexport const ids = tools.range(5);", "imports": [1], "calls": [2]},
+      "chain": {"source": "import {template, trim} from 'lodash';\nexport function title() {\n  return template(trim(' Title '));\n}", "imports": [1], "calls": [3], "listed": {"template": [3]}},
+      "config": {"source": "const _ = require('lodash');\nmodule.exports = {compile: _.template};", "imports": [1]},
+      "mask": {"source": "import {template} from 'lodash';\nexport const init = template => template('Draft');", "imports": [1]}
     }
   },
   "python": {
-    "package": "pillow", "version": "9.5.0", "advisory": "GHSA-8ghj-p4vj-mr35",
+    "package": "werkzeug", "version": "3.0.5", "advisory": "GHSA-f9vj-2wh5-fj8j",
     "cases": {
-      "named": {"source": "from PIL.ImageFont import truetype as font_for\n\ndef face(path):\n    return font_for(path, size=16)", "imports": [1], "listed": {"truetype": [4]}},
-      "module": {"source": "import PIL.ImageFont as faces\n\ndef title(name):\n    return faces.truetype(name, 12)", "imports": [1], "listed": {"truetype": [4]}},
-      "default": {"source": "from PIL import ImageFont\nfont = ImageFont.load_default()", "imports": [1], "calls": [2]},
-      "callback": {"source": "from PIL.ImageFont import truetype\n\ndef select(loader=truetype):\n    return loader", "imports": [1]},
-      "shadow": {"source": "import PIL.ImageFont as font\n\ndef resolve(font, family):\n    return font.truetype(family)", "imports": [1]}
+      "pair": {"source": "from werkzeug.security import safe_join as bind\n\ndef path():\n    return bind('pictures', 'icon.png')", "imports": [1], "listed": {"safe_join": [4]}},
+      "asset": {"source": "from werkzeug.utils import secure_filename\nname = secure_filename('Blue sky.png')", "imports": [1], "calls": [2]},
+      "nested": {"source": "import werkzeug.security as fs\nassets = [fs.safe_join('static', name) for name in ('sky', 'lake')]", "imports": [1], "listed": {"safe_join": [2]}},
+      "mapping": {"source": "from werkzeug.security import safe_join\nhandlers = dict(local=safe_join)", "imports": [1]},
+      "callback": {"source": "from werkzeug.security import safe_join\n\ndef route(safe_join):\n    return safe_join('terrain')", "imports": [1]}
     }
   },
   "rust": {
-    "package": "time", "version": "0.1.44", "advisory": "RUSTSEC-2020-0071",
+    "package": "ammonia", "version": "2.0.0", "advisory": "RUSTSEC-2019-0001",
     "cases": {
-      "clock": {"source": "use time as local;\nfn display() {\n    let _stamp = local::now();\n}", "imports": [1], "listed": {"now": [3]}},
-      "utc": {"source": "use time::{at_utc as stamp, Timespec};\nfn render(ts: Timespec) { let _ = stamp(ts); }", "imports": [1], "listed": {"at_utc": [2]}},
-      "empty": {"source": "pub fn reset() { let _ = time::empty_tm(); }", "calls": [1]},
-      "pass": {"source": "use time::now;\nfn install() { let _read = now; }", "imports": [1]},
-      "closure": {"source": "use time::now;\nfn run() { let apply = |now: fn()| now(); }", "imports": [1]}
+      "nested": {"source": "mod format {\n    use ammonia::clean;\n    pub fn format() -> String { clean(\"Hello\") }\n}", "imports": [2], "listed": {"clean": [3]}},
+      "builder": {"source": "use ammonia::Builder;\nfn configure() { let _ = Builder::default(); }", "imports": [1], "calls": [2]},
+      "iter": {"source": "use ammonia::clean as tidy;\nfn previews(lines: &[&str]) {\n    for line in lines { let _ = tidy(line); }\n}", "imports": [1], "listed": {"clean": [3]}},
+      "pointer": {"source": "use ammonia::clean;\nconst FILTER: fn(&str) -> String = clean;", "imports": [1]},
+      "closure": {"source": "use ammonia::clean;\nfn title() {\n    let clean = || \"Poster\";\n    let _ = clean();\n}", "imports": [1]}
     }
   }
 }

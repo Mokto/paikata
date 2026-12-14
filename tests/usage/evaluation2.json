@@ -1,0 +1,43 @@
+{
+  "archives": {},
+  "go": {
+    "package": "golang.org/x/crypto", "version": "0.30.0", "advisory": "GO-2024-3321",
+    "cases": {
+      "session": {"source": "package transport\nimport s \"golang.org/x/crypto/ssh\"\nfunc serve() {\n    defer s.NewServerConn(nil, nil)\n}", "imports": [2], "listed": {"NewServerConn": [4]}},
+      "client": {"source": "package transport\nimport \"golang.org/x/crypto/ssh\"\nfunc open() { ssh.NewClient(nil, nil, nil) }", "imports": [2], "calls": [3]},
+      "factory": {"source": "package transport\nimport sshlib \"golang.org/x/crypto/ssh\"\nvar factory = sshlib.NewServerConn", "imports": [2]},
+      "parameter": {"source": "package transport\nimport wire \"golang.org/x/crypto/ssh\"\nvar cfg wire.ServerConfig\nfunc check(wire interface{ NewServerConn() }) { wire.NewServerConn() }", "imports": [2]},
+      "handler": {"source": "package transport\nimport (\n    remote \"golang.org/x/crypto/ssh\"\n)\nvar handler = func() { _, _, _, _ = remote.NewServerConn(nil, nil) }", "imports": [3], "listed": {"NewServerConn": [5]}}
+    }
+  },
+  "npm": {
+    "package": "validator", "version": "13.11.0", "advisory": "GHSA-9965-vmph-33xx",
+    "cases": {
+      "named": {"source": "import { isURL as accepts } from 'validator';\nexport const first = rows => rows.find(row => accepts(row.link));", "imports": [1], "listed": {"isURL": [2]}},
+      "email": {"source": "const v = require('validator');\nmodule.exports = input => v.isEmail(input.address);", "imports": [1], "calls": [2]},
+      "member": {"source": "import * as rules from 'validator';\nexport const links = items => items.filter(item => rules.isURL(item));", "imports": [1], "listed": {"isURL": [2]}},
+      "pass": {"source": "import validator from 'validator';\nexport const all = items => items.every(validator.isURL);", "imports": [1]},
+      "local": {"source": "import { isURL } from 'validator';\nfunction visit(config) { const { isURL } = config; return isURL(config.link); }", "imports": [1]}
+    }
+  },
+  "python": {
+    "package": "pillow", "version": "9.5.0", "advisory": "GHSA-8ghj-p4vj-mr35",
+    "cases": {
+      "named": {"source": "from PIL.ImageFont import truetype as font_for\n\ndef face(path):\n    return font_for(path, size=16)", "imports": [1], "listed": {"truetype": [4]}},
+      "module": {"source": "import PIL.ImageFont as faces\n\ndef title(name):\n    return faces.truetype(name, 12)", "imports": [1], "listed": {"truetype": [4]}},
+      "default": {"source": "from PIL import ImageFont\nfont = ImageFont.load_default()", "imports": [1], "calls": [2]},
+      "callback": {"source": "from PIL.ImageFont import truetype\n\ndef select(loader=truetype):\n    return loader", "imports": [1]},
+      "shadow": {"source": "import PIL.ImageFont as font\n\ndef resolve(font, family):\n    return font.truetype(family)", "imports": [1]}
+    }
+  },
+  "rust": {
+    "package": "time", "version": "0.1.44", "advisory": "RUSTSEC-2020-0071",
+    "cases": {
+      "clock": {"source": "use time as local;\nfn display() {\n    let _stamp = local::now();\n}", "imports": [1], "listed": {"now": [3]}},
+      "utc": {"source": "use time::{at_utc as stamp, Timespec};\nfn render(ts: Timespec) { let _ = stamp(ts); }", "imports": [1], "listed": {"at_utc": [2]}},
+      "empty": {"source": "pub fn reset() { let _ = time::empty_tm(); }", "calls": [1]},
+      "pass": {"source": "use time::now;\nfn install() { let _read = now; }", "imports": [1]},
+      "closure": {"source": "use time::now;\nfn run() { let apply = |now: fn()| now(); }", "imports": [1]}
+    }
+  }
+}

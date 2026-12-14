@@ -45,15 +45,41 @@ Review decisions and observed gaps:
 
 ## First reserve evaluation
 
-After freezing the scanner and [replacement reserve](reserve.json), we evaluated the [original reserve](https://github.com/Mokto/paikata/blob/9537bf657dc14fcdc4cdfbeb782e8628caa0b300/tests/usage/reserve.json) without tuning. All four languages had five synthetic cases each: package calls 3 TP / 2 TN, listed calls 2 TP / 3 TN, no FP, FN, unknown or incomplete results. That's 12/12 package calls and 8/8 listed calls, not an estimate of real-world coverage.
+After freezing the scanner and [replacement reserve](evaluation2.json), we evaluated the [original reserve](https://github.com/Mokto/paikata/blob/9537bf657dc14fcdc4cdfbeb782e8628caa0b300/tests/usage/reserve.json) without tuning. All four languages had five synthetic cases each: package calls 3 TP / 2 TN, listed calls 2 TP / 3 TN, no FP, FN, unknown or incomplete results. That's 12/12 package calls and 8/8 listed calls, not an estimate of real-world coverage.
 
 **Location review: 19/20 matched the frozen labels.** The Go `constant` control marked line 4, the closing parenthesis. The import path and reported location are on line 3. Only this label was corrected in the [regression copy](evaluation.json); no scanner change followed the evaluation. The scorecard reports this split separately under `<language>/evaluation`.
 
-**Split discipline:** All 70 evaluated cases are now development/regression data. Do not report improvements from tuning on them as fresh held-out results. [Reserve v2](reserve.json) is a separate, public but unscored set of 20 original controls on four different packages. The runner checks its checksum and disjointness but never materializes or scans it. Before evaluating a frozen future scanner, freeze a successor reserve. Retire any case inspected for tuning to development before scoring. Do not regenerate labels from predictions.
+## Second reserve and new upstream files
+
+We froze [reserve v3](reserve.json) before opening [reserve v2](evaluation2.json), unchanged from its published SHA-256 `695d26f21d69a260bcd9a4105a4cd2453dcafdba4ce42631e9e0112347f9c361`. We then pinned [13 whole files and their labels](upstream.json) from four repositories absent from the previous usage scorecard. Selection was manual, before scoring. No examples were executed. As above, the dependency versions come from synthetic manifests, **not** from an audit of the upstream repositories.
+
+| Split | Task | N | TP | FP | TN | FN | Unknown + | Unknown − | Recall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Reserve v2 | Package | 20 | 12 | 0 | 8 | 0 | 0 | 0 | 12/12 |
+| Reserve v2 | Listed | 20 | 6 | 0 | 12 | 2 | 0 | 0 | 6/8 |
+| Upstream | Package | 13 | 8 | 0 | 0 | 1 | 1 | 3 | 8/10 |
+| Upstream | Listed | 13 | 3 | 0 | 5 | 1 | 0 | 4 | 3/4 |
+
+The published v0.4.0 scanner and the [signed build of 13b2460](https://github.com/Mokto/paikata/actions/runs/49349855055) returned identical scorecards on Linux arm64 with the snapshots below. No cases were incomplete. All 29 non-abstentions had valid evidence locations, including imports. All three upstream files without a direct package call returned unknown, **not** a confirmed negative. Zero false positives here is not a precision estimate. The two tasks overlap; don't sum their misses.
+
+| New files | Licence | Package / listed calls found | Label review |
+| --- | --- | --- | --- |
+| 5 Go SSH tests | [BSD-3-Clause](https://github.com/golang/crypto/blob/7042ebcbe097f305ba3a93f9a22b4befa4b83d29/LICENSE) | 4/4 · 2/2 | [GO-2024-3321](https://pkg.go.dev/vuln/GO-2024-3321): both direct server constructor calls matched. |
+| 2 node-jwks-rsa tests | [MIT](https://github.com/auth0/node-jwks-rsa/blob/527d44fa803bce5376a0397ef4407b01b81af2c2/LICENSE) | 1/1 · — | [GHSA-qwph-4952-7xr6](https://github.com/advisories/GHSA-qwph-4952-7xr6): signing isn't verification. |
+| 5 PyYAML examples/tests | [MIT](https://github.com/yaml/pyyaml/blob/41309b0bcb4559edb1d691d47199035ef539d785/LICENSE) | 3/4 · 1/2 | [GHSA-8q59-q68h-6hv4](https://github.com/advisories/GHSA-8q59-q68h-6hv4): the highlighter reports only an import, missing the direct `full_load` call on line 40. |
+| 1 time benchmark | [MIT option](https://github.com/time-rs/time/blob/4235bd860d6c0fe074b06e172010d34e3399ffd8/LICENSE-MIT) | 0/1 · — | [RUSTSEC-2020-0071](https://rustsec.org/advisories/RUSTSEC-2020-0071.html): with an explicit `extern crate`, the clock calls on lines 11–12 returned unknown. Neither is listed. |
+
+The two remaining gaps are both in the Pillow controls. Both calls to [`ImageFont.truetype`](https://github.com/advisories/GHSA-8ghj-p4vj-mr35) were found at the right line but only as package calls. The label tests the named function, not whether the other conditions in the advisory hold. The other reserve cases cover Go SSH, [validator](https://github.com/advisories/GHSA-9965-vmph-33xx) and time.
+
+**Advisory detection is separate.** [The inventory check](../ecosystems.py) pairs the six versions above with their published fixes. Only the named advisory or an alias counts. All six affected coordinates matched and none of the six fixed controls matched that advisory. This is a feed consistency check, not independent evidence that a package is safe. The nightly tracker compares usage with the labels independently of the regression baseline.
+
+**Development results after tuning:** Only the four records above changed. Both Pillow calls now match `truetype` on line 4. A separate `getattr` read no longer suppresses PyYAML's direct call on line 40. The Rust benchmark now has package evidence on line 11, not a listed call. Across these 33 cases, package recall rose from 20/22 to 22/22 and listed recall from 9/12 to 12/12. The three upstream package negatives remain unknown.
+
+**Split discipline:** All 103 evaluated cases are now regression data. Do not report improvements from tuning on them as fresh held-out results. The runner checks the checksum and disjointness of the 20 new controls but never materializes or scores them. Before evaluating a frozen future scanner, freeze a successor reserve. Retire any case inspected for tuning to development before scoring. Do not regenerate labels from predictions.
 
 ## Reproduction
 
-To reproduce the first measurement (including its expectations), use [the benchmark at 662f1f8](https://github.com/Mokto/paikata/tree/662f1f8b298e865f58522f4ceef12258d9db1284/tests/usage) with the pinned image below. On that revision the following recomputes the original table without scanners, databases or downloads. On later revisions it scores the reviewed development expectations:
+To reproduce the first measurement (including its expectations), use [the benchmark at 662f1f8](https://github.com/Mokto/paikata/tree/662f1f8b298e865f58522f4ceef12258d9db1284/tests/usage) with `ghcr.io/mokto/paikata@sha256:d61cb4905f2c12043c4963e9b29256df4ee97f16c9ea77f4743f64250549c91e`. On that revision the following recomputes the original table without scanners, databases or downloads. On later revisions it scores the reviewed development expectations:
 
 ```sh
 (cd tests/usage && python3 -B - <<'PY'
@@ -69,10 +95,10 @@ PY
 )
 ```
 
-For a fresh measurement, run `./tests/docker-parity.sh` or substitute the matching scanner image in the following command from the repository root with [warm read-only snapshots](../../README.md#offline-worker-snapshots). The runner fetches the six pinned archives only if no directory is supplied. For network isolation, populate `$ARCHIVES` with `https://codeload.github.com/<repository>/tar.gz/<revision>` saved as `<archive-key>.tar.gz` using the `archives` table in `corpus.json`.
+For a fresh measurement, run `./tests/docker-parity.sh` or substitute the matching scanner image in the following command from the repository root with [warm read-only snapshots](../../README.md#offline-worker-snapshots). The runner fetches the ten pinned archives only if no directory is supplied. For network isolation, populate `$ARCHIVES` with `https://codeload.github.com/<repository>/tar.gz/<revision>` saved as `<archive-key>.tar.gz` using the `archives` tables in `corpus.json` and `upstream.json`.
 
 ```sh
-image=ghcr.io/mokto/paikata@sha256:d61cb4905f2c12043c4963e9b29256df4ee97f16c9ea77f4743f64250549c91e
+image=ghcr.io/mokto/paikata:v0.4.0@sha256:13d1b24a3bd993e1ff369058274f7b8082d34af7957620082e4267b70c9c1225
 docker run --rm --network none --cap-drop ALL --entrypoint python3 \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$OSV_SNAPSHOT:/osv:ro" \

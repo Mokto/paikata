@@ -286,7 +286,10 @@ impl<'a> File<'a> {
     }
 
     fn rust_import(&mut self, node: Node, src: &'a str) {
-        let Some(arg) = node.child_by_field_name("argument") else {
+        let Some(arg) = node
+            .child_by_field_name("argument")
+            .or_else(|| node.child_by_field_name("name"))
+        else {
             return;
         };
         let text = |n: Node| &src[n.byte_range()];
@@ -306,6 +309,7 @@ impl<'a> File<'a> {
             };
             let local = item
                 .child_by_field_name("alias")
+                .or_else(|| node.child_by_field_name("alias"))
                 .map(text)
                 .unwrap_or_else(|| path.rsplit("::").next().unwrap());
             if !matches!(scope.kind(), "source_file" | "block")
@@ -373,7 +377,7 @@ impl<'a> File<'a> {
                     self.local_modules.insert(text(name));
                 }
             }
-            "use_declaration" => {
+            "use_declaration" | "extern_crate_declaration" => {
                 self.rust_import(n, src);
                 return Ok(());
             }
@@ -477,6 +481,13 @@ impl<'a> File<'a> {
                     ) && !p
                         .parent()
                         .is_some_and(|parent| parent.child_by_field_name("left") == Some(p)))
+                        || (p.kind() == "argument_list"
+                            && p.named_child(0) == Some(n)
+                            && p.parent().is_some_and(|call| {
+                                call.kind() == "call"
+                                    && call.child_by_field_name("function").map(text)
+                                        == Some("getattr")
+                            }))
                         || p.child_by_field_name("function") == Some(n)
                         || p.child_by_field_name("macro") == Some(n)
                 }) =>
@@ -693,6 +704,7 @@ mod tests {
     fn python_bindings_do_not_escape_or_resolve_through_shadowing() {
         for src in [
             "import yaml as y\ny.full_load(data)",
+            "import yaml as y\ncls = getattr(y, name)\ny.full_load(data)",
             "from yaml import full_load as read\nread(data)",
             "def f():\n    from yaml import full_load\n    full_load(data)",
             "def f():\n    if ready:\n        import yaml as y\n        y.full_load(data)",
@@ -701,6 +713,9 @@ mod tests {
         }
         for src in [
             "import yaml\ndef f(yaml): yaml.full_load(data)",
+            "import yaml\ngetattr(yaml, 'full_load')(data)",
+            "import yaml\ngetattr(yaml, name)\nyaml = local\nyaml.full_load(data)",
+            "import yaml\nsetattr(yaml, name, local)\nyaml.full_load(data)",
             "from .yaml import full_load\nfull_load(data)",
             "def f():\n    import yaml\nyaml.full_load(data)",
             "from yaml import full_load\nfull_load = local\nfull_load(data)",
@@ -748,6 +763,8 @@ mod tests {
     fn rust_crate_calls_require_unambiguous_paths() {
         for src in [
             "fn f(){ example::render(); }",
+            "extern crate example; fn f(){ example::render(); }",
+            "extern crate example as e; fn f(){ e::render(); }",
             "fn f(){ use example::render as draw; draw(); }",
             r#"fn f(){ println!("{}", example::render()); }"#,
             "fn f(){ example::render::<u32>(); }",
@@ -759,6 +776,9 @@ mod tests {
         }
         for src in [
             "mod example {} fn f(){ example::render(); }",
+            "extern crate self as example; fn f(){ example::render(); }",
+            "extern crate example as e; mod e {} fn f(){ e::render(); }",
+            "fn f(){ extern crate example as e; } fn g(){ e::render(); }",
             "mod example {} use example::render; fn f(){ render(); }",
             "use crate::example; fn f(){ example::render(); }",
             "use example::render; fn f(render: fn()){ render(); }",
