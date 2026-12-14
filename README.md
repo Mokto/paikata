@@ -1043,6 +1043,9 @@ requests and stops the helper mid-session to verify timeout recovery.
 
 ### Real repository benchmarks
 
+See the [full-history baseline](tests/history.md) for a reproducible synthetic
+comparison with identical tip trees, separate cgroups and fixed snapshots.
+
 Run the following inside a fresh Linux worker container with cgroup v2,
 networking disabled, prewarmed read-only databases and authorized full Git
 bundles. Use one trust domain and GitHub owner per worker.
@@ -1057,7 +1060,7 @@ Each mode runs the repositories in order for each repetition, up to 10,000
 jobs per mode. The default compares fresh `run` processes with a single warm
 worker. The driver checks byte-identical JSON and SARIF for each revision
 across repetitions and modes, then removes each job's reports. A failed
-request, partial scan, OOM kill or changed report fails the benchmark. No
+request, partial scan, OOM event or changed report fails the benchmark. No
 findings or repository metadata are printed. The driver enables `--metrics`
 in both modes.
 
@@ -1065,21 +1068,25 @@ For a 1,000-job endurance run, use the two `--repo` arguments above with
 `--mode warm --repeat 500`. Only the benchmark raises `--max-jobs` to the
 request count; the normal worker still retires after 100 requests. The driver
 checks that the same Trivy helper stays alive between jobs and that scratch
-is cleaned up. Runs of at least 100 jobs emit progress to stderr every 100
-requests and retain those windows in the final JSON. Idle RSS (bytes) and
-file descriptor counts are sampled between requests, not after retirement.
+is cleaned up. The final JSON includes windows of up to 100 jobs, including
+short runs. Runs of at least 100 jobs also emit these windows to stderr.
+Idle RSS (bytes) and file descriptor counts are sampled between requests,
+not after retirement.
 Compare cgroup anonymous memory with file cache separately: an increasing
 cache alone doesn't establish a leak.
 
-Latency (median and nearest-rank p95/p99), throughput and CPU seconds cover
-job execution, including local checkout and report writes. Worker startup is
-separate. Wall time includes startup, validation and retirement. Neither
-measure includes remote fetch, container scheduling or database preparation.
-Stages overlap, so don't add their medians. To estimate CPU hours per 1,000
-scans of the same mix, divide `cpu_seconds` by `jobs` and then by 3.6.
+Latency, throughput, CPU and stage statistics cover complete jobs only.
+`seconds`, `job_cpu_seconds` and `stage_seconds` report medians and nearest-rank
+p95/p99. Job time includes local checkout and report writes. Worker startup is
+separate. Wall time includes startup, all attempts, validation and retirement.
+Neither measure includes remote fetch, scheduling or database preparation.
+Stages overlap, so don't add their medians. For a clean run, divide
+`cpu_seconds` by `jobs` and then by 3.6 for CPU hours per 1,000 similar scans.
 
-The cgroup peak includes the driver, bundles, cache and report validation. Run
-`--mode cold` and `--mode warm` in separate fresh containers to isolate peaks.
+The kernel cgroup peak includes the driver, bundles, cache and report validation.
+`cgroup_sampled_max_bytes` gives separate anonymous and file maxima sampled
+about every 50 ms during the modes. They can miss spikes and need not coincide.
+Run `--mode cold` and `--mode warm` in separate fresh containers to isolate peaks.
 Small samples and demo repositories aren't production estimates.
 
 ### External accuracy scorecards

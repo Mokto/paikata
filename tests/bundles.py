@@ -12,12 +12,23 @@ import sys
 import tempfile
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 
-def cpu_seconds():
-    fields = dict(line.split() for line in (cgroup / "cpu.stat").read_text().splitlines())
-    return int(fields["usage_usec"]) / 1e6
+def counters(name):
+    return {k: int(v) for k, v in (line.split() for line in (cgroup / name).read_text().splitlines())}
+
+
+def sample_memory(stop):
+    peaks = {"anon": 0, "file": 0}
+    while True:
+        memory = counters("memory.stat")
+        for key in peaks:
+            peaks[key] = max(peaks[key], memory[key])
+        if stop.wait(0.05):
+            return peaks
 
 
 def digest(path):
@@ -26,6 +37,8 @@ def digest(path):
 
 
 def describe(values):
+    if not values:
+        return None
     ordered = sorted(values)
     return {"median": round(statistics.median(ordered), 4),
             "p95": round(ordered[math.ceil(len(ordered) * 0.95) - 1], 4),
@@ -46,9 +59,9 @@ def idle(worker, scratch):
         raise RuntimeError("worker retained scratch data")
     rss, fds = resident(worker.pid)
     helper_rss, helper_fds = resident(children[0])
-    memory = dict(line.split() for line in (cgroup / "memory.stat").read_text().splitlines())
+    memory = counters("memory.stat")
     return children[0], dict(worker_rss=rss, helper_rss=helper_rss, worker_fds=fds, helper_fds=helper_fds,
-                             cgroup_anon=int(memory["anon"]), cgroup_file=int(memory["file"]))
+                             cgroup_anon=memory["anon"], cgroup_file=memory["file"])
 
 
 def measure(mode, root, requests):
@@ -61,6 +74,7 @@ def measure(mode, root, requests):
     failures = Counter()
     cpu = []
     windows = []
+    start_index = 0
     samples = []
     scratch = root / "scratch"
     scratch.mkdir(exist_ok=True)
@@ -79,7 +93,7 @@ def measure(mode, root, requests):
             helper, _ = idle(worker, scratch)
         for i, req in enumerate(requests, 1):
             folder = output / req["id"]
-            before = cpu_seconds()
+            before = counters("cpu.stat")["usage_usec"]
             start = time.monotonic()
             if worker:
                 worker.stdin.write(json.dumps(req) + "\n")
@@ -94,8 +108,8 @@ def measure(mode, root, requests):
                     env=env, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
                 if result.returncode:
                     raise RuntimeError(f"one-shot job {i} failed")
-            elapsed.append(time.monotonic() - start)
-            cpu.append(cpu_seconds() - before)
+            duration = time.monotonic() - start
+            used = (counters("cpu.stat")["usage_usec"] - before) / 1e6
             current = tuple(digest(folder / name) for name in ("findings.json", "findings.sarif"))
             key = (req["repository"], req["commit"])
             if expected.setdefault(key, current) != current:
@@ -104,8 +118,14 @@ def measure(mode, root, requests):
             if worker and partial != (reply["status"] == "partial"):
                 raise RuntimeError("worker status differs from report")
             incomplete += partial
+            if not partial:
+                elapsed.append(duration)
+                cpu.append(used)
+                if args.history_check and i == 1:
+                    from history import check
+                    check(args.history_check, Path(args.repo[0][2]), req["commit"], folder, current)
             for line in (folder / "metrics.prom").read_text().splitlines():
-                if line.startswith('paikata_job_stage_duration_seconds{stage="'):
+                if not partial and line.startswith('paikata_job_stage_duration_seconds{stage="'):
                     stages[line.split('"')[1]].append(float(line.split()[-1]))
                 elif line.startswith('paikata_job_incomplete_scopes{scope="'):
                     failures[line.split('"')[1]] += int(line.split()[-1])
@@ -115,16 +135,20 @@ def measure(mode, root, requests):
                 if pid != helper:
                     raise RuntimeError(f"helper replaced after job {i}")
                 samples.append(snapshot)
-            if len(requests) >= 100 and (i % 100 == 0 or i == len(requests)):
-                start_index = (i - 1) // 100 * 100
+            if not worker and any(scratch.iterdir()):
+                raise RuntimeError("one-shot retained scratch data")
+            if i % 100 == 0 or i == len(requests):
                 window = dict(jobs=i, partial=incomplete, seconds=describe(elapsed[start_index:]),
                               cpu_seconds=round(sum(cpu[start_index:]), 4))
                 if samples:
+                    window.update(idle_samples=len(samples), idle_first=samples[0], idle_last=samples[-1])
                     window["idle_median"] = {k: statistics.median(s[k] for s in samples) for k in samples[0]}
                     window["idle_max"] = {k: max(s[k] for s in samples) for k in samples[0]}
                     samples.clear()
                 windows.append(window)
-                print(mode, json.dumps(window), file=sys.stderr, flush=True)
+                start_index = len(elapsed)
+                if len(requests) >= 100:
+                    print(mode, json.dumps(window), file=sys.stderr, flush=True)
         if worker and worker.wait(timeout=30):
             raise RuntimeError("worker failed to retire")
         if any(scratch.iterdir()):
@@ -133,8 +157,11 @@ def measure(mode, root, requests):
         if worker and worker.poll() is None:
             worker.kill()
             worker.wait()
+    if args.history_check and any(len(stages[k]) != len(requests) for k in ("checkout", "history")):
+        raise RuntimeError("missing complete checkout or history timings")
     return dict(jobs=len(requests), partial=incomplete, seconds=describe(elapsed),
-                startup_seconds=round(startup, 4), jobs_per_second=round(len(elapsed) / sum(elapsed), 4),
+                startup_seconds=round(startup, 4), jobs_per_second=round(len(elapsed) / sum(elapsed), 4) if elapsed else None,
+                job_cpu_seconds=describe(cpu), stage_seconds={k: describe(v) for k, v in stages.items()},
                 wall_seconds=round(time.monotonic() - begin, 4), cpu_seconds=round(sum(cpu), 4),
                 stage_median_seconds={k: round(statistics.median(v), 4) for k, v in stages.items()},
                 incomplete_scopes=failures, windows=windows)
@@ -145,7 +172,10 @@ parser.add_argument("owner")
 parser.add_argument("--repo", nargs=3, metavar=("NAME", "COMMIT", "BUNDLE"), action="append", required=True)
 parser.add_argument("--repeat", type=int, default=10)
 parser.add_argument("--mode", choices=["both", "cold", "warm"], default="both")
+parser.add_argument("--history-check", type=Path, help="private parity directory for tests/history.py only")
 args = parser.parse_args()
+if args.history_check and len(args.repo) != 1:
+    parser.error("use one synthetic history fixture at a time")
 if not 1 <= args.repeat * len(args.repo) <= 10000:
     parser.error("use 1 to 10000 jobs per mode")
 cgroup = Path("/sys/fs/cgroup")
@@ -166,9 +196,18 @@ with tempfile.TemporaryDirectory() as work:
             os.link(bundles / f"{i % len(args.repo)}.bundle", dest)
         requests.append(dict(id=str(i), repository=f"{args.owner}/{name}", commit=commit))
     modes = ["cold", "warm"] if args.mode == "both" else [args.mode]
-    result = {mode: measure(mode, root, requests) for mode in modes}
+    stop = Event()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        peaks = pool.submit(sample_memory, stop)
+        try:
+            result = {mode: measure(mode, root, requests) for mode in modes}
+        finally:
+            stop.set()
+        result["cgroup_sampled_max_bytes"] = peaks.result()
     result["cgroup_peak_bytes"] = int((cgroup / "memory.peak").read_text())
-    result["cgroup_oom_kill"] = int(dict(line.split() for line in (cgroup / "memory.events").read_text().splitlines())["oom_kill"])
+    events = counters("memory.events")
+    result["cgroup_oom"] = events["oom"]
+    result["cgroup_oom_kill"] = events["oom_kill"]
     print(json.dumps(result, indent=2))
-    if result["cgroup_oom_kill"] or any(result[mode]["partial"] for mode in modes):
+    if result["cgroup_oom"] or result["cgroup_oom_kill"] or any(result[mode]["partial"] for mode in modes):
         raise SystemExit("OOM or incomplete analysis; not a clean benchmark")
