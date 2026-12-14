@@ -13,7 +13,12 @@ pub fn tune_go(cmd: &mut Command) {
 }
 
 pub fn trivy(ctx: &Context, mode: &str) -> Command {
-    let mut cmd = tool::binary("trivy");
+    // Only the helper's config command disables Terraform module downloads.
+    let mut cmd = tool::binary(if mode == "config" {
+        "paikata-trivy"
+    } else {
+        "trivy"
+    });
     cmd.arg(mode).args([
         "--quiet",
         "--disable-telemetry",

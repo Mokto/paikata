@@ -16,7 +16,7 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
 COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/build/target \
-    cargo build --locked --release && cp target/release/wip-sec /wip-sec
+    touch src/main.rs && cargo build --locked --release && cp target/release/wip-sec /wip-sec
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
 
@@ -46,13 +46,18 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM go AS warm
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
-COPY trivy/main.go trivy/pods.go trivy/manifests.go /
+COPY trivy/*.go /
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod download -json github.com/aquasecurity/trivy@v0.77.0 > /tmp/module && \
     grep -Fq 'h1:B3EW+sy125g++U1Qp6L4WUd1Yw4JKMM1KI7hQxH+oIA=' /tmp/module && \
     cd /go/pkg/mod/github.com/aquasecurity/trivy@v0.77.0 && \
     grep -Fq 'github.com/aquasecurity/trivy-checks v1.12.2-0.20261130103318-671ed08f30d4' go.mod && \
-    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /pods.go /manifests.go
+    go run -mod=readonly -trimpath /catalog.go > /rules.json && \
+    cp -R . /tmp/trivy && cd /tmp/trivy && \
+    parser=pkg/iac/scanners/terraform/parser/parser.go && \
+    sed -i '/^func New(moduleFS fs.FS, moduleSource string, opts ...Option) /a\        opts = append(opts, OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata"))' "$parser" && \
+    grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
+    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /pods.go /manifests.go /terraform.go
 
 FROM osv AS psa
 WORKDIR /psa

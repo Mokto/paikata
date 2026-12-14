@@ -1,0 +1,367 @@
+provider	service	id	severity	coverage	resources	inputs	omitted	relationship_or_gap	check
+aws	accessanalyzer	AWS-0175	LOW	deprecated	-	active	-	deprecated upstream	enable_access_analyzer
+aws	apigateway	AWS-0001	MEDIUM	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_access_logging
+aws	apigateway	AWS-0002	MEDIUM	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_cache_encryption
+aws	apigateway	AWS-0003	LOW	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_tracing
+aws	apigateway	AWS-0004	LOW	fallback-only	aws_api_gateway_method	authorization	-	REST API/method association	no_public_access
+aws	apigateway	AWS-0005	HIGH	fallback-only	aws_api_gateway_domain_name,aws_apigatewayv2_domain_name	security_policy	-	domain variant defaults	use_secure_tls_policy
+aws	apigateway	AWS-0190	LOW	fallback-only	aws_api_gateway_stage,aws_apigatewayv2_stage	access_log_settings,cache_cluster_enabled,xray_tracing_enabled,settings	-	API/stage/method settings joins	enable_cache
+aws	athena	AWS-0006	HIGH	native	aws_athena_database,aws_athena_workgroup	encryption_configuration,encryption_option	FAIL	resource fields	enable_at_rest_encryption
+aws	athena	AWS-0007	HIGH	native	aws_athena_workgroup	enforce_workgroup_configuration	FAIL	resource fields	no_encryption_override
+aws	cloudfront	AWS-0010	MEDIUM	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	enable_logging
+aws	cloudfront	AWS-0011	HIGH	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	enable_waf
+aws	cloudfront	AWS-0012	CRITICAL	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	enforce_https
+aws	cloudfront	AWS-0013	HIGH	fallback-only	aws_cloudfront_distribution	logging_config,web_acl_id,viewer_protocol_policy,minimum_protocol_version	-	delivery resources and nested behaviors	use_secure_tls_policy
+aws	cloudtrail	AWS-0014	MEDIUM	native	aws_cloudtrail	is_multi_region_trail	FAIL	trail to S3 bucket	enable_all_regions
+aws	cloudtrail	AWS-0015	HIGH	native	aws_cloudtrail	kms_key_id	FAIL	trail to S3 bucket	encryption_customer_key
+aws	cloudtrail	AWS-0016	HIGH	native	aws_cloudtrail	enable_log_file_validation	FAIL	trail to S3 bucket	enable_log_validation
+aws	cloudtrail	AWS-0161	CRITICAL	native	aws_s3_bucket	s3_bucket_name,bucket,acl,block_public_acls,ignore_public_acls	PASS	trail to S3 bucket	no_public_log_access
+aws	cloudtrail	AWS-0162	LOW	native	aws_cloudtrail	cloud_watch_logs_group_arn	FAIL	trail to S3 bucket	ensure_cloudwatch_integration
+aws	cloudtrail	AWS-0163	LOW	native	aws_s3_bucket	s3_bucket_name,bucket,logging	PASS	trail to S3 bucket	require_bucket_access_logging
+aws	cloudwatch	AWS-0017	LOW	native	aws_cloudwatch_log_group	kms_key_id	FAIL	resource fields	log_group_customer_key
+aws	cloudwatch	AWS-0147	LOW	disabled	-	-	-	non-default framework	require_unauthorised_api_call_alarm
+aws	cloudwatch	AWS-0148	LOW	disabled	-	-	-	non-default framework	require_non_mfa_login_alarm
+aws	cloudwatch	AWS-0149	LOW	disabled	-	-	-	non-default framework	require_root_user_usage_alarm
+aws	cloudwatch	AWS-0150	LOW	disabled	-	-	-	non-default framework	require_iam_policy_change_alarm
+aws	cloudwatch	AWS-0151	LOW	disabled	-	-	-	non-default framework	require_cloudtrail_change_alarm
+aws	cloudwatch	AWS-0152	LOW	disabled	-	-	-	non-default framework	require_console_login_failure_alarm
+aws	cloudwatch	AWS-0153	LOW	disabled	-	-	-	non-default framework	require_cmk_disabled_alarm
+aws	cloudwatch	AWS-0154	LOW	disabled	-	-	-	non-default framework	require_s3_bucket_policy_change_alarm
+aws	cloudwatch	AWS-0155	LOW	disabled	-	-	-	non-default framework	require_config_configuration_change_alarm
+aws	cloudwatch	AWS-0156	LOW	disabled	-	-	-	non-default framework	require_security_group_change_alarm
+aws	cloudwatch	AWS-0157	LOW	disabled	-	-	-	non-default framework	require_nacl_change_alarm
+aws	cloudwatch	AWS-0158	LOW	disabled	-	-	-	non-default framework	require_network_gateway_change_alarm
+aws	cloudwatch	AWS-0159	LOW	disabled	-	-	-	non-default framework	require_route_table_change_alarm
+aws	cloudwatch	AWS-0160	LOW	disabled	-	-	-	non-default framework	require_vpc_change_alarm
+aws	cloudwatch	AWS-0174	LOW	disabled	-	-	-	non-default framework	require_org_changes_alarm
+aws	codebuild	AWS-0018	HIGH	native	aws_codebuild_project	artifacts.encryption_disabled,secondary_artifacts.encryption_disabled	PASS	resource fields	enable_encryption
+aws	config	AWS-0019	HIGH	native	aws_config_configuration_aggregator	account_aggregation_source,all_regions	FAIL	resource fields	aggregate_all_regions
+aws	documentdb	AWS-0020	MEDIUM	native	aws_docdb_cluster	enabled_cloudwatch_logs_exports	FAIL	resource fields	enable_log_export
+aws	documentdb	AWS-0021	HIGH	native	aws_docdb_cluster	storage_encrypted	FAIL	resource fields	enable_storage_encryption
+aws	documentdb	AWS-0022	LOW	native	aws_docdb_cluster	kms_key_id	FAIL	resource fields	encryption_customer_key
+aws	dynamodb	AWS-0023	HIGH	native	aws_dax_cluster	enabled,server_side_encryption	FAIL	resource fields	enable_at_rest_encryption
+aws	dynamodb	AWS-0024	MEDIUM	native	aws_dax_cluster,aws_dynamodb_table	enabled,point_in_time_recovery	FAIL	resource fields	enable_recovery
+aws	dynamodb	AWS-0025	LOW	native	aws_dynamodb_table	server_side_encryption.enabled,kms_key_arn	FAIL	resource fields	table_customer_key
+aws	ec2	AWS-0008	HIGH	native	aws_launch_configuration	encrypted,root_block_device	FAIL	VPC/flow log, groups/rules, volumes	as_enable_at_rest_encryption
+aws	ec2	AWS-0009	HIGH	native	aws_launch_configuration	associate_public_ip_address	PASS	VPC/flow log, groups/rules, volumes	no_public_ip
+aws	ec2	AWS-0026	HIGH	native	aws_ebs_volume	encrypted	FAIL	VPC/flow log, groups/rules, volumes	enable_volume_encryption
+aws	ec2	AWS-0027	LOW	native	aws_ebs_volume	kms_key_id	FAIL	VPC/flow log, groups/rules, volumes	encryption_customer_key
+aws	ec2	AWS-0028	HIGH	native	aws_instance	http_tokens,metadata_options	FAIL	VPC/flow log, groups/rules, volumes	enforce_http_token_imds
+aws	ec2	AWS-0029	CRITICAL	native	aws_instance	user_data,user_data_base64	PASS	VPC/flow log, groups/rules, volumes	no_secrets_in_user_data
+aws	ec2	AWS-0099	LOW	native	aws_security_group	description	FAIL	VPC/flow log, groups/rules, volumes	add_description_to_security_group
+aws	ec2	AWS-0101	HIGH	native	aws_default_vpc	resource_type	PASS	VPC/flow log, groups/rules, volumes	no_default_vpc
+aws	ec2	AWS-0102	CRITICAL	native	aws_network_acl_rule	protocol,rule_action	PASS	VPC/flow log, groups/rules, volumes	no_excessive_port_access
+aws	ec2	AWS-0104	CRITICAL	native	aws_security_group	cidr_blocks	PASS	VPC/flow log, groups/rules, volumes	no_public_egress_sgr
+aws	ec2	AWS-0105	MEDIUM	native	aws_network_acl_rule	rule_action,protocol,egress,cidr_block,from_port,to_port	PASS	VPC/flow log, groups/rules, volumes	no_public_ingress_acl
+aws	ec2	AWS-0107	HIGH	native	aws_security_group	cidr_blocks	PASS	VPC/flow log, groups/rules, volumes	no_public_ingress_sgr
+aws	ec2	AWS-0122	HIGH	native	aws_launch_configuration	user_data,user_data_base64	PASS	VPC/flow log, groups/rules, volumes	no_sensitive_info
+aws	ec2	AWS-0124	LOW	native	aws_security_group	description	PASS	VPC/flow log, groups/rules, volumes	add_description_to_security_group_rule
+aws	ec2	AWS-0129	CRITICAL	fallback-only	aws_launch_template	user_data	-	template adapter differs from instances	as_no_secrets_in_user_data
+aws	ec2	AWS-0130	HIGH	native	aws_launch_configuration	http_tokens,metadata_options	FAIL	VPC/flow log, groups/rules, volumes	as_enforce_http_token_imds
+aws	ec2	AWS-0131	HIGH	native	aws_instance	ebs_block_device,encrypted,root_block_device	FAIL	VPC/flow log, groups/rules, volumes	enable_at_rest_encryption
+aws	ec2	AWS-0164	HIGH	native	aws_subnet	map_public_ip_on_launch	PASS	VPC/flow log, groups/rules, volumes	no_public_ip_subnet
+aws	ec2	AWS-0173	LOW	disabled	-	isdefault	-	non-default framework	restrict_all_in_default_sg
+aws	ec2	AWS-0178	MEDIUM	native	aws_default_vpc	vpc_id,traffic_type	FAIL	VPC/flow log, groups/rules, volumes	require_vpc_flow_logs_for_all_vpcs
+aws	ec2	AWS-0344	LOW	fallback-only	data.aws_ami	owners	-	data block	specify_ami_owners
+aws	ecr	AWS-0030	HIGH	native	aws_ecr_repository	image_scanning_configuration,scan_on_push	FAIL	resource fields	enable_image_scans
+aws	ecr	AWS-0031	HIGH	native	aws_ecr_repository	image_tag_mutability	FAIL	resource fields	enforce_immutable_repository
+aws	ecr	AWS-0032	HIGH	fallback-only	aws_ecr_repository_policy	policy	-	repository and IAM document	no_public_access
+aws	ecr	AWS-0033	LOW	native	aws_ecr_repository	encryption_type,kms_key	FAIL	resource fields	repository_customer_key
+aws	ecs	AWS-0034	LOW	native	aws_ecs_cluster	setting.name,setting.value	FAIL	resource fields	enable_container_insight
+aws	ecs	AWS-0035	HIGH	fallback-only	aws_ecs_task_definition	efs_volume_configuration,container_definitions	-	embedded container JSON and volumes	enable_in_transit_encryption
+aws	ecs	AWS-0036	CRITICAL	fallback-only	aws_ecs_task_definition	efs_volume_configuration,container_definitions	-	embedded container JSON and volumes	no_plaintext_secrets
+aws	efs	AWS-0037	HIGH	native	aws_efs_file_system	encrypted	FAIL	resource fields	enable_at_rest_encryption
+aws	eks	AWS-0038	MEDIUM	native	aws_eks_cluster	enabled_cluster_log_types	FAIL	cluster and VPC config	enable_control_plane_logging
+aws	eks	AWS-0039	HIGH	native	aws_eks_cluster	encryption_config.resources,provider.key_arn	FAIL	cluster and VPC config	encrypt_secrets
+aws	eks	AWS-0040	CRITICAL	native	aws_eks_cluster	endpoint_public_access	FAIL	cluster and VPC config	no_public_cluster_access
+aws	eks	AWS-0041	CRITICAL	native	aws_eks_cluster	endpoint_public_access,public_access_cidrs	PASS	cluster and VPC config	no_public_cluster_access_to_cidr
+aws	elasticache	AWS-0045	HIGH	native	aws_elasticache_replication_group	at_rest_encryption_enabled	FAIL	resource fields	enable_at_rest_encryption
+aws	elasticache	AWS-0049	LOW	native	aws_elasticache_security_group	description	FAIL	resource fields	add_description_for_security_group
+aws	elasticache	AWS-0050	MEDIUM	native	aws_elasticache_cluster	snapshot_retention_limit,engine,node_type	PASS	resource fields	enable_backup_retention
+aws	elasticache	AWS-0051	HIGH	native	aws_elasticache_replication_group	transit_encryption_enabled	FAIL	resource fields	enable_in_transit_encryption
+aws	elasticsearch	AWS-0042	MEDIUM	native	aws_opensearch_domain	log_publishing_options.enabled,log_type	FAIL	resource fields	enable_domain_logging
+aws	elasticsearch	AWS-0043	HIGH	native	aws_opensearch_domain	enabled,node_to_node_encryption	FAIL	resource fields	enable_in_transit_encryption
+aws	elasticsearch	AWS-0046	CRITICAL	native	aws_opensearch_domain	enforce_https	FAIL	resource fields	enforce_https
+aws	elasticsearch	AWS-0048	HIGH	native	aws_opensearch_domain	enabled,encrypt_at_rest	FAIL	resource fields	enable_domain_encryption
+aws	elasticsearch	AWS-0126	HIGH	native	aws_opensearch_domain	tls_security_policy	FAIL	resource fields	use_secure_tls_policy
+aws	elb	AWS-0047	CRITICAL	fallback-only	aws_lb_listener,aws_alb_listener	protocol,ssl_policy,default_action	-	load balancer and redirect targets	use_secure_tls_policy
+aws	elb	AWS-0052	HIGH	native	aws_lb	drop_invalid_header_fields	FAIL	resource fields	drop_invalid_headers
+aws	elb	AWS-0053	HIGH	native	aws_lb	internal	FAIL	resource fields	alb_not_public
+aws	elb	AWS-0054	CRITICAL	fallback-only	aws_lb_listener,aws_alb_listener	protocol,ssl_policy,default_action	-	load balancer and redirect targets	http_not_used
+aws	emr	AWS-0137	HIGH	fallback-only	aws_emr_security_configuration	configuration	-	embedded encryption JSON	enable_at_rest_encryption
+aws	emr	AWS-0138	HIGH	fallback-only	aws_emr_security_configuration	configuration	-	embedded encryption JSON	enable_in_transit_encryption
+aws	emr	AWS-0139	HIGH	fallback-only	aws_emr_security_configuration	configuration	-	embedded encryption JSON	enable_local_disk_encryption
+aws	iam	AWS-0056	MEDIUM	native	aws_iam_account_password_policy	password_reuse_prevention	FAIL	account password policy	no_password_reuse
+aws	iam	AWS-0057	HIGH	deprecated	-	-	-	deprecated upstream	no_policy_wildcards
+aws	iam	AWS-0058	MEDIUM	native	aws_iam_account_password_policy	require_lowercase_characters	FAIL	account password policy	require_lowercase_in_passwords
+aws	iam	AWS-0059	MEDIUM	native	aws_iam_account_password_policy	require_numbers	FAIL	account password policy	require_numbers_in_passwords
+aws	iam	AWS-0060	MEDIUM	native	aws_iam_account_password_policy	require_symbols	FAIL	account password policy	require_symbols_in_passwords
+aws	iam	AWS-0061	MEDIUM	native	aws_iam_account_password_policy	require_uppercase_characters	FAIL	account password policy	require_uppercase_in_passwords
+aws	iam	AWS-0062	MEDIUM	native	aws_iam_account_password_policy	max_password_age	FAIL	account password policy	set_max_password_age
+aws	iam	AWS-0063	MEDIUM	native	aws_iam_account_password_policy	minimum_password_length	FAIL	account password policy	set_minimum_password_length
+aws	iam	AWS-0123	MEDIUM	fallback-only	aws_iam_group	policies	-	group policy MFA conditions	enforce_group_mfa
+aws	iam	AWS-0140	LOW	unsupported	aws_iam_user	last_access	-	Terraform adapter has no last-access evidence	limit_root_account_usage
+aws	iam	AWS-0141	CRITICAL	fallback-only	aws_iam_access_key	status,user	-	root user association	no_root_access_keys
+aws	iam	AWS-0142	CRITICAL	disabled	-	-	-	non-default framework	enforce_root_mfa
+aws	iam	AWS-0143	LOW	fallback-only	aws_iam_user_policy_attachment	user,policy_arn	-	direct and inline attachments	no_user_attached_policies
+aws	iam	AWS-0144	MEDIUM	disabled	-	accesskeyid	-	non-default framework	disable_unused_credentials
+aws	iam	AWS-0145	MEDIUM	disabled	-	-	-	non-default framework	enforce_user_mfa
+aws	iam	AWS-0146	LOW	disabled	-	accesskeyid,active,creationdate	-	non-default framework	rotate_access_keys
+aws	iam	AWS-0165	MEDIUM	disabled	-	isvirtual,name	-	non-default framework	enforce_root_hardware_mfa
+aws	iam	AWS-0166	LOW	disabled	-	accesskeyid	-	non-default framework	disable_unused_credentials_45
+aws	iam	AWS-0167	LOW	disabled	-	active	-	non-default framework	limit_user_access_keys
+aws	iam	AWS-0168	LOW	disabled	-	cloud,expiration	-	non-default framework	remove_expired_certificates
+aws	iam	AWS-0169	LOW	deprecated	-	-	-	deprecated upstream	require_support_role
+aws	iam	AWS-0342	MEDIUM	fallback-only	aws_iam_policy	policy	-	IAM statement and deny semantics	filter_iam_pass_role
+aws	iam	AWS-0345	HIGH	fallback-only	aws_iam_policy	policy	-	IAM statement and deny semantics	limit_s3_full_access
+aws	iam	AWS-0346	HIGH	fallback-only	aws_iam_policy	policy	-	IAM statement and deny semantics	unauthorized_bucket_access
+aws	kinesis	AWS-0064	HIGH	native	aws_kinesis_stream	encryption_type,kms_key_id	FAIL	resource fields	enable_in_transit_encryption
+aws	kms	AWS-0065	MEDIUM	native	aws_kms_key	key_usage,enable_key_rotation	FAIL	resource fields	auto_rotate_keys
+aws	lambda	AWS-0066	LOW	native	aws_lambda_function	mode,tracing_config	FAIL	function and permission	enable_tracing
+aws	lambda	AWS-0067	CRITICAL	native	aws_lambda_permission	principal,source_arn	PASS	function and permission	restrict_source_arn
+aws	mq	AWS-0070	MEDIUM	native	aws_mq_broker	audit	FAIL	resource fields	enable_audit_logging
+aws	mq	AWS-0071	LOW	native	aws_mq_broker	general	FAIL	resource fields	enable_general_logging
+aws	mq	AWS-0072	HIGH	native	aws_mq_broker	publicly_accessible	PASS	resource fields	no_public_access
+aws	msk	AWS-0073	HIGH	native	aws_msk_cluster	client_broker,encryption_in_transit	FAIL	resource fields	enable_in_transit_encryption
+aws	msk	AWS-0074	MEDIUM	native	aws_msk_cluster	broker_logs.s3,firehose,cloudwatch_logs	FAIL	resource fields	enable_logging
+aws	msk	AWS-0179	HIGH	native	aws_msk_cluster	encryption_info.encryption_at_rest_kms_key_arn	FAIL	resource fields	enable_at_rest_encryption
+aws	neptune	AWS-0075	MEDIUM	native	aws_neptune_cluster	enable_cloudwatch_logs_exports	FAIL	resource fields	enable_log_export
+aws	neptune	AWS-0076	HIGH	native	aws_neptune_cluster	storage_encrypted	FAIL	resource fields	enable_storage_encryption
+aws	neptune	AWS-0128	HIGH	native	aws_neptune_cluster	kms_key_arn	FAIL	resource fields	encryption_customer_key
+aws	rds	AWS-0077	MEDIUM	native	aws_db_instance,aws_rds_cluster	backup_retention_period	FAIL	resource fields	specify_backup_retention
+aws	rds	AWS-0078	LOW	native	aws_db_instance	performance_insights_enabled,performance_insights_kms_key_id	PASS	resource fields	performance_insights_encryption_customer_key
+aws	rds	AWS-0079	HIGH	native	aws_rds_cluster	storage_encrypted,kms_key_id	FAIL	resource fields	encrypt_cluster_storage_data
+aws	rds	AWS-0080	HIGH	native	aws_db_instance	storage_encrypted,replicate_source_db	FAIL	resource fields	encrypt_instance_storage_data
+aws	rds	AWS-0133	LOW	native	aws_db_instance	performance_insights_enabled	FAIL	resource fields	enable_performance_insights
+aws	rds	AWS-0176	MEDIUM	native	aws_db_instance	iam_database_authentication_enabled	PASS	resource fields	enable_iam_auth
+aws	rds	AWS-0177	MEDIUM	native	aws_db_instance	deletion_protection	FAIL	resource fields	enable_deletion_protection
+aws	rds	AWS-0180	HIGH	native	aws_db_instance	publicly_accessible	PASS	resource fields	disable_public_access
+aws	rds	AWS-0343	MEDIUM	native	aws_rds_cluster	deletion_protection	FAIL	resource fields	enable_cluster_deletion_protection
+aws	redshift	AWS-0083	LOW	native	aws_redshift_security_group	description	PASS	resource fields	add_description_to_security_group
+aws	redshift	AWS-0084	HIGH	native	aws_redshift_cluster	encrypted,kms_key_id	FAIL	resource fields	encryption_customer_key
+aws	redshift	AWS-0085	CRITICAL	native	aws_redshift_security_group	resource_type	PASS	resource fields	no_classic_resources
+aws	redshift	AWS-0127	HIGH	native	aws_redshift_cluster	cluster_subnet_group_name	FAIL	resource fields	use_vpc
+aws	s3	AWS-0086	HIGH	native	aws_s3_bucket	block_public_acls	FAIL	bucket ACL/versioning/logging/encryption/public access	block_public_acls
+aws	s3	AWS-0087	HIGH	native	aws_s3_bucket	block_public_policy	FAIL	bucket ACL/versioning/logging/encryption/public access	block_public_policy
+aws	s3	AWS-0088	HIGH	deprecated	-	enabled	-	deprecated upstream	enable_bucket_encryption
+aws	s3	AWS-0089	LOW	native	aws_s3_bucket	logging,acl	FAIL	bucket ACL/versioning/logging/encryption/public access	enable_logging
+aws	s3	AWS-0090	MEDIUM	native	aws_s3_bucket	enabled,versioning	FAIL	bucket ACL/versioning/logging/encryption/public access	enable_versioning
+aws	s3	AWS-0091	HIGH	native	aws_s3_bucket	ignore_public_acls	FAIL	bucket ACL/versioning/logging/encryption/public access	ignore_public_acls
+aws	s3	AWS-0092	HIGH	native	aws_s3_bucket	acl,block_public_acls,ignore_public_acls	PASS	bucket ACL/versioning/logging/encryption/public access	no_public_access_with_acl
+aws	s3	AWS-0093	HIGH	native	aws_s3_bucket	restrict_public_buckets	FAIL	bucket ACL/versioning/logging/encryption/public access	no_public_buckets
+aws	s3	AWS-0094	LOW	native	aws_s3_bucket	aws_s3_bucket_public_access_block.bucket	FAIL	bucket ACL/versioning/logging/encryption/public access	specify_public_access_block
+aws	s3	AWS-0132	HIGH	native	aws_s3_bucket	server_side_encryption_configuration,kms_master_key_id,acl	FAIL	bucket ACL/versioning/logging/encryption/public access	encryption_customer_key
+aws	s3	AWS-0170	LOW	disabled	-	mfadelete	-	non-default framework	require_mfa_delete
+aws	s3	AWS-0171	LOW	disabled	-	name,readwritetype,type	-	non-default framework	enable_object_write_logging
+aws	s3	AWS-0172	LOW	disabled	-	name,readwritetype,type	-	non-default framework	enable_object_read_logging
+aws	s3	AWS-0320	MEDIUM	native	aws_s3_bucket	bucket	PASS	bucket ACL/versioning/logging/encryption/public access	dns_compliant_name
+aws	sam	AWS-0110	MEDIUM	unsupported	-	cachedataencrypted	-	SAM is not Terraform	enable_api_cache_encryption
+aws	sam	AWS-0111	LOW	unsupported	-	tracingenabled	-	SAM is not Terraform	enable_api_tracing
+aws	sam	AWS-0112	HIGH	unsupported	-	cloud,securitypolicy	-	SAM is not Terraform	api_use_secure_tls_policy
+aws	sam	AWS-0113	MEDIUM	unsupported	-	cloud	-	SAM is not Terraform	enable_api_access_logging
+aws	sam	AWS-0114	HIGH	deprecated	-	-	-	deprecated upstream	no_function_policy_wildcards
+aws	sam	AWS-0116	MEDIUM	unsupported	-	cloud	-	SAM is not Terraform	enable_http_api_access_logging
+aws	sam	AWS-0117	LOW	unsupported	-	enabled	-	SAM is not Terraform	enable_state_machine_tracing
+aws	sam	AWS-0119	LOW	unsupported	-	loggingenabled	-	SAM is not Terraform	enable_state_machine_logging
+aws	sam	AWS-0120	HIGH	deprecated	-	-	-	deprecated upstream	no_state_machine_policy_wildcards
+aws	sam	AWS-0121	HIGH	unsupported	-	enabled	-	SAM is not Terraform	enable_table_encryption
+aws	sam	AWS-0125	LOW	unsupported	-	tracing	-	SAM is not Terraform	enable_function_tracing
+aws	sns	AWS-0095	HIGH	native	aws_sns_topic	kms_master_key_id	FAIL	resource fields	enable_topic_encryption
+aws	sns	AWS-0136	HIGH	native	aws_sns_topic	kms_master_key_id	PASS	resource fields	topic_encryption_with_cmk
+aws	sqs	AWS-0096	HIGH	native	aws_sqs_queue	kms_master_key_id	FAIL	resource fields	enable_queue_encryption
+aws	sqs	AWS-0097	HIGH	fallback-only	aws_sqs_queue_policy	policy	-	attached IAM document	no_wildcards_in_policy_documents
+aws	sqs	AWS-0135	HIGH	native	aws_sqs_queue	kms_master_key_id	PASS	resource fields	queue_encryption_with_cmk
+aws	ssm	AWS-0098	LOW	native	aws_secretsmanager_secret	kms_key_id	FAIL	resource fields	secret_use_customer_key
+aws	ssm	AWS-0134	CRITICAL	deprecated	-	-	-	deprecated upstream	avoid_leaks_via_http
+aws	workspaces	AWS-0109	HIGH	native	aws_workspaces_workspace	root_volume_encryption_enabled,user_volume_encryption_enabled	FAIL	resource fields	enable_disk_encryption
+azure	appservice	AZU-0001	LOW	native	azurerm_linux_web_app	client_certificate_enabled	FAIL	resource fields	require_client_cert
+azure	appservice	AZU-0002	LOW	native	azurerm_linux_web_app	identity,type	FAIL	resource fields	account_identity_registered
+azure	appservice	AZU-0003	MEDIUM	native	azurerm_linux_web_app	auth_settings,enabled	FAIL	resource fields	authentication_enabled
+azure	appservice	AZU-0004	CRITICAL	native	azurerm_linux_function_app	https_only	FAIL	resource fields	enforce_https
+azure	appservice	AZU-0005	LOW	native	azurerm_linux_web_app	http2_enabled	FAIL	resource fields	enable_http2
+azure	appservice	AZU-0006	HIGH	native	azurerm_linux_web_app	minimum_tls_version	PASS	resource fields	use_secure_tls_policy
+azure	appservice	AZU-0069	MEDIUM	native	azurerm_linux_web_app	php_version	PASS	resource fields	latest_php_version
+azure	appservice	AZU-0070	MEDIUM	native	azurerm_linux_web_app	python_version	PASS	resource fields	latest_python_version
+azure	appservice	AZU-0071	MEDIUM	native	azurerm_linux_web_app	ftps_state	PASS	resource fields	enforce_ftps
+azure	appservice	AZU-0072	MEDIUM	native	azurerm_linux_web_app	https_only	FAIL	resource fields	web_app_https_only
+azure	authorization	AZU-0030	MEDIUM	native	azurerm_role_definition	permissions.actions,assignable_scopes	PASS	role actions and scopes	limit_role_actions
+azure	authorization	AZU-0052	MEDIUM	native	azurerm_role_definition	actions,permissions	PASS	role actions and scopes	prevent_custom_role_creation
+azure	compute	AZU-0037	MEDIUM	native	azurerm_linux_virtual_machine	custom_data	PASS	network and firewall, VM and NIC	no_secrets_in_custom_data
+azure	compute	AZU-0038	HIGH	native	azurerm_managed_disk	enabled,encryption_settings	PASS	network and firewall, VM and NIC	enable_disk_encryption
+azure	compute	AZU-0039	HIGH	native	azurerm_linux_virtual_machine	disable_password_authentication	PASS	network and firewall, VM and NIC	disable_password_authentication
+azure	compute	AZU-0068	MEDIUM	native	azurerm_network_interface	network_interface_ids,network_security_group_id	PASS	network and firewall, VM and NIC	vm_not_attached_to_network
+azure	container	AZU-0040	MEDIUM	native	azurerm_kubernetes_cluster	enabled,oms_agent	FAIL	cluster, network and add-ons	logging
+azure	container	AZU-0041	CRITICAL	native	azurerm_kubernetes_cluster	private_cluster_enabled,api_server_authorized_ip_ranges	FAIL	cluster, network and add-ons	limit_authorized_ips
+azure	container	AZU-0042	HIGH	native	azurerm_kubernetes_cluster	role_based_access_control_enabled	FAIL	cluster, network and add-ons	use_rbac_permissions
+azure	container	AZU-0043	HIGH	native	azurerm_kubernetes_cluster	network_policy,network_profile	FAIL	cluster, network and add-ons	configured_network_policy
+azure	container	AZU-0065	MEDIUM	native	azurerm_kubernetes_cluster	private_cluster_enabled	FAIL	cluster, network and add-ons	enable_private_cluster
+azure	container	AZU-0066	LOW	native	azurerm_kubernetes_cluster	azure_policy_enabled	FAIL	cluster, network and add-ons	enable_azure_policy_addon
+azure	container	AZU-0067	LOW	native	azurerm_kubernetes_cluster	disk_encryption_set_id	FAIL	cluster, network and add-ons	enable_disk_encryption
+azure	database	AZU-0018	MEDIUM	native	azurerm_mssql_server_security_alert_policy	email_addresses	PASS	server, auditing, firewall and config	threat_alert_email_set
+azure	database	AZU-0019	MEDIUM	native	azurerm_postgresql_configuration	name,value	FAIL	server, auditing, firewall and config	postgres_configuration_log_connections
+azure	database	AZU-0020	MEDIUM	native	azurerm_mysql_server,azurerm_postgresql_server	ssl_enforcement_enabled	FAIL	server, auditing, firewall and config	enable_ssl_enforcement
+azure	database	AZU-0021	MEDIUM	native	azurerm_postgresql_configuration	name,value	FAIL	server, auditing, firewall and config	postgres_configuration_connection_throttling
+azure	database	AZU-0022	MEDIUM	native	azurerm_mssql_server,azurerm_mysql_server,azurerm_postgresql_server	public_network_access_enabled	FAIL	server, auditing, firewall and config	no_public_access
+azure	database	AZU-0023	LOW	native	azurerm_mssql_server_security_alert_policy	email_account_admins	PASS	server, auditing, firewall and config	threat_alert_email_to_owner
+azure	database	AZU-0024	MEDIUM	native	azurerm_postgresql_configuration	name,value	FAIL	server, auditing, firewall and config	postgres_configuration_log_checkpoints
+azure	database	AZU-0025	MEDIUM	native	azurerm_mssql_server_extended_auditing_policy	retention_in_days	PASS	server, auditing, firewall and config	retention_period_set
+azure	database	AZU-0026	MEDIUM	native	azurerm_mssql_server,azurerm_mysql_server,azurerm_postgresql_server	minimum_tls_version,ssl_minimal_tls_version_enforced	PASS	server, auditing, firewall and config	secure_tls_policy
+azure	database	AZU-0027	MEDIUM	native	azurerm_mssql_server	azurerm_mssql_server_extended_auditing_policy.server_id	FAIL	server, auditing, firewall and config	enable_audit
+azure	database	AZU-0028	MEDIUM	native	azurerm_mssql_server_security_alert_policy	disabled_alerts	PASS	server, auditing, firewall and config	all_threat_alerts_enabled
+azure	database	AZU-0029	HIGH	native	azurerm_mssql_firewall_rule	end_ip_address,server_id,start_ip_address	PASS	server, auditing, firewall and config	no_public_firewall_access
+azure	datafactory	AZU-0035	CRITICAL	native	azurerm_data_factory	public_network_enabled	FAIL	resource fields	no_public_access
+azure	datalake	AZU-0036	HIGH	native	azurerm_data_lake_store	encryption_state	PASS	resource fields	enable_at_rest_encryption
+azure	keyvault	AZU-0013	CRITICAL	native	azurerm_key_vault	default_action,network_acls	FAIL	vault, keys and secrets	specify_network_acl
+azure	keyvault	AZU-0014	MEDIUM	native	azurerm_key_vault_key	expiration_date	FAIL	vault, keys and secrets	ensure_key_expiry
+azure	keyvault	AZU-0015	LOW	native	azurerm_key_vault_secret	content_type	FAIL	vault, keys and secrets	content_type_for_secret
+azure	keyvault	AZU-0016	MEDIUM	native	azurerm_key_vault	purge_protection_enabled,soft_delete_retention_days	FAIL	vault, keys and secrets	no_purge
+azure	keyvault	AZU-0017	LOW	native	azurerm_key_vault_secret	expiration_date	FAIL	vault, keys and secrets	ensure_secret_expiry
+azure	monitor	AZU-0031	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	activity_log_retention_set
+azure	monitor	AZU-0032	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	capture_all_regions
+azure	monitor	AZU-0033	MEDIUM	fallback-only	azurerm_monitor_log_profile	retention_policy,locations,categories	-	region and activity sets	capture_all_activities
+azure	network	AZU-0047	CRITICAL	native	azurerm_network_security_group	access,direction,source_address_prefix	PASS	NIC, group/rules or subnets	no_public_ingress
+azure	network	AZU-0048	CRITICAL	native	azurerm_network_security_group	access,direction,protocol,destination_port_range,source_address_prefix	PASS	NIC, group/rules or subnets	disable_rdp_from_internet
+azure	network	AZU-0049	LOW	native	azurerm_network_watcher_flow_log	days	FAIL	NIC, group/rules or subnets	retention_policy_set
+azure	network	AZU-0050	CRITICAL	native	azurerm_network_security_group	access,direction,protocol,destination_port_range,source_address_prefix	PASS	NIC, group/rules or subnets	ssh_blocked_from_internet
+azure	network	AZU-0051	CRITICAL	native	azurerm_network_security_group	access,direction,destination_address_prefix	PASS	NIC, group/rules or subnets	no_public_egress
+azure	network	AZU-0073	MEDIUM	native	azurerm_network_watcher_flow_log	enabled	FAIL	NIC, group/rules or subnets	network_watcher_flow_disabled
+azure	network	AZU-0074	HIGH	native	azurerm_network_security_group	access,direction,protocol,destination_port_range,source_address_prefix	PASS	NIC, group/rules or subnets	sensitive_port_exposed_to_network
+azure	network	AZU-0075	MEDIUM	native	azurerm_network_interface	ip_forwarding_enabled	PASS	NIC, group/rules or subnets	network_ip_forwarding_enabled
+azure	network	AZU-0076	MEDIUM	native	azurerm_network_interface	public_ip_address_id	PASS	NIC, group/rules or subnets	network_interface_public_ip
+azure	securitycenter	AZU-0044	MEDIUM	native	azurerm_security_center_contact	alert_notifications	FAIL	resource fields	alert_on_severe_notifications
+azure	securitycenter	AZU-0045	LOW	native	azurerm_security_center_subscription_pricing	tier	FAIL	resource fields	enable_standard_subscription
+azure	securitycenter	AZU-0046	LOW	native	azurerm_security_center_contact	phone	FAIL	resource fields	set_required_contact_details
+azure	securitycenter	AZU-0062	MEDIUM	native	azurerm_security_center_contact	email	FAIL	resource fields	security_contact_email
+azure	securitycenter	AZU-0063	MEDIUM	native	azurerm_security_center_contact	alert_notifications,alerts_to_admins	FAIL	resource fields	email_alerts_disabled
+azure	securitycenter	AZU-0064	HIGH	unsupported	azurerm_security_center_contact	is_enabled	-	Terraform adapter has no managed enabled field	security_contact_disabled
+azure	storage	AZU-0007	HIGH	native	azurerm_storage_container	container_access_type	PASS	storage account, containers and queues	no_public_access
+azure	storage	AZU-0008	HIGH	native	azurerm_storage_account	https_traffic_only_enabled	PASS	storage account, containers and queues	enforce_https
+azure	storage	AZU-0009	MEDIUM	native	azurerm_storage_account	queue_properties.logging,account_kind	PASS	storage account, containers and queues	queue_services_logging_enabled
+azure	storage	AZU-0010	HIGH	native	azurerm_storage_account	network_rules.bypass	PASS	storage account, containers and queues	allow_microsoft_service_bypass
+azure	storage	AZU-0011	CRITICAL	native	azurerm_storage_account	min_tls_version	PASS	storage account, containers and queues	use_secure_tls_policy
+azure	storage	AZU-0012	CRITICAL	native	azurerm_storage_account	default_action	FAIL	storage account, containers and queues	default_action_deny
+azure	storage	AZU-0056	MEDIUM	native	azurerm_storage_account	days,delete_retention_policy	PASS	storage account, containers and queues	blobs_soft_deletion_enabled
+azure	storage	AZU-0057	MEDIUM	native	azurerm_storage_account	queue_properties.logging	FAIL	storage account, containers and queues	storage_account_logging_enabled
+azure	storage	AZU-0058	LOW	native	azurerm_storage_account	account_replication_type	FAIL	storage account, containers and queues	enable_geo_redundant_backups
+azure	storage	AZU-0059	HIGH	native	azurerm_storage_account	https_traffic_only_enabled,min_tls_version	PASS	storage account, containers and queues	log_storage_encryption
+azure	storage	AZU-0060	MEDIUM	native	azurerm_storage_account	customer_managed_key,key_vault_key_id	PASS	storage account, containers and queues	blob_container_cmk_encrypted
+azure	storage	AZU-0061	MEDIUM	native	azurerm_storage_account	infrastructure_encryption_enabled	FAIL	storage account, containers and queues	infrastructure_encryption_enabled
+azure	synapse	AZU-0034	MEDIUM	native	azurerm_synapse_workspace	managed_virtual_network_enabled	FAIL	resource fields	virtual_network_enabled
+cloudstack	compute	CLDSTK-0001	HIGH	native	cloudstack_instance	user_data	PASS	bounded user data classification	no_sensitive_info
+digitalocean	compute	DIG-0001	CRITICAL	native	digitalocean_firewall	inbound_rule,source_addresses	PASS	droplet, cluster, forwarding or firewall rules	no_public_ingress
+digitalocean	compute	DIG-0002	CRITICAL	native	digitalocean_loadbalancer	entry_protocol,forwarding_rule	PASS	droplet, cluster, forwarding or firewall rules	enforce_https
+digitalocean	compute	DIG-0003	CRITICAL	native	digitalocean_firewall	destination_addresses,outbound_rule	PASS	droplet, cluster, forwarding or firewall rules	no_public_egress
+digitalocean	compute	DIG-0004	HIGH	native	digitalocean_droplet	ssh_keys	FAIL	droplet, cluster, forwarding or firewall rules	use_ssh_keys
+digitalocean	compute	DIG-0005	MEDIUM	native	digitalocean_kubernetes_cluster	surge_upgrade	FAIL	droplet, cluster, forwarding or firewall rules	kubernetes_surge_upgrades
+digitalocean	compute	DIG-0008	CRITICAL	native	digitalocean_kubernetes_cluster	auto_upgrade	FAIL	droplet, cluster, forwarding or firewall rules	auto_upgrade_no_maintenance_policy
+digitalocean	spaces	DIG-0006	CRITICAL	native	digitalocean_spaces_bucket	acl	PASS	resource fields	acl_no_public_read
+digitalocean	spaces	DIG-0007	MEDIUM	native	digitalocean_spaces_bucket	enabled,versioning	FAIL	resource fields	versioning_enabled
+digitalocean	spaces	DIG-0009	MEDIUM	native	digitalocean_spaces_bucket	force_destroy	PASS	resource fields	disable_force_destroy
+github	actions	GIT-0002	HIGH	native	github_actions_environment_secret	plaintext_value	PASS	resource fields	no_plain_text_action_secrets
+github	branch_protections	GIT-0004	HIGH	native	github_branch_protection	require_signed_commits	FAIL	resource fields	require_signed_commits
+github	repositories	GIT-0001	CRITICAL	native	github_repository	visibility	FAIL	resource fields	private_repository
+github	repositories	GIT-0003	HIGH	native	github_repository	vulnerability_alerts	FAIL	resource fields	enable_vulnerability_alerts
+google	bigquery	GCP-0046	CRITICAL	native	google_bigquery_dataset	access,special_group	PASS	resource fields	no_public_access
+google	compute	GCP-0027	CRITICAL	native	google_compute_firewall	source_ranges	PASS	network and firewall, VM and NIC	no_public_ingress
+google	compute	GCP-0029	LOW	native	google_compute_subnetwork	log_config,purpose	FAIL	network and firewall, VM and NIC	enable_vpc_flow_logs
+google	compute	GCP-0030	MEDIUM	native	google_compute_instance	metadata.block-project-ssh-keys	FAIL	network and firewall, VM and NIC	no_project_wide_ssh_keys
+google	compute	GCP-0031	HIGH	native	google_compute_instance	access_config	PASS	network and firewall, VM and NIC	no_public_ip
+google	compute	GCP-0032	MEDIUM	native	google_compute_instance	metadata.serial-port-enable	PASS	network and firewall, VM and NIC	no_serial_port
+google	compute	GCP-0033	LOW	native	google_compute_instance	boot_disk,kms_key_self_link	PASS	network and firewall, VM and NIC	vm_disk_encryption_customer_key
+google	compute	GCP-0034	LOW	native	google_compute_disk	disk_encryption_key	FAIL	network and firewall, VM and NIC	disk_encryption_customer_key
+google	compute	GCP-0035	CRITICAL	native	google_compute_firewall	destination_ranges	PASS	network and firewall, VM and NIC	no_public_egress
+google	compute	GCP-0036	MEDIUM	native	google_compute_instance	metadata.enable-oslogin	PASS	network and firewall, VM and NIC	no_oslogin_override
+google	compute	GCP-0037	CRITICAL	native	google_compute_disk	raw_key	PASS	network and firewall, VM and NIC	disk_encryption_no_plaintext_key
+google	compute	GCP-0039	CRITICAL	native	google_compute_ssl_policy	min_tls_version	FAIL	network and firewall, VM and NIC	use_secure_tls_policy
+google	compute	GCP-0041	MEDIUM	native	google_compute_instance	enable_vtpm	FAIL	network and firewall, VM and NIC	enable_shielded_vm_vtpm
+google	compute	GCP-0042	MEDIUM	native	google_compute_project_metadata	metadata.enable-oslogin	FAIL	network and firewall, VM and NIC	project_level_oslogin
+google	compute	GCP-0043	HIGH	native	google_compute_instance	can_ip_forward	PASS	network and firewall, VM and NIC	no_ip_forwarding
+google	compute	GCP-0044	CRITICAL	native	google_compute_instance	email,service_account	PASS	network and firewall, VM and NIC	no_default_service_account
+google	compute	GCP-0045	MEDIUM	native	google_compute_instance	enable_integrity_monitoring	FAIL	network and firewall, VM and NIC	enable_shielded_vm_im
+google	compute	GCP-0067	MEDIUM	native	google_compute_instance	enable_secure_boot	FAIL	network and firewall, VM and NIC	enable_shielded_vm_sb
+google	compute	GCP-0070	HIGH	native	google_compute_firewall	source_ranges,source_tags,target_tags,allow.protocol,ports	PASS	network and firewall, VM and NIC	no_open_rdp_access
+google	compute	GCP-0071	MEDIUM	native	google_compute_firewall	source_ranges,allow.protocol,ports	PASS	network and firewall, VM and NIC	restrict_ssh_access
+google	compute	GCP-0072	MEDIUM	native	google_compute_firewall	allow,destination_ranges,direction,network,ports,protocol,source_ranges	PASS	network and firewall, VM and NIC	disable_allow_all_ports_firewall_rule
+google	compute	GCP-0073	MEDIUM	native	google_compute_firewall	allow,direction,network,ports,protocol,source_ranges	PASS	network and firewall, VM and NIC	disable_default_firewall_rule
+google	compute	GCP-0074	LOW	native	google_compute_firewall	ports	PASS	network and firewall, VM and NIC	disable_port_range_rule
+google	compute	GCP-0075	LOW	native	google_compute_subnetwork	private_ip_google_access	FAIL	network and firewall, VM and NIC	enable_subnetwork_private_google_access
+google	compute	GCP-0076	MEDIUM	native	google_compute_subnetwork	purpose,log_config	FAIL	network and firewall, VM and NIC	enable_subnetwork_flow_logs
+google	dns	GCP-0012	MEDIUM	native	google_dns_managed_zone	algorithm,default_key_specs	PASS	resource fields	no_rsa_sha1
+google	dns	GCP-0013	MEDIUM	native	google_dns_managed_zone	state	FAIL	resource fields	enable_dnssec
+google	gke	GCP-0048	HIGH	deprecated	-	enableautpilot,enablelegacyendpoints,removedefaultnodepool	-	deprecated upstream	metadata_endpoints_disabled
+google	gke	GCP-0049	LOW	native	google_container_cluster	ip_allocation_policy	FAIL	cluster and node pools	enable_ip_aliasing
+google	gke	GCP-0050	MEDIUM	native	google_container_cluster	node_config.service_account,remove_default_node_pool,cluster_autoscaling	FAIL	cluster and node pools	use_service_account
+google	gke	GCP-0051	LOW	native	google_container_cluster	resource_labels	FAIL	cluster and node pools	use_cluster_labels
+google	gke	GCP-0052	LOW	native	google_container_cluster	monitoring_service	PASS	cluster and node pools	enable_stackdriver_monitoring
+google	gke	GCP-0053	HIGH	native	google_container_cluster	cidr_block,cidr_blocks	PASS	cluster and node pools	no_public_control_plane
+google	gke	GCP-0054	LOW	native	google_container_node_pool	image_type	PASS	cluster and node pools	node_pool_uses_cos
+google	gke	GCP-0055	HIGH	native	google_container_cluster	enable_shielded_nodes	PASS	cluster and node pools	node_shielding_enabled
+google	gke	GCP-0056	MEDIUM	native	google_container_cluster	network_policy.enabled,enable_autopilot,datapath_provider	FAIL	cluster and node pools	enable_network_policy
+google	gke	GCP-0057	HIGH	native	google_container_node_pool	mode,workload_metadata_config	PASS	cluster and node pools	node_metadata_security
+google	gke	GCP-0058	LOW	native	google_container_node_pool	auto_upgrade	PASS	cluster and node pools	enable_auto_upgrade
+google	gke	GCP-0059	MEDIUM	native	google_container_cluster	private_cluster_config.enable_private_nodes	FAIL	cluster and node pools	enable_private_cluster
+google	gke	GCP-0060	LOW	native	google_container_cluster	logging_service	PASS	cluster and node pools	enable_stackdriver_logging
+google	gke	GCP-0061	HIGH	native	google_container_cluster	master_authorized_networks_config	FAIL	cluster and node pools	enable_master_networks
+google	gke	GCP-0062	HIGH	native	google_container_cluster	enable_legacy_abac	PASS	cluster and node pools	use_rbac_permissions
+google	gke	GCP-0063	LOW	native	google_container_node_pool	auto_repair	PASS	cluster and node pools	enable_auto_repair
+google	gke	GCP-0064	HIGH	native	google_container_cluster	client_certificate_config,issue_client_certificate	PASS	cluster and node pools	no_legacy_authentication
+google	iam	GCP-0003	MEDIUM	native	google_folder_iam_member,google_organization_iam_member,google_project_iam_member	member	PASS	members, roles, project and audit config	no_user_granted_permissions
+google	iam	GCP-0004	MEDIUM	native	google_folder_iam_member	member	PASS	members, roles, project and audit config	no_folder_level_default_service_account_assignment
+google	iam	GCP-0005	MEDIUM	native	google_folder_iam_member	role	PASS	members, roles, project and audit config	no_folder_level_service_account_impersonation
+google	iam	GCP-0006	MEDIUM	native	google_project_iam_member	member	PASS	members, roles, project and audit config	no_project_level_default_service_account_assignment
+google	iam	GCP-0007	HIGH	native	google_folder_iam_member,google_organization_iam_member,google_project_iam_member	role	PASS	members, roles, project and audit config	no_privileged_service_accounts
+google	iam	GCP-0008	MEDIUM	native	google_organization_iam_member	member	PASS	members, roles, project and audit config	no_org_level_default_service_account_assignment
+google	iam	GCP-0009	MEDIUM	native	google_organization_iam_member	role	PASS	members, roles, project and audit config	no_org_level_service_account_impersonation
+google	iam	GCP-0010	HIGH	native	google_project	auto_create_network	FAIL	members, roles, project and audit config	no_default_network
+google	iam	GCP-0011	MEDIUM	native	google_project_iam_member	role	PASS	members, roles, project and audit config	no_project_level_service_account_impersonation
+google	iam	GCP-0068	HIGH	native	google_iam_workload_identity_pool_provider	attribute_condition	FAIL	members, roles, project and audit config	no_conditions_on_workload_identity_pool_provider
+google	iam	GCP-0069	LOW	native	google_folder_iam_member,google_organization_iam_member,google_project_iam_member	member	PASS	members, roles, project and audit config	no_personal_emails
+google	iam	GCP-0079	LOW	native	google_project_iam_audit_config	audit_log_config,log_type,project,service	FAIL	members, roles, project and audit config	configure_audit_logging
+google	kms	GCP-0065	HIGH	native	google_kms_crypto_key	rotation_period	PASS	resource fields	rotate_kms_keys
+google	sql	GCP-0014	MEDIUM	native	google_sql_database_instance	name	PASS	resource fields	enable_pg_temp_file_logging
+google	sql	GCP-0015	HIGH	native	google_sql_database_instance	ip_configuration.require_ssl,ssl_mode	FAIL	resource fields	encrypt_in_transit_data
+google	sql	GCP-0016	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	pg_log_connections
+google	sql	GCP-0017	HIGH	native	google_sql_database_instance	ipv4_enabled,authorized_networks	FAIL	resource fields	no_public_access
+google	sql	GCP-0018	LOW	native	google_sql_database_instance	value	PASS	resource fields	pg_log_errors
+google	sql	GCP-0019	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	no_cross_db_ownership_chaining
+google	sql	GCP-0020	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	pg_log_lock_waits
+google	sql	GCP-0021	LOW	native	google_sql_database_instance	name	PASS	resource fields	pg_no_min_statement_logging
+google	sql	GCP-0022	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	pg_log_disconnections
+google	sql	GCP-0023	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	no_contained_db_auth
+google	sql	GCP-0024	MEDIUM	native	google_sql_database_instance	backup_configuration,enabled	FAIL	resource fields	enable_backup
+google	sql	GCP-0025	MEDIUM	native	google_sql_database_instance	value	PASS	resource fields	pg_log_checkpoints
+google	sql	GCP-0026	HIGH	native	google_sql_database_instance	value	PASS	resource fields	mysql_no_local_infile
+google	storage	GCP-0001	HIGH	native	google_storage_bucket_iam_member	member	PASS	bucket, logging target and IAM members	no_public_access
+google	storage	GCP-0002	MEDIUM	native	google_storage_bucket	uniform_bucket_level_access	FAIL	bucket, logging target and IAM members	enable_ubla
+google	storage	GCP-0066	LOW	native	google_storage_bucket	default_kms_key_name,encryption	FAIL	bucket, logging target and IAM members	bucket_encryption_customer_key
+google	storage	GCP-0077	MEDIUM	native	google_storage_bucket	log_bucket,logging	PASS	bucket, logging target and IAM members	enable_bucket_logging
+google	storage	GCP-0078	MEDIUM	native	google_storage_bucket	enabled,versioning	FAIL	bucket, logging target and IAM members	enable_bucket_versioning
+kubernetes	network	KUBE-0001	HIGH	native	kubernetes_network_policy	cidr,ip_block	PASS	network policy and IP blocks	no_public_ingress
+kubernetes	network	KUBE-0002	HIGH	native	kubernetes_network_policy	cidr,ip_block	PASS	network policy and IP blocks	no_public_egress
+nifcloud	computing	NIF-0001	CRITICAL	native	nifcloud_security_group_rule	cidr_ip	PASS	resource fields	no_public_ingress_sgr
+nifcloud	computing	NIF-0002	LOW	native	nifcloud_security_group	description	FAIL	resource fields	add_description_to_security_group
+nifcloud	computing	NIF-0003	LOW	native	nifcloud_security_group_rule	description	PASS	resource fields	add_description_to_security_group_rule
+nifcloud	computing	NIF-0004	CRITICAL	native	nifcloud_instance	security_group	FAIL	resource fields	add_security_group_to_instance
+nifcloud	computing	NIF-0005	LOW	native	nifcloud_instance	network_id,network_interface	PASS	resource fields	no_common_private_instance
+nifcloud	dns	NIF-0007	CRITICAL	native	nifcloud_dns_record	record,type	PASS	resource fields	remove_verified_record
+nifcloud	nas	NIF-0013	LOW	native	nifcloud_nas_instance	network_id	FAIL	resource fields	no_common_private_nas_instance
+nifcloud	nas	NIF-0014	CRITICAL	native	nifcloud_nas_security_group	cidr_ip,rule	PASS	resource fields	no_public_ingress_nas_sgr
+nifcloud	nas	NIF-0015	LOW	native	nifcloud_nas_security_group	description	FAIL	resource fields	add_description_to_nas_security_group
+nifcloud	network	NIF-0016	CRITICAL	native	nifcloud_router	security_group	FAIL	router, gateway and network interfaces	add_security_group_to_router
+nifcloud	network	NIF-0017	LOW	native	nifcloud_router	network_id,network_interface	PASS	router, gateway and network interfaces	no_common_private_router
+nifcloud	network	NIF-0018	CRITICAL	native	nifcloud_vpn_gateway	security_group	FAIL	router, gateway and network interfaces	add_security_group_to_vpn_gateway
+nifcloud	network	NIF-0019	LOW	fallback-only	nifcloud_elb,nifcloud_load_balancer	network_interface,protocol,ssl_policy	-	listener and public interface associations	no_common_private_elb
+nifcloud	network	NIF-0020	CRITICAL	fallback-only	nifcloud_elb,nifcloud_load_balancer	network_interface,protocol,ssl_policy	-	listener and public interface associations	use_secure_tls_policy
+nifcloud	network	NIF-0021	CRITICAL	fallback-only	nifcloud_elb,nifcloud_load_balancer	network_interface,protocol,ssl_policy	-	listener and public interface associations	http_not_used
+nifcloud	rdb	NIF-0008	CRITICAL	native	nifcloud_db_instance	publicly_accessible	FAIL	resource fields	no_public_db_access
+nifcloud	rdb	NIF-0009	MEDIUM	native	nifcloud_db_instance	backup_retention_period	FAIL	resource fields	specify_backup_retention
+nifcloud	rdb	NIF-0010	LOW	native	nifcloud_db_instance	network_id	FAIL	resource fields	no_common_private_db_instance
+nifcloud	rdb	NIF-0011	CRITICAL	native	nifcloud_db_security_group	cidr_ip,rule	PASS	resource fields	no_public_ingress_db_sgr
+nifcloud	rdb	NIF-0012	LOW	native	nifcloud_db_security_group	description	FAIL	resource fields	add_description_to_db_security_group
+nifcloud	sslcertificate	NIF-0006	LOW	fallback-only	nifcloud_ssl_certificate	certificate	-	certificate parsing and wall clock	remove_expired_certificates
+openstack	compute	OPNSTK-0001	MEDIUM	native	openstack_compute_instance_v2	admin_pass	PASS	instance or firewall allow rule	no_plaintext_password
+openstack	compute	OPNSTK-0002	MEDIUM	native	openstack_fw_rule_v1	action,enabled,source_ip_address,destination_ip_address	PASS	instance or firewall allow rule	no_public_access
+openstack	networking	OPNSTK-0003	MEDIUM	native	openstack_networking_secgroup_rule_v2	remote_ip_prefix	PASS	group and rules	no_public_ingress
+openstack	networking	OPNSTK-0004	MEDIUM	native	openstack_networking_secgroup_rule_v2	remote_ip_prefix	PASS	group and rules	no_public_egress
+openstack	networking	OPNSTK-0005	MEDIUM	native	openstack_networking_secgroup_v2	description	FAIL	group and rules	add_description_to_security_group
+oracle	compute	OCI-0001	CRITICAL	native	opc_compute_ip_address_reservation	ip_address_pool	PASS	classic address reservation	no_public_ip

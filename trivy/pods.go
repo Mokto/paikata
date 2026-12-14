@@ -3,18 +3,18 @@ package main
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"testing/fstest"
 	"unicode/utf8"
 
-	checks "github.com/aquasecurity/trivy-checks"
 	"github.com/aquasecurity/trivy/pkg/cache"
 	"github.com/aquasecurity/trivy/pkg/iac/detection"
-	"github.com/aquasecurity/trivy/pkg/iac/rego"
 	docker "github.com/aquasecurity/trivy/pkg/iac/scanners/dockerfile/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
 	yamlv3 "gopkg.in/yaml.v3"
@@ -166,7 +166,7 @@ func dockerCommands(path string, data []byte) []any {
 
 var separator = regexp.MustCompile(`(?m:^---\r?\n)`)
 
-func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) []any {
+func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS) []any {
 	info, err := root.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return nil
@@ -182,13 +182,11 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) 
 		return nil
 	}
 	if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") {
-		if bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
-			return nil
-		}
 		var docs []any
-		if strings.HasSuffix(path, ".tf") {
-			docs = literalResources(path, data)
-		} else {
+		if strings.HasSuffix(path, ".tf") || strings.HasSuffix(path, ".tofu") {
+			tf[path] = &fstest.MapFile{Data: data}
+			return nil
+		} else if !bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
 			docs = dockerCommands(path, data)
 		}
 		*budget -= len(docs)
@@ -247,6 +245,9 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int) 
 	return manifests
 }
 
+//go:embed rules.json
+var rules json.RawMessage
+
 // Runs in the per-job sandbox, never inside the persistent Rego process.
 func decodeConfigs(dir string) bool {
 	cacheDir := os.Getenv("TRIVY_CACHE_DIR")
@@ -271,43 +272,19 @@ func decodeConfigs(dir string) bool {
 	r := review{Private: map[string][]int{}}
 	files := make([][]any, len(paths))
 	remaining, budget := 8<<20, 8192
-	dirs := map[string]bool{}
+	tf := fstest.MapFS{}
+	inputs := 0
 	for i, path := range paths {
-		if remaining <= 0 || budget <= 0 {
-			break
+		if filepath.Ext(path) == ".tf" || filepath.Ext(path) == ".tofu" {
+			inputs++
 		}
-		files[i] = r.decodeFile(root, path, &remaining, &budget)
-		if files[i] == nil {
-			continue
-		}
-		switch filepath.Ext(path) {
-		case ".tf":
-			for _, service := range []string{"ec2", "efs", "kms", "sqs"} {
-				dirs["checks/cloud/aws/"+service] = true
-			}
-		case ".yaml", ".yml":
-			dirs["checks/kubernetes"] = true
-		default:
-			dirs["checks/docker"] = true
+		if remaining > 0 && budget > 0 {
+			files[i] = r.decodeFile(root, path, &remaining, &budget, tf)
 		}
 	}
-	var pathsToLoad []string
-	for dir := range dirs {
-		pathsToLoad = append(pathsToLoad, dir)
+	var states []any
+	if len(tf) == inputs && inputs > 0 {
+		states = terraformState(tf, &budget)
 	}
-	modules, err := rego.LoadPoliciesFromDirs(checks.EmbeddedPolicyFileSystem, pathsToLoad...)
-	if err != nil {
-		return false
-	}
-	rules := map[string]any{}
-	for _, module := range modules {
-		meta, err := rego.MetadataFromAnnotations(module)
-		if err != nil {
-			return false
-		}
-		if meta != nil && !meta.Deprecated && !strings.HasPrefix(meta.ID, "KCV-") {
-			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
-		}
-	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "rules": rules, "private": r.Private}) == nil
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "rules": rules, "private": r.Private}) == nil
 }

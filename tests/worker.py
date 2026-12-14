@@ -47,12 +47,13 @@ def bundle(name, source):
     if source:
         shutil.copytree("/fixtures/repo", tree, dirs_exist_ok=True)
         (tree / "alias").symlink_to("Dockerfile")
-        (tree / "bucket.tf").write_text('resource "aws_s3_bucket" "logs" {}\n')
+        (tree / "bucket.tf").write_text('resource "aws_s3_bucket" "logs" { bucket = basename(path.cwd) }\n')
     else:
         (tree / "Dockerfile").write_text("FROM scratch\nUSER 1000\n")
         (tree / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = false }\n')
         (tree / "native.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\n"
                                           "spec: {containers: [{name: app, image: 'example:1'}]}\n")
+        shutil.copytree("/fixtures/terraform", tree / "modules")
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
     commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
@@ -67,6 +68,8 @@ def bundle(name, source):
     subprocess.run(commit, cwd=tree, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
     subprocess.run(["git", "bundle", "create", bundles / f"{name}.bundle", "HEAD"], cwd=tree, check=True)
+    if not source:
+        subprocess.run(["wip-sec", "scan", tree, "--target", f"acme/{name}", "--offline", "--out", root / "local"], check=True)
     shutil.rmtree(tree)
     return dict(id=name, repository=f"acme/{name}", commit=sha)
 
@@ -206,11 +209,20 @@ with tempfile.TemporaryDirectory() as work:
         assert list(dict.fromkeys(s for s in scopes if s in order)) == order
         submit(second, "complete")
         compare(root / "second", reports / "second")
+        local = root / "local"
+        hosted = reports / "second"
+        assert (local / "findings.sarif").read_bytes() == (hosted / "findings.sarif").read_bytes()
+        doc = json.loads((hosted / "findings.json").read_bytes())
+        assert doc.pop("source") == {"repository": second["repository"], "commit": second["commit"]}
+        assert doc == json.loads((local / "findings.json").read_bytes())
         for filename in ("findings.json", "findings.sarif"):
             data = (reports / "second" / filename).read_bytes()
             assert dummy.encode() not in data and deleted.encode() not in data
+            assert b"SYNTHETIC-DEMO" not in data
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
+        policies = {r["rule_id"] for r in rows if r["scope"].startswith("iac:") and r["file"].startswith("modules/fail/")}
+        assert len(policies) == 286, len(policies)
         assert sum(r["file"] == "main.tf" and r["rule_id"] == "AWS-0037" for r in rows) == 1
         assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
         credentials = [r for r in rows if r["rule_id"] == "k8s-inline-credential"]
@@ -252,7 +264,7 @@ with tempfile.TemporaryDirectory() as work:
         submit(dict(first, id="stalled"), "partial")
         partial = json.loads((reports / "stalled/findings.json").read_bytes())
         assert partial["failed_scopes"] == ["iac:acme/first"]
-        assert any(r["scope"] == "iac:acme/first" and r["file"] == "bucket.tf" for r in complete)
+        assert any(r["rule_id"] == "AWS-0320" and r["file"] == "bucket.tf" for r in complete)
         assert any(r["rule_id"] == "DS-0002" for r in partial["findings"])
         assert partial["findings"] == [
             r for r in complete if not (r["scope"] == "iac:acme/first" and r["file"] == "bucket.tf")]

@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/aquasecurity/trivy/pkg/iac/rego"
@@ -60,7 +59,7 @@ func manifests(dir string) bool {
 		}
 		ext := strings.ToLower(filepath.Ext(path))
 		switch ext {
-		case ".yaml", ".yml", ".json", ".tf", ".tofu":
+		case ".yaml", ".yml", ".json", ".tf", ".tofu", ".tfvars":
 		default:
 			return nil
 		}
@@ -78,7 +77,7 @@ func manifests(dir string) bool {
 			r.Incomplete = true
 			return nil
 		}
-		if ext == ".tf" || ext == ".tofu" || strings.HasSuffix(path, ".tf.json") {
+		if ext == ".tf" || ext == ".tofu" || ext == ".tfvars" || strings.HasSuffix(path, ".tf.json") || strings.HasSuffix(path, ".tofu.json") || strings.HasSuffix(path, ".tfvars.json") {
 			r.terraform(path, data)
 		} else if bytes.Contains(data, []byte("apiVersion")) && bytes.Contains(data, []byte("kind")) {
 			r.kubernetes(path, data)
@@ -92,39 +91,10 @@ func manifests(dir string) bool {
 	return json.NewEncoder(os.Stdout).Encode(r) == nil
 }
 
-var literalValue = regexp.MustCompile(`^(true|false|[0-9]+|"[a-zA-Z0-9.:_/-]*")$`)
-
-func literalResources(path string, data []byte) []any {
-	file, diags := hclsyntax.ParseConfig(data, path, hcl.InitialPos)
-	if diags.HasErrors() {
-		return nil
-	}
-	body := file.Body.(*hclsyntax.Body)
-	if len(body.Attributes) != 0 {
-		return nil
-	}
-	var resources []any
-	for _, b := range body.Blocks {
-		if b.Type != "resource" || len(b.Labels) != 2 || len(b.Body.Blocks) != 0 {
-			return nil
-		}
-		attrs := map[string]any{}
-		for name, attr := range b.Body.Attributes {
-			raw := attr.Expr.Range().SliceBytes(data)
-			if !literalValue.Match(raw) {
-				return nil
-			}
-			attrs[name] = map[string]any{"value": string(raw), "line": attr.SrcRange.Start.Line}
-		}
-		resources = append(resources, map[string]any{"kind": b.Labels[0], "name": b.Labels[1], "line": b.TypeRange.Start.Line, "attrs": attrs})
-	}
-	return resources
-}
-
 func (r *review) terraform(path string, data []byte) {
 	var file *hcl.File
 	var diags hcl.Diagnostics
-	if strings.HasSuffix(path, ".tf.json") {
+	if strings.HasSuffix(path, ".json") {
 		file, diags = hcljson.Parse(data, path)
 	} else {
 		file, diags = hclsyntax.ParseConfig(data, path, hcl.InitialPos)

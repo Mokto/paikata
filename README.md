@@ -348,6 +348,9 @@ the separate helper from this checkout with Go 1.25 or
 later: `(cd psa && go build -mod=readonly -o "$HOME/.local/bin/paikata-psa" .)`.
 For full source IaC coverage also install `paikata-trivy` using the pinned
 Trivy module and build command in the [Dockerfile](Dockerfile) `warm` stage.
+Rebuild the helper with the CLI. `PAIKATA_TRIVY_BIN` now supplies the
+download-disabled `config` fallback too; `TRIVY_BIN` still supplies the other
+Trivy commands.
 
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
@@ -638,7 +641,7 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | Code | Meaning |
 | --- | --- |
 | `invalid_kubernetes_syntax` | A Kubernetes YAML or JSON candidate could not be decoded. |
-| `invalid_terraform_syntax` | Terraform HCL or Terraform JSON could not be parsed. |
+| `invalid_terraform_syntax` | Terraform/OpenTofu HCL, JSON or variable file could not be parsed. |
 | `kubernetes_containers_required` | A Pod or workload template lacks a nonempty list of container objects. |
 | `terraform_versioning_block_required` | A Google Storage bucket uses an HCL attribute instead of a `versioning { ... }` block. |
 
@@ -738,12 +741,28 @@ commands and selected credential patterns. Complex shell syntax, variable
 base images, unsupported flags and ambiguous instructions use full Trivy.
 The scanner never builds an image or runs a Dockerfile instruction.
 
-For Terraform the native path accepts a single literal `.tf` file with a
-subset of attributes on AWS EBS volumes, EFS file systems, KMS keys and SQS
-queues. It checks encryption, key selection and key rotation. Modules,
-expressions, extra Terraform inputs, nested blocks and other resources keep
-the whole Terraform configuration on Trivy. The helper uses the HCL parser,
-not Terraform execution.
+For Terraform and OpenTofu, the isolated helper parses the complete set of
+eligible `.tf` and `.tofu` files, grouping files by module directory. Trivy's
+HCL evaluator and provider adapters supply defaults, relationships and source
+locations. Rust evaluates the [supported checks](#terraform-coverage) on this
+state. The helper uses Trivy's [Squealer 1.2.12](https://github.com/owenrumney/squealer)
+dependency (Apache-2.0) for user/custom data and passes a boolean, not the
+payload. The scanner never invokes Terraform, initializes providers, executes
+data sources or downloads modules. Full Trivy fallback uses the same pinned
+build with module downloads and shared module cache resolution disabled.
+Only local evidence is assessed, not the contents of missing modules.
+Terraform's `path.cwd` evaluates to a fixed virtual `/.paikata` in all modes.
+Otherwise temporary directory names can change findings, for example when
+a bucket name derives from the working directory.
+
+The native path accepts nested blocks, literal lists/maps, known variable
+defaults and locals, simple references, literal `count` and literal map
+`for_each` (up to 64 instances per declaration). It limits processing to 128
+directories and 250,000 normalized nodes. Unknown resources, module calls,
+data blocks, unsupported expressions, overrides, ignore directives, extra
+variable files, JSON configurations, plans and ambiguous relationships send
+**all** Terraform files to Trivy together. A native ID does not imply support
+for every resource variant. Neither path validates a provider schema.
 
 In mixed repositories, Rust handles supported files and Trivy scans the
 original tree excluding only those files. If any document or instruction
@@ -754,8 +773,8 @@ Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 skip lists, cached policy bundles and decoder process failures can send the
 whole tree to Trivy.
 
-Whenever Trivy runs, the per-job helper also reviews YAML, JSON, `.tf` and
-`.tofu` files (16 MiB per file, 128 MiB total, 500,000 tree entries). Failed
+Whenever Trivy runs, the per-job helper also reviews YAML, JSON, `.tf`,
+`.tofu` and `.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries). Failed
 configuration scans or reviews mark `iac` incomplete without discarding
 independent findings. Run `tests/kubernetes.py` in the scanner image to
 compare JSON and SARIF byte for byte with forced full Trivy.
@@ -1180,12 +1199,57 @@ in Trivy 0.77.0. The inventory below uses the numeric part of each `DS-` ID.
 | Credentials | 31 possible secret exposure |
 | Not enabled | 24 deprecated dist-upgrade check; 3, 18 and 28 are absent from this catalog |
 
-The fixtures also exercise six Terraform checks: `AWS-0026`,
-`AWS-0027`, `AWS-0037`, `AWS-0065`, `AWS-0096` and `AWS-0135`. These are
-not the full Terraform catalog. The nightly workflow requires explicit
-failing and passing verdicts, verifies native execution and compares JSON
-and SARIF against forced pinned Trivy. Differences with the latest release
-or an incomplete audit produce a separate warning, not a Kubernetes issue.
+### Terraform coverage
+
+The [policy matrix](tests/terraform.tsv) inventories the 366 cloud policies
+in Trivy 0.77.0's embedded `trivy-checks` revision `671ed08f30d4`. Of the
+320 default policies mapped to Terraform, **286 have native controls** and
+34 still require Trivy. This counts IDs, not supported configurations.
+The separate Kubernetes Terraform adapter is for network policies, not
+Kubernetes YAML. Oracle means classic `opc_compute_ip_address_reservation`, not
+modern `oci_*`. There is no Alibaba Terraform adapter in this pin.
+
+| Provider | Native | Fallback only | Unsupported | Disabled | Deprecated |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| AWS | 104 | 27 | 10 | 27 | 7 |
+| Azure | 69 | 3 | 1 | 0 | 0 |
+| Google | 74 | 0 | 0 | 0 | 1 |
+| DigitalOcean | 9 | 0 | 0 | 0 | 0 |
+| Nifcloud | 17 | 4 | 0 | 0 | 0 |
+| OpenStack | 5 | 0 | 0 | 0 | 0 |
+| GitHub | 4 | 0 | 0 | 0 | 0 |
+| Kubernetes | 2 | 0 | 0 | 0 | 0 |
+| CloudStack | 1 | 0 | 0 | 0 | 0 |
+| Oracle | 1 | 0 | 0 | 0 | 0 |
+
+The [offline measurements](tests/terraform-performance.md) cover small and
+large inputs, all ten providers, mixed IaC, fallback and three public
+snapshots. The public snapshots still required full Terraform fallback.
+
+The matrix lists representative resources, inputs and joins, not a provider
+schema. `omitted` is the pinned verdict on the [defaults corpus](fixtures/terraform/defaults),
+not a claim about a deployed resource. A PASS can mean the check had no
+applicable instance. For presence-only checks the contrasting control omits
+the offending resource. The remaining fallback families include API Gateway,
+CloudFront, IAM documents and attachments, EMR JSON, Azure Monitor log
+profiles and Nifcloud listeners and certificates. Unsupported means SAM or
+missing adapter evidence (IAM last access and Azure contact activation);
+disabled means a non-default framework. Neither is counted as native.
+
+The [nightly audit](.github/workflows/kubernetes-fallbacks.yml) resolves both
+binaries' policy modules by checksum, checks the inventory and cloud library
+drift, and requires explicit FAIL and PASS verdicts per native ID. It checks
+omitted inputs, overrides, file handling and complete finding records against
+both pinned and latest stable Trivy. It compares pinned JSON and SARIF bytes
+against forced fallback and checks [a mixed fallback case](fixtures/terraform-fallback)
+for explicit verdicts on the remaining 34 IDs. The [Linux checks](tests/docker-parity.sh) also compare
+ordinary source, bundle and worker scans. Hosted JSON adds the verified
+`source` envelope; worker and bundle bytes must match including that envelope.
+
+The default-branch workflow maintains a separate Terraform issue. It reopens
+and pins it on drift, missing controls, audit failure or remaining fallback
+coverage. It closes and unpins only on verified full coverage. The Kubernetes
+tracker is independent. Latest stable is a test reference only.
 
 ### Nightly Kubernetes coverage
 

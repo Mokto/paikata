@@ -10,6 +10,7 @@ import (
 
 	db "github.com/aquasecurity/trivy-db/pkg/types"
 	"github.com/aquasecurity/trivy/pkg/cache"
+	"github.com/aquasecurity/trivy/pkg/commands"
 	"github.com/aquasecurity/trivy/pkg/fanal/analyzer"
 	_ "github.com/aquasecurity/trivy/pkg/fanal/analyzer/config/all"
 	"github.com/aquasecurity/trivy/pkg/fanal/applier"
@@ -71,6 +72,14 @@ func inspect(path string, skip []string, policies *rego.Scanner) (types.Report, 
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		err := commands.Run(commands.NotifyContext(context.Background()))
+		commands.Cleanup()
+		if err != nil {
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) == 3 && os.Args[1] == "decode" {
 		if !decodeConfigs(os.Args[2]) {
 			os.Exit(1)
