@@ -48,6 +48,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-psa .
 
 FROM zap AS fast
+LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
+      org.opencontainers.image.licenses="MIT"
 COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/
 COPY --from=gitleaks /usr/bin/gitleaks /usr/local/bin/
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/

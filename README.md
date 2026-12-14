@@ -223,6 +223,39 @@ not the snapshot; point new jobs at the new snapshot and retire old snapshots
 after their jobs finish. Never share writable caches or store source or reports
 in the snapshot.
 
+## Published scanner images
+
+Pull requests run Rust formatting, Clippy, tests and the Docker regression
+suite on native Linux amd64 and arm64 runners. A push to `main` stages
+both builds in GHCR by digest and runs the same regressions against those
+digests. The [publish job](.github/workflows/ci.yml) combines the passing
+builds, including their SPDX SBOMs, into one image index. GitHub Actions
+signs build provenance for that digest using Sigstore. No advisory databases
+are baked into the image; [refresh snapshots separately](#offline-worker-snapshots).
+
+- `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
+  The workflow refuses to move commit or version tags to another digest.
+- `latest` follows the signed tip of `main`. Don't deploy `candidate`; it
+  is a temporary staging tag used before signature verification.
+- After the main build passes, pushing a stable Git tag such as `v1.2.3`
+  adds image tags `v1.2.3` and `1.2.3` to that same signed index, without
+  rebuilding it or changing `latest`. A tag on an unpublished commit fails.
+
+Use the index digest in the publish job summary for hosted workers. Verify
+it against the expected main commit before rolling out a new worker pool:
+
+```sh
+image="ghcr.io/mokto/paikata@$DIGEST" # DIGEST includes sha256:
+gh attestation verify "oci://$image" --repo Mokto/paikata \\
+  --signer-workflow Mokto/paikata/.github/workflows/ci.yml \\
+  --source-ref refs/heads/main --source-digest "$COMMIT"
+docker buildx imagetools inspect "$image" --format '{{json .SBOM}}'
+docker pull "$image"
+```
+
+This publishes a scanner image, not a deployment to customer infrastructure.
+The package owner controls GHCR visibility separately from repository visibility.
+
 ## Local scans
 
 Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:

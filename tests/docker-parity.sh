@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/.."
-image=$(docker build -q .)
+image=${1:-$(docker build -q .)}
 docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \

@@ -1,0 +1,58 @@
+name: Native scanner images
+
+on:
+  workflow_call:
+    outputs:
+      amd64:
+        value: ${{ jobs.scanner.outputs.amd64 }}
+      arm64:
+        value: ${{ jobs.scanner.outputs.arm64 }}
+
+jobs:
+  scanner:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ghcr.io/mokto/paikata
+    outputs:
+      amd64: ${{ steps.push.outputs.amd64 }}
+      arm64: ${{ steps.push.outputs.arm64 }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the pull request locally
+        if: github.event_name == 'pull_request'
+        run: docker buildx build --platform "linux/$ARCH" --load -t paikata:test .
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Stage an untagged build with its SPDX SBOM
+        id: push
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          docker buildx build --platform "linux/$ARCH" --provenance=mode=max \
+            --sbom=generator=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
+            --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
+            --metadata-file "$RUNNER_TEMP/image.json" .
+          digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "$ARCH=$digest" >> "$GITHUB_OUTPUT"
+          echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+      - name: Run scanner regressions on the exact image
+        env:
+          TEST_IMAGE: ${{ steps.push.outputs.image || 'paikata:test' }}
+        run: ./tests/docker-parity.sh "$TEST_IMAGE"
