@@ -120,3 +120,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish.sh release
+
+  dispatch:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify the deployment workflow after signed tag promotion
+        env:
+          TARGET: ${{ secrets.DISPATCH_TARGET }}
+          TOKEN: ${{ secrets.DISPATCH_TOKEN }}
+        run: |
+          : "${TARGET:?Set DISPATCH_TARGET to the workflow dispatch URL}"
+          : "${TOKEN:?Set DISPATCH_TOKEN to an Actions write token}"
+          body=$(jq -cn --arg version "${GITHUB_REF_NAME#v}" '{ref:"main",inputs:{version:$version}}')
+          curl --proto '=https' --fail --silent --show-error --retry 3 --max-time 30 \
+            -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+            --data "$body" "$TARGET"
