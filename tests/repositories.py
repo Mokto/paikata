@@ -184,7 +184,11 @@ def measure(key, cache, root):
         subprocess.run(["git", *args], cwd=repo, check=True, timeout=15, stderr=subprocess.DEVNULL, env=env)
     source = scan("scan", repo, root / "source")
     path = root / "source/sbom.cdx.json"
-    urls, standard, found = inventory(json.loads(path.read_bytes()))
+    bom = json.loads(path.read_bytes())
+    if kind == "pypi":
+        unresolved = [c for c in bom["components"] if c.get("purl") == "pkg:pypi/gunicorn"]
+        assert unresolved == [dict(type="library", name="gunicorn", purl="pkg:pypi/gunicorn")]
+    urls, standard, found = inventory(bom)
     local = {("cargo", name, "0.1.0") for name in ("CLAiR", "CLAiR-testing")} if kind == "cargo" else set()
     required = cargo_runtime(repo) if kind == "cargo" else expected
     recheck = scan("sbom", path, root / "recheck")
@@ -197,6 +201,7 @@ def measure(key, cache, root):
                 missing=len(expected - found), unexpected=len(found - expected - local),
                 failed_scopes=failures, reasons=sorted({d["code"] for d in source["diagnostics"]}),
                 recheck_failed_scopes=recheck["failed_scopes"],
+                recheck_reasons=sorted({d["code"] for d in recheck["diagnostics"]}),
                 source=score(source, controls[key], kind, partial),
                 recheck=score(recheck, controls[key], kind, partial or bool(recheck["failed_scopes"])))
 
@@ -210,8 +215,10 @@ if __name__ == "__main__":
     print(json.dumps(results, sort_keys=True))
     for key, row in results.items():
         failures = ["deps:sample", "malware:sample"] if key in ("flask22", "flask31") else []
-        reasons = ["unsupported_input"] if failures else []
-        if row["failed_scopes"] != failures or row["reasons"] != reasons or row["recheck_failed_scopes"]:
+        recheck_failures = ["deps:sample"] if failures else []
+        reasons = ["unresolved_python_version"] if failures else []
+        if (row["failed_scopes"] != failures or row["reasons"] != reasons
+                or row["recheck_failed_scopes"] != recheck_failures or row["recheck_reasons"] != reasons):
             sys.exit(f"{key}: review coverage change")
         if row["missing"] or row["unexpected"] or row["missing_components"]:
             sys.exit(f"{key}: review inventory discrepancy")

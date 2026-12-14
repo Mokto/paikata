@@ -673,6 +673,7 @@ target, so keep target identifiers non-sensitive.
 | --- | --- |
 | `missing_advisory_data` | Required feed or offline database unavailable |
 | `offline_lookup_disabled` | Offline operation prevents a required lifecycle lookup |
+| `unresolved_python_version` | A Python package has no resolved version to check |
 | `unsupported_input` | Unsupported format, package coordinate or checkout |
 | `extraction_failed` | Input or tool output could not be fully read or parsed |
 | `timeout` | Analysis deadline exceeded |
@@ -869,6 +870,14 @@ name and installed Debian version intact and saves the suite for rechecks.
 It doesn't infer source-package names from binary names, apply SemVer
 upgrades or assume historical OSV data covers all advisories for EOL releases.
 Unknown suites and missing databases leave coverage incomplete.
+
+When OSV supplies a PyPI name and package URL but no version, Paikata keeps
+one versionless CycloneDX library per normalized name. It does not choose a
+release or issue advisories for that entry. Exact pins are still checked.
+`unresolved_python_version` marks `deps` and `malware` incomplete on source
+scans, `sbom` on directory inventories and `deps` on inventory rechecks.
+Supply exact versions and rescan the source. Older inventories that omitted
+unresolved packages cannot recover them in a recheck.
 
 Keep CycloneDX package URLs, versions, graph edges and properties intact.
 When Trivy omits a language package or its manifest association, Paikata
@@ -1507,7 +1516,7 @@ never run upstream code. An incomplete scan is not a negative result.
   entries from six complete source snapshots with CycloneDX components and
   Paikata's supplementary inventory. Check 15 reviewed advisory controls
   separately on source scans and SBOM rechecks. Two controls are unscored
-  because the original scan was incomplete, even though its recheck succeeded.
+  because unversioned requirements leave coverage incomplete.
 - [Dependency usage evidence](tests/usage/README.md) measures package calls
   separately from advisory-listed calls in Go, npm, Python and Rust. The
   first run used 18 whole upstream files and 32 original controls.

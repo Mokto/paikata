@@ -50,6 +50,7 @@ pub enum Reason {
     ResourceLimit,
     MissingAdvisoryData,
     OfflineLookupDisabled,
+    UnresolvedPythonVersion,
     UnsupportedInput,
     ExtractionFailed,
     ToolUnavailable,
@@ -94,6 +95,9 @@ impl Reason {
             }
             Self::OfflineLookupDisabled => {
                 "A required lookup is disabled offline. Run this check with approved feed access."
+            }
+            Self::UnresolvedPythonVersion => {
+                "A Python dependency has no resolved version. Supply exact pins or a lockfile and rescan the source."
             }
             Self::UnsupportedInput => {
                 "Check the supported formats, ecosystems and versions. History checks require a full Git checkout."

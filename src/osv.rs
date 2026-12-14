@@ -181,6 +181,7 @@ pub type Matches = BTreeMap<Package, Vec<Alert>>;
 #[derive(Default)]
 pub struct Scan {
     files: BTreeMap<Package, BTreeSet<String>>,
+    unresolved_pypi: BTreeSet<String>,
     alerts: Matches,
     explicit: bool,
     problems: BTreeSet<Reason>,
@@ -407,16 +408,28 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
         };
         for entry in row.packages {
             let key = entry.package.key.clone().normalize();
+            let purl = entry.package.purl.as_deref();
             if matches!(input, Input::Inventory)
                 && (key.ecosystem != "npm"
                     || entry.package.commit.is_some()
-                    || !entry
-                        .package
-                        .purl
-                        .as_deref()
-                        .is_some_and(|p| p.ends_with("?source=PUBLIC_REGISTRY")))
+                    || !purl.is_some_and(|p| p.ends_with("?source=PUBLIC_REGISTRY")))
             {
                 scan.needs_source = true;
+            }
+            if file.is_some()
+                && key.version.is_empty()
+                && key.ecosystem == "PyPI"
+                && entry.package.commit.is_none()
+                && purl.and_then(|p| p.strip_prefix("pkg:pypi/")) == Some(&key.name)
+                && key.name.len() <= 512
+                && key
+                    .name
+                    .split('-')
+                    .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
+            {
+                scan.unresolved_pypi.insert(key.name);
+                scan.problems.insert(Reason::UnresolvedPythonVersion);
+                continue;
             }
             if !key.valid() {
                 scan.problems.insert(Reason::UnsupportedInput);
@@ -529,7 +542,7 @@ fn catalog(
             }
             continue;
         }
-        let Some((kind, _)) = c["purl"]
+        let Some((kind, path)) = c["purl"]
             .as_str()
             .and_then(|p| p.strip_prefix("pkg:"))
             .and_then(|p| p.split_once('/'))
@@ -537,8 +550,12 @@ fn catalog(
             continue;
         };
         let Some(version) = c["version"].as_str().filter(|s| !s.is_empty()) else {
-            if c["type"] == "library" && c["purl"].as_str().is_some_and(|p| p.contains('@')) {
-                problems.insert(Reason::ExtractionFailed);
+            if c["type"] == "library" {
+                if path.contains('@') {
+                    problems.insert(Reason::ExtractionFailed);
+                } else if kind == "pypi" {
+                    problems.insert(Reason::UnresolvedPythonVersion);
+                }
             }
             continue;
         };
@@ -622,6 +639,25 @@ fn supplement(
     files: &BTreeMap<Package, BTreeSet<String>>,
 ) -> Result<bool> {
     let mut changed = false;
+    if !scan.unresolved_pypi.is_empty() {
+        let components = bom["components"]
+            .as_array_mut()
+            .context("missing components")?;
+        let mut missing: BTreeSet<_> = scan.unresolved_pypi.iter().map(String::as_str).collect();
+        for c in components.iter() {
+            if c["type"] == "library"
+                && c["version"].as_str().is_none_or(str::is_empty)
+                && let Some(name) = c["purl"].as_str().and_then(|p| p.strip_prefix("pkg:pypi/"))
+            {
+                missing.remove(name);
+            }
+        }
+        for name in missing {
+            components
+                .push(json!({"type":"library", "name":name, "purl":format!("pkg:pypi/{name}")}));
+            changed = true;
+        }
+    }
     for (pkg, paths) in &scan.files {
         for file in paths {
             if files.get(pkg).is_some_and(|paths| paths.contains(file)) {

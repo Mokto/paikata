@@ -191,6 +191,26 @@ with tempfile.TemporaryDirectory() as working:
         assert checked == local, f"Source-free {source} findings changed"
     print(f"{len(cases)} application ecosystems plus embedded Debian SBOMs; {len(local)} matching source and rechecked findings")
 
+    python = root / "python"
+    python.mkdir()
+    requirements = python / "requirements.txt"
+    requirements.write_text("demo_unpinned\nDemo.Unpinned # PRIVATE_SENTINEL\nFlask==2.2.2\n")
+    for source, scope in [(python, "sbom"), (root / "sbom/sbom.cdx.json", "deps")]:
+        out = root / scope
+        subprocess.run(["wip-sec", "sbom", source, "--offline", "--target", "python", "--out", out], check=True)
+        report = json.loads((out / "findings.json").read_bytes())
+        sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
+        assert report["failed_scopes"] == sarif["properties"]["failed_scopes"] == [scope + ":python"]
+        assert report["diagnostics"] == sarif["properties"]["diagnostics"]
+        assert [d["code"] for d in report["diagnostics"]] == ["unresolved_python_version"]
+        if scope == "sbom":
+            bom = json.loads((out / "sbom.cdx.json").read_bytes())
+            assert [c for c in bom["components"] if c.get("name") == "demo-unpinned"] == [
+                dict(type="library", name="demo-unpinned", purl="pkg:pypi/demo-unpinned")]
+        else:
+            assert any("GHSA-m2qf-hxjv-5gpq" in f["ids"] for f in report["findings"])
+        assert all(b"PRIVATE_SENTINEL" not in p.read_bytes() for p in out.iterdir())
+
     missing = root / "missing"
     subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "missing", "--out", missing],
                    check=True, env={**os.environ, "TRIVY_CACHE_DIR": str(root / "empty-trivy")})
