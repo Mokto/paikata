@@ -202,6 +202,9 @@ impl Worker {
         if cli.ignore_unfixed {
             cmd.arg("--ignore-unfixed");
         }
+        if cli.reachability {
+            cmd.arg("--reachability");
+        }
         if cli.metrics {
             cmd.arg("--metrics");
         }

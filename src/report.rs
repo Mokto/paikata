@@ -53,6 +53,8 @@ pub struct Finding {
     pub remediation: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dependency: Option<crate::dependency::Dependency>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reachability: Option<Box<crate::reachability::Evidence>>,
     #[serde(skip)]
     pub ecosystem: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -168,6 +170,9 @@ impl Finding {
                         "remediation":self.remediation}});
         if let Some(dep) = &self.dependency {
             result["properties"]["dependency"] = json!(dep);
+        }
+        if let Some(evidence) = &self.reachability {
+            result["properties"]["reachability"] = json!(evidence);
         }
         if let Some(upgrade) = &self.upgrade {
             result["properties"]["upgrade"] = json!(upgrade);

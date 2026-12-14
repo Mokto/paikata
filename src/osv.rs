@@ -174,9 +174,10 @@ pub struct Alert {
     pub ids: Vec<String>,
     severity: Severity,
     pub fixes: BTreeSet<String>,
+    symbols: crate::reachability::Symbols,
 }
 
-fn alerts(entry: Entry) -> Result<Vec<Alert>> {
+fn alerts(entry: Entry, reachability: bool) -> Result<Vec<Alert>> {
     let mut groups = entry.groups;
     let mut vulns = BTreeMap::new();
     for vuln in entry.vulnerabilities {
@@ -193,6 +194,7 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
     let mut out = Vec::new();
     for group in groups {
         let mut fixes = BTreeSet::new();
+        let mut symbols = crate::reachability::Symbols::new();
         ensure!(!group.ids.is_empty(), "empty OSV group");
         let mut ids = Vec::new();
         let mut severity = match group.max_severity.parse::<f64>() {
@@ -219,6 +221,9 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
             }
             severity = severity.max(Severity::parse(&v.database_specific["severity"]));
             ids.push(id);
+            if reachability && entry.package.key.ecosystem == "Go" {
+                crate::reachability::go_symbols(&mut symbols, &v.affected, &entry.package.key.name);
+            }
             for affected in &v.affected {
                 if affected["package"]["ecosystem"] != entry.package.key.ecosystem
                     || affected["package"]["name"]
@@ -253,6 +258,7 @@ fn alerts(entry: Entry) -> Result<Vec<Alert>> {
             ids,
             severity,
             fixes,
+            symbols,
         });
     }
     Ok(out)
@@ -374,7 +380,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 continue;
             }
             if let std::collections::btree_map::Entry::Vacant(slot) = scan.alerts.entry(key) {
-                match alerts(entry) {
+                match alerts(entry, ctx.cli.reachability) {
                     Ok(found) => {
                         slot.insert(found);
                     }
@@ -682,6 +688,7 @@ pub fn merge(
                                 f.ids.push(alias.clone());
                             }
                         }
+                        f.add_symbols(&alert.symbols);
                         matched = true;
                     }
                 }
@@ -701,30 +708,32 @@ pub fn merge(
                 } else {
                     format!("{id} in {} {version}", pkg.name)
                 };
-                rows.push(
-                    Finding {
-                        scope: ctx.scope(if malware { "malware" } else { kind }),
-                        dependency: Some(Default::default()),
-                        tool: "osv-scanner".into(),
-                        severity: if malware {
-                            Severity::Critical
-                        } else {
-                            alert.severity
-                        },
-                        rule_id: id.clone(),
-                        ids: alert.ids.clone(),
-                        package: Some(pkg.name.clone()),
-                        installed_version: Some(version.clone()),
-                        fixed_version: (!alert.fixes.is_empty())
-                            .then(|| alert.fixes.iter().cloned().collect::<Vec<_>>().join(", ")),
-                        ecosystem: if malware { None } else { pkg.kind() },
-                        title: label,
-                        detail: format!("https://osv.dev/vulnerability/{id}"),
-                        file: file.clone(),
-                        ..Default::default()
-                    }
-                    .identify(&format!("{}:{version}", pkg.ecosystem)),
-                );
+                let mut finding = Finding {
+                    scope: ctx.scope(if malware { "malware" } else { kind }),
+                    dependency: Some(Default::default()),
+                    tool: "osv-scanner".into(),
+                    severity: if malware {
+                        Severity::Critical
+                    } else {
+                        alert.severity
+                    },
+                    rule_id: id.clone(),
+                    ids: alert.ids.clone(),
+                    package: Some(pkg.name.clone()),
+                    installed_version: Some(version.clone()),
+                    fixed_version: (!alert.fixes.is_empty())
+                        .then(|| alert.fixes.iter().cloned().collect::<Vec<_>>().join(", ")),
+                    ecosystem: if malware { None } else { pkg.kind() },
+                    title: label,
+                    detail: format!("https://osv.dev/vulnerability/{id}"),
+                    file: file.clone(),
+                    ..Default::default()
+                }
+                .identify(&format!("{}:{version}", pkg.ecosystem));
+                if !malware {
+                    finding.add_symbols(&alert.symbols);
+                }
+                rows.push(finding);
             }
         }
     }
@@ -773,7 +782,7 @@ mod tests {
                 {"id":"notice","affected":[{"database_specific":{"informational":"unmaintained"}}]}
             ]
         });
-        let issues = alerts(serde_json::from_value(data).unwrap()).unwrap();
+        let issues = alerts(serde_json::from_value(data).unwrap(), false).unwrap();
         assert_eq!(issues.len(), 1);
         assert_eq!(issues[0].ids, ["PYSEC-1", "GHSA-a", "CVE-1"]);
         assert_eq!(issues[0].severity, Severity::Critical);
@@ -798,6 +807,7 @@ mod tests {
                 vec![Alert {
                     ids: vec!["GHSA-test".into(), "CVE-2019-10744".into()],
                     severity: Severity::High,
+                    symbols: Default::default(),
                     fixes: BTreeSet::new(),
                 }],
             );

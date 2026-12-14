@@ -1,6 +1,5 @@
 FN kubernetes/AllowPrivilegeEscalation/oc-deploymentConfig-FAILED.yml
 FN kubernetes/AllowedCapabilitiesSysAdmin/pod-FAILED2.yaml
-FN terraform/azure/AKSLocalAdminDisabled/azurerm_kubernetes_cluster.ckv_unittest_fail
 FN terraform/gcp/BigQueryTableDeletionProtection/google_bigquery_table.fail
 FP kubernetes/DropCapabilities/pod-drop-NET_RAW-capabilities-PASSED.yaml
 FP kubernetes/RootContainersHighUID/rootContainersHighUIDPASSED.yaml

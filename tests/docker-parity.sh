@@ -123,6 +123,7 @@ PY
 python3 /tests/coverage.py --worker
 python3 /tests/worker.py
 python3 /tests/evidence.py
+python3 /tests/reachability.py
 python3 /tests/kubernetes.py
 python3 /tests/cluster.py
 SH

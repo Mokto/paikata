@@ -162,7 +162,7 @@ sample("java-android-webview-mixed-content", "View.java",
        "class View { void init() { view.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW); } }")
 
 for db in ("aws_db_instance", "aws_rds_cluster"):
-    terraform("terraform-aws-rds-final-snapshot", db, "skip_final_snapshot = @", "true", "false")
+    terraform("terraform-aws-rds-final-snapshot", db, "deletion_protection = true\n  skip_final_snapshot = @", "true", "false")
 terraform("terraform-aws-s3-force-destroy", "aws_s3_bucket", "force_destroy = @", "true", "false")
 terraform("terraform-aws-ecr-force-delete", "aws_ecr_repository", "force_delete = @", "true", "false")
 terraform("terraform-aws-dynamodb-deletion", "aws_dynamodb_table", "deletion_protection_enabled = @", "false", "true")
@@ -178,6 +178,12 @@ terraform("terraform-gcp-cluster-deletion", "google_container_cluster", "deletio
 terraform("terraform-gcp-project-deletion", "google_project", 'deletion_policy = "@"', "DELETE", "PREVENT")
 
 terraform("terraform-aws-backup-vault-removal", "aws_backup_vault", "force_destroy = @", "true", "false")
+terraform("terraform-aws-ebs-default-encryption", "aws_ebs_encryption_by_default", "enabled = @", "false", "true")
+for db in ("aws_db_instance", "aws_rds_cluster"):
+    terraform("terraform-aws-rds-deletion", db, "@", "deletion_protection = false", "deletion_protection = true")
+    sample("terraform-aws-rds-deletion", f"{db}-default.tf",
+           f'resource "{db}" "db" {{ identifier = "primary" }}',
+           f'resource "{db}" "db" {{ deletion_protection = var.protect }}')
 terraform("terraform-aws-ebs-final-snapshot", "aws_ebs_volume", "final_snapshot = @", "false", "true")
 for lb in ("aws_lb", "aws_alb"):
     terraform("terraform-aws-load-balancer-deletion", lb, "enable_deletion_protection = @", "false", "true")
@@ -185,6 +191,8 @@ for lb in ("aws_lb", "aws_alb"):
 terraform("terraform-azure-storage-shared-key", "azurerm_storage_account", "shared_access_key_enabled = @", "true", "false")
 terraform("terraform-azure-postgres-regional-backup", "azurerm_postgresql_flexible_server",
           "geo_redundant_backup_enabled = @", "false", "true")
+terraform("terraform-azure-aks-local-default", "azurerm_kubernetes_cluster", "@",
+          'name = "prod"', "local_account_disabled = var.disable")
 terraform("terraform-azure-aks-local-accounts", "azurerm_kubernetes_cluster", "local_account_disabled = @", "false", "true")
 terraform("terraform-gcp-dataset-removal", "google_bigquery_dataset", "delete_contents_on_destroy = @", "true", "false")
 terraform("terraform-gcp-instance-deletion", "google_compute_instance", "deletion_protection = @", "false", "true")

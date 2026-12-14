@@ -272,7 +272,7 @@ Use a fresh output directory per run. Prefer a separate mount outside the
 checkout to avoid scanning old reports. Only mount the checkout and required
 inputs. Do not mount the Docker socket. For a local image, use an archive.
 
-For a native install on macOS or Linux, install Rust with edition 2024 support,
+For a native install on macOS or Linux, install a C compiler and Rust 1.90 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
@@ -628,6 +628,52 @@ original suggestion for **one advisory**, not a safe version across branches
 or other advisories. For transitive packages, start with the first dependency
 in the path. Don't set the parent to the affected package's version.
 
+### Static dependency reachability
+
+Add `--reachability` to `scan`, `run` or the `worker` startup command. For example:
+
+```sh
+wip-sec scan ./checkout --offline --reachability --out reports/job-42
+```
+
+For Go and npm dependency findings, JSON `reachability` and SARIF
+`properties.reachability` show the strongest evidence found for that advisory.
+The original finding stays on the manifest. For example:
+
+```json
+{"level":"affected_call","file":"app/main.go","line":3,"symbol":"Parse"}
+```
+
+- `affected_call`: a direct call to a function named for this advisory.
+- `package_call`: a call through the imported package, without an affected
+  symbol match. A call to a different export does not clear an advisory.
+- `imported`: a literal import, without a resolved call.
+- `unknown`: no positive evidence, including ambiguous or indirect dependencies.
+
+Tree-sitter parses source locally. It never loads an imported package, runs
+a build or resolves a dependency online. For Go, Paikata uses exact import
+paths and package functions in OSV's `ecosystem_specific.imports` for one
+matching affected block. It doesn't resolve receiver methods. For JavaScript
+and TypeScript it handles static ES imports and top-level literal CommonJS
+`const` bindings. Most npm advisories lack structured symbols. The initial
+[reviewed mappings](src/reachability.rs) cover selected functions for five
+advisories across lodash, lodash-es and jsonwebtoken. Unmapped calls stay
+at package level.
+
+Only direct dependencies in the enclosing module or lockfile are candidates.
+Nested manifests stop inheritance. Ambiguous JS lockfiles, dynamic imports,
+type-only imports and calls through uncertain bindings don't establish an
+affected call. Tests and dead code can contain calls. This is **not** an
+entry-point call graph, runtime observation or proof of exploitability.
+Evidence never changes severity, fingerprints, exit thresholds or whether a
+finding is reported. It isn't stored in CycloneDX or inferred on SBOM rechecks.
+
+The pass skips `.git`, `node_modules` and `vendor`. An unreadable, malformed,
+overly nested, symlinked or oversized candidate source file leaves
+`reachability:<target>` incomplete without discarding other findings. Limits:
+1 MiB per file, 128 MiB of source, 250,000 directory entries and at most
+600 seconds (or a shorter `--timeout`). `--metrics` records this stage separately.
+
 ### Grouped package upgrades
 
 An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a
@@ -706,7 +752,7 @@ Trivy checks infrastructure separately under `iac`.
 | Dockerfile | Tagged or qualified base images without a SHA-256 digest, HTTP downloads and HTTPS `ADD` without a checksum |
 | npm | `*` and `latest` in dependencies and devDependencies, HTTP(S) downloads without an integrity field in package-lock and npm-shrinkwrap JSON |
 | Kubernetes YAML | RBAC wildcards, Pod non-root overrides and legacy CephFS, workload revision history, StatefulSet claim retention, disruption budgets, CronJob failure history and ConfigMap mutability |
-| AWS Terraform | RDS and EBS final snapshots, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
+| AWS Terraform | RDS and EBS final snapshots, regional EBS encryption defaults, RDS, DynamoDB and load balancer deletion protection, forced removal of S3 buckets, ECR repositories and backup vaults |
 | Azure Terraform | Blob versioning, shared storage keys, registry admin accounts, SQL encryption, PostgreSQL backup redundancy and AKS local accounts |
 | Google Cloud Terraform | Deletion safeguards for Cloud Storage, Cloud SQL, BigQuery, GKE, Compute Engine, Cloud Run and projects |
 
@@ -883,7 +929,7 @@ An incomplete scan is not a negative result.
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
   Dockerfile, Kubernetes and Terraform labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
   (Apache-2.0). The original 102 file cases remain a separate score. The
-  30 additional AWS, Azure and Google Cloud cases isolate one resource each,
+  37 additional AWS, Azure and Google Cloud cases isolate one resource each,
   using the upstream tests' literal pass/fail sets without executing them.
   Only mapped rules count for each family. The Dockerfile UpdateNotAlone
   failure fixture has a stray final `~` removed so it parses. Its instructions
