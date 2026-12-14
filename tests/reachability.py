@@ -30,9 +30,12 @@ go 1.22
 
 require github.com/golang-jwt/jwt/v4 v4.0.0
 """)
+        deps = {"lodash": "^4.17.10" if project == "app" else "4.17.10", "validator": "13.6.0"}
+        if project != "unused":
+            (base / "package.json").write_text(json.dumps({"dependencies": deps}))
         (base / "package-lock.json").write_text(json.dumps({
             "name": project, "lockfileVersion": 3,
-            "packages": {"": {"dependencies": {"lodash": "4.17.10", "validator": "13.6.0"}},
+            "packages": {"": {"dependencies": deps},
                          "node_modules/lodash": {"version": "4.17.10"},
                          "node_modules/validator": {"version": "13.6.0"}},
         }))
@@ -122,6 +125,10 @@ const s = 'require("lodash").template()';
     for row in report["findings"]:
         if row["scope"] != "deps:acme/demo":
             continue
+        if row.get("package") == "lodash" and "upgrade" in row:
+            expected = {"app/package-lock.json": "in_range", "other/package-lock.json": "manifest_change_required"}
+            assert row["upgrade"] == props[row["fingerprint"]]["upgrade"]
+            assert row["upgrade"]["manifest_compatibility"] == expected.get(row["file"], "unknown")
         evidence = row["reachability"]
         assert evidence == props[row["fingerprint"]]["reachability"]
         for advisory in row["ids"]:
@@ -165,7 +172,8 @@ const s = 'require("lodash").template()';
                     "--out", root / "recheck"], check=True)
     recheck = json.loads((root / "recheck/findings.json").read_text())
     assert not recheck["failed_scopes"] and recheck["findings"]
-    assert all("reachability" not in row for row in recheck["findings"])
+    assert all("reachability" not in row and "manifest_compatibility" not in row.get("upgrade", {})
+               for row in recheck["findings"])
     (repo / "app/incomplete.js").write_text("import {")
     (repo / "app/incomplete.ts").write_text("const bad = ;\nnew Function(first);\n")
     (repo / "app/incomplete.py").write_text("def f(:\n    pass\n")

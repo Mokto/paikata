@@ -4,10 +4,15 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod npm;
+pub use npm::{Compatibility, check_manifests};
+
 #[derive(Serialize)]
 pub struct Upgrade {
     pub version: String,
     pub advisories: usize,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub manifest_compatibility: Option<Compatibility>,
 }
 
 pub fn ecosystem(kind: &str) -> Option<&'static str> {
@@ -53,6 +58,14 @@ impl Release {
         } else {
             version
         };
+        Some(Self {
+            eco,
+            name: name.into(),
+            version: Self::parse_version(raw)?,
+        })
+    }
+
+    fn parse_version(raw: &str) -> Option<[u64; 3]> {
         let mut parts = raw.split('.');
         let mut version = [0; 3];
         for part in &mut version {
@@ -62,11 +75,7 @@ impl Release {
             }
             *part = s.parse().ok()?;
         }
-        parts.next().is_none().then(|| Self {
-            eco,
-            name: name.into(),
-            version,
-        })
+        parts.next().is_none().then_some(version)
     }
 
     fn number(&self) -> String {
@@ -371,6 +380,7 @@ fn plan(
                     rows[i].upgrade = Some(Upgrade {
                         version: version.clone(),
                         advisories,
+                        manifest_compatibility: None,
                     });
                 }
                 group.candidates.clear();

@@ -105,6 +105,8 @@ assert any(r["scope"] == "malware:fixture" and r["dependency"]["kind"] == "direc
 packages = {k: v for k, v in local.items() if v["scope"] in {"deps:fixture", "license:fixture", "eol:fixture"}}
 for row in packages.values():
     row.pop("reachability", None)
+    if row.get("package") == "lodash" and "upgrade" in row:
+        assert row["upgrade"].pop("manifest_compatibility") == "unknown"
 compare(packages, results("recheck"), "run -> sbom")
 assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")

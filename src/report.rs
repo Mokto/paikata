@@ -232,8 +232,15 @@ impl Finding {
                 Some(parent) => format!("Update {parent} or its constraints. Check other dependency paths too."),
                 None => "Check which direct dependencies pull in this package and update their constraints.".into(),
             },
-            Some(dep) if dep.kind == Kind::Direct =>
-                "Update the manifest and refresh the lockfile.".into(),
+            Some(dep) if dep.kind == Kind::Direct => match self.upgrade.as_ref().and_then(|u| u.manifest_compatibility) {
+                Some(crate::upgrade::Compatibility::InRange) =>
+                    "The declared range accepts this candidate. Refresh the lockfile.".into(),
+                Some(crate::upgrade::Compatibility::ManifestChangeRequired) =>
+                    "Change the declared range to allow this candidate and refresh the lockfile.".into(),
+                _ if self.ecosystem == Some("npm") && self.upgrade.is_some() =>
+                    "Check the declared range and refresh the lockfile.".into(),
+                _ => "Update the manifest and refresh the lockfile.".into(),
+            },
             _ if image => "Update the layer or base image supplying this package.".into(),
             _ => "Trace this package to its manifest and update the dependency that supplies it.".into(),
         };

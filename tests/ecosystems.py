@@ -153,6 +153,8 @@ with tempfile.TemporaryDirectory() as working:
     shutil.rmtree(repo)
     for row in local.values():
         row.pop("reachability", None)
+        if row.get("package") == "lodash" and "upgrade" in row:
+            assert row["upgrade"].pop("manifest_compatibility") == "unknown"
     for source in ("local", "inventory"):
         checked = run("sbom", root / source / "sbom.cdx.json", root / "recheck")
         assert checked == local, f"Source-free {source} findings changed"

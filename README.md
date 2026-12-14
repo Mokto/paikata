@@ -482,7 +482,7 @@ web, PSA, deployed, cloud, verify and inventory rechecks do not create an invent
 Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
-`dependency`, `upgrade`, `ids` (advisories and aliases), `file`, one-based
+`dependency`, [`upgrade`](#grouped-package-upgrades), `ids` (advisories and aliases), `file`, one-based
 `line`, `epss` (probability) and `kev` (boolean). Split scope on the first
 colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
@@ -793,10 +793,29 @@ severity or exit thresholds.
 - Failed verification marks `remediation:<target>` incomplete. Findings
   survive and unverified suggestions are withheld. An absent `upgrade`
   doesn't mean no fix exists.
-- This doesn't contact package registries, install code, solve manifest
-  constraints, check the candidate's dependency tree or guarantee that the
-  release exists. Confirm availability and compatibility, regenerate the
-  lockfile, test and rescan. Database gaps can affect recommendations.
+
+For npm candidates, `scan`, `run` and `worker` also report
+`upgrade.manifest_compatibility` in JSON and SARIF `properties.upgrade`:
+
+- `in_range`: the declared range accepts the candidate.
+- `manifest_change_required`: the range excludes the candidate. Change the
+  declaration before refreshing the lockfile.
+- `unknown`: the evidence is missing, ambiguous or unsupported. This includes
+  transitive paths, shared workspaces, aliases, overrides and prerelease ranges.
+
+This static check requires a direct dependency with the same declaration in
+`package.json` and the adjacent v2/v3 `package-lock.json` root, and one matching
+installation at `node_modules/<name>`. The range must accept the installed version.
+Paikata checks `dependencies`, `devDependencies` and `optionalDependencies`.
+It supports `*`, stable three-part versions with an optional `=`, `^`, `~`,
+`<`, `<=`, `>` or `>=` prefix, space-separated comparisons and `||` alternatives.
+The result is per lockfile and doesn't change candidate selection or detection.
+Image scans and source-free SBOM rechecks omit the field.
+
+Paikata doesn't run package managers, contact registries, check the candidate's
+whole dependency tree or guarantee that the release exists. Confirm availability
+and compatibility, regenerate the lockfile, test and rescan. Database gaps can
+affect recommendations.
 
 ## Checks and third-party software
 
