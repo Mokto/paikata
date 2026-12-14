@@ -1,0 +1,45 @@
+--- a/matcher.go
++++ b/matcher.go
+@@ -22,4 +22,5 @@
+ 	"path"
+
++	"github.com/google/osv-scalibr/enricher/vulnmatch/osvlocal/internal/vulns"
+ 	osvutil "github.com/google/osv-scalibr/enricher/vulnmatch/osvutil"
+ 	"github.com/google/osv-scalibr/extractor"
+@@ -88,5 +89,10 @@
+ 	}
+
+-	return VulnerabilitiesAffectingPackage(db.Vulnerabilities, pkg), nil
++	// Paikata: Git ranges can match a repository even when the package name differs.
++	candidates := db.Vulnerabilities
++	if eco != "GIT" {
++		candidates = db.byName[vulns.NormalizeName(np.Name, string(eco))]
++	}
++	return VulnerabilitiesAffectingPackage(candidates, pkg), nil
+ }
+
+--- a/zip.go
++++ b/zip.go
+@@ -49,4 +49,5 @@
+ 	// the vulnerabilities that are loaded into this database
+ 	Vulnerabilities []*osvpb.Vulnerability
++	byName          map[string][]*osvpb.Vulnerability
+ 	httpClient      *http.Client
+ }
+@@ -300,4 +301,16 @@
+ 	}
+
++	// Paikata: preserve archive order and index all affected names, not just the first.
++	db.byName = make(map[string][]*osvpb.Vulnerability)
++	for _, v := range db.Vulnerabilities {
++		for _, a := range v.GetAffected() {
++			p := a.GetPackage()
++			key := vulns.NormalizeName(p.GetName(), p.GetEcosystem())
++			rows := db.byName[key]
++			if len(rows) == 0 || rows[len(rows)-1] != v {
++				db.byName[key] = append(rows, v)
++			}
++		}
++	}
+ 	return db, nil
+ }

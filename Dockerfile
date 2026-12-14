@@ -24,21 +24,29 @@ FROM go AS gitleaks
 # Link libre2.a: the runtime image has no libre2 shared library.
 RUN apt-get update && apt-get install -y --no-install-recommends libre2-dev=20220601+dfsg-1+b1 && \
     rm /usr/lib/*/libre2.so
+COPY gitleaks.patch /
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod download -json github.com/zricethezav/gitleaks/v8@v8.28.0 > /tmp/module && \
     grep -Fq 'h1:XXeibrt4XbdrYm3FnzXR3uUPs9HbgGduroICjBl6PMw=' /tmp/module && \
-    cd /go/pkg/mod/github.com/zricethezav/gitleaks/v8@v8.28.0 && \
+    cp -R /go/pkg/mod/github.com/zricethezav/gitleaks/v8@v8.28.0 /gitleaks-src && \
+    cd /gitleaks-src && git apply --directory=detect /gitleaks.patch && \
     go build -mod=readonly -trimpath -tags gore2regex,re2_cgo \
       -ldflags="-s -w -X github.com/zricethezav/gitleaks/v8/cmd.Version=8.28.0" -o /gitleaks . && \
     cp LICENSE /gitleaks.LICENSE
 
 FROM go AS osv
 WORKDIR /build
+COPY osv.patch /
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod init paikata.local/osv-build && \
     go mod edit -require=github.com/google/osv-scanner/v2@v2.7.2-0.20261211012235-430e768dd0f0 \
                 -require=github.com/google/osv-scalibr@v0.5.5-0.20261210212307-bc4926231716 && \
+    go mod download -json github.com/google/osv-scalibr > /tmp/module && \
+    grep -Fq 'h1:JvInAGwG9EFXHO5NzWkP49YnYFqkqWIXec9G28VfPKg=' /tmp/module && \
+    cp -R "$(go list -m -f '{{.Dir}}' github.com/google/osv-scalibr)" scalibr && \
+    git apply --directory=scalibr/enricher/vulnmatch/osvlocal /osv.patch && \
+    go mod edit -replace=github.com/google/osv-scalibr=./scalibr && \
     go build -mod=mod -trimpath -ldflags="-s -w \
       -X github.com/google/osv-scanner/v2/internal/version.OSVVersion=2.7.2-dev.430e768dd0f0 \
       -X github.com/google/osv-scanner/v2/cmd/osv-scanner/internal/cmd.commit=430e768dd0f01b7e6be839b95a4299d7ecd07ebd" \
@@ -75,6 +83,7 @@ COPY --from=gitleaks /gitleaks.LICENSE /usr/share/doc/gitleaks/copyright
 COPY --from=gitleaks /usr/share/doc/libre2-dev/copyright /usr/share/doc/libre2/copyright
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
+COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=psa /paikata-psa /usr/local/bin/
 COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
 COPY --from=build /wip-sec /usr/local/bin/

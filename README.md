@@ -202,8 +202,10 @@ upstream revisions:
 [OSV-Scanner](https://github.com/google/osv-scanner/commit/430e768dd0f01b7e6be839b95a4299d7ecd07ebd)
 and [OSV-Scalibr](https://github.com/google/osv-scalibr/commit/bc492623171600b28ce223c6a7a34d054d214e0c).
 Scalibr streams archives and checks package names before decoding full
-advisories. OSV-Scanner still runs as a separate executable. Go is only a
-build tool.
+advisories. The image [indexes decoded records by normalized package name](osv.patch)
+in memory for the lifetime of the OSV process. Scalibr still checks versions,
+ecosystems and aliases in archive order. Git queries use the full list because
+a repository can match independently of the package name.
 
 Hosted `run` jobs never refresh the Trivy or OSV databases, even when Git
 fetch needs network access. Refresh them separately and mount the snapshots
@@ -1015,8 +1017,10 @@ Scanners run as separate executables. The Dockerfile pins the official
 multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
 uses the official standalone release, verified by architecture-specific SHA-256.
 The image builds Gitleaks from its pinned Go module with the upstream native
-RE2 option (`gore2regex,re2_cgo`). Both the working tree and Git history
-still run separately with the same rules and redaction.
+RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
+collects matches directly from the upstream trie and uses Go's original
+lowercasing for non-ASCII input. The working tree and Git history still run
+separately with the same rules and redaction.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
@@ -1337,6 +1341,7 @@ See the [full-history baseline](tests/history.md) for a reproducible synthetic
 comparison with identical tip trees, separate cgroups and fixed snapshots.
 The [full scan and recheck measurements](tests/stateless.md) compare job
 latency, CPU cost and memory for one-shot processes and warm workers.
+See also the [Gitleaks and OSV comparison](tests/stateless.md#keyword-and-advisory-matching).
 
 Run the following inside a fresh Linux worker container with cgroup v2,
 networking disabled, prewarmed read-only databases and authorized full Git

@@ -59,11 +59,11 @@ def bundle(name, source):
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
     if not source:
         previous = tree / "previous.yaml"
-        previous.write_text("password: " + deleted + "\n")
+        previous.write_text(f"password: {deleted}\nkey: {access}\n")
         subprocess.run(["git", "add", previous.name], cwd=tree, check=True)
         subprocess.run(commit, cwd=tree, check=True)
         previous.unlink()
-        (tree / "current.yaml").write_text(f"# café\nclient_secret: {dummy}\npassword: {dummy}\n")
+        (tree / "current.yaml").write_text(f"# café\nclient_secret: {dummy}\npassword: {dummy}\nkey: {access}\n")
     subprocess.run(["git", "add", "."], cwd=tree, check=True)
     subprocess.run(commit, cwd=tree, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
@@ -120,8 +120,10 @@ def recheck(inventory):
         npm.mkdir(parents=True)
         if name != "missing":
             record = dict(id=advisory, modified="2025-01-01T00:00:00Z", summary="Synthetic advisory",
-                          affected=[dict(package=dict(name="lodash", ecosystem="npm"),
-                                         versions=["4.17.10" if name == "after" else "0.0.1"])])
+                          affected=[dict(package=dict(name="unrelated", ecosystem="npm"), versions=["4.17.10"]),
+                                    dict(package=dict(name="lodash", ecosystem="npm"), versions=["0.0.1"]),
+                                    dict(package=dict(name="lodash", ecosystem="npm"),
+                                         versions=["4.17.10" if name == "after" else "0.0.2"])])
             with zipfile.ZipFile(npm / "all.zip", "w") as archive:
                 archive.writestr(advisory + ".json", json.dumps(record))
         env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache), "TMPDIR": str(scratch)}
@@ -175,6 +177,7 @@ with tempfile.TemporaryDirectory() as work:
     scratch.mkdir()
     dummy = "DummyA9JhxT4PmN1cYwQ"
     deleted = "DeletedB7GzxL5TnW2qKp"
+    access = "AKIA" + "B2D3F4G5H6J7K2LM"
     first, second = bundle("first", True), bundle("second", False)
     cold = []
     for req in [first] * args.repeat + [second]:
@@ -217,7 +220,7 @@ with tempfile.TemporaryDirectory() as work:
         assert doc == json.loads((local / "findings.json").read_bytes())
         for filename in ("findings.json", "findings.sarif"):
             data = (reports / "second" / filename).read_bytes()
-            assert dummy.encode() not in data and deleted.encode() not in data
+            assert all(value.encode() not in data for value in (dummy, deleted, access))
             assert b"SYNTHETIC-DEMO" not in data
         rows = json.loads((reports / "second/findings.json").read_bytes())["findings"]
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
@@ -225,6 +228,10 @@ with tempfile.TemporaryDirectory() as work:
         assert len(policies) == 286, len(policies)
         assert sum(r["file"] == "main.tf" and r["rule_id"] == "AWS-0037" for r in rows) == 1
         assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
+        assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in rows
+                      if r["rule_id"] == "aws-access-token") == [
+            ("history", "current.yaml", 4), ("history", "previous.yaml", 2), ("secrets", "current.yaml", 4)
+        ]
         credentials = [r for r in rows if r["rule_id"] == "k8s-inline-credential"]
         assert len({r["fingerprint"] for r in credentials}) == len(credentials)
         assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in credentials) == [
