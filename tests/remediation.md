@@ -39,6 +39,17 @@ Linux arm64, scanner revision above, [frozen Trivy and npm OSV databases](usage/
 
 To audit the observations, read the public npm registry metadata for each reviewed name. Check `versions[target].version` and the date of `time[target]`. In the first measurement all 19 had both. With npm's Arborist 9.9.2, use `loadVirtual()` on each isolated pair (offline, scripts disabled), not an install or a resolution. For every inventory node matching the exact package and installed version, inspect every `edgesIn` entry. Require at least one incoming edge per node, valid edges, and a valid range accepting the installed version. Check the target against **every** such range with node-semver 7.8.5 `satisfies`. Missing or ambiguous evidence cannot establish acceptance. These tools are not scanner dependencies.
 
+## Development check: transitive constraints
+
+On the same frozen inputs, `upgrade.blocking_parents` now distinguishes
+the 12 accepted transitive suggestions from the ten blocked ones. The
+runner compares the exact parent names and installed versions from the
+Arborist review, including both parents of `qs` and `on-headers`. The two
+versions of `brace-expansion` in the Heroku example resolve through
+different parents. No direct manifest judgment is inferred for a transitive
+package, and no parent evidence is carried over to a source-free recheck.
+These are regression results, not a new held-out measurement.
+
 ## Reproduction
 
 Run `python3 /tests/remediation.py` in a scanner image with warm Trivy and npm OSV databases to download the checksummed pairs. For isolated replay, place the two original files under each of `$PAIRS/{library,getting-started,desktop}/` using the pinned revisions above. From the repository root:

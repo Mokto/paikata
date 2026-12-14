@@ -13,6 +13,8 @@ pub struct Upgrade {
     pub advisories: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub manifest_compatibility: Option<Compatibility>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocking_parents: Option<Vec<String>>,
 }
 
 pub fn ecosystem(kind: &str) -> Option<&'static str> {
@@ -381,6 +383,7 @@ fn plan(
                         version: version.clone(),
                         advisories,
                         manifest_compatibility: None,
+                        blocking_parents: None,
                     });
                 }
                 group.candidates.clear();
