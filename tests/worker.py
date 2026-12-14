@@ -47,6 +47,8 @@ def bundle(name, source):
     if source:
         shutil.copytree("/fixtures/repo", tree, dirs_exist_ok=True)
         (tree / "alias").symlink_to("Dockerfile")
+        (tree / "independent").mkdir()
+        (tree / "independent/main.tf").write_text('resource "aws_efs_file_system" "logs" { encrypted = false }\n')
         (tree / "bucket.tf").write_text('resource "aws_s3_bucket" "logs" { bucket = basename(path.cwd) }\n')
     else:
         (tree / "Dockerfile").write_text("FROM scratch\nUSER 1000\n")
@@ -54,6 +56,9 @@ def bundle(name, source):
         (tree / "native.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\n"
                                           "spec: {containers: [{name: app, image: 'example:1'}]}\n")
         shutil.copytree("/fixtures/terraform", tree / "modules")
+        for directory in ("fallback", "another"):
+            (tree / directory).mkdir()
+            (tree / directory / "main.tf").write_text('data "aws_ami" "image" { most_recent = true }\n')
     subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
     commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
@@ -226,6 +231,7 @@ with tempfile.TemporaryDirectory() as work:
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
         policies = {r["rule_id"] for r in rows if r["scope"].startswith("iac:") and r["file"].startswith("modules/fail/")}
         assert len(policies) == 286, len(policies)
+        assert [r["file"] for r in rows if r["rule_id"] == "AWS-0344"] == ["another/main.tf", "fallback/main.tf"]
         assert sum(r["file"] == "main.tf" and r["rule_id"] == "AWS-0037" for r in rows) == 1
         assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
         assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in rows
@@ -272,6 +278,7 @@ with tempfile.TemporaryDirectory() as work:
         partial = json.loads((reports / "stalled/findings.json").read_bytes())
         assert partial["failed_scopes"] == ["iac:acme/first"]
         assert any(r["rule_id"] == "AWS-0320" and r["file"] == "bucket.tf" for r in complete)
+        assert any(r["rule_id"] == "AWS-0037" and r["file"] == "independent/main.tf" for r in partial["findings"])
         assert any(r["rule_id"] == "DS-0002" for r in partial["findings"])
         assert partial["findings"] == [
             r for r in complete if not (r["scope"] == "iac:acme/first" and r["file"] == "bucket.tf")]

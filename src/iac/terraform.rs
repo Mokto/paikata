@@ -1514,15 +1514,12 @@ impl Checks {
     }
 }
 
-pub(super) fn checks(states: &[Value]) -> Result<Vec<Hit>> {
-    ensure!(!states.is_empty());
+pub(super) fn checks(state: &Value) -> Result<Vec<Hit>> {
     let mut checks = Checks::default();
-    for state in states {
-        checks.aws(&state["aws"])?;
-        checks.azure(&state["azure"])?;
-        checks.google(&state["google"])?;
-        checks.other(state)?;
-    }
+    checks.aws(&state["aws"])?;
+    checks.azure(&state["azure"])?;
+    checks.google(&state["google"])?;
+    checks.other(state)?;
     checks.0.sort_unstable();
     Ok(checks.0)
 }

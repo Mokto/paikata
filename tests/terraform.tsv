@@ -226,7 +226,7 @@ azure	network	AZU-0050	CRITICAL	native	azurerm_network_security_group,azurerm_ne
 azure	network	AZU-0051	CRITICAL	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,destination_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	no_public_egress
 azure	network	AZU-0073	MEDIUM	native	azurerm_network_watcher_flow_log	enabled	FAIL	NIC, group/rules or subnets	network_watcher_flow_disabled
 azure	network	AZU-0074	HIGH	native	azurerm_network_security_group,azurerm_network_security_rule	access,direction,protocol,destination_port_range,source_address_prefix,network_security_group_name	PASS	NIC, group/rules or subnets	sensitive_port_exposed_to_network
-azure	network	AZU-0075	MEDIUM	native	azurerm_network_interface	ip_forwarding_enabled	PASS	NIC, group/rules or subnets	network_ip_forwarding_enabled
+azure	network	AZU-0075	MEDIUM	native	azurerm_network_interface	ip_forwarding_enabled,enable_ip_forwarding	PASS	NIC, group/rules or subnets	network_ip_forwarding_enabled
 azure	network	AZU-0076	MEDIUM	native	azurerm_network_interface	public_ip_address_id	PASS	NIC, group/rules or subnets	network_interface_public_ip
 azure	securitycenter	AZU-0044	MEDIUM	native	azurerm_security_center_contact	alert_notifications	FAIL	resource fields	alert_on_severe_notifications
 azure	securitycenter	AZU-0045	LOW	native	azurerm_security_center_subscription_pricing	tier	FAIL	resource fields	enable_standard_subscription

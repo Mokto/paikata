@@ -750,16 +750,16 @@ fn terraform_parity() -> Result<()> {
         ensure!(manifests == reviewed);
         let mut actual = crate::Report::new();
         if case == "fallback" {
-            ensure!(handled.is_empty() && findings.is_empty());
+            ensure!(handled == ["independent/main.tofu"]);
+            ensure!(findings.len() == 1 && findings[0].rule_id == "AWS-0037");
             super::scan(&ctx, &mut actual, plan(&root)?)?;
-            ensure!(actual.findings.iter().any(|f| f.rule_id == "AWS-0037"));
         } else {
             ensure!(paths == handled, "unexpected fallback in {case}");
             actual.findings = findings;
-            let mut reference = crate::Report::new();
-            super::fallback(&ctx, &mut reference, &[], true)?;
-            matched &= identical(&actual, &reference)?;
         }
+        let mut reference = crate::Report::new();
+        super::fallback(&ctx, &mut reference, &[], true)?;
+        matched &= identical(&actual, &reference)?;
         for binary in ["trivy", "trivy-latest"] {
             let data = config(&ctx, binary, "terraform")?;
             let mut observed = BTreeMap::new();

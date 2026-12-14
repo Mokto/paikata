@@ -292,12 +292,12 @@ func decodeConfigs(dir string) bool {
 			files[i] = r.decodeFile(root, path, &remaining, &budget, tf)
 		}
 	}
-	var states []any
+	var states []configuration
 	reviewed := false
 	if len(tf) == inputs && inputs > 0 {
 		if bodies := reviewTerraform(tf); bodies != nil {
 			reviewed = true
-			states = terraformState(tf, bodies, &budget)
+			states = configurations(tf, bodies, &budget)
 		}
 	}
 	var metadata json.RawMessage

@@ -3,7 +3,10 @@ package main
 import (
 	"context"
 	"io/fs"
+	"maps"
+	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing/fstest"
 
@@ -15,6 +18,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 	"github.com/owenrumney/squealer/pkg/squealer"
 	"github.com/zclconf/go-cty/cty"
+	"github.com/zclconf/go-cty/cty/convert"
 )
 
 func supported(kind string) bool {
@@ -94,7 +98,10 @@ func supported(kind string) bool {
 		"azurerm_network_watcher_flow_log",
 		"azurerm_postgresql_configuration",
 		"azurerm_postgresql_server",
+		"azurerm_resource_group",
 		"azurerm_role_definition",
+		"azurerm_subnet",
+		"azurerm_virtual_network",
 		"azurerm_security_center_contact",
 		"azurerm_security_center_subscription_pricing",
 		"azurerm_storage_account",
@@ -148,7 +155,8 @@ func supported(kind string) bool {
 		"openstack_compute_instance_v2",
 		"openstack_fw_rule_v1",
 		"openstack_networking_secgroup_rule_v2",
-		"openstack_networking_secgroup_v2":
+		"openstack_networking_secgroup_v2",
+		"random_pet":
 		return true
 	}
 	return false
@@ -209,7 +217,8 @@ func expression(expr hclsyntax.Expression, depth int) bool {
 		}
 	case *hclsyntax.FunctionCallExpr:
 		switch e.Name {
-		case "lower", "upper", "trimspace", "length", "contains", "lookup", "tobool", "tonumber", "tostring", "coalesce":
+		case "lower", "upper", "trimspace", "length", "contains", "lookup", "tobool", "tonumber", "tostring", "coalesce",
+			"keys", "values", "toset", "tomap", "tolist", "sort", "compact", "element", "alltrue", "anytrue":
 		default:
 			return false
 		}
@@ -272,6 +281,10 @@ func resolved(b *terraform.Block) bool {
 		}
 	}
 	for _, child := range b.AllBlocks() {
+		// Trivy retains the iterator template alongside the expanded children.
+		if child.Type() == "dynamic" && child.IsExpanded() {
+			continue
+		}
 		if !resolved(child) {
 			return false
 		}
@@ -369,7 +382,208 @@ func reviewTerraform(files fstest.MapFS) map[string]*hclsyntax.Body {
 	return bodies
 }
 
-func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budget *int) []any {
+type configuration struct {
+	Paths []string `json:"paths"`
+	State any      `json:"state"`
+}
+
+func moduleSource(b *hclsyntax.Block) string {
+	source := b.Body.Attributes["source"]
+	if source == nil || !literal(source.Expr, 0) {
+		return ""
+	}
+	v, diags := source.Expr.Value(nil)
+	if diags.HasErrors() || v.Type() != cty.String {
+		return ""
+	}
+	return v.AsString()
+}
+
+// Trivy discovers roots across all directories. Keep both ends of every
+// local call together, including multiple callers of the same child.
+func configurations(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budget *int) []configuration {
+	for _, entry := range os.Environ() {
+		if strings.HasPrefix(entry, "TF_VAR_") {
+			return nil
+		}
+	}
+	paths := map[string][]string{}
+	links := map[string][]string{}
+	for path, body := range bodies {
+		dir := filepath.Dir(path)
+		paths[dir] = append(paths[dir], path)
+		if len(paths) > 128 {
+			return nil
+		}
+		for _, b := range body.Blocks {
+			if b.Type != "module" {
+				continue
+			}
+			name := moduleSource(b)
+			if name == "" {
+				return nil
+			}
+			if !strings.HasPrefix(name, ".") {
+				continue
+			}
+			child := filepath.Join(dir, name)
+			links[dir] = append(links[dir], child)
+			links[child] = append(links[child], dir)
+		}
+	}
+	for dir := range links {
+		// The pinned resolver retries missing relative paths from the scan root.
+		if paths[dir] == nil {
+			return nil
+		}
+	}
+	if len(paths) > 1 {
+		for _, body := range bodies {
+			readsFiles := false
+			hclsyntax.VisitAll(body, func(node hclsyntax.Node) hcl.Diagnostics {
+				if call, ok := node.(*hclsyntax.FunctionCallExpr); ok && (strings.HasPrefix(call.Name, "file") || call.Name == "templatefile") {
+					readsFiles = true
+				}
+				return nil
+			})
+			if readsFiles {
+				return nil
+			}
+		}
+	}
+	var configs []configuration
+	remaining := 250000
+	for _, start := range slices.Sorted(maps.Keys(paths)) {
+		if paths[start] == nil {
+			continue
+		}
+		group := fstest.MapFS{}
+		blocks := map[string]*hclsyntax.Body{}
+		queue := []string{start}
+		for len(queue) > 0 {
+			dir := queue[0]
+			queue = queue[1:]
+			if paths[dir] == nil {
+				continue
+			}
+			for _, path := range paths[dir] {
+				group[path] = files[path]
+				blocks[path] = bodies[path]
+			}
+			delete(paths, dir)
+			queue = append(queue, links[dir]...)
+		}
+		if state := terraformState(group, blocks, budget, &remaining); state != nil {
+			configs = append(configs, configuration{slices.Sorted(maps.Keys(group)), state})
+		}
+		if *budget < 0 || remaining < 0 {
+			return nil
+		}
+	}
+	return configs
+}
+
+// Bound expansion before the upstream evaluator clones blocks. Only root
+// defaults and locals derived directly from them are independent of callers.
+func expansionContext(bodies map[string]*hclsyntax.Body) *hcl.EvalContext {
+	var variables, locals hclsyntax.Blocks
+	needsContext := false
+	dir := ""
+	for path, body := range bodies {
+		if dir != "" && dir != filepath.Dir(path) {
+			return nil
+		}
+		dir = filepath.Dir(path)
+		for _, b := range body.Blocks {
+			switch b.Type {
+			case "resource":
+				if b.Body.Attributes["count"] != nil || b.Body.Attributes["for_each"] != nil {
+					needsContext = true
+				}
+				for _, child := range b.Body.Blocks {
+					if child.Type == "dynamic" {
+						needsContext = true
+					}
+				}
+			case "variable":
+				if len(b.Labels) == 1 {
+					variables = append(variables, b)
+				}
+			case "locals":
+				locals = append(locals, b)
+			}
+		}
+	}
+	if !needsContext {
+		return nil
+	}
+	vars := map[string]cty.Value{}
+	for _, b := range variables {
+		def := b.Body.Attributes["default"]
+		if def == nil || !literal(def.Expr, 0) {
+			continue
+		}
+		v, diag := def.Expr.Value(nil)
+		if diag.HasErrors() {
+			continue
+		}
+		if t := b.Body.Attributes["type"]; t != nil {
+			ty, diag := typeexpr.TypeConstraint(t.Expr)
+			if diag.HasErrors() || !(ty.IsPrimitiveType() || ty.IsCollectionType() && ty.ElementType().IsPrimitiveType()) {
+				continue
+			}
+			var err error
+			v, err = convert.Convert(v, ty)
+			if err != nil {
+				continue
+			}
+		}
+		vars[b.Labels[0]] = v
+	}
+	ctx := &hcl.EvalContext{Variables: map[string]cty.Value{"var": cty.ObjectVal(vars)}, Functions: parser.Functions(nil, "")}
+	values := map[string]cty.Value{}
+	for _, b := range locals {
+		for name, a := range b.Body.Attributes {
+			if !expression(a.Expr, 0) {
+				continue
+			}
+			v, diag := a.Expr.Value(ctx)
+			if !diag.HasErrors() && v.IsWhollyKnown() && !v.IsNull() {
+				values[name] = v
+			}
+		}
+	}
+	ctx.Variables["local"] = cty.ObjectVal(values)
+	return ctx
+}
+
+func expansionSize(a *hclsyntax.Attribute, ctx *hcl.EvalContext, dynamic bool) int {
+	if a == nil || !expression(a.Expr, 0) {
+		return -1
+	}
+	v, diag := a.Expr.Value(ctx)
+	if diag.HasErrors() || v.IsNull() || !v.IsWhollyKnown() {
+		return -1
+	}
+	ty := v.Type()
+	if a.Name == "count" {
+		if ty != cty.Number || !v.AsBigFloat().IsInt() {
+			return -1
+		}
+		n, _ := v.AsBigFloat().Int64()
+		if n < 0 || n > 64 {
+			return -1
+		}
+		return int(n)
+	}
+	if ty.IsObjectType() || ty.IsMapType() || ty.Equals(cty.Set(cty.String)) || (dynamic && (ty.IsTupleType() || ty.IsListType())) {
+		return v.LengthInt()
+	}
+	return -1
+}
+
+func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budget, remaining *int) any {
+	ctxVars := expansionContext(bodies)
 	dirs := map[string]bool{}
 	seen := map[string]bool{}
 	parents := map[string]string{}
@@ -396,42 +610,54 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 					return nil
 				}
 				depth = 1
-				for _, name := range []string{"count", "for_each"} {
-					attr := b.Body.Attributes[name]
-					if attr == nil {
+				iteration := b.Body.Attributes["count"]
+				if each := b.Body.Attributes["for_each"]; each != nil {
+					if iteration != nil {
+						return nil
+					}
+					iteration = each
+				}
+				if iteration != nil {
+					copies = expansionSize(iteration, ctxVars, false)
+					if copies < 0 || copies > 64 {
+						return nil
+					}
+					delete(b.Body.Attributes, iteration.Name)
+				}
+				for _, child := range b.Body.Blocks {
+					if child.Type != "dynamic" {
 						continue
 					}
-					if !literal(attr.Expr, 0) || (b.Body.Attributes["count"] != nil && b.Body.Attributes["for_each"] != nil) {
+					if iteration != nil || len(child.Labels) != 1 || !hclsyntax.ValidIdentifier(child.Labels[0]) ||
+						len(child.Body.Attributes) != 1 ||
+						len(child.Body.Blocks) != 1 || child.Body.Blocks[0].Type != "content" ||
+						!staticBody(child.Body.Blocks[0].Body, 2) {
 						return nil
 					}
-					v, diag := attr.Expr.Value(nil)
-					if diag.HasErrors() {
+					n := expansionSize(child.Body.Attributes["for_each"], ctxVars, true)
+					if n < 1 || n > 64 {
 						return nil
 					}
-					if name == "count" && v.Type() == cty.Number && v.AsBigFloat().IsInt() {
-						n, _ := v.AsBigFloat().Int64()
-						copies = int(n)
-					} else if name == "for_each" && v.Type().IsObjectType() {
-						copies = v.LengthInt()
-					} else {
-						return nil
-					}
-					if copies < 0 || copies > 64 || len(files[path].Data)*copies > 1<<20 {
-						return nil
-					}
-					delete(b.Body.Attributes, name)
+					copies += n
+				}
+				if len(files[path].Data)*copies > 1<<20 {
+					return nil
+				}
+				b.Body.Blocks = slices.DeleteFunc(b.Body.Blocks, func(n *hclsyntax.Block) bool { return n.Type == "dynamic" })
+			case "data":
+				if len(b.Labels) != 2 || !hclsyntax.ValidIdentifier(b.Labels[1]) || len(b.Body.Blocks) != 0 {
+					return nil
+				}
+				switch b.Labels[0] {
+				case "aws_caller_identity", "aws_region", "aws_partition", "aws_availability_zones", "google_storage_project_service_account", "azurerm_client_config":
+					depth = 1
+				default:
+					return nil
 				}
 			case "module":
-				source := b.Body.Attributes["source"]
-				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || source == nil || !literal(source.Expr, 0) || len(b.Body.Blocks) != 0 {
-					return nil
-				}
-				v, diags := source.Expr.Value(nil)
-				if diags.HasErrors() || v.Type() != cty.String {
-					return nil
-				}
-				name := v.AsString()
-				if !strings.HasPrefix(name, "./") && !strings.HasPrefix(name, "../") {
+				name := moduleSource(b)
+				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || len(b.Body.Blocks) != 0 ||
+					(!strings.HasPrefix(name, "./") && !strings.HasPrefix(name, "../")) {
 					return nil
 				}
 				child := filepath.Join(dir, name)
@@ -451,7 +677,7 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 					return nil
 				}
 				for _, nested := range b.Body.Blocks {
-					if nested.Type != "required_providers" {
+					if nested.Type != "required_providers" && nested.Type != "cloud" {
 						return nil
 					}
 				}
@@ -483,13 +709,25 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 				}
 			case "provider":
 				depth = 1
-				if len(b.Labels) != 1 || b.Labels[0] != "aws" || len(b.Body.Blocks) != 0 {
+				if len(b.Labels) != 1 {
 					return nil
 				}
-				for name := range b.Body.Attributes {
-					if name != "region" {
+				switch b.Labels[0] {
+				case "aws":
+					if len(b.Body.Blocks) != 0 {
 						return nil
 					}
+					for name := range b.Body.Attributes {
+						if name != "region" {
+							return nil
+						}
+					}
+				case "azurerm":
+					if len(b.Body.Attributes) != 0 || len(b.Body.Blocks) != 1 || b.Body.Blocks[0].Type != "features" {
+						return nil
+					}
+				default:
+					return nil
 				}
 			default:
 				return nil
@@ -503,9 +741,6 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 				seen[key] = true
 			}
 		}
-	}
-	if len(dirs) > 128 {
-		return nil
 	}
 	for dir, names := range required {
 		for _, name := range names {
@@ -524,43 +759,44 @@ func terraformState(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 			}
 		}
 	}
-	ctx := context.Background()
-	var states []any
-	remaining := 250000
+	var root string
 	for dir := range dirs {
-		if calls[dir] != nil {
-			continue
-		}
-		p := parser.New(moduleFS{files}, "", parser.OptionWithDownloads(false), parser.OptionStopOnHCLError(true))
-		if p.ParseFS(ctx, dir) != nil {
-			return nil
-		}
-		modules, err := p.EvaluateAll(ctx)
-		if err != nil || len(modules) == 0 {
-			return nil
-		}
-		for _, module := range modules {
-			if !dirs[module.ModulePath()] || len(module.Ignores()) != 0 {
+		if calls[dir] == nil {
+			if root != "" {
 				return nil
 			}
-			delete(dirs, module.ModulePath())
-			for _, b := range module.GetBlocks() {
-				switch b.Type() {
-				case "resource", "module", "locals", "output", "provider":
-					if !resolved(b) {
-						return nil
-					}
+			root = dir
+		}
+	}
+	if root == "" {
+		return nil
+	}
+	ctx := context.Background()
+	p := parser.New(moduleFS{files}, "", parser.OptionWithDownloads(false), parser.OptionStopOnHCLError(true))
+	if p.ParseFS(ctx, root) != nil {
+		return nil
+	}
+	modules, err := p.EvaluateAll(ctx)
+	if err != nil || len(modules) != len(dirs) {
+		return nil
+	}
+	for _, module := range modules {
+		if !dirs[module.ModulePath()] || len(module.Ignores()) != 0 {
+			return nil
+		}
+		delete(dirs, module.ModulePath())
+		for _, b := range module.GetBlocks() {
+			switch b.Type() {
+			case "resource", "module", "locals", "output", "provider", "data":
+				if !resolved(b) {
+					return nil
 				}
 			}
 		}
-		state := adapter.Adapt(modules).ToRego()
-		if !compact(state, &remaining) {
-			return nil
-		}
-		states = append(states, state)
 	}
-	if len(dirs) != 0 {
+	state := adapter.Adapt(modules).ToRego()
+	if !compact(state, remaining) {
 		return nil
 	}
-	return states
+	return state
 }

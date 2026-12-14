@@ -764,24 +764,38 @@ Terraform's `path.cwd` evaluates to a fixed virtual `/.paikata` in all modes.
 Otherwise temporary directory names can change findings, for example when
 a bucket name derives from the working directory.
 
+A Terraform configuration includes every file in a module directory and
+all directories connected by local module calls. When two roots use the
+same child, all three stay together. Unsupported resources, remote modules,
+repeated or cyclic calls, ignore directives, uncertain relationships or an
+unsupported expression send the **whole connected configuration** to Trivy.
+Independent configurations can still run natively. Missing or computed
+module sources, file-reading functions, override files, Terraform JSON,
+plans or incomplete discovery can prevent splitting the repository at all.
+
 The native path handles nested blocks, known variables and locals, typed
 collections of primitives, outputs, references, conditionals, negation,
-simple interpolation and selected pure functions such as `lookup` and
-`lower`. Literal `count` and literal map `for_each` support up to 64 instances
-per declaration. A literal `./` or `../` module source must resolve inside
-the scanned files. Each child directory can have one caller, up to four
-levels deep. Children are evaluated with their caller's inputs, not scanned
-again as standalone roots. The limits are 128 directories and 250,000
-normalized nodes.
+simple interpolation and selected pure functions such as `lookup`, `keys`,
+`values` and `toset`. Single-directory configurations can derive `count`,
+map or string-set `for_each` and simple `dynamic` blocks from literal defaults
+and locals based on those defaults. Expansion is bounded before evaluation
+to 64 instances per declaration. Local module calls require literal `./`
+or `../` sources inside the scan, one caller per child and at most four
+levels. Children are evaluated with their caller's inputs, not scanned as
+standalone roots. The limits are 128 directories and 250,000 normalized nodes.
+
+The decoder accepts static declarations for AWS caller identity, region,
+partition and availability zones, Google Storage project service accounts
+and Azure client configuration. It uses only attributes known to the pinned
+parser. An unresolved reference still requires Trivy. Neither path retrieves
+provider values or validates a provider schema.
 
 Literal HCL `.tfvars` files are syntax checked, **not applied as overrides**.
 This matches pinned Trivy without `--tf-vars`, including for `terraform.tfvars`.
-A file cannot supply an otherwise missing required variable. Unknown resources,
-remote, missing, cyclic or reused modules, data blocks, unsupported expressions,
-override files, ignore directives, JSON configurations, plans and ambiguous
-relationships send **all** Terraform files to Trivy together. A native ID does
-not imply support for every resource variant. Neither path validates a provider
-schema.
+A file cannot supply an otherwise missing required variable. If the helper
+inherits `TF_VAR_*` environment variables, Terraform goes to Trivy rather
+than assuming defaults. A native ID does not imply support for every
+resource variant.
 
 In mixed repositories, Rust handles supported files and Trivy scans the
 original tree excluding only those files. If any document or instruction
@@ -1039,6 +1053,12 @@ collects matches directly from the upstream trie and uses Go's original
 lowercasing for non-ASCII input. The working tree and Git history still run
 separately with the same rules and redaction.
 
+The [Terraform fallback patch](trivy/roots.patch) lets the pinned Trivy
+helper parse and evaluate at most two roots concurrently, bounded by
+`GOMAXPROCS`. Each parser has its own options and evaluation context.
+Policy evaluation stays in Trivy's original root order. The helpers disable
+Trivy's deferred log buffer before processing inputs.
+
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
 | deps, license | [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
@@ -1282,7 +1302,8 @@ The [offline measurements](tests/terraform-performance.md) cover small and
 large inputs, all ten providers, mixed IaC, fallback and three public
 snapshots. All three required fallback. The [follow-up measurements](tests/terraform-performance.md#fallback-follow-up)
 also cover a public S3 backend example, local modules and the cost of
-configurations that still need Trivy.
+configurations that still need Trivy. The [configuration benchmarks](tests/terraform-performance.md#independent-configurations)
+measure partial fallback and concurrent root evaluation.
 
 The matrix lists representative resources, inputs and joins, not a provider
 schema. `omitted` is the pinned verdict on the [defaults corpus](fixtures/terraform/defaults),
@@ -1300,7 +1321,8 @@ drift, and requires explicit FAIL and PASS verdicts per native ID. It checks
 omitted inputs, overrides, file handling and complete finding records against
 both pinned and latest stable Trivy. It compares pinned JSON and SARIF bytes
 against forced fallback and checks [a mixed fallback case](fixtures/terraform-fallback)
-for explicit verdicts on the remaining 34 IDs. The [Linux checks](tests/docker-parity.sh) also compare
+for explicit verdicts on the remaining 34 IDs. The independent OpenTofu
+root in that case must run natively. The [Linux checks](tests/docker-parity.sh) also compare
 ordinary source, bundle and worker scans. Hosted JSON adds the verified
 `source` envelope; worker and bundle bytes must match including that envelope.
 

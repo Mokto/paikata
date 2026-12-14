@@ -31,7 +31,7 @@ case "${0##*/}:$1" in
         result=repo.cdx ;;
     paikata-trivy:manifests) echo '{"Checks":[],"Private":{},"Issues":[],"Incomplete":false}'; exit 0 ;;
     paikata-decode:*)
-        echo '{"files":[null,[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"rules":{},"private":{}}'
+        echo '{"files":[null,[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"terraform":null,"reviewed_terraform":false,"rules":{},"private":{}}'
         exit 0 ;;
     paikata-trivy:config)
         if [ -f "$last/native.yaml" ]; then

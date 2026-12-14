@@ -347,9 +347,15 @@ fn filter_private(findings: &mut Vec<Finding>, private: &BTreeMap<String, BTreeS
 type Hit = (u16, String, Option<u64>);
 
 #[derive(serde::Deserialize)]
+struct Configuration {
+    paths: Vec<String>,
+    state: Value,
+}
+
+#[derive(serde::Deserialize)]
 struct Decoded {
     files: Vec<Option<Vec<Value>>>,
-    terraform: Option<Vec<Value>>,
+    terraform: Option<Vec<Configuration>>,
     #[serde(default)]
     reviewed_terraform: bool,
     rules: Value,
@@ -378,12 +384,17 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
     } else {
         0
     };
-    if let Some(states) = data.terraform
-        && let Ok(hits) = terraform::checks(&states)
-    {
-        ensure!(reviewed > 0);
+    for config in data.terraform.into_iter().flatten() {
+        ensure!(config.state.is_object() && !config.paths.is_empty());
+        let Ok(hits) = terraform::checks(&config.state) else {
+            continue;
+        };
+        ensure!(reviewed > 0 && config.paths.is_sorted() && findings.len() + hits.len() <= 250_000);
+        for path in &config.paths {
+            ensure!(terraform_input(path) && paths.binary_search(path).is_ok());
+        }
         for (path, id, resource, line) in hits {
-            ensure!(terraform_input(&path) && paths.binary_search(&path).is_ok());
+            ensure!(config.paths.binary_search(&path).is_ok());
             findings.push(finding(
                 ctx,
                 &data.rules[id],
@@ -393,7 +404,7 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
                 Some(line),
             )?);
         }
-        handled.extend(paths.iter().filter(|p| terraform_input(p)).cloned());
+        handled.extend(config.paths);
     }
     for (docs, path) in data.files.iter().zip(paths) {
         let Some(docs) = docs else { continue };
@@ -412,6 +423,7 @@ fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String
         handled.push(path);
     }
     handled.sort_unstable();
+    ensure!(handled.windows(2).all(|pair| pair[0] != pair[1]));
     findings.sort_by(|a, b| a.file.cmp(&b.file));
     let mut findings = finish(ctx, findings);
     filter_private(&mut findings, &data.private);
