@@ -23,6 +23,14 @@ pairs = {
                 "dbb470a839abaf4d0d41f32c4d57dd880aad955181d3d3871cab3a65fcca0177",
                 "f1689fb589944a40db4f07a448a2f378f94287678961658b5601d9543f0477f9"),
 }
+holdout = {
+    "vscode": ("microsoft/vscode-extension-samples/f4e09a3b7bce2604b93be118f9e006ef808e1ae9/helloworld-sample",
+               "d6b004cb1847f03f30f18be125ca928efb9002423296a0f21a9f4f592743d058",
+               "3b3aedc544126d3aa609dd4ad4499f15ffa8ca4a2cb6865ac4ffc0c5f3201176"),
+    "octokit": ("octokit/rest.js/bc41b700870420f814d3ea4db7f1390c360ceaf2",
+                "959515ef66b92047fd2102e9d416060b7e2226188e42419e5e12d684ca5783f4",
+                "a73c35cb24227783f2ad2f76fc5b76e612a073051a4623d4b01e6146aac7d968"),
+}
 blockers = {
     "body-parser": ["express@4.19.2"],
     "on-headers": ["compression@1.7.4", "morgan@1.10.0"],
@@ -49,18 +57,23 @@ def single(folder, name, version, declaration=None):
         (folder / "package.json").write_text(json.dumps(root))
 
 
+def copy_pair(repo, cache, key, path, *digests):
+    folder = repo / key
+    folder.mkdir()
+    for name, digest in zip(("package.json", "package-lock.json"), digests, strict=True):
+        url = f"https://raw.githubusercontent.com/{path}/{name}"
+        with ((cache / key / name).open("rb") if cache else urlopen(url, timeout=30)) as stream:
+            data = stream.read(512 * 1024)
+        if hashlib.sha256(data).hexdigest() != digest:
+            sys.exit(f"{key}: unexpected {name} checksum")
+        (folder / name).write_bytes(data)
+    return folder
+
+
 def prepare(repo, cache):
     direct = {}
     for key, (project, revision, *digests) in pairs.items():
-        folder = repo / key
-        folder.mkdir()
-        for name, digest in zip(("package.json", "package-lock.json"), digests, strict=True):
-            url = f"https://raw.githubusercontent.com/{project}/{revision}/{name}"
-            with ((cache / key / name).open("rb") if cache else urlopen(url, timeout=30)) as stream:
-                data = stream.read(256 * 1024)
-            if hashlib.sha256(data).hexdigest() != digest:
-                sys.exit(f"{key}: unexpected {name} checksum")
-            (folder / name).write_bytes(data)
+        folder = copy_pair(repo, cache, key, f"{project}/{revision}", *digests)
         manifest = json.loads((folder / "package.json").read_bytes())
         packages = json.loads((folder / "package-lock.json").read_bytes())["packages"]
         for section in ("dependencies", "devDependencies"):
@@ -136,10 +149,9 @@ def number(version):
     return tuple(map(int, version.split(".")))
 
 
-def score(root, cache):
+def observe(root):
     repo = root / "repo"
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    direct = prepare(repo, cache)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "snapshot"], cwd=repo, check=True)
@@ -174,6 +186,29 @@ def score(root, cache):
                 assert comparable["remediation"].split(" Candidate: ", 1)[1] == saved["remediation"].split(" Candidate: ", 1)[1]
                 comparable["remediation"] = saved["remediation"]
         assert comparable == saved, "Source-free finding changed"
+    return groups, installed
+
+
+def parent_cases(root, cache):
+    repo = root / "repo"
+    repo.mkdir()
+    for key, files in holdout.items():
+        copy_pair(repo, cache, key, *files)
+    groups, _ = observe(root)
+    cases = []
+    for (key, name, version), rows in sorted(groups.items()):
+        upgrade = rows[0].get("upgrade")
+        assert all(row.get("upgrade") == upgrade for row in rows)
+        cases.append(dict(pair=key, name=name, installed=version, upgrade=upgrade))
+    assert {case["pair"] for case in cases} == holdout.keys()
+    return cases
+
+
+def score(root, cache):
+    repo = root / "repo"
+    repo.mkdir()
+    direct = prepare(repo, cache)
+    groups, installed = observe(root)
     with Path(__file__).with_suffix(".tsv").open() as stream:
         reviewed = {(r["pair"], r["package"], r["installed"], r["target"]): r["parents_accept"]
                     for r in csv.DictReader(stream, delimiter="\t")}
@@ -230,4 +265,10 @@ def score(root, cache):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
-        print(json.dumps(score(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None), sort_keys=True))
+        if sys.argv[1:2] == ["--fetch-parents"]:
+            for key, files in holdout.items():
+                copy_pair(Path(sys.argv[2]), None, key, *files)
+        elif sys.argv[1:2] == ["--parents"]:
+            print(json.dumps(parent_cases(Path(work), Path(sys.argv[2])), sort_keys=True))
+        else:
+            print(json.dumps(score(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None), sort_keys=True))

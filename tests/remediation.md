@@ -64,9 +64,103 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 
 The runner rejects partial reports, missing coordinates, contradictory grouped suggestions, compatibility disagreements, lost installed matches and residual advisories. The native verification uses fresh lockfiles, not the planner's candidate SBOM or index predictions. Do not pool source and inventory results as independent measurements.
 
-## Unscored successor
+## First parent-constraint holdout
 
-Before evaluating these pairs, freeze a new disjoint reserve. Do not fetch them in the runner or score them during development.
+We froze [scanner #59](https://github.com/Mokto/paikata/commit/2c1ed04734909b6a53104a2ad4ae4ffca13acc9a) and the replacement reserve below before evaluating the two manifest pairs reserved in [#57](https://github.com/Mokto/paikata/pull/57). We used both, with no exclusions based on scanner output.
 
 - [VS Code Hello World](https://github.com/microsoft/vscode-extension-samples/tree/f4e09a3b7bce2604b93be118f9e006ef808e1ae9/helloworld-sample)
 - [Octokit REST](https://github.com/octokit/rest.js/tree/bc41b700870420f814d3ea4db7f1390c360ceaf2)
+
+### Protocol
+
+Use the same frozen Trivy and npm OSV snapshots as the first scorecard.
+Before reading predictions, compute and pin the complete incoming edge
+graph of both pairs with npm Arborist 9.9.1 `loadVirtual()` and freeze the
+[scorer](parents.mjs). Include every installation, not just packages in
+scanner output. No install, package scripts, upstream builds or networked
+resolution. Both projects are MIT licensed.
+
+Group advisory findings by pair, package and installed version, requiring
+consistent upgrades and complete source and SBOM reports. Classify direct
+packages by root edges, independently of scanner paths. Separate missing
+or ambiguous installations (including aliases), withheld recommendations
+and unsupported reference ranges from transitive suggestions we can judge.
+For each such suggestion, node-semver 7.8.5 must accept the installed
+version on every incoming edge. Include peers and optional dependencies.
+Compare the exact sorted set of immediate parents excluding the proposed
+version, including every matching copy. Count a missing field as an
+abstention, split by reference verdict. Count an incorrect empty list,
+a spurious blocker and a wrong nonempty set separately. Never infer
+security, installability or coverage of undiscovered advisories from this
+conditional measurement. Keep the two projects separate.
+
+### First results (Linux arm64, scanner 2c1ed04)
+
+| Project | Affected | Direct | Transitive withheld | Unscorable suggestions | Correct parent sets | Wrong sets | Unknown: would fit | Unknown: blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| VS Code Hello World | 10 | 0 | 1 | 0 | 9 | 0 | 0 | 0 |
+| Octokit REST | 46 | 5 | 13 | 2 | 0 | 0 | 22 | 4 |
+
+**Coverage was 9/35 (26%)** on suggestions with a reference verdict. All nine answers
+were correct empty lists. There were no false blockers, incorrect empty
+lists or partial sets, but **no confirmed blocker received an answer**
+(0/4). Do not interpret 9/9 as evidence that the scanner can reliably
+name blockers. These projects were held out, not their entire dependency
+graphs: 16 of 35 suggestions repeated a package and version change from the first
+panel, including all four blocked cases.
+
+- The VS Code lockfile has 134 installations. All nine proposals fit.
+- Octokit has 1,128 installations. The first alias (`fetch-mock`) makes
+  [the original check](https://github.com/Mokto/paikata/blob/2c1ed04734909b6a53104a2ad4ae4ffca13acc9a/src/upgrade/npm.rs)
+  abandon the entire lockfile. It also contains 207 bundled entries. Only
+  four of the 26 scored proposals include a bundled installation.
+  `@babel/core` and `@babel/runtime` have an aliased parent, so the
+  reference excludes both from the 35 rather than guessing its identity.
+- Express 4.19.2 pins `body-parser` 1.20.2, `path-to-regexp` 0.1.7,
+  `serve-static` 1.15.0 and `qs` 6.11.0. Body-parser 1.20.2 also pins
+  `qs`. All five edges exclude the proposed releases.
+
+The [original grouped observations](parents.json) are now regression
+data. Keep them unchanged when testing later scanner versions.
+
+### Replay the holdout
+
+Use Python 3.10+ and Docker. Download only the four checksummed manifests
+into a new directory. The pinned Node image supplies npm's reference
+libraries, not a scanner dependency. The scorer checks both graph hashes
+and the first result table without requiring the advisory snapshots.
+
+```sh
+PAIRS=$(mktemp -d)
+python3 tests/remediation.py --fetch-parents "$PAIRS"
+reference() {
+  docker run --rm -i --network none --read-only --memory=1g --cap-drop ALL \
+    --security-opt=no-new-privileges -v "$PWD/tests:/tests:ro" -v "$PAIRS:/pairs:ro" \
+    node@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9 \
+    node /tests/parents.mjs "$@"
+}
+reference </dev/null
+```
+
+For a new measurement, use the same pairs and the warm caches described
+above. Keep the runner from this checkout when changing `IMAGE`. Each
+scan uses a temporary repository with a single synthetic commit, not
+upstream history. Neither the scanner nor the reference runs project code.
+
+```sh
+docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+  -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$OSV_SNAPSHOT:/osv:ro" \
+  -v "$PWD/tests:/tests:ro" -v "$PAIRS:/pairs:ro" \
+  --entrypoint python3 "$IMAGE" /tests/remediation.py --parents /pairs > "$PAIRS/results.json" &&
+  reference --score < "$PAIRS/results.json"
+```
+
+## Unscored successor
+
+Reserve the last root lockfile revisions before December 2024 in these two
+other repositories. Freeze another disjoint reserve before opening them.
+Do not fetch or score these pairs in the runner or during development.
+
+- [Setup Node](https://github.com/actions/setup-node/tree/1c7b2db92075f828bee89d7e19d33a911d15e7b3)
+- [Mocha](https://github.com/mochajs/mocha/tree/43c3157c6ef4f2d4bfecf3ad3a42479fd64187b8)

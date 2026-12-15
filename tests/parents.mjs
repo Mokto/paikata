@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const npm = createRequire('/usr/local/lib/node_modules/npm/package.json');
+const Arborist = npm('@npmcli/arborist');
+const semver = npm('semver');
+const graphs = {
+  vscode: '96fb871e81ca5d30c6fe5263a3be42056b0e8237f1e18f0d6e37b27aa718b878',
+  octokit: '6d111fdc3be03c86fb4d3f5599c9a0ae8399f54433065c8c0ab680900459b8ea',
+};
+
+async function reference(pair) {
+  const tree = await new Arborist({ path: `/pairs/${pair}`, offline: true, ignoreScripts: true, audit: false }).loadVirtual();
+  const nodes = [...tree.inventory.values()].filter(n => !n.isRoot).map(node => ({
+    path: node.location, name: node.name, version: node.version, bundled: node.inBundle,
+    alias: node.name !== node.packageName,
+    edges: [...node.edgesIn].map(({ from, spec, valid, type }) => ({
+      path: from.location, parent: from.isRoot ? null : `${from.name}@${from.version}`,
+      alias: !from.isRoot && from.name !== from.packageName, spec, valid, type,
+    })).sort(byPath),
+  })).sort(byPath);
+  const hash = createHash('sha256').update(JSON.stringify(nodes)).digest('hex');
+  console.error(pair, nodes.length, hash);
+  assert.equal(hash, graphs[pair]);
+  return nodes;
+}
+
+function byPath(a, b) {
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+}
+
+function verdict(nodes, { name, installed, upgrade }) {
+  const matches = nodes.filter(n => n.name === name && n.version === installed);
+  const edges = matches.flatMap(n => n.edges);
+  if (edges.some(e => e.parent === null)) return 'direct';
+  if (!matches.length || matches.some(n => n.alias || !n.edges.length)) return 'unscorable';
+  if (!upgrade) return 'withheld';
+  if (edges.some(e => e.alias || !e.valid || !semver.satisfies(installed, e.spec))) return 'unscorable';
+  assert(semver.valid(upgrade.version));
+  const excluded = edges.filter(e => !semver.satisfies(upgrade.version, e.spec));
+  const expected = [...new Set(excluded.map(e => e.parent))].sort();
+  const actual = upgrade.blocking_parents;
+  if (actual === undefined) return expected.length ? 'unknown_blocked' : 'unknown_accepted';
+  assert(Array.isArray(actual));
+  if (!actual.length && expected.length) return 'missed_blocker';
+  if (actual.length && !expected.length) return 'false_blocker';
+  if (JSON.stringify(actual) !== JSON.stringify(expected)) return 'wrong_parents';
+  return expected.length ? 'blocked' : 'accepted';
+}
+
+function score(cases) {
+  const counts = {};
+  for (const row of cases) {
+    const result = verdict(inputs[row.pair], row);
+    const group = counts[row.pair] ??= {};
+    group[result] = (group[result] ?? 0) + 1;
+  }
+  assert.deepEqual(Object.keys(counts).sort(), Object.keys(graphs).sort());
+  return counts;
+}
+
+const inputs = {};
+for (const pair of Object.keys(graphs)) inputs[pair] = await reference(pair);
+const first = score(JSON.parse(readFileSync(new URL('parents.json', import.meta.url), 'utf8')));
+assert.deepEqual(first, {
+  octokit: { unscorable: 2, unknown_accepted: 22, direct: 5, withheld: 13, unknown_blocked: 4 },
+  vscode: { accepted: 9, withheld: 1 },
+});
+
+const qs = { name: 'qs', installed: '6.11.0', upgrade: { version: '6.16.1' } };
+for (const [parents, result] of [
+  [[], 'missed_blocker'],
+  [['express@4.19.2'], 'wrong_parents'],
+  [['body-parser@1.20.2', 'express@4.19.2'], 'blocked'],
+]) {
+  qs.upgrade.blocking_parents = parents;
+  assert.equal(verdict(inputs.octokit, qs), result);
+}
+
+if (process.argv[2] === '--score') {
+  console.log(JSON.stringify(score(JSON.parse(readFileSync(0, 'utf8')))));
+} else {
+  assert.equal(process.argv.length, 2);
+  console.log(JSON.stringify(first));
+}
