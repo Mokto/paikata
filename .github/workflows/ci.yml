@@ -88,11 +88,11 @@ jobs:
           subject-digest: ${{ steps.index.outputs.digest }}
           push-to-registry: true
           create-storage-record: false
-      - name: Promote the signed main branch tip
+      - name: Tag the signed commit
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNED_DIGEST: ${{ steps.index.outputs.digest }}
-        run: bash scripts/publish.sh latest
+        run: bash scripts/publish.sh commit
 
   release-please:
     if: >-

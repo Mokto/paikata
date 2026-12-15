@@ -28,7 +28,7 @@ if [[ $1 == index ]]; then
     exit 0
 fi
 
-if [[ $1 == latest ]]; then
+if [[ $1 == commit ]]; then
     [[ -z $sha || $sha == "$SIGNED_DIGEST" ]] || { echo "Refusing to move $commit" >&2; exit 1; }
     sha=$SIGNED_DIGEST
 elif [[ -z $sha ]]; then
@@ -40,11 +40,8 @@ gh attestation verify "oci://$IMAGE@$sha" --repo "$GITHUB_REPOSITORY" \
     --source-ref refs/heads/main --source-digest "$GITHUB_SHA"
 
 case "$1" in
-    latest)
+    commit)
         docker buildx imagetools create -t "$commit" "$IMAGE@$sha"
-        head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-        if [[ $head != "$GITHUB_SHA" ]]; then exit 0; fi
-        docker buildx imagetools create -t "$IMAGE:latest" "$IMAGE@$sha"
         ;;
     release)
         number='(0|[1-9][0-9]*)'
@@ -62,6 +59,8 @@ case "$1" in
                 exit 1
             fi
         done
+        newest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+        if [[ $newest == "$GITHUB_REF_NAME" ]]; then tags+=(-t "$IMAGE:latest"); fi
         if ((${#tags[@]})); then
             docker buildx imagetools create "${tags[@]}" "$IMAGE@$sha"
         fi

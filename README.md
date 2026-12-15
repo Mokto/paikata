@@ -297,12 +297,12 @@ are baked into the image; [refresh snapshots separately](#offline-worker-snapsho
 
 - `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
   The workflow refuses to move commit or version tags to another digest.
-- `latest` follows the newest signed release commit while it is the tip of
-  `main`. Don't deploy `candidate`; it is a temporary staging tag used
-  before signature verification.
+- Don't deploy `candidate`; it is a temporary staging tag used before
+  signature verification.
 - A stable Git tag such as `v1.2.3` adds image tags `v1.2.3` and `1.2.3`
-  to that same signed index, without rebuilding it or changing `latest`.
-  A tag on an unpublished commit fails.
+  to that same signed index, without rebuilding it. It also moves `latest`
+  when the tag is the repository's newest GitHub release, so a rerun for an
+  older tag never moves `latest` back. A tag on an unpublished commit fails.
 
 Use the index digest in the publish job summary for hosted workers. Verify
 it against the expected main commit before rolling out a new worker pool:
