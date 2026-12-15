@@ -1367,6 +1367,20 @@ packages stays unknown. Locked
 `v`-prefixed versions such as Symfony's `v5.4.45` are compared without the
 prefix, and candidates are reported without it.
 
+Direct Cargo candidates get `manifest_compatibility` from the `Cargo.toml`
+next to `Cargo.lock`, its workspace members and the path dependencies they
+reach. Members can be exact paths or end in `/*`; `exclude` is honoured.
+Every `dependencies`, `dev-dependencies` and `build-dependencies` table
+counts, including target-specific ones, renames through `package` and
+`workspace = true` inheritance. Each declaration of the crate must accept the
+locked version, and the crate must be locked once; the result is `in_range`
+when all of them accept the candidate. Requirements follow Cargo's syntax,
+where a bare version means `^`. Git, path and alternative-registry
+declarations, other glob shapes, path dependencies outside the checkout,
+`[patch]` entries for the crate and `[replace]` leave the result `unknown`.
+`Cargo.lock` doesn't record each crate's requirements, so transitive Cargo
+candidates never get `blocking_parents`.
+
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability
 and compatibility, regenerate the lockfile, test and rescan. Database gaps can

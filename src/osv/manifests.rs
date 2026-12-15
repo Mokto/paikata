@@ -338,24 +338,39 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             if locked {
                 let cargo: Value = toml::from_str(src).context(Reason::ExtractionFailed)?;
                 let workspace = &cargo["workspace"];
-                if workspace.get("exclude").is_none() {
-                    for member in workspace["members"]
+                let dir = Path::new(file).parent().unwrap();
+                let paths = |key: &str| {
+                    workspace[key]
                         .as_array()
                         .into_iter()
                         .flatten()
                         .filter_map(Value::as_str)
-                    {
-                        ensure!(members.len() < 8192, Reason::ResourceLimit);
-                        if Path::new(member).is_absolute()
-                            || member.split('/').any(|part| part == "..")
-                        {
-                            continue;
-                        }
-                        let member = Path::new(file)
-                            .parent()
-                            .unwrap()
-                            .join(member)
-                            .join("Cargo.toml");
+                        .filter(|p| {
+                            !Path::new(p).is_absolute() && !p.split('/').any(|part| part == "..")
+                        })
+                        .map(|p| dir.join(p))
+                        .collect::<BTreeSet<_>>()
+                };
+                let exclude = paths("exclude");
+                for member in paths("members") {
+                    ensure!(members.len() < 8192, Reason::ResourceLimit);
+                    // Cargo also expands other glob shapes; those members stay unresolved.
+                    if member.file_name().is_some_and(|n| n == "*") {
+                        let parent = member.parent().unwrap();
+                        members.extend(
+                            files
+                                .iter()
+                                .map(Path::new)
+                                .filter(|f| {
+                                    filename(f.to_str().unwrap()) == "Cargo.toml"
+                                        && f.parent().is_some_and(|m| {
+                                            m.parent() == Some(parent) && !exclude.contains(m)
+                                        })
+                                })
+                                .map(Path::to_path_buf),
+                        );
+                    } else if !exclude.contains(&member) {
+                        let member = member.join("Cargo.toml");
                         if member.to_str().is_some_and(|p| files.contains(p)) {
                             members.insert(member);
                         }

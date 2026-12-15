@@ -176,9 +176,17 @@ def measure(key, cache, root):
     if kind == "cargo":
         assert urls == expected | local
         assert len([c for c in bom["components"] if c["type"] == "library"]) == len(urls)
-        dependencies = [{k: v for k, v in row.items() if k != "reachability"}
-                        for row in source["findings"] if row["scope"] == "deps:sample"]
-        assert dependencies == [row for row in recheck["findings"] if row["scope"] == "deps:sample"]
+        def portable(report):
+            rows = []
+            for row in report["findings"]:
+                if row["scope"] == "deps:sample":
+                    row = {k: v for k, v in row.items() if k != "reachability"}
+                    if "upgrade" in row:
+                        row["upgrade"] = {k: v for k, v in row["upgrade"].items() if k != "manifest_compatibility"}
+                        row.pop("remediation")
+                    rows.append(row)
+            return rows
+        assert portable(source) == portable(recheck)
     assert not any("reachability" in row for row in recheck["findings"])
     failures = sorted(source["failed_scopes"])
     partial = bool(failures or expected - found)
