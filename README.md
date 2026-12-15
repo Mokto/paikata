@@ -909,7 +909,7 @@ not every file a package manager can generate.
 | crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
 | Go | Go | `go.mod`, `vendor/modules.txt` |
 | PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt` and `requirements*.in`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, `Pipfile` and `pyproject.toml` pins |
-| Maven | JVM (Java, Kotlin, Scala) | `pom.xml`, `gradle.lockfile`, `libs.versions.toml`, literal Gradle declarations |
+| Maven | JVM (Java, Kotlin, Scala, Clojure) | `pom.xml`, `gradle.lockfile`, rules_jvm_external `maven_install.json`, `libs.versions.toml`, literal Gradle, sbt, `deps.edn` and Leiningen declarations |
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
 | RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
@@ -969,12 +969,34 @@ still counts.
 These inputs are recognized but not read, so they leave `deps` incomplete
 with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal
 `shard.lock`, `conda-lock.yml`, `pixi.lock`, Nix `flake.lock`,
-`MODULE.bazel.lock`, rules_jvm_external `maven_install.json`,
-`build.zig.zon` and `gleam.toml`. These declarations need a lockfile or
-build tool, so they leave it incomplete with `unresolved_dependency`: a
-`Podfile` without `Podfile.lock`, `build.sbt`, `deps.edn`, `project.clj`,
-`*.nimble`, a `*.gemspec` without `Gemfile.lock`, and an R package
-`DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no `renv.lock`.
+`MODULE.bazel.lock`, `build.zig.zon` and `gleam.toml`. These declarations
+need a lockfile or build tool, so they leave it incomplete with
+`unresolved_dependency`: a `Podfile` without `Podfile.lock`, `*.nimble`, a
+`*.gemspec` without `Gemfile.lock`, and an R package `DESCRIPTION` with
+`Depends`, `Imports` or `LinkingTo` but no `renv.lock`.
+
+rules_jvm_external `maven_install.json` (v1 `dependency_tree`, v2 artifact
+map and v4 rows) is read as resolved Maven artifacts. Clojure and Scala
+build files are read statically as declarations, never evaluated:
+
+- `deps.edn`: `:mvn/version` coordinates under `:deps`, `:extra-deps`,
+  `:replace-deps`, `:override-deps` and `:default-deps`, including aliases.
+  A symbol without a group uses its name as the group. Git and
+  `:local/root` coordinates leave `deps` incomplete.
+- `project.clj`: literal `[lib "version"]` vectors under `:dependencies`,
+  including profiles. A versionless entry takes a literal
+  `:managed-dependencies` version. Plugins are build tooling and not read.
+  Other top-level forms or unquoted (`~`) values leave `deps` incomplete.
+- `build.sbt`: literal `"group" % "artifact" % "version"` entries in
+  `libraryDependencies += / ++= Seq(...)`, with an optional configuration.
+  `%%` needs exactly one literal `scalaVersion` and no
+  `crossScalaVersions`. Variables, interpolation, `%%%`, other `%`
+  expressions, `dependencyOverrides` and any `project/*.scala` file leave
+  `deps` incomplete.
+
+The reader handles comments, `#_` discards and metadata. Unbalanced forms,
+odd-length maps and lists in key position leave `deps` incomplete. Transitive
+dependencies resolved by tools.deps, Leiningen or sbt are not covered.
 
 Perl distribution releases are checked against the pinned [CPAN Security
 Advisory database](#checks-and-third-party-software), not OSV. Findings use
