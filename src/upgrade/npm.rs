@@ -75,6 +75,79 @@ fn unique<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
     deserializer.deserialize_map(Map(std::marker::PhantomData))
 }
 
+fn override_names<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<BTreeSet<String>>, D::Error> {
+    struct Rules<'a> {
+        names: &'a mut BTreeSet<String>,
+        depth: u8,
+    }
+
+    fn range(spec: &str) -> bool {
+        spec.len() <= 256 && accepts(spec, [0; 3]).is_some()
+    }
+
+    impl<'de> de::DeserializeSeed<'de> for Rules<'_> {
+        type Value = ();
+
+        fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<(), D::Error> {
+            d.deserialize_any(self)
+        }
+    }
+
+    impl<'de> de::Visitor<'de> for Rules<'_> {
+        type Value = ();
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("npm override rules")
+        }
+
+        fn visit_str<E: de::Error>(self, spec: &str) -> Result<(), E> {
+            range(spec)
+                .then_some(())
+                .ok_or_else(|| E::custom("unsupported override"))
+        }
+
+        fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+            if self.depth > 16 {
+                return Err(de::Error::custom("too many nested overrides"));
+            }
+            let mut keys = BTreeSet::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if keys.len() >= 100_000 || !keys.insert(key.clone()) {
+                    return Err(de::Error::custom("too many or duplicate overrides"));
+                }
+                if key == "." && self.depth > 0 {
+                    if !range(&map.next_value::<String>()?) {
+                        return Err(de::Error::custom("invalid self override"));
+                    }
+                    continue;
+                }
+                let name = match key.rsplit_once('@') {
+                    Some((name, spec)) if !name.is_empty() && range(spec) => name,
+                    _ => &key,
+                };
+                if !npm_name(name) {
+                    return Err(de::Error::custom("unsupported override selector"));
+                }
+                self.names.insert(name.to_owned());
+                map.next_value_seed(Rules {
+                    names: self.names,
+                    depth: self.depth + 1,
+                })?;
+            }
+            Ok(())
+        }
+    }
+
+    let mut names = BTreeSet::new();
+    deserializer.deserialize_map(Rules {
+        names: &mut names,
+        depth: 0,
+    })?;
+    Ok(Some(names))
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Lock {
@@ -92,7 +165,8 @@ struct Package {
     in_bundle: Option<bool>,
     has_shrinkwrap: Option<bool>,
     workspaces: Option<de::IgnoredAny>,
-    overrides: Option<de::IgnoredAny>,
+    #[serde(default, deserialize_with = "override_names")]
+    overrides: Option<BTreeSet<String>>,
     #[serde(default, deserialize_with = "unique")]
     dependencies: BTreeMap<String, String>,
     #[serde(default, deserialize_with = "unique")]
@@ -108,9 +182,15 @@ impl Package {
         self.in_bundle == Some(true) || self.name.as_deref().is_some_and(|actual| actual != name)
     }
 
+    fn overridden(&self, name: &str) -> bool {
+        self.overrides
+            .as_ref()
+            .is_some_and(|names| names.contains(name))
+    }
+
     fn declaration(&self, name: &str) -> Option<&str> {
         if self.workspaces.is_some()
-            || self.overrides.is_some()
+            || self.overridden(name)
             || self.peer_dependencies.contains_key(name)
         {
             return None;
@@ -172,7 +252,6 @@ impl Lock {
         let root = self.packages.get("")?;
         if root.in_bundle == Some(true)
             || manifest.workspaces.is_some()
-            || manifest.overrides.is_some()
             || manifest.dependencies != root.dependencies
             || manifest.dev_dependencies != root.dev_dependencies
             || manifest.optional_dependencies != root.optional_dependencies
@@ -183,6 +262,7 @@ impl Lock {
         let mut wanted = upgrades
             .keys()
             .map(|(name, _)| *name)
+            .filter(|name| !manifest.overridden(name))
             .collect::<BTreeSet<_>>();
         let mut installs = BTreeMap::<_, Vec<_>>::new();
         let mut incoming = BTreeMap::<_, Vec<_>>::new();
@@ -259,7 +339,7 @@ impl Lock {
             let mut blocked = BTreeSet::new();
             for path in installs.get(&(name, installed))? {
                 for &(parent, entry) in incoming.get(path)? {
-                    if entry.bundled_or_aliased(parent) {
+                    if entry.bundled_or_aliased(parent) || manifest.overridden(parent) {
                         return None;
                     }
                     let range = entry.declaration(name)?;
@@ -352,7 +432,8 @@ fn check_directory(
         let Some(entry) = lock.packages.get(&format!("node_modules/{name}")) else {
             continue;
         };
-        if root.declaration(name) != Some(range)
+        if root.overrides.is_some()
+            || root.declaration(name) != Some(range)
             || entry.link == Some(true)
             || entry.name.as_deref().is_some_and(|n| n != name)
             || entry.version.as_deref() != Some(installed)
@@ -461,16 +542,24 @@ mod tests {
     }
 
     #[test]
+    fn ambiguous_override_maps_are_not_compatibility_evidence() {
+        let duplicate = r#"{"overrides":{"a":{"b":"1.0.0","b":"2.0.0"}}}"#;
+        assert!(serde_json::from_str::<Package>(duplicate).is_err());
+        let deep = (0..18).fold(json!("1.0.0"), |child, _| json!({"a":child}));
+        assert!(serde_json::from_value::<Package>(json!({"overrides":deep})).is_err());
+    }
+
+    #[test]
     fn parent_ranges_follow_nearest_installations_and_require_complete_evidence() {
         let root = json!({"dependencies":{"@scope/a":"1.0.0","b":"1.0.0"}});
         let a = "node_modules/@scope/a";
         let b = "node_modules/b";
         let leaf = "node_modules/@test/leaf";
         let nested = format!("{a}/{leaf}");
-        let check = |packages: serde_json::Value| {
+        let with_manifest = |packages: serde_json::Value, manifest| {
             let lock: Lock =
                 serde_json::from_value(json!({"lockfileVersion":3, "packages":packages})).unwrap();
-            let manifest = serde_json::from_value(root.clone()).unwrap();
+            let manifest = serde_json::from_value(manifest).ok()?;
             let mut upgrade = Upgrade {
                 version: "1.3.0".into(),
                 advisories: 1,
@@ -483,6 +572,7 @@ mod tests {
             );
             upgrade.blocking_parents
         };
+        let check = |packages| with_manifest(packages, root.clone());
         let mut packages = json!({
             "":root,
             a:{"version":"1.0.0","dependencies":{"@test/leaf":"~1.2.3"}},
@@ -490,6 +580,28 @@ mod tests {
             leaf:{"version":"1.2.3"}
         });
         assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        for (overrides, known) in [
+            (json!({"unrelated":"^7.33.0"}), true),
+            (
+                json!({"@scope/other@^1.0.0":{".":"1.2.3","child":"~2.0.0"}}),
+                true,
+            ),
+            (json!({"@test/leaf":"1.2.3"}), false),
+            (json!({"other":{"@test/leaf@^1.0.0":"1.2.3"}}), false),
+            (json!({"@scope/a":"1.0.0"}), false),
+            (json!({"other":"npm:@test/leaf@1.2.3"}), false),
+            (json!({"other":"$reference"}), false),
+            (json!({"other":false}), false),
+            (json!({"../other":"1.0.0"}), false),
+        ] {
+            let mut manifest = root.clone();
+            manifest["overrides"] = overrides.clone();
+            assert_eq!(
+                with_manifest(packages.clone(), manifest),
+                known.then(|| vec!["@scope/a@1.0.0".to_owned()]),
+                "{overrides}"
+            );
+        }
         packages[&nested] = json!({"version":"1.2.4"});
         assert_eq!(check(packages.clone()), Some(vec![]));
         for (field, value) in [("name", json!("other")), ("inBundle", json!(true))] {
@@ -549,6 +661,8 @@ mod tests {
         let mut expected = Vec::new();
         for (case, status) in [
             ("compatible", InRange),
+            ("unrelated-override", InRange),
+            ("target-override", Unknown),
             ("pinned", ManifestChangeRequired),
             ("workspace", Unknown),
             ("alias", Unknown),
@@ -579,6 +693,8 @@ mod tests {
                     manifest["workspaces"] = json!(["apps/*"]);
                     packages["apps/b"] = json!({"dependencies":{"@scope/module":"1.2.3"}});
                 }
+                "unrelated-override" => manifest["overrides"] = json!({"other":"^1.2.3"}),
+                "target-override" => manifest["overrides"] = json!({"@scope/module":"^1.2.3"}),
                 "alias" => packages[entry]["name"] = json!("other"),
                 "nested" => {
                     packages["node_modules/a/node_modules/@scope/module"] = packages[entry].clone()
