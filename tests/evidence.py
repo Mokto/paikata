@@ -15,7 +15,8 @@ def run(*args, code=0, failed=None, **env):
     report = Path("out/findings.json").read_bytes()
     sarif = Path("out/findings.sarif").read_bytes()
     metrics = Path("out/metrics.prom").read_bytes()
-    assert b"SENTINEL" not in result.stdout + result.stderr + report + sarif + metrics
+    output = result.stdout + result.stderr + report + sarif + metrics
+    assert b"SENTINEL" not in output and b"9007199254740991" not in output
     doc = json.loads(report)
     sarif_run = json.loads(sarif)["runs"][0]
     assert doc["failed_scopes"] == sarif_run["properties"]["failed_scopes"] == ([failed] if failed else [])
@@ -129,6 +130,51 @@ def exports():
     print("Cloud: six resource families, 15 paired controls, partial coverage and identity checks")
 
 
+def hetzner():
+    page = dict(page=1, per_page=25, previous_page=None, next_page=None, last_page=1, total_entries=2)
+    for kind, field, settings in [
+        ("hetzner-server", "servers", {"delete": "deletion", "rebuild": "rebuild"}),
+        ("hetzner-volume", "volumes", {"delete": "deletion"}),
+        ("hetzner-load-balancer", "load_balancers", {"delete": "deletion"}),
+    ]:
+        good = dict(id=1, protection=dict.fromkeys(settings, True))
+        bad = dict(id=9007199254740991, name="SENTINEL", protection=dict.fromkeys(settings, False))
+        meta = {"pagination": page}
+        doc = cloud(kind, {field: [good, bad], "meta": meta})
+        assert doc["cloud"] == {"kind": kind, "resources": 2, "checks": 2 * len(settings)}
+        for finding, (setting, suffix) in zip(doc["findings"], settings.items(), strict=True):
+            assert finding["rule_id"] == f"{kind}-{suffix}"
+            assert finding["detail"].startswith(f"/{field}/1/protection/{setting} is false.")
+        pair = cloud(kind, {field: [bad, bad | {"id": 1}], "meta": meta})["findings"]
+        assert len({f["fingerprint"] for f in pair}) == 2 * len(settings)
+        assert len({f["issue_id"] for f in pair}) == len(settings)
+        assert [f["fingerprint"] for f in pair[:len(settings)]] == [f["fingerprint"] for f in doc["findings"]]
+        duplicate = cloud(kind, {field: [bad, bad], "meta": meta}, failed=f"cloud-{kind}:fixture")
+        assert duplicate["findings"] == pair[:len(settings)]
+
+    scope = "cloud-hetzner-server:fixture"
+    rows = [{"id": 1, "protection": {"delete": False, "rebuild": True}}]
+    page["total_entries"] = 1
+    unknown_totals = dict(page, last_page=None, total_entries=None)
+    expected = cloud("hetzner-server", {"servers": rows, "meta": {"pagination": unknown_totals}})["findings"]
+    assert [f["rule_id"] for f in expected] == ["hetzner-server-deletion"]
+    for pagination in [None, {}, {k: v for k, v in page.items() if k != "next_page"},
+                       dict(page, page=2), dict(page, next_page=2), dict(page, previous_page=1),
+                       dict(page, last_page=2), dict(page, total_entries=2), dict(page, per_page=0),
+                       dict(page, per_page=51), dict(page, total_entries="1")]:
+        doc = cloud("hetzner-server", {"servers": rows, "meta": {"pagination": pagination}}, failed=scope)
+        assert doc["findings"] == expected
+    for protection in [{"delete": False}, {"delete": False, "rebuild": "false"}]:
+        doc = cloud("hetzner-server", {"servers": [{"id": 1, "protection": protection}],
+                                      "meta": {"pagination": page}}, failed=scope)
+        assert doc["cloud"]["checks"] == 1 and doc["findings"] == expected
+    for invalid in [None, "1", True, 0, -1, 1.5, 9007199254740992]:
+        doc = cloud("hetzner-server", {"servers": [rows[0] | {"id": invalid}],
+                                      "meta": {"pagination": page}}, failed=scope)
+        assert doc["cloud"]["resources"] == 0 and not doc["findings"]
+    print("Hetzner Cloud: four paired controls, numeric identities, partial settings and pagination")
+
+
 def provenance():
     def openssl(*args):
         subprocess.run(["openssl", *args], check=True, capture_output=True)
@@ -177,4 +223,5 @@ def provenance():
 with tempfile.TemporaryDirectory() as work:
     os.chdir(work)
     exports()
+    hetzner()
     provenance()
