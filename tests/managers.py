@@ -138,6 +138,7 @@ def dependencies(report):
         if "upgrade" in row:
             row["upgrade"] = dict(row["upgrade"])
             row["upgrade"].pop("manifest_compatibility", None)
+            row.pop("remediation")  # its range advice is source-only
         assert row["fingerprint"] not in rows
         rows[row["fingerprint"]] = row
     return rows
@@ -443,7 +444,26 @@ with tempfile.TemporaryDirectory() as work:
     for package, installed, target in targets:
         assert target and target.split(".")[0] == installed.split(".")[0], targets
         assert target.endswith(".Final") == installed.endswith(".Final"), targets
-    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, with recheck parity")
+    cargo_lock = ('version = 3\n[[package]]\nname = "app"\nversion = "0.1.0"\ndependencies = ["regex"]\n'
+                  '[[package]]\nname = "regex"\nversion = "1.5.4"\n'
+                  'source = "registry+https://github.com/rust-lang/crates.io-index"\n')
+    for requirement, expected, advice in [("1.5", "in_range", "The declared range accepts"),
+                                          ("=1.5.4", "manifest_change_required", "Change the declared range")]:
+        report = case(f"cargo-range-{expected}", {
+            "Cargo.lock": cargo_lock,
+            "Cargo.toml": f'[workspace]\nmembers = ["crates/*"]\n[workspace.dependencies]\nregex = "{requirement}"\n',
+            "crates/app/Cargo.toml": '[package]\nname = "app"\nversion = "0.1.0"\n[dependencies]\nregex = { workspace = true }\n',
+        }, failed=())
+        rows = [f for f in report["findings"] if f.get("package") == "regex" and "upgrade" in f]
+        assert rows and all(f["upgrade"]["manifest_compatibility"] == expected and f["remediation"].startswith(advice)
+                            for f in rows), rows
+    member = '[package]\nname = "app"\nversion = "0.1.0"\n[dependencies]\nregex = "1"\n'
+    for name, workspace in [("excluded", 'members = ["crates/*"]\nexclude = ["crates/app"]'),
+                            ("partial-glob", 'members = ["crates/a*"]')]:
+        report = case(f"cargo-member-{name}", {"Cargo.lock": cargo_lock, "Cargo.toml": f"[workspace]\n{workspace}\n",
+                                                "crates/app/Cargo.toml": member}, failed=partial)
+        assert {d["code"] for d in report["diagnostics"]} == {"unresolved_dependency"}, name
+    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace ranges, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 
     unsafe = Path("unsafe")

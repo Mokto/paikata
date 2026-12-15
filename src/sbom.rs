@@ -108,7 +108,16 @@ pub fn lifecycle(ctx: &Context, report: &mut Report, inventory: Option<Value>) {
 
 fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {
     let input = tempfile::NamedTempFile::new()?;
-    tool::write_input(&input, &source.inventory)?;
+    let mut inventory = serde_json::to_value(&source.inventory)?;
+    // Trivy's anonymous root, as in a virtual Cargo workspace, makes `trivy sbom` drop the lockfile path.
+    for row in inventory["Results"].as_array_mut().into_iter().flatten() {
+        if let Some(packages) = row["Packages"].as_array_mut() {
+            packages.retain(|p| {
+                p["Relationship"] != "root" || p["Name"].as_str().is_some_and(|n| !n.is_empty())
+            });
+        }
+    }
+    tool::write_input(&input, &inventory)?;
     let v = tool::json(
         tool::binary("trivy")
             .args([
