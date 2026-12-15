@@ -388,7 +388,22 @@ rules:
     metadata:
       cwe: CWE-295
       category: tls
-    pattern: $CLIENT.verify_mode = OpenSSL::SSL::VERIFY_NONE
+    pattern-either:
+      - pattern: $CLIENT.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      - pattern: '$F(..., verify_mode: OpenSSL::SSL::VERIFY_NONE, ...)'
+      - pattern: '$F(..., verify_ssl: OpenSSL::SSL::VERIFY_NONE, ...)'
+      - pattern: '$F(..., verify_ssl: false, ...)'
+      - pattern: '$F(..., ssl_verify_peer: false, ...)'
+      - pattern: '$F(..., ssl: {..., verify: false, ...}, ...)'
+      - pattern: '$C.ssl.verify = false'
+      - pattern: '$C.ssl[:verify] = false'
+      - pattern: 'Excon.defaults[:ssl_verify_peer] = false'
+      - pattern: 'HTTParty.$M(..., verify: false, ...)'
+      - patterns:
+          - pattern: '$M(..., verify: false, ...)'
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|default_options|perform_request)$
   - id: rails-production-ssl
     languages: [ruby]
     paths:
@@ -6432,3 +6447,1893 @@ rules:
       - metavariable-regex:
           metavariable: $MODE
           regex: ^0[oO]?[0-7]?[0-7][0-7][2367]$
+  - id: ruby-sql-injection
+    languages: [ruby]
+    severity: ERROR
+    message: SQL text is built from request data or string interpolation. Pass values as bound parameters (where("name = ?", value) or a hash condition) and choose identifiers such as sort columns from a fixed allowlist.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    pattern-sources:
+      - label: REQUEST
+        pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+      - label: BUILT
+        patterns:
+          - pattern: $STR
+          - pattern-either:
+              - pattern: '"...#{$X}..."'
+              - pattern: '"..." + $X'
+              - pattern: '"..." % $X'
+              - pattern: format("...", ..., $X, ...)
+              - pattern: sprintf("...", ..., $X, ...)
+          - metavariable-regex:
+              metavariable: $STR
+              regex: (?is)^(format\(|sprintf\(|)\s*("|<<[~-]?|%Q?[\[({|]).*(\b(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|where|order\s+by|group\s+by|having|values|like|and|or|asc|desc)\b|\bin\s*\(|[=<>])
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: $Y.to_i
+                - pattern-not: $Y.to_f
+                - pattern-not: $Y.id
+                - pattern-not: $Y.size
+                - pattern-not: $Y.length
+                - pattern-not: $Y.count
+                - pattern-not: Integer(...)
+                - pattern-not: Float(...)
+                - pattern-not: table_name
+                - pattern-not: quoted_table_name
+                - pattern-not: primary_key
+                - pattern-not: $C.table_name
+                - pattern-not: $C.quoted_table_name
+                - pattern-not: $C.primary_key
+                - pattern-not: quote(...)
+                - pattern-not: sanitize(...)
+                - pattern-not: $C.sanitize(...)
+                - pattern-not: quote_value(...)
+                - pattern-not: $C.quote_value(...)
+                - pattern-not: $C.quote(...)
+                - pattern-not: $C.quote_column_name(...)
+                - pattern-not: $C.quote_table_name(...)
+                - pattern-not: sanitize_sql(...)
+                - pattern-not: sanitize_sql_array(...)
+                - pattern-not: sanitize_sql_like(...)
+                - pattern-not: sanitize_sql_for_conditions(...)
+                - pattern-not: $C.sanitize_sql(...)
+                - pattern-not: $C.sanitize_sql_array(...)
+                - pattern-not: $C.sanitize_sql_like(...)
+                - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+                - pattern-inside: |
+                    $GUARD unless $LIST.include?($X)
+                    ...
+                - pattern-inside: |
+                    $GUARD if !$LIST.include?($X)
+                    ...
+                - pattern-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+                    ...
+                - pattern-inside: |
+                    if !$LIST.include?($X)
+                      ...
+                    end
+                    ...
+      - label: BUILT
+        patterns:
+          - pattern-either:
+              - pattern-inside: $M.$METHOD($STR, ...)
+              - pattern-inside: $METHOD($STR, ...)
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(where|rewhere|not|having|order|reorder|group|select|pluck|joins|left_joins|left_outer_joins|from|lock|find_by_sql|count_by_sql|find_by|find_by!|delete_all|update_all|destroy_all|delete_by|destroy_by|calculate|sum|average|minimum|maximum|optimizer_hints)$
+          - pattern: $STR
+          - pattern: '"...#{$X}..."'
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: $Y.to_i
+                - pattern-not: $Y.to_f
+                - pattern-not: $Y.id
+                - pattern-not: $Y.size
+                - pattern-not: $Y.length
+                - pattern-not: $Y.count
+                - pattern-not: Integer(...)
+                - pattern-not: Float(...)
+                - pattern-not: table_name
+                - pattern-not: quoted_table_name
+                - pattern-not: primary_key
+                - pattern-not: $C.table_name
+                - pattern-not: $C.quoted_table_name
+                - pattern-not: $C.primary_key
+                - pattern-not: quote(...)
+                - pattern-not: sanitize(...)
+                - pattern-not: $C.sanitize(...)
+                - pattern-not: quote_value(...)
+                - pattern-not: $C.quote_value(...)
+                - pattern-not: $C.quote(...)
+                - pattern-not: $C.quote_column_name(...)
+                - pattern-not: $C.quote_table_name(...)
+                - pattern-not: sanitize_sql(...)
+                - pattern-not: sanitize_sql_array(...)
+                - pattern-not: sanitize_sql_like(...)
+                - pattern-not: sanitize_sql_for_conditions(...)
+                - pattern-not: $C.sanitize_sql(...)
+                - pattern-not: $C.sanitize_sql_array(...)
+                - pattern-not: $C.sanitize_sql_like(...)
+                - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+                - pattern-inside: |
+                    $GUARD unless $LIST.include?($X)
+                    ...
+                - pattern-inside: |
+                    $GUARD if !$LIST.include?($X)
+                    ...
+                - pattern-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+                    ...
+                - pattern-inside: |
+                    if !$LIST.include?($X)
+                      ...
+                    end
+                    ...
+    pattern-propagators:
+      - pattern: $TO << $FROM
+        from: $FROM
+        to: $TO
+      - pattern: $TO.concat($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - pattern: sanitize(...)
+          - pattern: $C.sanitize(...)
+          - pattern: quote_value(...)
+          - pattern: $C.quote_value(...)
+          - pattern: $C.quote_string(...)
+          - pattern: $M.arel_table[$COL].$OP(...)
+          - pattern: sanitize_sql(...)
+          - pattern: sanitize_sql_array(...)
+          - pattern: sanitize_sql_like(...)
+          - pattern: sanitize_sql_for_conditions(...)
+          - pattern: sanitize_sql_for_order(...)
+          - pattern: $C.sanitize_sql(...)
+          - pattern: $C.sanitize_sql_array(...)
+          - pattern: $C.sanitize_sql_like(...)
+          - pattern: $C.sanitize_sql_for_conditions(...)
+          - pattern: $C.sanitize_sql_for_order(...)
+          - pattern: quote(...)
+          - pattern: $C.quote(...)
+          - pattern: $C.quote_column_name(...)
+          - pattern: $C.quote_table_name(...)
+          - pattern: $C.escape(...)
+          - pattern: $C.escape_string(...)
+          - pattern: $C.literal(...)
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if $LIST.include?($X)
+                    ...
+                  end
+              - pattern: $X
+          - patterns:
+              - pattern-inside: |
+                  unless $LIST.include?($X)
+                    ...
+                  else
+                    ...
+                  end
+              - pattern-inside: |
+                  else
+                    ...
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $GUARD unless $LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      $GUARD if !$LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                      end
+                      ...
+                  - pattern-inside: |
+                      if !$LIST.include?($X)
+                        ...
+                      end
+                      ...
+              - pattern: $X
+    pattern-sinks:
+      - requires: REQUEST or BUILT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $M.$METHOD($QUERY, ...)
+                      - pattern: $METHOD($QUERY, ...)
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(where|rewhere|not|having|order|reorder|group|select|pluck|joins|left_joins|left_outer_joins|from|lock|find_by_sql|count_by_sql|find_by|find_by!|delete_all|update_all|destroy_all|delete_by|destroy_by|calculate|sum|average|minimum|maximum|optimizer_hints)$
+                  - metavariable-pattern:
+                      metavariable: $QUERY
+                      patterns:
+                        - pattern-not: '[...]'
+                        - pattern-not: '{...}'
+                        - pattern-not: $P.permit(...)
+                        - pattern-not: $P.slice(...)
+                  - pattern-not: '$M.$METHOD($K: $V, ...)'
+                  - pattern-not: '$METHOD($K: $V, ...)'
+                  - pattern-not: $M.$METHOD($K => $V, ...)
+                  - pattern-not: $METHOD($K => $V, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $M.$METHOD(..., $QUERY => $V, ...)
+                      - pattern: $METHOD(..., $QUERY => $V, ...)
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(where|rewhere|not|find_by|find_by!|exists\?)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $M.$METHOD(..., $QUERY, ...)
+                      - pattern: $METHOD(..., $QUERY, ...)
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(select|pluck|order|reorder|group)$
+                  - metavariable-pattern:
+                      metavariable: $QUERY
+                      patterns:
+                        - pattern-not: '[...]'
+                        - pattern-not: '{...}'
+                        - pattern-not: $P.permit(...)
+                        - pattern-not: $P.slice(...)
+                  - pattern-not: '$M.$METHOD(..., $K: $V, ...)'
+                  - pattern-not: '$METHOD(..., $K: $V, ...)'
+              - patterns:
+                  - pattern-either:
+                      - pattern: '$M.$FINDER(..., $KEY: $QUERY, ...)'
+                      - pattern: '$FINDER(..., $KEY: $QUERY, ...)'
+                      - pattern: '$M.$FINDER(..., $KEY: [$QUERY, ...], ...)'
+                      - pattern: '$FINDER(..., $KEY: [$QUERY, ...], ...)'
+                  - metavariable-regex:
+                      metavariable: $FINDER
+                      regex: ^(find|all|first|last|count|sum|average|minimum|maximum|calculate|exists\?|scoped|named_scope|scope|default_scope|with_scope|find_each|find_in_batches|paginate|update_all|delete_all|destroy_all|has_many|has_one|belongs_to|has_and_belongs_to_many)$
+                  - metavariable-regex:
+                      metavariable: $KEY
+                      regex: ^(conditions|order|select|group|having|joins|from|lock)$
+                  - metavariable-pattern:
+                      metavariable: $QUERY
+                      patterns:
+                        - pattern-not: '[...]'
+                        - pattern-not: '{...}'
+                        - pattern-not: $P.permit(...)
+                        - pattern-not: $P.slice(...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $M.$METHOD([$QUERY, ...], ...)
+                      - pattern: $METHOD([$QUERY, ...], ...)
+                  - metavariable-regex:
+                      metavariable: $METHOD
+                      regex: ^(where|rewhere|not|having|order|find_by_sql|count_by_sql|exists\?|find_by|delete_all|update_all|destroy_all)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $C.connection.$EXEC($QUERY, ...)
+                      - pattern: connection.$EXEC($QUERY, ...)
+                      - patterns:
+                          - pattern-inside: |
+                              $CONN = $C.connection
+                              ...
+                          - pattern: $CONN.$EXEC($QUERY, ...)
+                  - metavariable-regex:
+                      metavariable: $EXEC
+                      regex: ^(execute|exec_query|exec_update|exec_delete|exec_insert|select_all|select_one|select_rows|select_value|select_values|insert|update|delete|query|query_value|query_values)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          $DB = PG.connect(...)
+                          ...
+                      - pattern-inside: |
+                          $DB = PG::Connection.new(...)
+                          ...
+                      - pattern-inside: |
+                          $DB = Mysql2::Client.new(...)
+                          ...
+                      - pattern-inside: |
+                          $DB = SQLite3::Database.new(...)
+                          ...
+                      - pattern-inside: |
+                          $DB = Sequel.connect(...)
+                          ...
+                  - pattern-either:
+                      - pattern: $DB.$EXEC($QUERY, ...)
+                      - pattern: $DB[$QUERY, ...]
+                  - metavariable-regex:
+                      metavariable: $EXEC
+                      regex: ^(exec|exec_params|async_exec|query|execute|execute_batch|prepare|run|fetch|get_first_row|get_first_value)$
+              - pattern: Arel.sql($QUERY, ...)
+              - pattern: Arel::Nodes::SqlLiteral.new($QUERY)
+              - pattern: Sequel.lit($QUERY, ...)
+          - focus-metavariable: $QUERY
+  - id: ruby-command-injection
+    languages: [ruby]
+    severity: ERROR
+    message: Request data reaches a command run by the shell, or a shell runs a command string built at run time. Pass the program and its arguments separately (system("convert", path, out)), choose commands from a fixed allowlist, or escape values with Shellwords.escape.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    pattern-sources:
+      - label: REQUEST
+        pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+      - label: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: '"...#{$X}..."'
+              - pattern: '"..." + $X'
+              - pattern: '`...#{$X}...`'
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: $Y.to_i
+                - pattern-not: $Y.to_f
+                - pattern-not: $Y.id
+                - pattern-not: $Y.size
+                - pattern-not: $Y.length
+                - pattern-not: $Y.count
+                - pattern-not: Integer(...)
+                - pattern-not: Float(...)
+                - pattern-not: table_name
+                - pattern-not: quoted_table_name
+                - pattern-not: primary_key
+                - pattern-not: $C.table_name
+                - pattern-not: $C.quoted_table_name
+                - pattern-not: $C.primary_key
+                - pattern-not: quote(...)
+                - pattern-not: sanitize(...)
+                - pattern-not: $C.sanitize(...)
+                - pattern-not: quote_value(...)
+                - pattern-not: $C.quote_value(...)
+                - pattern-not: $C.quote(...)
+                - pattern-not: $C.quote_column_name(...)
+                - pattern-not: $C.quote_table_name(...)
+                - pattern-not: sanitize_sql(...)
+                - pattern-not: sanitize_sql_array(...)
+                - pattern-not: sanitize_sql_like(...)
+                - pattern-not: sanitize_sql_for_conditions(...)
+                - pattern-not: $C.sanitize_sql(...)
+                - pattern-not: $C.sanitize_sql_array(...)
+                - pattern-not: $C.sanitize_sql_like(...)
+                - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: Shellwords.escape(...)
+                - pattern-not: Shellwords.shellescape(...)
+                - pattern-not: Shellwords.join(...)
+                - pattern-not: $Y.shellescape
+                - pattern-not: $Y.shelljoin
+                - pattern-not: __FILE__
+                - pattern-not: __dir__
+                - pattern-not: $$
+                - pattern-not: Process.pid
+                - pattern-not: $Y.pid
+                - pattern-not: Rails.root
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+                - pattern-inside: |
+                    $GUARD unless $LIST.include?($X)
+                    ...
+                - pattern-inside: |
+                    $GUARD if !$LIST.include?($X)
+                    ...
+                - pattern-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+                    ...
+                - pattern-inside: |
+                    if !$LIST.include?($X)
+                      ...
+                    end
+                    ...
+          - pattern-not-inside: |
+              $X = Shellwords.$ESCAPE(...)
+              ...
+          - pattern-not-inside: |
+              $X = $Y.shellescape
+              ...
+          - pattern-not-inside: |
+              $X = $Y.shelljoin
+              ...
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - pattern: Shellwords.escape(...)
+          - pattern: Shellwords.shellescape(...)
+          - pattern: Shellwords.join(...)
+          - pattern: $X.shellescape
+          - pattern: $X.shelljoin
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if $LIST.include?($X)
+                    ...
+                  end
+              - pattern: $X
+          - patterns:
+              - pattern-inside: |
+                  unless $LIST.include?($X)
+                    ...
+                  else
+                    ...
+                  end
+              - pattern-inside: |
+                  else
+                    ...
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $GUARD unless $LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      $GUARD if !$LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                      end
+                      ...
+                  - pattern-inside: |
+                      if !$LIST.include?($X)
+                        ...
+                      end
+                      ...
+              - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '`...`'
+              - patterns:
+                  - pattern-either:
+                      - pattern: system($CMD, ...)
+                      - pattern: exec($CMD, ...)
+                      - pattern: spawn($CMD, ...)
+                      - pattern: open($CMD, ...)
+                      - pattern: Kernel.system($CMD, ...)
+                      - pattern: Kernel.exec($CMD, ...)
+                      - pattern: Kernel.spawn($CMD, ...)
+                      - pattern: Kernel.open($CMD, ...)
+                      - pattern: Process.spawn($CMD, ...)
+                      - pattern: Process.exec($CMD, ...)
+                      - pattern: PTY.spawn($CMD, ...)
+                      - pattern: IO.popen($CMD, ...)
+                      - pattern: IO.read($CMD, ...)
+                      - pattern: IO.readlines($CMD, ...)
+                      - pattern: IO.foreach($CMD, ...)
+                      - pattern: IO.write($CMD, ...)
+                      - pattern: IO.binread($CMD, ...)
+                      - pattern: Open3.$F($CMD, ...)
+                      - pattern: system({...}, $CMD, ...)
+                      - pattern: spawn({...}, $CMD, ...)
+                      - pattern: Process.spawn({...}, $CMD, ...)
+                      - pattern: IO.popen({...}, $CMD, ...)
+                      - pattern: Open3.$F({...}, $CMD, ...)
+                      - pattern: IO.popen([$CMD, ...], ...)
+                  - metavariable-pattern:
+                      metavariable: $CMD
+                      patterns:
+                        - pattern-not: '{...}'
+                        - pattern-not: '[...]'
+                  - focus-metavariable: $CMD
+        requires: REQUEST
+      - patterns:
+          - pattern-either:
+              - pattern: '`...`'
+              - patterns:
+                  - pattern-either:
+                      - pattern: system($CMD)
+                      - pattern: exec($CMD)
+                      - pattern: spawn($CMD)
+                      - pattern: 'spawn($CMD, $K: $V, ...)'
+                      - pattern: system({...}, $CMD)
+                      - pattern: Kernel.system($CMD)
+                      - pattern: Kernel.exec($CMD)
+                      - pattern: Kernel.spawn($CMD)
+                      - pattern: Process.spawn($CMD)
+                      - pattern: 'Process.spawn($CMD, $K: $V, ...)'
+                      - pattern: Process.exec($CMD)
+                      - pattern: PTY.spawn($CMD)
+                      - pattern: IO.popen($CMD, ...)
+                      - pattern: Open3.$F($CMD)
+                      - pattern: 'Open3.$F($CMD, $K: $V, ...)'
+                  - metavariable-pattern:
+                      metavariable: $CMD
+                      patterns:
+                        - pattern-not: '{...}'
+                        - pattern-not: '[...]'
+                  - focus-metavariable: $CMD
+        requires: BUILT
+  - id: ruby-code-injection
+    languages: [ruby]
+    severity: ERROR
+    message: Request data is evaluated as Ruby code. Never pass request data to eval or the *_eval methods; map inputs to predefined behaviour instead.
+    metadata:
+      cwe: CWE-95
+      category: injection
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE, ...)
+              - pattern: Kernel.eval($CODE, ...)
+              - pattern: $B.eval($CODE, ...)
+              - pattern: $O.instance_eval($CODE, ...)
+              - pattern: $O.class_eval($CODE, ...)
+              - pattern: $O.module_eval($CODE, ...)
+              - pattern: instance_eval($CODE, ...)
+              - pattern: class_eval($CODE, ...)
+              - pattern: module_eval($CODE, ...)
+              - pattern: RubyVM::InstructionSequence.compile($CODE, ...)
+              - pattern: load($CODE, ...)
+              - pattern: Kernel.load($CODE, ...)
+              - pattern: require($CODE)
+              - pattern: require_relative($CODE)
+          - focus-metavariable: $CODE
+  - id: ruby-unsafe-reflection
+    languages: [ruby]
+    severity: ERROR
+    message: Request data chooses a class or method to call. An attacker can instantiate arbitrary classes or call any method, such as destroy or system. Map the input to an allowlist of classes or methods first.
+    metadata:
+      cwe: CWE-470
+      category: injection
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if $LIST.include?($X)
+                    ...
+                  end
+              - pattern: $X
+          - patterns:
+              - pattern-inside: |
+                  unless $LIST.include?($X)
+                    ...
+                  else
+                    ...
+                  end
+              - pattern-inside: |
+                  else
+                    ...
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $GUARD unless $LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      $GUARD if !$LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                      end
+                      ...
+                  - pattern-inside: |
+                      if !$LIST.include?($X)
+                        ...
+                      end
+                      ...
+              - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME.constantize
+              - pattern: $NAME.safe_constantize
+              - pattern: const_get($NAME, ...)
+              - pattern: $C.const_get($NAME, ...)
+              - pattern: send($NAME, ...)
+              - pattern: $O.send($NAME, ...)
+              - pattern: public_send($NAME, ...)
+              - pattern: $O.public_send($NAME, ...)
+              - pattern: __send__($NAME, ...)
+              - pattern: $O.__send__($NAME, ...)
+              - pattern: $O.try($NAME, ...)
+              - pattern: $O.try!($NAME, ...)
+              - pattern: method($NAME)
+              - pattern: $O.method($NAME)
+          - focus-metavariable: $NAME
+  - id: ruby-path-traversal
+    languages: [ruby]
+    severity: ERROR
+    message: Request data selects a file path or template. Reduce names with File.basename, look them up in an allowlist, or expand the path and check that it stays under the intended directory.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - pattern: File.basename(...)
+          - pattern: $X.basename
+          - pattern: Tempfile.new(...)
+          - pattern: Tempfile.create(...)
+          - pattern: $X.tempfile
+          - pattern: params[$K].path
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if $LIST.include?($X)
+                    ...
+                  end
+              - pattern: $X
+          - patterns:
+              - pattern-inside: |
+                  unless $LIST.include?($X)
+                    ...
+                  else
+                    ...
+                  end
+              - pattern-inside: |
+                  else
+                    ...
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $GUARD unless $LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      $GUARD if !$LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                      end
+                      ...
+                  - pattern-inside: |
+                      if !$LIST.include?($X)
+                        ...
+                      end
+                      ...
+              - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: File.$M(..., $PATH, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(open|read|readlines|foreach|write|binread|binwrite|new|delete|unlink|rename|truncate|symlink|link|chmod|chown|readlink|copy_stream)$
+              - patterns:
+                  - pattern: Dir.$M($PATH, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(glob|\[\]|entries|children|each_child|foreach|mkdir|rmdir|unlink|delete|chdir)$
+              - pattern: FileUtils.$M(..., $PATH, ...)
+              - pattern: send_file($PATH, ...)
+              - pattern: YAML.load_file($PATH, ...)
+              - pattern: YAML.parse_file($PATH, ...)
+              - pattern: Psych.load_file($PATH, ...)
+              - pattern: YAML.safe_load_file($PATH, ...)
+              - pattern: JSON.load_file($PATH, ...)
+              - pattern: CSV.read($PATH, ...)
+              - pattern: CSV.foreach($PATH, ...)
+              - pattern: CSV.open($PATH, ...)
+              - pattern: 'render(..., file: $PATH, ...)'
+              - pattern: 'render(..., template: $PATH, ...)'
+              - pattern: 'render(..., partial: $PATH, ...)'
+              - pattern: 'render(..., action: $PATH, ...)'
+              - pattern: 'render_to_string(..., file: $PATH, ...)'
+              - pattern: 'render_to_string(..., template: $PATH, ...)'
+              - pattern: 'render_to_string(..., partial: $PATH, ...)'
+              - patterns:
+                  - pattern-either:
+                      - pattern: render($PATH, ...)
+                      - pattern: render_to_string($PATH, ...)
+                  - metavariable-pattern:
+                      metavariable: $PATH
+                      patterns:
+                        - pattern-not: '{...}'
+                  - pattern-not: 'render($K: $V, ...)'
+                  - pattern-not: 'render_to_string($K: $V, ...)'
+          - focus-metavariable: $PATH
+  - id: ruby-ssrf
+    languages: [ruby]
+    severity: WARNING
+    message: Request data chooses the destination of an outgoing request. Only call hosts from an allowlist, keep the scheme and host fixed and put request data in the path or query, and block private and link-local addresses.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - patterns:
+              - pattern: $STR
+              - pattern-either:
+                  - pattern: '"...#{$X}..."'
+                  - pattern: '"..." + $X'
+              - metavariable-regex:
+                  metavariable: $STR
+                  regex: ^"/[^/\\"#]
+      - patterns:
+          - pattern: $STR
+          - pattern-either:
+              - pattern: '"...#{$X}..."'
+              - pattern: '"..." + $X'
+          - metavariable-regex:
+              metavariable: $STR
+              regex: ^"https?://[^/"#]+/
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if $LIST.include?($X)
+                    ...
+                  end
+              - pattern: $X
+          - patterns:
+              - pattern-inside: |
+                  unless $LIST.include?($X)
+                    ...
+                  else
+                    ...
+                  end
+              - pattern-inside: |
+                  else
+                    ...
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $GUARD unless $LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      $GUARD if !$LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                      end
+                      ...
+                  - pattern-inside: |
+                      if !$LIST.include?($X)
+                        ...
+                      end
+                      ...
+              - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Net::HTTP.get($URL, ...)
+              - pattern: Net::HTTP.get_response($URL, ...)
+              - pattern: Net::HTTP.post($URL, ...)
+              - pattern: Net::HTTP.post_form($URL, ...)
+              - pattern: Net::HTTP.new($URL, ...)
+              - pattern: Net::HTTP.start($URL, ...)
+              - pattern: URI.open($URL, ...)
+              - pattern: URI($URL).open(...)
+              - pattern: URI.parse($URL).open(...)
+              - pattern: URI($URL).read(...)
+              - pattern: URI.parse($URL).read(...)
+              - pattern: HTTParty.$M($URL, ...)
+              - pattern: Faraday.$M($URL, ...)
+              - pattern: 'Faraday.new(..., url: $URL, ...)'
+              - pattern: RestClient.$M($URL, ...)
+              - pattern: 'RestClient::Request.execute(..., url: $URL, ...)'
+              - pattern: Excon.$M($URL, ...)
+              - pattern: HTTP.$M($URL, ...)
+              - pattern: Typhoeus.$M($URL, ...)
+              - pattern: Typhoeus::Request.new($URL, ...)
+              - pattern: HTTPClient.new.$M($URL, ...)
+          - focus-metavariable: $URL
+  - id: ruby-open-redirect
+    languages: [ruby]
+    severity: WARNING
+    message: Request data chooses a redirect target. Redirect only to relative paths or allowlisted hosts, for example with url_from (Rails 7) or by keeping the default allow_other_host false.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - patterns:
+              - pattern: $STR
+              - pattern-either:
+                  - pattern: '"...#{$X}..."'
+                  - pattern: '"..." + $X'
+              - metavariable-regex:
+                  metavariable: $STR
+                  regex: ^"/[^/\\"#]
+      - patterns:
+          - pattern: $HELPER(...)
+          - metavariable-regex:
+              metavariable: $HELPER
+              regex: ^\w+_(path|url)$
+      - pattern-either:
+          - pattern: url_from(...)
+          - pattern: '$X.merge(..., only_path: true, ...)'
+          - pattern: '$X.merge(..., host: "...", ...)'
+      - patterns:
+          - pattern: $M.$FINDER(...)
+          - metavariable-regex:
+              metavariable: $FINDER
+              regex: ^(find|find_by|find_by!|find_by_\w+|where|find_or_create_by|find_or_create_by!|create|create!|new)$
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if $LIST.include?($X)
+                    ...
+                  end
+              - pattern: $X
+          - patterns:
+              - pattern-inside: |
+                  unless $LIST.include?($X)
+                    ...
+                  else
+                    ...
+                  end
+              - pattern-inside: |
+                  else
+                    ...
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $GUARD unless $LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      $GUARD if !$LIST.include?($X)
+                      ...
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                      end
+                      ...
+                  - pattern-inside: |
+                      if !$LIST.include?($X)
+                        ...
+                      end
+                      ...
+              - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: redirect_to($URL, ...)
+              - pattern: redirect_back_or_to($URL, ...)
+              - pattern: 'redirect_back(..., fallback_location: $URL, ...)'
+              - pattern: redirect($URL, ...)
+          - pattern-not: 'redirect_to(..., allow_other_host: false, ...)'
+          - pattern-not: 'redirect_back_or_to(..., allow_other_host: false, ...)'
+          - metavariable-pattern:
+              metavariable: $URL
+              patterns:
+                - pattern-not: '{...}'
+                - pattern-not: $P.permit(...)
+                - pattern-not: $P.slice(...)
+          - focus-metavariable: $URL
+      - patterns:
+          - pattern-either:
+              - pattern: redirect_to($P.permit(..., $KEY, ...), ...)
+              - pattern: redirect_to($P.slice(..., $KEY, ...), ...)
+          - metavariable-regex:
+              metavariable: $KEY
+              regex: ^:?["']?(host|domain|subdomain|protocol|port)["']?$
+          - focus-metavariable: $P
+  - id: ruby-reflected-xss
+    languages: [ruby]
+    severity: ERROR
+    message: Request data is written into HTML without escaping. Let Rails escape it (drop raw and html_safe), escape it with ERB::Util.html_escape, or allow a safe subset with sanitize.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - pattern: h(...)
+          - pattern: html_escape(...)
+          - pattern: ERB::Util.html_escape(...)
+          - pattern: ERB::Util.h(...)
+          - pattern: CGI.escapeHTML(...)
+          - pattern: CGI.escape(...)
+          - pattern: Rack::Utils.escape_html(...)
+          - pattern: sanitize(...)
+          - pattern: strip_tags(...)
+          - pattern: $X.to_json
+          - pattern: json_escape(...)
+          - pattern: url_encode(...)
+          - pattern: ERB::Util.url_encode(...)
+      - pattern-either:
+          - patterns:
+              - pattern: $STR
+              - pattern-either:
+                  - pattern: '"...#{$X}..."'
+                  - pattern: '"..." + $X'
+              - metavariable-regex:
+                  metavariable: $STR
+                  regex: ^"/[^/\\"#]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: raw($OUT)
+              - pattern: $OUT.html_safe
+              - pattern: $B.safe_concat($OUT)
+              - pattern: ActiveSupport::SafeBuffer.new($OUT)
+              - pattern: 'render(..., text: $OUT, ...)'
+              - patterns:
+                  - pattern-either:
+                      - pattern: link_to($TEXT, $OUT, ...)
+                      - pattern: $H.link_to($TEXT, $OUT, ...)
+                  - metavariable-pattern:
+                      metavariable: $OUT
+                      patterns:
+                        - pattern-not: '{...}'
+          - focus-metavariable: $OUT
+  - id: ruby-unsafe-html-safe
+    languages: [ruby]
+    severity: WARNING
+    message: A string built from a non-literal value is marked as safe HTML, so Rails will not escape the value. Build the markup with content_tag, tag or safe_join, or escape the value with h first.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    patterns:
+      - pattern-either:
+          - pattern: '"...#{$X}...".html_safe'
+          - pattern: raw("...#{$X}...")
+          - pattern: ("..." + $X).html_safe
+          - pattern: ($X + "...").html_safe
+          - pattern: raw("..." + $X)
+          - pattern: raw($X + "...")
+          - pattern: raw("..." + $X + "...")
+          - pattern: ("..." + $X + "...").html_safe
+      - metavariable-pattern:
+          metavariable: $X
+          patterns:
+            - pattern-not: '"..."'
+            - pattern-not: '"...#{...}..."'
+            - pattern-not: h(...)
+            - pattern-not: html_escape(...)
+            - pattern-not: ERB::Util.html_escape(...)
+            - pattern-not: ERB::Util.h(...)
+            - pattern-not: CGI.escapeHTML(...)
+            - pattern-not: Rack::Utils.escape_html(...)
+            - pattern-not: sanitize(...)
+            - pattern-not: strip_tags(...)
+            - pattern-not: content_tag(...)
+            - pattern-not: tag(...)
+            - pattern-not: tag.$T(...)
+            - pattern-not: link_to(...)
+            - pattern-not: button_to(...)
+            - pattern-not: image_tag(...)
+            - pattern-not: safe_join(...)
+            - pattern-not: render(...)
+            - pattern-not: t(...)
+            - pattern-not: $Y.to_i
+            - pattern-not: $Y.to_json
+            - pattern-not: $Y.size
+            - pattern-not: $Y.length
+            - pattern-not: $Y.count
+            - pattern-not-regex: ^([A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*|\w+_(path|url)(\(.*\))?)$
+  - id: ruby-template-injection
+    languages: [ruby]
+    severity: ERROR
+    message: Request data is compiled as a template, which runs arbitrary Ruby. Render a fixed template and pass request data as locals.
+    metadata:
+      cwe: CWE-1336
+      category: injection
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'render(..., inline: $TPL, ...)'
+              - pattern: 'render_to_string(..., inline: $TPL, ...)'
+              - pattern: ERB.new($TPL, ...)
+              - pattern: Erubi::Engine.new($TPL, ...)
+              - pattern: Erubis::Eruby.new($TPL, ...)
+              - pattern: Haml::Engine.new($TPL, ...)
+              - pattern: Tilt::ERBTemplate.new(...) { $TPL }
+              - pattern: Slim::Template.new(...) { $TPL }
+          - focus-metavariable: $TPL
+  - id: ruby-unsafe-deserialization
+    languages: [ruby]
+    severity: ERROR
+    message: Request data is deserialized by a loader that can instantiate arbitrary objects. Use JSON.parse, YAML.safe_load with permitted_classes, or Oj in strict mode; Marshal is never safe for untrusted data.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Marshal.load($DATA, ...)
+              - pattern: Marshal.restore($DATA, ...)
+              - pattern: YAML.load($DATA, ...)
+              - pattern: YAML.unsafe_load($DATA, ...)
+              - pattern: YAML.load_stream($DATA, ...)
+              - pattern: YAML.load_documents($DATA, ...)
+              - pattern: Psych.load_stream($DATA, ...)
+              - pattern: CSV.load($DATA, ...)
+              - pattern: Psych.load($DATA, ...)
+              - pattern: Psych.unsafe_load($DATA, ...)
+              - pattern: JSON.load($DATA, ...)
+              - pattern: JSON.restore($DATA, ...)
+              - pattern: 'JSON.parse($DATA, ..., create_additions: true, ...)'
+              - pattern: Oj.object_load($DATA, ...)
+              - patterns:
+                  - pattern: Oj.load($DATA, ...)
+                  - pattern-not: 'Oj.load($DATA, ..., mode: :strict, ...)'
+                  - pattern-not: 'Oj.load($DATA, ..., mode: :compat, ...)'
+                  - pattern-not: 'Oj.load($DATA, ..., mode: :json, ...)'
+                  - pattern-not: 'Oj.load($DATA, ..., mode: :null, ...)'
+                  - pattern-not: 'Oj.load($DATA, ..., mode: :rails, ...)'
+          - focus-metavariable: $DATA
+  - id: ruby-regex-injection
+    languages: [ruby]
+    severity: WARNING
+    message: Request data is compiled as a regular expression, so an attacker can change what it matches or make it backtrack for a long time. Escape the value with Regexp.escape, or use a fixed pattern.
+    metadata:
+      cwe: CWE-1333
+      category: input-validation
+    mode: taint
+    pattern-sources:
+      - pattern-either:
+          - pattern: params
+          - pattern: request.params
+          - pattern: request.parameters
+          - pattern: request.query_parameters
+          - pattern: request.request_parameters
+          - pattern: request.path_parameters
+          - pattern: request.GET
+          - pattern: request.POST
+          - pattern: request.headers
+          - pattern: request.env
+          - pattern: request.cookies
+          - pattern: request.body
+          - pattern: request.raw_post
+          - pattern: request.query_string
+          - pattern: request.referer
+          - pattern: request.referrer
+          - pattern: request.user_agent
+          - pattern: request.fullpath
+          - pattern: request.original_fullpath
+          - pattern: request.path
+          - pattern: request.path_info
+          - pattern: request.origin
+          - pattern: request.authorization
+          - pattern: cookies[...]
+    pattern-sanitizers:
+      - exact: true
+        pattern-either:
+          - pattern: $X.to_i
+          - pattern: $X.to_f
+          - pattern: $X.to_r
+          - pattern: $X.to_d
+          - pattern: Integer(...)
+          - pattern: Float(...)
+          - pattern: BigDecimal(...)
+          - pattern: $X.present?
+          - pattern: $X.blank?
+          - pattern: $X.nil?
+          - pattern: $X.empty?
+          - pattern: $X.size
+          - pattern: $X.length
+          - pattern: $X.count
+          - pattern: $X == $Y
+          - pattern: $X != $Y
+          - patterns:
+              - pattern: $X.$PREDICATE(...)
+              - metavariable-regex:
+                  metavariable: $PREDICATE
+                  regex: ^\w+\?$
+          - pattern: params[:action]
+          - pattern: params[:controller]
+          - pattern: params["action"]
+          - pattern: params["controller"]
+      - pattern-either:
+          - pattern: Regexp.escape(...)
+          - pattern: Regexp.quote(...)
+          - pattern: Regexp.union(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Regexp.new($RE, ...)
+              - pattern: Regexp.compile($RE, ...)
+              - pattern: /...#{$RE}.../
+          - focus-metavariable: $RE
+  - id: rails-mass-assignment
+    languages: [ruby]
+    severity: WARNING
+    message: All request parameters are accepted for mass assignment, so a user can set attributes such as admin or owner_id. List the allowed attributes with permit.
+    metadata:
+      cwe: CWE-915
+      category: input-validation
+    pattern-either:
+      - patterns:
+          - pattern: $P.permit!
+          - pattern-not: $Q.slice(...).permit!
+      - patterns:
+          - pattern-either:
+              - pattern: $M.$OP(..., params.to_unsafe_h, ...)
+              - pattern: $M.$OP(..., params.to_unsafe_hash, ...)
+              - pattern: $M.$OP(..., params.require(...).to_unsafe_h, ...)
+          - metavariable-regex:
+              metavariable: $OP
+              regex: ^(new|create|create!|build|update|update!|update_attributes|update_attributes!|assign_attributes|attributes=|first_or_create|first_or_create!|first_or_initialize|find_or_create_by|find_or_create_by!|find_or_initialize_by|insert|insert_all|upsert|upsert_all)$
+  - id: rails-csrf-disabled
+    languages: [ruby]
+    severity: WARNING
+    message: CSRF protection is turned off, so another site can submit requests with the user's cookies. Keep protect_from_forgery for cookie-authenticated actions; skip it only for endpoints authenticated by tokens or signatures, such as webhooks.
+    metadata:
+      cwe: CWE-352
+      category: session
+    pattern-either:
+      - pattern: skip_before_action(:verify_authenticity_token, ...)
+      - pattern: skip_before_filter(:verify_authenticity_token, ...)
+      - pattern: skip_forgery_protection(...)
+      - pattern: skip_forgery_protection
+      - pattern: $C.action_controller.allow_forgery_protection = false
+    paths:
+      exclude:
+        - '**/config/environments/test.rb'
+  - id: ruby-insecure-random
+    languages: [ruby]
+    severity: WARNING
+    message: Kernel#rand, Random and Array#sample are predictable and must not generate tokens, passwords or keys. Use SecureRandom (SecureRandom.hex, urlsafe_base64, alphanumeric or random_number).
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: rand(...)
+          - pattern: Kernel.rand(...)
+          - pattern: Random.rand(...)
+          - pattern: Random.new(...).rand(...)
+          - pattern: Random.new(...).bytes(...)
+          - pattern: Random.bytes(...)
+          - pattern: $A.sample(...)
+          - pattern: $A.sample
+          - pattern: $A.shuffle(...)
+          - pattern: $A.shuffle
+      - pattern-not: 'rand(..., random: SecureRandom, ...)'
+      - pattern-not: '$A.sample(..., random: SecureRandom, ...)'
+      - pattern-not: '$A.shuffle(..., random: SecureRandom, ...)'
+      - pattern-either:
+          - patterns:
+              - pattern-inside: $V = ...
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: (?i)^.*(token|secret|passw|passcode|nonce|otp|salt|api_?key|session_?id|csrf|pin|(reset|verify|verification|confirm|confirmation|auth|invite|invitation|access|login|one_?time)_?code)\w*$
+          - patterns:
+              - pattern-inside: |
+                  def $NAME(...)
+                    ...
+                  end
+              - metavariable-regex:
+                  metavariable: $NAME
+                  regex: (?i)^.*(token|secret|passw|passcode|nonce|otp|salt|api_?key|session_?id|csrf|(reset|verify|verification|confirm|confirmation|auth|invite|invitation|access|login|one_?time)_?code)\w*$
+  - id: ruby-weak-hash
+    languages: [ruby]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use SHA-256 or stronger for signatures, integrity and identifiers that must resist forgery, and bcrypt, scrypt or Argon2 for passwords.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: Digest::MD5.$F(...)
+          - pattern: Digest::SHA1.$F(...)
+          - pattern: Digest::MD5.new
+          - pattern: Digest::SHA1.new
+          - pattern: OpenSSL::Digest::MD5.$F(...)
+          - pattern: OpenSSL::Digest::SHA1.$F(...)
+          - pattern: OpenSSL::Digest::MD5.new
+          - pattern: OpenSSL::Digest::SHA1.new
+          - pattern: OpenSSL::Digest.new("=~/(?i)^(md5|sha1|md4|ripemd160)$/", ...)
+          - pattern: OpenSSL::Digest.digest("=~/(?i)^(md5|sha1|md4)$/", ...)
+          - pattern: OpenSSL::Digest.hexdigest("=~/(?i)^(md5|sha1|md4)$/", ...)
+      - pattern-not-inside: OpenSSL::HMAC.digest(...)
+      - pattern-not-inside: OpenSSL::HMAC.hexdigest(...)
+      - pattern-not-inside: OpenSSL::HMAC.base64digest(...)
+      - pattern-not-inside: OpenSSL::HMAC.new(...)
+  - id: ruby-weak-cipher
+    languages: [ruby]
+    severity: WARNING
+    message: DES, 3DES, RC2, RC4, Blowfish and ECB mode are broken or leak patterns in the plaintext. Use AES-GCM or ChaCha20-Poly1305 (for example ActiveSupport::MessageEncryptor or RbNaCl).
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - pattern: OpenSSL::Cipher.new("=~/(?i)^(des|des3|des-|rc2|rc4|bf|blowfish|cast|idea|seed)|-ecb$/", ...)
+      - pattern: OpenSSL::Cipher::Cipher.new("=~/(?i)^(des|des3|des-|rc2|rc4|bf|blowfish|cast|idea|seed)|-ecb$/", ...)
+      - pattern: OpenSSL::Cipher::DES.new(...)
+      - pattern: OpenSSL::Cipher::RC4.new(...)
+      - pattern: OpenSSL::Cipher::RC2.new(...)
+      - pattern: OpenSSL::Cipher::BF.new(...)
+      - pattern: OpenSSL::Cipher::AES.new($BITS, :ECB)
+      - pattern: OpenSSL::Cipher::AES.new($BITS, "ECB")
+      - pattern: OpenSSL::Cipher::AES128.new(:ECB)
+      - pattern: OpenSSL::Cipher::AES192.new(:ECB)
+      - pattern: OpenSSL::Cipher::AES256.new(:ECB)
+  - id: ruby-jwt-unverified
+    languages: [ruby]
+    severity: ERROR
+    message: This JWT is decoded without verifying its signature, or with the none algorithm, so anyone can forge it. Pass the key, verify true and an explicit algorithms list.
+    metadata:
+      cwe: CWE-347
+      category: authentication
+    pattern-either:
+      - pattern: JWT.decode($T, $K, false, ...)
+      - pattern: 'JWT.decode(..., algorithm: "none", ...)'
+      - pattern: 'JWT.decode(..., algorithms: [..., "none", ...], ...)'
+      - pattern: 'JWT.decode(..., algorithm: "=~/(?i)^none$/", ...)'
+      - pattern: JWT.encode($P, $K, "=~/(?i)^none$/", ...)
+      - pattern: 'JWT.encode($P, $K, ..., algorithm: "=~/(?i)^none$/", ...)'
+  - id: ruby-hardcoded-secret
+    languages: [ruby]
+    severity: WARNING
+    message: A signing key or secret base is written in the source, so anyone with the code can forge tokens and sessions. Load it from credentials or the environment (Rails.application.credentials, ENV.fetch).
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    patterns:
+      - pattern-either:
+          - pattern: JWT.encode($P, "$KEY", ...)
+          - pattern: JWT.decode($T, "$KEY", ...)
+          - pattern: $C.secret_key_base = "$KEY"
+          - pattern: $C.secret_token = "$KEY"
+          - pattern: OpenSSL::HMAC.$F($D, "$KEY", ...)
+          - pattern: ActiveSupport::MessageEncryptor.new("$KEY", ...)
+          - pattern: ActiveSupport::MessageVerifier.new("$KEY", ...)
+          - pattern: ActiveSupport::KeyGenerator.new("$KEY", ...)
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^.{8,}$
+    paths:
+      exclude:
+        - '**/config/environments/test.rb'
+        - '**/config/environments/development.rb'
+  - id: ruby-cookie-insecure
+    languages: [ruby]
+    severity: WARNING
+    message: This cookie is set with secure or httponly turned off, so it can travel over plain HTTP or be read by scripts. Set secure true and httponly true for session and authentication cookies.
+    metadata:
+      cwe: CWE-614
+      category: session
+    pattern-either:
+      - pattern: 'cookies[$K] = {..., secure: false, ...}'
+      - pattern: 'cookies[$K] = {..., httponly: false, ...}'
+      - pattern: 'cookies.$J[$K] = {..., secure: false, ...}'
+      - pattern: 'cookies.$J[$K] = {..., httponly: false, ...}'
+      - pattern: '$R.set_cookie($K, {..., secure: false, ...})'
+      - pattern: '$R.set_cookie($K, {..., httponly: false, ...})'
+      - pattern: '$R.set_cookie($K, ..., secure: false, ...)'
+      - pattern: '$R.set_cookie($K, ..., httponly: false, ...)'
+      - pattern: '$C.session_store($S, ..., secure: false, ...)'
+      - pattern: '$C.session_store($S, ..., httponly: false, ...)'
+      - pattern: '$C.session_options = {..., secure: false, ...}'
+      - pattern: '$C.session_options = {..., httponly: false, ...}'
+  - id: ruby-cors-any-origin-credentials
+    languages: [ruby]
+    severity: WARNING
+    message: Any origin may make credentialed cross-origin requests, so other sites can read authenticated responses. List the trusted origins explicitly.
+    metadata:
+      cwe: CWE-942
+      category: browser-security
+    pattern-either:
+      - patterns:
+          - pattern-inside: |
+              allow do
+                ...
+                origins $O
+                ...
+              end
+          - pattern: 'resource $R, ..., credentials: true, ...'
+          - metavariable-regex:
+              metavariable: $O
+              regex: ^(/\.[*+]/|/\^\.[*+]\$?/|%r\{\.[*+]\}|"\*"|'\*')$
+      - patterns:
+          - pattern-inside: |
+              allow do
+                ...
+                origins { |...| true }
+                ...
+              end
+          - pattern: 'resource $R, ..., credentials: true, ...'
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $H["=~/(?i)^Access-Control-Allow-Credentials$/"] = "true"
+                  ...
+              - pattern-inside: |
+                  $H2["=~/(?i)^Access-Control-Allow-Origin$/"] = $O
+                  ...
+                  $H["=~/(?i)^Access-Control-Allow-Credentials$/"] = "true"
+          - pattern-either:
+              - pattern: $H2["=~/(?i)^Access-Control-Allow-Origin$/"] = request.headers["=~/(?i)^origin$/"]
+              - pattern: $H2["=~/(?i)^Access-Control-Allow-Origin$/"] = request.origin
+              - pattern: $H2["=~/(?i)^Access-Control-Allow-Origin$/"] = request.env["HTTP_ORIGIN"]
+  - id: rails-production-debug-errors
+    languages: [ruby]
+    paths:
+      include:
+        - '**/config/environments/production.rb'
+    severity: INFO
+    message: Production shows detailed exception pages with stack traces, source and request details to every visitor. Set consider_all_requests_local to false.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
+    pattern: $C.consider_all_requests_local = true
+  - id: sinatra-show-exceptions
+    languages: [ruby]
+    severity: INFO
+    message: Sinatra shows detailed exception pages with stack traces and request details to every visitor. Enable show_exceptions only in the development configure block.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
+    patterns:
+      - pattern-either:
+          - pattern: set(:show_exceptions, true)
+          - pattern: enable(:show_exceptions)
+          - pattern: set(:show_exceptions, $X)
+      - pattern-not: set(:show_exceptions, false)
+      - pattern-not-inside: |
+          configure(:development, ...) do
+            ...
+          end
+      - pattern-not-inside: |
+          configure(:test, ...) do
+            ...
+          end
+  - id: ruby-xml-external-entities
+    languages: [ruby]
+    severity: WARNING
+    message: This XML parser expands external entities or loads external DTDs, so a crafted document can read local files or reach internal hosts. Remove NOENT and DTDLOAD; Nokogiri and LibXML are safe by default.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    pattern-either:
+      - pattern: Nokogiri::XML::ParseOptions::NOENT
+      - pattern: Nokogiri::XML::ParseOptions::DTDLOAD
+      - pattern: Nokogiri::XML::ParseOptions::DTDATTR
+      - pattern: LibXML::XML::Parser::Options::NOENT
+      - pattern: LibXML::XML::Parser::Options::DTDLOAD
+      - pattern: LibXML::XML.default_substitute_entities = true
+      - pattern: LibXML::XML.default_load_external_dtd = true
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  Nokogiri::XML(...) do |$CFG|
+                    ...
+                  end
+              - pattern-inside: |
+                  Nokogiri::XML::Document.parse(...) do |$CFG|
+                    ...
+                  end
+              - pattern-inside: Nokogiri::XML(...) { |$CFG| ... }
+              - pattern-inside: Nokogiri::XML::Document.parse(...) { |$CFG| ... }
+          - pattern-either:
+              - pattern: $CFG.noent
+              - pattern: $CFG.dtdload
+              - pattern: $X.noent
+              - pattern: $X.dtdload
