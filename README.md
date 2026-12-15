@@ -707,8 +707,9 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `source_analysis_limit_reached` | Static analysis of a source file hit a time or memory limit. |
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
-the files behind a `deps` scope gap: manifests Paikata reads itself, and
-lockfile entries without a checkable version or registry coordinate. The
+the files behind a `deps` scope gap: manifests Paikata reads itself,
+lockfile entries without a checkable version or registry coordinate, and
+lockfiles OSV-Scanner reports it could not extract. The
 two source codes name the files behind a `sast` scope gap, one entry per
 file and code. Valid files that the parser rejects are listed too, so the
 list shows where coverage is missing, not only invalid input. A file that

@@ -283,6 +283,7 @@ with tempfile.TemporaryDirectory() as work:
         "sum/go.sum": "example.invalid/mod v1.2.3 h1:AAAA\n",
         "cpp/vcpkg.json": '{"dependencies":["fmt",{"name":"boost","version>=":"1.83.0"}]}',
         "broken/Gemfile.lock": "not a lockfile",
+        "broken/poetry.lock": "not toml [",
         "orphan/package-lock.json": '{"lockfileVersion":3,"packages":{"":{"dependencies":{"lodash":"4.17.10"}}}}',
         "dynamic/setup.py": 'from setuptools import setup\nsetup(install_requires=open("PRIVATE_SENTINEL").read().split())\n',
         "dynamic/setup.cfg": "[options]\ninstall_requires = requests>=2\n",
@@ -294,7 +295,7 @@ with tempfile.TemporaryDirectory() as work:
     partial = ("malware", "deps")
     mixed = scan("mixed", "scan", repo, failed=partial)
     assert {d["code"] for d in mixed["diagnostics"]} == {"unresolved_dependency", "unsupported_input", "extraction_failed"}
-    unreadable = {"broken/Gemfile.lock", "broken/composer.json", "duplicate/deno.lock", "duplicate/package.json"}
+    unreadable = {"broken/Gemfile.lock", "broken/composer.json", "broken/poetry.lock", "duplicate/deno.lock", "duplicate/package.json"}
     unsupported = {"cpp/vcpkg.json", "fish_plugins", "vcpkg_installed/vcpkg/status"}
     unlocked = {"dynamic/Brewfile", "dynamic/Cargo.toml", "dynamic/Gemfile", "dynamic/build.gradle", "dynamic/deno.json",
                 "dynamic/setup.cfg", "dynamic/setup.py", "orphan/package-lock.json", "range-only/Pipfile",

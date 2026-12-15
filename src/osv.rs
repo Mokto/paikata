@@ -392,9 +392,10 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
         ]);
     }
     // A partial OSV run with matches exits 1, just like a complete run with matches.
-    let errors = tempfile::tempfile()?;
+    let mut errors = tempfile::tempfile()?;
     cmd.stderr(errors.try_clone()?);
     let result = tool::json_status::<Output>(&mut cmd, ctx.cli.timeout, &[0, 1, 127]);
+    let unreadable = unreadable_files(ctx, &mut errors);
     let reason = tool::diagnose(errors)?;
     let (output, status) = result.map_err(|error| {
         if let Some(reason) = reason
@@ -411,6 +412,9 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     };
     if view.is_err() {
         scan.problems.insert(Reason::MissingAdvisoryData);
+    }
+    for file in unreadable {
+        scan.gap(&file, Reason::ExtractionFailed);
     }
     if let Some(reason) = reason {
         scan.problems.insert(reason);
@@ -527,6 +531,36 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
         scan.problems.insert(Reason::ExtractionFailed);
     }
     Ok(scan)
+}
+
+/// Files named by OSV-Scanner's "Error running <plugin> extractor: <path>: <error>" log lines. It
+/// prints paths without the leading slash, so each is resolved against the input and kept only if
+/// it is a regular file there.
+fn unreadable_files(ctx: &Context, errors: &mut std::fs::File) -> BTreeSet<String> {
+    use std::io::{Read, Seek};
+    let mut bytes = Vec::new();
+    if errors.rewind().is_err() || errors.take(64 * 1024).read_to_end(&mut bytes).is_err() {
+        return BTreeSet::new();
+    }
+    extractor_failures(&String::from_utf8_lossy(&bytes))
+        .filter_map(|path| {
+            [format!("/{path}"), path.to_owned()]
+                .iter()
+                .filter_map(|p| ctx.file(p))
+                .find(|rel| {
+                    std::fs::symlink_metadata(std::path::Path::new(&ctx.input).join(rel))
+                        .is_ok_and(|m| m.is_file())
+                })
+        })
+        .collect()
+}
+
+fn extractor_failures(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter_map(|line| {
+        let rest = line.strip_prefix("Error running ")?;
+        let (_, rest) = rest.split_once(" extractor: ")?;
+        Some(rest.split_once(": ")?.0)
+    })
 }
 
 fn packages(ctx: &Context, keys: &BTreeSet<Package>) -> Result<Scan> {
@@ -1278,6 +1312,17 @@ pub fn merge(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn extractor_failures_name_the_file() {
+        let log = "Error running python/poetrylock extractor: repo/a/poetry.lock: could not extract: toml: line 1\n\
+                   Error running javascript/packagelockjson extractor: repo/b: c/package-lock.json: bad\n\
+                   Scanned repo/x\nError running nothing\n";
+        assert_eq!(
+            super::extractor_failures(log).collect::<Vec<_>>(),
+            ["repo/a/poetry.lock", "repo/b"]
+        );
+    }
+
     use super::*;
 
     #[test]
