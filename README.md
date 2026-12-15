@@ -300,6 +300,11 @@ codes alone don't identify the missing archive. Repeat the same offline job
 with the rebuilt snapshot and check `failed_scopes` in JSON or SARIF. An
 SBOM recheck can verify `deps`, but cannot establish source malware coverage.
 
+OSV publishes no offline database for Git commits, so a Git-sourced package,
+such as a pnpm `github:` dependency, is not missing advisory data: its
+lockfile is named with `unsupported_dependency_file` and `deps` reports
+`unsupported_input`.
+
 ## Published scanner images
 
 Pull requests run Rust formatting, Clippy, tests and the Docker regression

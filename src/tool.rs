@@ -113,7 +113,16 @@ pub fn diagnose(mut errors: std::fs::File) -> Result<Option<Reason>> {
     let mut bytes = Vec::new();
     errors.take(64 * 1024).read_to_end(&mut bytes)?;
     bytes.make_ascii_lowercase();
-    let text = String::from_utf8_lossy(&bytes);
+    // OSV publishes no offline database for Git commits. The caller reports each Git-sourced
+    // package as a gap, so the missing database alone is not missing advisory data.
+    let text: String = String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter(|line| !line.contains("could not load db for git ecosystem"))
+        .flat_map(|line| [line, "\n"])
+        .collect();
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
     let mentions = |markers: &[&str]| markers.iter().any(|marker| text.contains(marker));
     Ok(Some(
         if mentions(&["context deadline exceeded", "timed out"]) {

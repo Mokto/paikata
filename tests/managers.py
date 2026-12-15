@@ -721,6 +721,20 @@ with tempfile.TemporaryDirectory() as work:
     assert kinds == {("4.17.10", "direct", ("lodash@4.17.10",)),
                      ("4.17.11", "transitive", ("wrapper@1.0.0", "lodash@4.17.11"))}, kinds
     print("pnpm aliases: direct alias and aliased snapshot dependency keep their kind and path")
+    tarball = "https://codeload.github.com/acme/widget/tar.gz/779219540f66cecaa159da32b3b8936697ba10a7"
+    git_lock = ("lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      lodash:\n"
+                "        specifier: 4.17.10\n        version: 4.17.10\n      widget:\n"
+                "        specifier: github:acme/widget#779219540f66cecaa159da32b3b8936697ba10a7\n"
+                f"        version: {tarball}\n\npackages:\n\n"
+                "  lodash@4.17.10:\n    resolution: {integrity: sha512-AAAA}\n\n"
+                f"  widget@{tarball}:\n    resolution: {{gitHosted: true, integrity: sha512-BBBB, tarball: {tarball}}}\n"
+                f"    version: 1.0.9\n\nsnapshots:\n\n  lodash@4.17.10: {{}}\n\n  widget@{tarball}: {{}}\n")
+    git_app = json.dumps({"dependencies": {"lodash": "4.17.10", "widget": "github:acme/widget#779219540f66cecaa159da32b3b8936697ba10a7"}})
+    git_dep = case("pnpm-git-dependency", {"package.json": git_app, "pnpm-lock.yaml": git_lock}, failed=partial)
+    assert {d["code"] for d in git_dep["diagnostics"]} == {"unsupported_input"}, git_dep["diagnostics"]
+    assert issues(git_dep) == {("pnpm-lock.yaml", "unsupported_dependency_file")}, issues(git_dep)
+    assert any(f.get("package") == "lodash" for f in git_dep["findings"])
+    print("Git dependencies: a Git-sourced pnpm package is a named gap, not missing advisory data")
     def bun_path_lock(spec, nested="1.7.21"):
         return ('{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n      "name": "assets",\n'
                 f'      "dependencies": {{ "lodash": "4.17.20", "phoenix": "{spec}" }},\n    }},\n  }},\n'
