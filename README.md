@@ -1127,6 +1127,7 @@ installation at `node_modules/<name>`. The range must accept the installed versi
 Paikata checks `dependencies`, `devDependencies` and `optionalDependencies`.
 It supports `*`, stable three-part versions with an optional `=`, `^`, `~`,
 `<`, `<=`, `>` or `>=` prefix, space-separated comparisons and `||` alternatives.
+A space can separate the operator and version, as in `>= 4.21.0`.
 The result is per lockfile and doesn't change candidate selection or detection.
 
 For transitive npm candidates, `manifest_compatibility` stays `unknown`:
@@ -1150,15 +1151,20 @@ Paikata checks other versions nested under parents separately. The root
 installation must be unambiguous and satisfy the declaration. Direct and
 nested copies of the same version remain unknown.
 
+Installed packages' `peerDependencies` also constrain upgrades, including
+optional peers. A peer must resolve alongside the declaring package or
+higher in the tree. A private copy underneath that package cannot satisfy
+the peer. Missing or misplaced peers leave the result unknown for that
+name. Paikata doesn't infer compatibility from root peer declarations.
+
 An alias, a bundled installation or workspace metadata on an installed
 package leaves the result unknown for that package and version and for
 candidates it directly constrains, not for unrelated packages. Both the
 alias and the underlying package name count. Links and root workspaces
 still prevent parent checks across the lockfile. Ambiguous or unsupported
-constraints (including peer constraints on the target),
-paths deeper than 32 packages or longer than 2,048 bytes, and more than
-eight distinct blockers can leave the result unknown. The list is sorted
-and deduplicated; it never includes raw dependency declarations.
+constraints, paths deeper than 32 packages or longer than 2,048 bytes,
+and more than eight distinct blockers can leave the result unknown. The
+list is sorted and deduplicated; it never includes raw dependency declarations.
 
 For root `package.json` overrides, Paikata treats every package named
 in a selector as potentially overridden, even in nested rules and

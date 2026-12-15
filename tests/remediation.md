@@ -293,6 +293,27 @@ including the overridden `axios`. Two more (`follow-redirects` and
 shares its name with a different installation subject to a peer constraint.
 The first two panels stayed at 30/35 and 64/71.
 
+### Development results: peer constraints
+
+On the same fixtures, checking installed peers and accepting spaces
+between comparators and versions added 13 correct acceptance verdicts.
+Five were for `browserslist` with a `>= 4.21.0` peer range. Rollup's
+`picomatch` 2.3.1 no longer loses guidance because of a peer constraint
+on 4.0.2. Coverage on the third panel's 30 previously unseen changes
+rose from 19/30 to 26/30.
+
+| Regression panel | Before | After | Accepted | Blocked | Wrong sets | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| VS Code and Octokit | 30/35 | 31/35 | 27 | 4 | 0 | 4 |
+| Setup Node and Mocha | 64/71 | 68/71 | 58 | 10 | 0 | 3 |
+| Rollup and nyc | 40/52 | 48/52 | 44 | 4 | 0 | 4 |
+
+All 18 blocked suggestions retained their exact parent sets. None of the
+newly answered cases was blocked. The peer-specific blocking checks use
+synthetic fixtures, not additional held-out examples. Unsupported ranges
+such as Setup Node's prerelease peer constraints on `@babel/core` and
+Rollup's `^8` peer range on `postcss` still yield unknown.
+
 ## Replay all three parent holdouts
 
 Use Python 3.10+ and Docker. Download the twelve checksummed files
