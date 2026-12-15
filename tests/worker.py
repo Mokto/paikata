@@ -56,6 +56,7 @@ def bundle(name, source):
         (tree / "native.yaml").write_text("apiVersion: v1\nkind: Pod\nmetadata: {name: demo}\n"
                                           "spec: {containers: [{name: app, image: 'example:1'}]}\n")
         shutil.copytree("/fixtures/terraform", tree / "modules")
+        shutil.copytree("/fixtures/terraform-registry", tree / "registry")
         for directory in ("fallback", "another"):
             (tree / directory).mkdir()
             (tree / directory / "main.tf").write_text('data "aws_ami" "image" { name_regex = basename(path.cwd) }\n')
@@ -235,6 +236,7 @@ with tempfile.TemporaryDirectory() as work:
         assert sum(r["file"] == "Dockerfile" and r["rule_id"] == "DS-0026" for r in rows) == 1
         policies = {r["rule_id"] for r in rows if r["scope"].startswith("iac:") and r["file"].startswith("modules/fail/")}
         assert len(policies) == 320, len(policies)
+        assert [r["line"] for r in rows if r["file"] == "registry/storage.tofu" and r["rule_id"] == "GCP-0078"] == [5]
         assert Counter(r["rule_id"] for r in rows if r["file"].startswith("modules/expressions/shared/")) == {
             "AWS-0026": 2, "AWS-0027": 2, "AWS-0037": 1, "AWS-0107": 2}
         assert [(r["file"], r["line"]) for r in rows if r["rule_id"] == "AWS-0346"] == [

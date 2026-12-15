@@ -405,3 +405,70 @@ a general speedup or a capacity estimate.
 | dependencies | 98/104 → 124/143 | 27/37 → 24/29 | 308/320 → 371/392 | 218 → 193 | 342 → 294 | 5/191 → 5/166 |
 | expressions | 181/193 → 156/166 | 50/79 → 26/29 | 496/566 → 422/468 | 233 → 216 | 515 → 503 | 5/209 → 5/164 |
 | shared + nested | 182/206 → 155/161 | 84/112 → 28/34 | 521/631 → 431/457 | 217 → 228 | 612 → 422 | 5/196 → 5/185 |
+
+## Isolated registry calls
+
+Compared merged `0455b88` (#65) to the candidate with the same limits,
+snapshots and single-commit bundles (no full history) as [the previous
+run](#shared-modules-and-root-outputs). Used nine inputs: the small, large,
+mixed-provider and mixed IaC controls, four public snapshots and a new
+[registry fixture](../fixtures/terraform-registry). Its two local buckets
+give opposite versioning verdicts alongside a registry module call.
+
+**What ran.** Separate offline CLI probes recorded configuration calls,
+skip paths and manifest reviews and matched automatic and forced fallback
+JSON and SARIF bytes. Across these nine inputs, fully native went from 4
+to 5, partial from 1 to 2 and full fallback from 4 to 2. Native coverage
+rose from 6 to 9 of 27 connected configurations and 39 to 48 of 236
+Terraform files.
+
+- GCP went from 0/20 to 7/20 files: two example configurations contain
+  isolated registry calls. This covers the declarations, not the contents
+  of remote modules. The other three configurations (13 files) still have
+  unsupported expressions. The registry fixture went from 0/2 to 2/2.
+- AWS and Azure still require Trivy for all 105 and 30 Terraform files.
+  Dynamic credentials stayed at 8/48. On AWS, Azure and GCP, the decoder
+  accounted for the other manifests and avoided a second review process.
+  Trivy still checked the non-native inputs.
+
+**Timing.** All **324 jobs** completed with matching JSON and SARIF digests
+and no cgroup OOMs. Nine cold and nine warm jobs per input per image, baseline
+first, on shared Linux arm64 Docker with 3 CPUs, 3 GiB and networking disabled.
+p95 is the slowest sample. CPU is summed job cgroup CPU. Peak is cgroup
+memory including cache; idle RSS gives worker/helper maxima between jobs.
+Startup median/p95 across nine separate workers per image was 501/550 →
+462/774 ms, excluded from warm job latency.
+
+GCP cold wall median fell 757 → 640 ms. Warm IaC fell 344 → 256 ms,
+but warm wall median moved only 417 → 406 ms and p95 rose 920 → 989 ms.
+The mixed-provider control regressed in both modes. Small warm wall median
+was unchanged while CPU rose 380 → 386 ms. These selected cases and shared
+host timings do not establish a general speedup or a memory reduction.
+
+### Cold jobs after #65
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| small | 167/192 → 141/171 | 27/29 → 22/30 | 468/521 → 395/457 | 107 → 99 |
+| large | 177/228 → 168/191 | 52/83 → 40/52 | 476/618 → 420/509 | 130 → 133 |
+| mixed | 194/233 → 223/275 | 53/92 → 67/78 | 508/636 → 641/741 | 125 → 127 |
+| all | 201/227 → 223/270 | 69/80 → 79/116 | 596/621 → 641/720 | 130 → 130 |
+| registry | 666/756 → 182/204 | 651/744 → 37/66 | 1165/1302 → 496/595 | 163 → 110 |
+| dynamic credentials | 595/713 → 546/610 | 572/685 → 532/595 | 1105/1308 → 1008/1087 | 143 → 150 |
+| publicgcp | 757/958 → 640/731 | 740/930 → 619/712 | 1497/1867 → 1292/1494 | 264 → 255 |
+| publicazure | 1040/1288 → 718/894 | 1016/1264 → 706/881 | 2220/2716 → 1647/1948 | 204 → 211 |
+| publicaws | 1929/2229 → 1653/2152 | 1893/2200 → 1618/2120 | 4468/5163 → 3914/5194 | 313 → 310 |
+
+### Warm jobs after #65
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB | Startup ms | Idle RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 134/150 → 134/148 | 23/28 → 22/25 | 380/404 → 386/406 | 213 → 232 | 408 → 388 | 4/178 → 4/200 |
+| large | 196/227 → 187/211 | 51/54 → 49/78 | 504/536 → 505/532 | 209 → 229 | 469 → 454 | 4/156 → 4/170 |
+| mixed | 184/213 → 207/244 | 53/103 → 60/76 | 501/619 → 575/670 | 227 → 216 | 482 → 454 | 4/172 → 4/167 |
+| all | 200/219 → 202/229 | 63/95 → 65/99 | 539/575 → 575/614 | 219 → 249 | 501 → 480 | 4/164 → 4/200 |
+| registry | 176/187 → 159/179 | 50/85 → 30/42 | 479/535 → 456/483 | 216 → 199 | 550 → 551 | 4/190 → 4/161 |
+| dynamic credentials | 189/206 → 197/217 | 120/138 → 127/146 | 528/584 → 546/635 | 269 → 252 | 420 → 439 | 4/231 → 4/229 |
+| publicgcp | 417/920 → 406/989 | 344/719 → 256/718 | 1122/2308 → 1030/2285 | 906 → 384 | 510 → 774 | 4/243 → 4/240 |
+| publicazure | 996/2161 → 933/1134 | 953/1974 → 908/1072 | 2497/5393 → 2465/2944 | 299 → 394 | 504 → 556 | 4/269 → 4/268 |
+| publicaws | 1572/1637 → 1534/1563 | 1538/1604 → 1494/1533 | 4081/4346 → 4062/4105 | 541 → 414 | 503 → 462 | 4/271 → 4/270 |

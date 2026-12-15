@@ -143,7 +143,7 @@ func main() {
 		return
 	}
 	if len(os.Args) == 3 && os.Args[1] == "manifests" {
-		if !manifests(os.Args[2]) {
+		if !manifests(os.Args[2], loadPolicies) {
 			os.Exit(1)
 		}
 		return

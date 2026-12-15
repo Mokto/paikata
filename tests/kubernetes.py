@@ -306,6 +306,50 @@ with tempfile.TemporaryDirectory() as working:
                for issue in report["configuration_issues"])
 
 
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    repo = root / "pods"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "fixtures/terraform-registry", repo)
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "registry controls"], cwd=repo, check=True)
+    native, _ = compare_iac(root, repo)
+    rows = [r for r in native["findings"] if r["scope"] == "iac:pods"]
+    assert [(r["file"], r["line"]) for r in rows if r["rule_id"] == "GCP-0078"] == [("storage.tofu", 5)]
+    for body in [
+        'resource "google_storage_bucket" "consumer" { name = module.archive.name }',
+        'locals { nested = { project = var.project } }',
+        'module "missing" { source = "example/archive/google" }',
+        'output "missing" { value = module.missing.name }',
+        'module "other" {\n source = "example/archive/google"\n version = "bad-version"\n}',
+    ]:
+        (repo / "other.tf").write_text(body + "\n")
+        (root / "config-args").unlink(missing_ok=True)
+        compare_iac(root, repo, mixed=True)
+        assert "--skip-files" not in (root / "config-args").read_text()
+    (repo / "other.tf").unlink()
+    (repo / "metadata.yaml").write_text("apiVersion: example.org/v1\nkind: BlueprintMetadata\n")
+    metadata = repo / "metadata.json"
+    metadata.write_text("{}")
+    compare_iac(root, repo, mixed=True)
+    assert not (root / "calls").exists()
+    assert "--skip-files" in (root / "config-args").read_text()
+    for kind in ("Pod", "DeploymentConfig"):
+        spec = {"hostUsers": False, "containers": [{"name": "app", "image": "example:1"}]}
+        if kind == "DeploymentConfig":
+            spec = {"template": {"spec": spec}}
+        metadata.write_text(json.dumps({"apiVersion": "v1", "kind": kind, "metadata": {"name": "demo"}, "spec": spec}))
+        compare_iac(root, repo, mixed=True)
+        assert (root / "calls").read_text().splitlines() == ["manifests"]
+        (root / "calls").unlink()
+    metadata.write_text('{"apiVersion":"v1","kind":"Pod","spec":')
+    compare_iac(root, repo, mixed=True, partial=rows)
+    assert (root / "calls").read_text().splitlines() == ["manifests"]
+    report = json.loads((root / "out/findings.json").read_bytes())
+    assert any(issue["code"] == "invalid_kubernetes_syntax" for issue in report["configuration_issues"])
+
+
 for group in ("fail", "pass"):
     with tempfile.TemporaryDirectory() as working:
         root = Path(working)
