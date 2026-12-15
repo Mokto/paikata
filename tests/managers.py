@@ -400,9 +400,9 @@ with tempfile.TemporaryDirectory() as work:
                                                 "      rack (>= 2)\n\nGEM\n", 1)
     gaps = {
         "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon",
-                              "app.opam", "app.opam.locked"],
+                              "app.opam", "app.opam.locked", "app-1.0-1.rockspec"],
         "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble", "gleam.toml",
-                                  "pixi.toml"],
+                                  "pixi.toml", "ivy.xml"],
     }
     for code, names in gaps.items():
         for n, filename in enumerate(names):

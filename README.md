@@ -1060,7 +1060,8 @@ in the same directory pins it; otherwise it leaves `deps` incomplete with
 
 These inputs are recognized but not read, so they leave `deps` incomplete
 with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal
-`shard.lock`, Nix `flake.lock`, `MODULE.bazel.lock`, `build.zig.zon`, and
+`shard.lock`, Nix `flake.lock`, `MODULE.bazel.lock`, `build.zig.zon`,
+LuaRocks `*.rockspec` (no advisory source), and
 opam `*.opam` and `*.opam.locked` files, because the pinned OSV matcher
 cannot order opam versions outside an advisory's listed releases. For the
 same reason, an `.opam-switch/install` release newer than an advisory's
@@ -1068,7 +1069,7 @@ fix can abort the OSV pass, which then leaves `deps` incomplete.
 These declarations need a lockfile or build tool, so they leave it
 incomplete with `unresolved_dependency`: a `Podfile` without
 `Podfile.lock`, `gleam.toml` without `manifest.toml`, `pixi.toml` without
-`pixi.lock`, `*.nimble`, a `*.gemspec` without `Gemfile.lock` or
+`pixi.lock`, `*.nimble`, Apache Ivy `ivy.xml`, a `*.gemspec` without `Gemfile.lock` or
 `gems.locked`, and an R
 package `DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no
 `renv.lock`.

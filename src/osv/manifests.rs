@@ -55,12 +55,15 @@ fn unsupported(name: &str) -> bool {
         "Cartfile.resolved" | "shard.lock" | "flake.lock" | "MODULE.bazel.lock" | "build.zig.zon"
     ) || name.ends_with(".opam")
         || name.ends_with(".opam.locked")
+        || name.ends_with(".rockspec")
 }
 
 // Declarations that need a lockfile or build tool to select versions.
 fn unlocked(name: &str) -> bool {
-    matches!(name, "Podfile" | "DESCRIPTION" | "gleam.toml" | "pixi.toml")
-        || name.ends_with(".gemspec")
+    matches!(
+        name,
+        "Podfile" | "DESCRIPTION" | "gleam.toml" | "pixi.toml" | "ivy.xml"
+    ) || name.ends_with(".gemspec")
         || name.ends_with(".nimble")
 }
 
