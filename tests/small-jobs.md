@@ -840,3 +840,65 @@ peak RSS on Vue. Query used 240 → 290 ms CPU, 180 → 268 ms wall and
 28 → 29 MiB peak RSS. The Opengrep wall reduction on Query was larger
 than the additional helper time. Process measurements are separate from
 the end-to-end job timings above.
+
+## TypeScript constructor parsing
+
+Compared against `2c4ae58` with the [same offline setup](#opengrep-target-selection).
+Linux arm64, 3 CPUs and 3 GiB per container. The Vue core and TanStack
+Query bundles contain one commit, not full history. We interleaved jobs,
+reversing the order each round. The repeat started with the other build.
+The host was shared with other scanner jobs, particularly during the
+repeat. Cold means a new process, not a cold pull.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 native | warm | 10 | 97 → 96 | 112 → 105 | 211 → 214 | 2 → 2 | 0 → 0 | 298 → 304 | 171 → 183 |
+| 100 native | cold | 10 | 130 → 132 | 170 → 166 | 269 → 267 | 2 → 2 | 0 → 0 | — | 80 → 76 |
+| 250 mixed | warm | 10 | 165 → 179 | 202 → 197 | 430 → 437 | 146 → 159 | 1 → 1 | 299 → 307 | 199 → 199 |
+| 250 mixed | cold | 10 | 200 → 200 | 369 → 378 | 518 → 518 | 176 → 175 | 1 → 1 | — | 104 → 107 |
+| 500 mixed | warm | 10 | 393 → 357 | 426 → 422 | 608 → 605 | 365 → 328 | 1 → 1 | 492 → 436 | 280 → 268 |
+| 500 mixed | cold | 10 | 332 → 333 | 398 → 426 | 566 → 567 | 305 → 310 | 1 → 1 | — | 175 → 184 |
+| Python | warm | 10 | 170 → 165 | 195 → 193 | 390 → 388 | 159 → 155 | 0 → 0 | 422 → 384 | 201 → 210 |
+| Python | cold | 10 | 159 → 157 | 168 → 164 | 373 → 364 | 148 → 148 | 0 → 0 | — | 105 → 105 |
+| Vue core | warm | 10 | 1229 → 897 | 1701 → 1046 | 2888 → 2128 | 1093 → 760 | 217 → 203 | 343 → 313 | 760 → 442 |
+| Vue core | cold | 10 | 1206 → 999 | 1261 → 1032 | 3029 → 2454 | 1088 → 887 | 731 → 716 | — | 402 → 445 |
+| Query | warm | 10 | 1691 → 1649 | 1992 → 1769 | 4192 → 4006 | 1188 → 1069 | 766 → 783 | 315 → 332 | 718 → 609 |
+| Query | cold | 10 | 1785 → 1750 | 1970 → 1819 | 4469 → 4306 | 1253 → 1116 | 1327 → 1293 | — | 619 → 657 |
+| Vue core | repeat warm | 10 | 1494 → 1103 | 1870 → 1288 | 3468 → 2682 | 1294 → 960 | 227 → 241 | 379 → 392 | 619 → 548 |
+| Query | repeat warm | 10 | 2386 → 2463 | 3391 → 4207 | 5422 → 5909 | 1521 → 1544 | 980 → 1049 | 294 → 288 | 750 → 914 |
+
+Vue's warm median fell 27% and 26% in the two batches, with lower CPU
+and p95 in both. It finished under 1 s in the first batch but not the
+second. Its cold median fell 207 ms while peak memory rose 43 MiB.
+Query missed 1.5 s in both batches. Its first warm median fell 42 ms,
+but the repeat took 77 ms longer with 487 ms more CPU, 816 ms higher
+p95 and 164 MiB more peak memory. The 250-script mixed control regressed
+14 ms warm. Neither the Query nor the control timings show a consistent
+speedup.
+
+### Where the parsing went
+
+Separate profiles used the same `--time` wrapper and helper content checks
+as above. The helper can now return verified constructor lines or rule out
+a match when `Function` occurs inside a longer name in literal text. On
+Vue it handled 18 additional scripts, including 11 with matches. On Query
+it ruled out nine more with no matches. Every removed target was previously
+parsed. No new targets or parses appeared. The 280 timed jobs and 20
+profiles produced byte-identical JSON and SARIF across builds per input.
+
+Medians of five one-shot profiles per input and build. Script parse time
+sums parallel tasks. CPU, wall time and maximum RSS are per process, not
+for the whole container.
+
+| Input | Helper files | Scripts Opengrep parsed | Opengrep parse ms | Opengrep CPU ms | Opengrep wall ms | Opengrep max RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vue core | 105 → 119 | 47 → 29 | 1612 → 862 | 1461 → 828 | 942 → 605 | 316 → 274 |
+| Query | 156 → 156 | 41 → 32 | 591 → 144 | 716 → 504 | 972 → 808 | 245 → 216 |
+
+The helper used 167 → 212 ms CPU, 127 → 201 ms wall and 17 → 21 MiB
+peak RSS on Vue. On Query it used 329 → 317 ms CPU, 277 → 301 ms wall
+and 29 MiB peak RSS on both builds. The reduction in Query's summed
+parse time did not translate into a reliable end-to-end gain.
