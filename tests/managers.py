@@ -87,6 +87,10 @@ snapshots:
     'clojure/deps.edn': '{:paths ["src"]\n :deps {org.apache.logging.log4j/log4j-core {:mvn/version "2.14.1"}\n'
                         '        #_old/lib #_{:mvn/version "0.1"}}}\n',
     'lein/project.clj': '(defproject app "0.1.0"\n  :dependencies [[org.apache.logging.log4j/log4j-core "2.14.1"]])\n',
+    'setuppy/setup.py': 'from setuptools import setup\n# setup(install_requires=["ignored==1.0"])\n'
+                        'REQUIRES = ["requests[socks]==2.21.0 ; python_version >= \'3\'"]\n'
+                        'setup(name="app", install_requires=REQUIRES)\n',
+    'pyextra/pyproject.toml': '[project]\ndependencies=["Requests[socks]==2.21.0 ; python_version >= \'3\'"]\n',
     'pixi/pixi.lock': 'version: 6\nenvironments: {}\npackages:\n'
                       '- pypi: https://files.pythonhosted.org/packages/f9/requests-2.21.0-py2.py3-none-any.whl\n'
                       '  name: requests\n  version: 2.21.0\n  requires_dist:\n  - idna\n',
@@ -238,6 +242,7 @@ with tempfile.TemporaryDirectory() as work:
     scan("inventory", "sbom", repo)
     assert inventory("local") == inventory("inventory")
     assert "pkg:npm/%40types/node@18.0.0" in inventory("local")
+    assert all(f["dependency"].get("declared") for f in rows.values() if f["file"] in ("setuppy/setup.py", "pyextra/pyproject.toml"))
     assert {"pkg:cran/commonmark@1.8.0", "pkg:hackage/aeson@2.0.3.0", "pkg:julia/HTTP@1.5.0",
             "pkg:hex/cowboy@2.8.0"} <= inventory("local"), inventory("local")
     for mode in ("local", "inventory"):
@@ -267,7 +272,7 @@ with tempfile.TemporaryDirectory() as work:
         "cpp/vcpkg.json": '{"dependencies":["fmt",{"name":"boost","version>=":"1.83.0"}]}',
         "broken/Gemfile.lock": "not a lockfile",
         "orphan/package-lock.json": '{"lockfileVersion":3,"packages":{"":{"dependencies":{"lodash":"4.17.10"}}}}',
-        "dynamic/setup.py": 'raise RuntimeError("PRIVATE_SENTINEL")',
+        "dynamic/setup.py": 'from setuptools import setup\nsetup(install_requires=open("PRIVATE_SENTINEL").read().split())\n',
         "dynamic/setup.cfg": "[options]\ninstall_requires = requests>=2\n",
         "dynamic/Brewfile": 'brew "fixture"',
         "dynamic/deno.json": '{"imports":{"module":"jsr:@fixture/name@1"}}',
