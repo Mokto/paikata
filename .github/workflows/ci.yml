@@ -31,7 +31,9 @@ jobs:
     uses: ./.github/workflows/scanner.yml
 
   build:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Mokto/paikata'
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Mokto/paikata' &&
+      contains(github.event.head_commit.modified, '.release-please-manifest.json')
     needs: rust
     permissions:
       contents: read
@@ -77,23 +79,20 @@ jobs:
         run: bash scripts/publish.sh latest
 
   release-please:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Mokto/paikata'
-    needs: publish
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Mokto/paikata' &&
+      needs.rust.result == 'success' &&
+      contains(fromJSON('["success", "skipped"]'), needs.build.result) &&
+      contains(fromJSON('["success", "skipped"]'), needs.publish.result)
+    needs: [rust, build, publish]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: release-please
     steps:
-      - name: Check that the published commit is still the main branch tip
-        id: main
-        env:
-          GH_TOKEN: ${{ secrets.RELEASE_PLEASE_TOKEN }}
-        run: |
-          : "${GH_TOKEN:?Set RELEASE_PLEASE_TOKEN in repository secrets}"
-          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-          echo "sha=$head" >> "$GITHUB_OUTPUT"
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
-        if: steps.main.outputs.sha == github.sha
         with:
+          # Only a release commit's own run, after its image is published, may tag it.
+          skip-github-release: ${{ !contains(github.event.head_commit.modified, '.release-please-manifest.json') }}
           token: ${{ secrets.RELEASE_PLEASE_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json

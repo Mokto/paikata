@@ -287,17 +287,19 @@ SBOM recheck can verify `deps`, but cannot establish source malware coverage.
 ## Published scanner images
 
 Pull requests run Rust formatting, Clippy, tests and the Docker regression
-suite on native Linux amd64 and arm64 runners. A push to `main` stages
-both builds in GHCR by digest and runs the same regressions against those
-digests. The [publish job](.github/workflows/ci.yml) combines the passing
-builds, including their SPDX SBOMs, into one image index. GitHub Actions
+suite on native Linux amd64 and arm64 runners. Other pushes to `main` run
+only the Rust checks. A release commit, one that changes the release
+manifest, stages both builds in GHCR by digest and runs the same
+regressions against those digests. The [publish job](.github/workflows/ci.yml)
+combines the passing builds, including their SPDX SBOMs, into one image index. GitHub Actions
 signs build provenance for that digest using Sigstore. No advisory databases
 are baked into the image; [refresh snapshots separately](#offline-worker-snapshots).
 
 - `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
   The workflow refuses to move commit or version tags to another digest.
-- `latest` follows the signed tip of `main`. Don't deploy `candidate`; it
-  is a temporary staging tag used before signature verification.
+- `latest` follows the newest signed release commit while it is the tip of
+  `main`. Don't deploy `candidate`; it is a temporary staging tag used
+  before signature verification.
 - A stable Git tag such as `v1.2.3` adds image tags `v1.2.3` and `1.2.3`
   to that same signed index, without rebuilding it or changing `latest`.
   A tag on an unpublished commit fails.
@@ -319,7 +321,7 @@ The package owner controls GHCR visibility separately from repository visibility
 
 ### Releases
 
-After CI publishes the signed image for the tip of `main`,
+After the Rust checks pass on `main`,
 [Release Please](release-please-config.json) opens or updates a release PR.
 Use conventional commit titles on `main` (including squash merges): `feat:`
 for features, `fix:` for fixes, `perf:` for performance improvements and
