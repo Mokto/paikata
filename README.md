@@ -1255,8 +1255,12 @@ SARIF result properties mirror JSON. Guidance doesn't affect fingerprints,
 severity or exit thresholds.
 
 - Candidates come from stable three-part fix versions or inclusive lower
-  bounds. They must increase the version without changing the major, or the
-  minor for `0.x`. No `0.0.x`, prerelease, build metadata or OS package guesses.
+  bounds, including RubyGems `~>` bounds. PyPI, RubyGems and Maven versions
+  can have one to four numeric parts, as in `5.4` or `7.0.4.1`, and compare
+  with missing parts as zero. A Maven `.Final` or `.RELEASE` qualifier must
+  match the installed version's and stays in the candidate. Candidates must increase
+  the version without changing the major, or the minor for `0.x`. No `0.0.x`,
+  prerelease, other qualifiers, build metadata or OS package guesses.
 - Paikata verifies candidates with OSV and, for ecosystems with Trivy's
   SBOM matching support, Trivy. Checks include unfixed advisories even with
   `--ignore-unfixed`. The installed findings must reproduce,

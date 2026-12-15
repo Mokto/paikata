@@ -431,6 +431,19 @@ with tempfile.TemporaryDirectory() as work:
     }.items():
         report = case(name, files, failed=())
         assert not report["diagnostics"], name
+    netty = ("<project><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>b</artifactId><version>1</version>"
+             "<dependencies><dependency><groupId>io.netty</groupId><artifactId>netty-codec-http</artifactId>"
+             "<version>4.1.86.Final</version></dependency></dependencies></project>")
+    shapes = case("upgrade-version-shapes", {
+        "Gemfile.lock": gemfile_lock.replace("rack (2.0.5)", "actionpack (8.0.2)").replace("rack (= 2.0.5)", "actionpack (= 8.0.2)"),
+        "requirements.txt": "pyyaml==5.3\n", "pom.xml": netty}, failed=())
+    targets = {(f["package"], f["installed_version"], f.get("upgrade", {}).get("version")) for f in dependencies(shapes).values()}
+    assert {t[:2] for t in targets} == {("actionpack", "8.0.2"), ("pyyaml", "5.3"),
+                                        ("io.netty:netty-codec-http", "4.1.86.Final")}, targets
+    for package, installed, target in targets:
+        assert target and target.split(".")[0] == installed.split(".")[0], targets
+        assert target.endswith(".Final") == installed.endswith(".Final"), targets
+    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 
     unsafe = Path("unsafe")
