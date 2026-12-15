@@ -128,6 +128,14 @@ def scan(out, *args, failed=()):
     return report
 
 
+ISSUES = {"unsupported_input": "unsupported_dependency_file", "unresolved_dependency": "unlocked_dependencies",
+          "extraction_failed": "unreadable_dependency_file"}
+
+
+def issues(report):
+    return {(i["file"], i["code"]) for i in report.get("configuration_issues", [])}
+
+
 def dependencies(report):
     rows = {}
     for row in report["findings"]:
@@ -284,6 +292,14 @@ with tempfile.TemporaryDirectory() as work:
     partial = ("malware", "deps")
     mixed = scan("mixed", "scan", repo, failed=partial)
     assert {d["code"] for d in mixed["diagnostics"]} == {"unresolved_dependency", "unsupported_input", "extraction_failed"}
+    unreadable = {"broken/Gemfile.lock", "broken/composer.json", "duplicate/deno.lock", "duplicate/package.json"}
+    unsupported = {"cpp/vcpkg.json", "fish_plugins", "vcpkg_installed/vcpkg/status"}
+    unlocked = {"dynamic/Brewfile", "dynamic/Cargo.toml", "dynamic/Gemfile", "dynamic/build.gradle", "dynamic/deno.json",
+                "dynamic/setup.cfg", "dynamic/setup.py", "orphan/package-lock.json", "range-only/Pipfile",
+                "ranges/package.json", "sum/go.sum", "wildcard/composer.json"}
+    assert issues(mixed) == ({(f, "unreadable_dependency_file") for f in unreadable}
+                             | {(f, "unsupported_dependency_file") for f in unsupported}
+                             | {(f, "unlocked_dependencies") for f in unlocked}), sorted(issues(mixed))
     combined = dependencies(mixed)
     perl_hits = {k: v for k, v in combined.items() if v["tool"] == "cpansa"}
     assert sum("CVE-2023-31486" in f["ids"] for f in perl_hits.values()) == 1
@@ -386,6 +402,7 @@ with tempfile.TemporaryDirectory() as work:
         for n, filename in enumerate(names):
             report = case(f"gap-{code}-{n}", {filename: "PRIVATE_SENTINEL\n"}, failed=partial)
             assert {d["code"] for d in report["diagnostics"]} == {code}, filename
+            assert issues(report) == {(filename, ISSUES[code])}, (filename, issues(report))
     r_package = "Package: app\nVersion: 1.0\nImports: commonmark (>= 1.8)\n"
     assert {d["code"] for d in case("gap-description", {"DESCRIPTION": r_package}, failed=partial)["diagnostics"]} == {
         "unresolved_dependency"}
@@ -419,6 +436,8 @@ with tempfile.TemporaryDirectory() as work:
     ]:
         report = case(name, files, failed=partial)
         assert {d["code"] for d in report["diagnostics"]} == {code}, name
+        assert issues(report) == {(next(f for f in files if f not in ("gleam.toml", "project/Dependencies.scala")),
+                                   ISSUES[code])}, name
     assert not case("sbt-without-dependencies", {"build.sbt": 'name := "app"\n'}, failed=())["diagnostics"]
     unrelated = case("unrelated-manifest", {"manifest.toml": manifests["gleam/manifest.toml"]}, failed=())
     assert not unrelated["diagnostics"] and not dependencies(unrelated)

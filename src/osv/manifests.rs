@@ -215,7 +215,12 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             }
         }
     }
-    let extracted: BTreeSet<_> = scan.files.values().flatten().map(Path::new).collect();
+    let extracted: BTreeSet<_> = scan
+        .files
+        .values()
+        .flatten()
+        .map(std::path::PathBuf::from)
+        .collect();
     let installed: BTreeSet<_> = files.iter().filter_map(|f| local_root(f)).collect();
     let snapshot = |dir: &Path| files.contains(dir.join("cpanfile.snapshot").to_str().unwrap());
     let present = |dir: &Path, name: &str| {
@@ -279,7 +284,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                             .is_some_and(|n| n.ends_with(".scala"))
                     })
                 }) {
-                    scan.gaps.insert(Reason::UnresolvedDependency);
+                    scan.gap(file, Reason::UnresolvedDependency);
                 }
                 &[]
             }
@@ -340,7 +345,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             .context(Reason::ExtractionFailed)?
             .len();
         if size > limit || size > remaining {
-            scan.gaps.insert(Reason::ResourceLimit);
+            scan.gap(file, Reason::ResourceLimit);
             continue;
         }
         remaining -= size;
@@ -446,7 +451,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             .read(src)
         });
         if let Err(e) = result {
-            scan.gaps.insert(Reason::classify(&e));
+            scan.gap(file, Reason::classify(&e));
         }
     }
     Ok(())
@@ -505,7 +510,7 @@ pub(super) fn identifier(s: &str) -> bool {
 
 impl Manifest<'_> {
     fn unresolved(&mut self) {
-        self.scan.gaps.insert(Reason::UnresolvedDependency);
+        self.scan.gap(self.file, Reason::UnresolvedDependency);
     }
 
     fn reserve(&mut self) -> Result<()> {
@@ -836,7 +841,7 @@ impl Manifest<'_> {
                 Ok(())
             }
             "vcpkg.json" => {
-                self.scan.gaps.insert(Reason::UnsupportedInput);
+                self.scan.gap(self.file, Reason::UnsupportedInput);
                 for dep in data["dependencies"].as_array().into_iter().flatten() {
                     self.reserve()?;
                     if let Some(name) = dep
@@ -862,7 +867,7 @@ impl Manifest<'_> {
                     .flatten()
                     .any(|v| v.as_object().is_none_or(|m| !m.is_empty()))
                 {
-                    self.scan.gaps.insert(Reason::UnsupportedInput);
+                    self.scan.gap(self.file, Reason::UnsupportedInput);
                 }
                 for (key, entry) in packages["npm"]
                     .as_object()
@@ -1152,7 +1157,7 @@ impl Manifest<'_> {
 
     fn inventory(&mut self, purl: String, name: &str, version: &str) -> Result<()> {
         self.reserve()?;
-        self.scan.gaps.insert(Reason::UnsupportedInput);
+        self.scan.gap(self.file, Reason::UnsupportedInput);
         self.scan
             .inventory_only
             .entry(purl.clone())

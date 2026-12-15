@@ -699,8 +699,15 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `invalid_terraform_syntax` | Terraform/OpenTofu HCL, JSON or variable file could not be parsed. |
 | `kubernetes_containers_required` | A Pod or workload template lacks a nonempty list of container objects. |
 | `terraform_versioning_block_required` | A Google Storage bucket uses an HCL attribute instead of a `versioning { ... }` block. |
+| `unlocked_dependencies` | A dependency file declares packages without a supported lockfile or exact registry pins. |
+| `unsupported_dependency_file` | A recognized dependency file or entry has no advisory source Paikata can check. |
+| `unreadable_dependency_file` | A dependency manifest or lockfile could not be parsed. |
+| `dependency_limit_reached` | A dependency file exceeded its size limit or the package count limit. |
 
-Syntax failures also mark `iac` incomplete. The two structural checks run on
+Syntax failures also mark `iac` incomplete. The four dependency codes name
+the files behind a `deps` scope gap found by Paikata's own manifest readers;
+gaps reported by Trivy or OSV-Scanner have a `diagnostics` entry without a
+file. Like other configuration issues they are absent from SBOM rechecks. The two structural checks run on
 parsed inputs and do not by themselves mean the scan failed. An invalid
 versioning assignment is not evidence that versioning is disabled: Paikata
 withholds `GCP-0078` at that resource's declaration, not other checks or

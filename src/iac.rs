@@ -348,6 +348,10 @@ enum IssueCode {
     InvalidTerraformSyntax,
     KubernetesContainersRequired,
     TerraformVersioningBlockRequired,
+    UnlockedDependencies,
+    UnsupportedDependencyFile,
+    UnreadableDependencyFile,
+    DependencyLimitReached,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -356,6 +360,23 @@ pub struct ConfigurationIssue {
     code: IssueCode,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<std::num::NonZeroU64>,
+}
+
+impl ConfigurationIssue {
+    pub fn dependency(file: &str, reason: crate::Reason) -> Self {
+        use crate::Reason::*;
+        let code = match reason {
+            UnresolvedDependency | UnresolvedPythonVersion => IssueCode::UnlockedDependencies,
+            UnsupportedInput => IssueCode::UnsupportedDependencyFile,
+            ResourceLimit | Timeout => IssueCode::DependencyLimitReached,
+            _ => IssueCode::UnreadableDependencyFile,
+        };
+        Self {
+            file: file.to_owned(),
+            code,
+            line: None,
+        }
+    }
 }
 
 #[derive(serde::Deserialize)]

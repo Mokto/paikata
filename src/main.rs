@@ -281,7 +281,9 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         .into_iter()
         .flatten(),
     );
-    report.configuration_issues = iac.configuration_issues;
+    report
+        .configuration_issues
+        .splice(0..0, iac.configuration_issues);
     report.diagnostics.splice(
         failures..failures,
         [

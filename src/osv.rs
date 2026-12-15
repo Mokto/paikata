@@ -195,6 +195,7 @@ pub struct Scan {
     cpan_modules: cpan::Modules,
     perl: bool,
     gaps: BTreeSet<Reason>,
+    gap_files: BTreeSet<(String, Reason)>,
     alerts: Matches,
     explicit: bool,
     problems: BTreeSet<Reason>,
@@ -202,6 +203,13 @@ pub struct Scan {
     sbom_failed: bool,
     needs_source: bool,
 }
+impl Scan {
+    fn gap(&mut self, file: &str, reason: Reason) {
+        self.gaps.insert(reason);
+        self.gap_files.insert((file.to_owned(), reason));
+    }
+}
+
 pub struct Alert {
     pub ids: Vec<String>,
     severity: Severity,
@@ -1079,6 +1087,13 @@ pub fn merge(
         && let Err(error) = locate_supplemental(&scan, &mut report.findings, start)
     {
         report.fail(ctx.scope("deps"), Reason::classify(&error));
+    }
+    if native {
+        report.configuration_issues.extend(
+            scan.gap_files
+                .iter()
+                .map(|(file, reason)| crate::iac::ConfigurationIssue::dependency(file, *reason)),
+        );
     }
     if native && (scan.perl || !scan.cpan.is_empty()) {
         report.fail(ctx.scope("malware"), Reason::UnsupportedInput);

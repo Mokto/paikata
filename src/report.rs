@@ -103,9 +103,7 @@ impl Reason {
             Self::UnresolvedDependency => {
                 "A dependency declaration could not be resolved offline. Supply a supported lockfile or exact registry pins."
             }
-            Self::UnsupportedInput => {
-                "Check the supported formats, ecosystems and versions. History checks require a full Git checkout."
-            }
+            Self::UnsupportedInput => "Check the supported formats, ecosystems and versions.",
             Self::ExtractionFailed => {
                 "The scanner could not fully read or parse the input or results. Check input validity and scanner versions."
             }
@@ -416,10 +414,15 @@ impl Report {
         {
             return;
         }
+        let message = if code == Reason::UnsupportedInput && scope.starts_with("history:") {
+            "History checks require a full, non-shallow Git checkout."
+        } else {
+            code.message()
+        };
         self.diagnostics.push(Diagnostic {
             scope,
             code,
-            message: code.message(),
+            message,
         });
     }
 
