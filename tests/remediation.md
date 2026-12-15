@@ -407,12 +407,71 @@ stable versions: 232,000 pairs over 1,450 ranges, with no disagreements.
 Against the previous build, SBOM rechecks were byte-identical and only
 parent guidance changed: 89 findings gained `[]` and one gained a blocker.
 
-## Replay all four parent holdouts
+## Fifth parent-constraint holdout
 
-Use Python 3.10+ and Docker. Download the sixteen checksummed files
+We froze [scanner #83](https://github.com/Mokto/paikata/commit/b354d90)
+and the successor below before opening the two projects reserved in
+[#80](https://github.com/Mokto/paikata/pull/80). Use both root manifest
+pairs from the last lockfile revisions before June 2026. Follow the
+[same protocol](#protocol) with the same snapshots and effective incoming
+ranges. Scan the pair together, separate from the earlier panels. Count
+overlap with all previous panels by package, installed version and proposed
+version, once per project.
+
+Jasmine's lockfile installs `jasmine`, `jasmine-core` and
+`jasmine-browser-runner` from Git, which leaves dependency and malware
+coverage incomplete for the combined scan. We decided before scoring to
+require exactly these two incomplete scopes for this pair and to score the
+suggestions that the scan still reports. Git-sourced packages cannot receive
+suggestions, so the affected count is a lower bound.
+
+The source-free SBOM recheck of the same scan reported complete coverage,
+because the SBOM lists the three Git packages as ordinary registry versions.
+That is a recheck defect, not a parent-guidance result. Until it is fixed,
+the runner accepts these two incomplete scopes on recheck but still requires
+them on the source scan.
+
+- [Marked](https://github.com/markedjs/marked/tree/763f72903f032bca64bb5c3c0633276aa924df70)
+- [Jasmine](https://github.com/jasmine/jasmine/tree/ae3292604d32a1fa2ac1a255bfc2d76a06c3cd79)
+
+### First results (Linux arm64, scanner b354d90)
+
+| Project | Affected | Direct | Transitive withheld | Correct parent sets | Wrong sets | Unknown: would fit | Unknown: blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Marked | 26 | 2 | 5 | 10 | 0 | 8 | 1 |
+| Jasmine | 18 | 1 | 3 | 14 | 0 | 0 | 0 |
+
+**Coverage was 24/33 (73%).** All 33 transitive suggestions had reference
+verdicts. All 24 answers matched npm, and all were acceptances. The scanner
+abstained on the panel's only blocked upgrade and made no incorrect claims.
+Keep the [first observations](parents5.json) separate from later
+regression results. The 364 earlier-panel rows were identical to the
+[partial-range results](#development-results-partial-and-prerelease-ranges-and-links).
+
+- **Marked:** 690 installations. Eight abstentions are versions installed
+  only inside npm's bundled `node_modules`, under the `npm` dev dependency.
+  The reference accepts them because their ranges allow the candidate, but
+  a lockfile refresh cannot change a bundled copy; only an npm upgrade can.
+  The ninth is `marked` 18.0.0, nested under `@markedjs/testutils`, which
+  pins it exactly. The scanner names blockers only with stable versions, and
+  this parent is `18.0.0-1`.
+- **Jasmine:** 315 installations, all 14 suggestions answered.
+- **Direct:** Marked's `esbuild` suggestion was `in_range`. Its exact
+  `markdown-it` 14.2.0 pin was `manifest_change_required`. Jasmine's
+  direct `glob` finding was withheld.
+- **Peers:** of two suggestions with incoming peer constraints, Jasmine's
+  `browserslist` was accepted. Marked's `picomatch` is one of the bundled
+  copies.
+- **Overlap:** 27 of 31 distinct version changes were absent from all
+  earlier panels. 19/27 received a correct verdict; the eight others are
+  the bundled copies and the prerelease-parent blocker.
+
+## Replay all five parent holdouts
+
+Use Python 3.10+ and Docker. Download the twenty checksummed files
 into a new directory. The pinned Node image supplies npm's reference
-libraries, not a scanner dependency. The scorer checks all eight graph hashes
-and all four original result tables without requiring the advisory snapshots.
+libraries, not a scanner dependency. The scorer checks all ten graph hashes
+and all five original result tables without requiring the advisory snapshots.
 
 ```sh
 PAIRS=$(mktemp -d)
@@ -443,9 +502,9 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 
 ## Unscored successor
 
-Reserve the last root lockfile revisions before June 2026 in these two
+Reserve the last root lockfile revisions before December 2026 in these two
 other repositories. Freeze another disjoint reserve before opening them.
 Do not fetch or score these pairs in the runner or during development.
 
-- [Marked](https://github.com/markedjs/marked/tree/763f72903f032bca64bb5c3c0633276aa924df70)
-- [Jasmine](https://github.com/jasmine/jasmine/tree/ae3292604d32a1fa2ac1a255bfc2d76a06c3cd79)
+- [Leaflet](https://github.com/Leaflet/Leaflet/tree/2ffcca678c465334106089f31c8710292a158191)
+- [jQuery](https://github.com/jquery/jquery/tree/d81ebb2fb820cd15a3c195af5e0ca658eb1cee7c)
