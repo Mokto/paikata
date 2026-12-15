@@ -5,7 +5,7 @@ use std::{io::ErrorKind, path::Path};
 
 pub struct Agent;
 
-const CONFIGS: &[&str] = &[
+pub const CONFIGS: &[&str] = &[
     ".mcp.json",
     "mcp.json",
     ".cursor/mcp.json",

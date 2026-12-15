@@ -61,18 +61,34 @@ For a pull request, pass `--diff-base <full-base-sha>` to `run` or add
 `"diff_base":"<full-base-sha>"` to a worker commit request. Supply both
 commit histories in the bundle. Token mode fetches both. The scanner compares
 the unique merge base to the verified head, not just its last commit.
-For up to 1,024 added or modified regular source files (Rust, Go, Java,
-C#, JavaScript, TypeScript, Python, Ruby and PHP), it runs static policies
-and working-tree secret checks on those whole files at their original paths.
-It also checks PR commits for secrets, including content removed before
-the final revision. It does not evaluate dependencies, usage, inventory,
-agent settings or infrastructure in this mode. This is not a findings delta:
-a pre-existing issue in a touched file can still appear.
+It selects checks from what the pull request changed:
 
-Other changes, including deletions, renames, manifests and unrecognized or
-oversized diffs, use the full scan. An unavailable or ambiguous merge base
-in a valid checkout also selects full coverage. Fetch or checkout failure
-is still a failed job. Omit the base to always scan the whole revision.
+- Working-tree secret checks scan up to 1,024 added or modified regular
+  files of any type, whole and at their original paths.
+- PR commits are always checked for secrets, including content removed
+  before the final revision.
+- Static policies run on the changed files whose languages the embedded
+  rules cover, such as TypeScript, Python, Dockerfile or YAML. A changed or
+  existing `.semgrepignore` or `.opengrepignore` selects the whole revision.
+- Infrastructure checks run on the whole revision when a changed or removed
+  path is an infrastructure input under the same discovery as a full scan,
+  because Terraform modules, charts and Ansible projects span files.
+- Agent settings run when one of their files changed.
+- Dependency, license, malware, inventory, remediation, usage and lifecycle
+  checks run on the whole revision unless every changed or removed path is
+  documentation, an image, a Dockerfile or source code outside package
+  directories. Executable files, manifests, lockfiles and unrecognized names
+  select them.
+
+For example, a Markdown change gets secret checks only, a TypeScript change
+adds static policies on those files, and a lockfile change adds the
+dependency checks. This is not a findings delta: a pre-existing issue in a
+touched file, or anywhere in a whole-revision check, can still appear.
+
+Symbolic links, submodules, type changes and oversized diffs use the full
+scan. An unavailable or ambiguous merge base in a valid checkout also selects
+full coverage. Fetch or checkout failure is still a failed job. Omit the
+base to always scan the whole revision.
 
 A temporary directory is **not a sandbox**. For one-shot jobs, use a
 disposable non-root container per job with ephemeral scratch storage, CPU,
@@ -605,12 +621,17 @@ web, PSA, deployed, cloud, verify and inventory rechecks do not create an invent
 }
 ```
 
-Changed-file reports include `changes: {base, merge_base, files}` in JSON
-and SARIF run properties. The first two fields are full commit SHAs; the
-last is the number of source files selected. These reports have no SBOM.
-Never interpret an empty `failed_scopes` or missing finding in such a report
-as coverage of unchanged files or skipped checks. A full fallback omits
-`changes`.
+Changed-file reports include `changes: {base, merge_base, files, full}` in
+JSON and SARIF run properties. The first two fields are full commit SHAs.
+`files` counts the added or modified files checked for secrets and, where
+supported, static policies; it can be zero when a pull request only removes
+files. `full` lists the scope kinds checked across the whole revision, in
+a fixed order, from `sast`, `iac`, `agent`, `deps`, `license`, `malware`,
+`sbom`, `remediation` and `eol`. `history` always covers the PR commits.
+These reports include an SBOM only when `full` contains `sbom`. Never
+interpret an empty `failed_scopes` or missing finding in such a report as
+coverage of unchanged files or of a scope kind outside `full`. A full
+fallback omits `changes`.
 
 Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and

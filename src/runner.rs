@@ -28,7 +28,7 @@ pub struct Source {
 pub struct Job {
     #[command(flatten)]
     pub source: Source,
-    /// Compare source-only changes against the merge base with this full commit SHA.
+    /// Select checks from the changes since the merge base with this full commit SHA.
     #[arg(long)]
     pub diff_base: Option<String>,
     /// Read a repository-scoped GitHub installation token from stdin.
@@ -150,9 +150,21 @@ pub struct Changes {
     pub base: String,
     pub merge_base: String,
     pub files: usize,
+    pub full: Vec<&'static str>,
 }
 
-pub fn changes(root: &Path, base: &str, timeout: u64) -> Result<(TempDir, Changes)> {
+pub struct Diff {
+    /// Added or modified regular files at their original paths.
+    pub tree: TempDir,
+    /// Empty files at removed paths, for name-based discovery.
+    pub removed: TempDir,
+    /// Each changed path and whether it was or is executable.
+    pub paths: Vec<(String, bool)>,
+    pub custom_ignore: bool,
+    pub changes: Changes,
+}
+
+pub fn changes(root: &Path, base: &str, timeout: u64) -> Result<Diff> {
     let mut revision = String::new();
     tool::run(
         git(root).args(["merge-base", "--all", base, "HEAD"]),
@@ -181,67 +193,75 @@ pub fn changes(root: &Path, base: &str, timeout: u64) -> Result<(TempDir, Change
     let mut data = String::new();
     diff.take(1024 * 1024 + 1).read_to_string(&mut data)?;
     ensure!(
-        data.len() <= 1024 * 1024 && data.ends_with('\0'),
+        data.len() <= 1024 * 1024 && (data.is_empty() || data.ends_with('\0')),
         "invalid diff"
     );
     let tree = tempfile::tempdir()?;
+    let removed = tempfile::tempdir()?;
     let mut rows = data.split_terminator('\0');
+    let mut paths = Vec::new();
     let mut files = 0;
     while let Some(header) = rows.next() {
-        let path = Path::new(rows.next().context("missing path")?);
-        let fields: Vec<_> = header.split(' ').collect();
-        ensure!(
-            matches!(
-                fields.as_slice(),
-                [":100644" | ":100755", "100644" | "100755", _, _, "M"]
-                    | [":000000", "100644" | "100755", _, _, "A"]
-            ),
-            "not a regular addition or modification"
-        );
-        let name = path
-            .file_name()
-            .and_then(|s| s.to_str())
-            .context("invalid filename")?
-            .to_ascii_lowercase();
+        let name = rows.next().context("missing path")?;
+        let path = Path::new(name);
         ensure!(
             path.components()
-                .all(|c| matches!(c, std::path::Component::Normal(_)))
-                && !name.starts_with("dockerfile")
-                && !name.starts_with("containerfile")
-                && name != "setup.py"
-                && matches!(
-                    path.extension().and_then(|s| s.to_str()),
-                    Some(
-                        "rs" | "go"
-                            | "java"
-                            | "cs"
-                            | "js"
-                            | "jsx"
-                            | "ts"
-                            | "tsx"
-                            | "mjs"
-                            | "cjs"
-                            | "py"
-                            | "rb"
-                            | "php"
-                    )
-                ),
-            "not source only"
+                .all(|c| matches!(c, std::path::Component::Normal(_))),
+            "invalid path"
         );
+        let fields: Vec<_> = header.split(' ').collect();
+        let (old, new) = match fields.as_slice() {
+            [
+                old @ (":100644" | ":100755"),
+                new @ ("100644" | "100755"),
+                _,
+                _,
+                "M",
+            ]
+            | [old @ ":000000", new @ ("100644" | "100755"), _, _, "A"]
+            | [old @ (":100644" | ":100755"), new @ "000000", _, _, "D"] => (*old, *new),
+            // Links, submodules and type changes take the full scan.
+            _ => anyhow::bail!("not a regular file change"),
+        };
+        paths.push((name.to_owned(), old == ":100755" || new == "100755"));
+        if new == "000000" {
+            let dest = removed.path().join(path);
+            fs::create_dir_all(dest.parent().unwrap())?;
+            fs::File::create(dest)?;
+            continue;
+        }
         files += 1;
         ensure!(files <= 1024, "large diff");
         let dest = tree.path().join(path);
         fs::create_dir_all(dest.parent().unwrap())?;
         fs::hard_link(root.join(path), dest)?;
     }
-    Ok((
+    let mut ignores = Vec::new();
+    tool::run(
+        git(root).args([
+            "ls-files",
+            "-z",
+            "--",
+            ":(glob)**/.semgrepignore",
+            ":(glob)**/.opengrepignore",
+        ]),
+        timeout,
+        &[0],
+    )?
+    .take(1)
+    .read_to_end(&mut ignores)?;
+    Ok(Diff {
         tree,
-        Changes {
+        removed,
+        paths,
+        custom_ignore: !ignores.is_empty(),
+        changes: Changes {
             base: base.to_owned(),
             merge_base: merge_base.to_owned(),
             files,
+            full: Vec::new(),
         },
-    ))
+    })
 }
 
 impl Job {
