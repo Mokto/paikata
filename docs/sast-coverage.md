@@ -226,6 +226,17 @@ validation or framework route discovery for other languages.
   rescans a temporary copy with that `=` replaced by a space, which keeps
   every line and offset, and merges the new matches. Other Dockerfile parse
   errors, such as `LABEL key=`, still mark `sast` incomplete.
+- Opengrep can't parse Helm templates as YAML. A YAML file with `{{` under a
+  `templates/` directory next to a `Chart.yaml` doesn't mark `sast`
+  incomplete: the `iac` scope renders and checks the chart. The same file
+  outside a chart still does.
+- Opengrep's TypeScript parser skips the rest of a type argument list that
+  starts with an import type, such as Drizzle's `$type<import("./m").T>()`.
+  Paikata rescans a temporary copy with each `import("m")` replaced by an
+  identifier of the same length and merges the new matches.
+- Opengrep's Bash parser rejects `for name do`, the POSIX loop over the
+  positional parameters, and skips the loop. Paikata rescans a temporary copy
+  with `for name;do`, which keeps every line and offset.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
 - Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable
