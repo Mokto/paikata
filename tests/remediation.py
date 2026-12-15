@@ -55,7 +55,16 @@ fourth_holdout = {
               "9fd0ac0720bf857a6807b44ab6b17a4a422cf3e7b03f506010926329a187fe3b",
               "1ee0116e38ee0b10fe23bfd27848aaac988039e868ed1a425435e7b9a028e843"),
 }
-holdouts = (first_holdout, second_holdout, third_holdout, fourth_holdout)
+fifth_holdout = {
+    "marked": ("markedjs/marked/763f72903f032bca64bb5c3c0633276aa924df70",
+               "7753ffa4dbb7274fee788d1ad90adc6b14a3382a25f7fcd4ec196ec365985995",
+               "5d03f793a69240731db4234713fe87f73eb9ca88f8bfe73f0343c46dbecad79a"),
+    "jasmine": ("jasmine/jasmine/ae3292604d32a1fa2ac1a255bfc2d76a06c3cd79",
+                "17ca734c34b604a938261c35ea22b979cb774baaca1b144f7e0cd73a8dedb0d8",
+                "86dd0574d23077c185855f135509598db87c2e7e8311d200c6828097ae265f30"),
+}
+holdouts = (first_holdout, second_holdout, third_holdout, fourth_holdout, fifth_holdout)
+incomplete = {"jasmine": ["deps:sample", "malware:sample"]}
 blockers = {
     "body-parser": ["express@4.19.2"],
     "on-headers": ["compression@1.7.4", "morgan@1.10.0"],
@@ -112,11 +121,12 @@ def prepare(repo, cache):
     return direct
 
 
-def scan(mode, path, out):
+def scan(mode, path, out, failed=(), exact=True):
     subprocess.run(["wip-sec", mode, path, "--offline", "--target", "sample", "--out", out],
                    check=True, timeout=180, capture_output=True)
     report = json.loads((out / "findings.json").read_bytes())
-    assert not report["failed_scopes"], report["failed_scopes"]
+    observed = set(report["failed_scopes"])
+    assert observed == set(failed) if exact else observed <= set(failed), report["failed_scopes"]
     sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
     rows = {}
     for row, result in zip(report["findings"], sarif["results"], strict=True):
@@ -175,14 +185,16 @@ def number(version):
     return tuple(map(int, version.split(".")))
 
 
-def observe(root):
+def observe(root, failed=()):
     repo = root / "repo"
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "snapshot"], cwd=repo, check=True)
-    source = scan("scan", repo, root / "source")
-    recheck = scan("sbom", root / "source/sbom.cdx.json", root / "check")
+    source = scan("scan", repo, root / "source", failed)
+    # ponytail: SBOMs list Git-sourced npm packages as registry releases, so rechecks miss
+    # that incompleteness. Require equality once the SBOM marks them.
+    recheck = scan("sbom", root / "source/sbom.cdx.json", root / "check", failed, exact=False)
     assert source.keys() == recheck.keys()
     groups = defaultdict(list)
     installed = defaultdict(set)
@@ -220,7 +232,7 @@ def parent_cases(root, cache, holdout):
     repo.mkdir(parents=True)
     for key, files in holdout.items():
         copy_pair(repo, cache, key, *files)
-    groups, _ = observe(root)
+    groups, _ = observe(root, sorted({s for key in holdout for s in incomplete.get(key, [])}))
     cases = []
     for (key, name, version), rows in sorted(groups.items()):
         upgrade = rows[0].get("upgrade")
