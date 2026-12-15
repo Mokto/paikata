@@ -85,7 +85,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
     go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /shared.go /manifests.go && \
     /paikata-trivy metadata > /rules.json && \
-    go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-decode /pods.go /shared.go /terraform.go
+    go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-decode /pods.go /shared.go /terraform.go /manifests.go
 
 FROM osv AS psa
 WORKDIR /psa

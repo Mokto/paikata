@@ -30,6 +30,7 @@ type review struct {
 	Private    map[string][]int
 	Incomplete bool
 	scanner    *rego.Scanner
+	load       func() (*rego.Scanner, error)
 }
 
 func invalidVersioning(block *hclsyntax.Block) bool {

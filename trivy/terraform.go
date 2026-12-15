@@ -6,10 +6,12 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing/fstest"
 
+	"github.com/aquasecurity/go-version/pkg/version"
 	adapter "github.com/aquasecurity/trivy/pkg/iac/adapters/terraform"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/terraform/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/terraform"
@@ -207,6 +209,7 @@ func supported(kind string) bool {
 		"openstack_networking_secgroup_v2",
 		"random_id",
 		"random_pet",
+		"random_string",
 		"random_uuid":
 		return true
 	}
@@ -261,7 +264,7 @@ func expression(expr hclsyntax.Expression, depth int) bool {
 			switch p := part.(type) {
 			case *hclsyntax.LiteralValueExpr:
 			case *hclsyntax.ScopeTraversalExpr:
-				if !next(p) || !slices.Contains([]string{"var", "each", "count"}, p.Traversal.RootName()) {
+				if !next(p) || !slices.Contains([]string{"var", "each", "count", "random_string"}, p.Traversal.RootName()) {
 					return false
 				}
 			default:
@@ -465,8 +468,7 @@ type configuration struct {
 	States []any    `json:"states"`
 }
 
-func moduleSource(b *hclsyntax.Block) string {
-	source := b.Body.Attributes["source"]
+func literalString(source *hclsyntax.Attribute) string {
 	if source == nil || !literal(source.Expr, 0) {
 		return ""
 	}
@@ -502,7 +504,7 @@ func configurations(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budge
 			if b.Type != "module" {
 				continue
 			}
-			name := moduleSource(b)
+			name := literalString(b.Body.Attributes["source"])
 			if name == "" {
 				return reject("module_source")
 			}
@@ -668,7 +670,96 @@ func expansionSize(a *hclsyntax.Attribute, ctx *hcl.EvalContext, dynamic bool) i
 	return -1
 }
 
+var registrySource = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]*/[a-zA-Z0-9][a-zA-Z0-9_-]*/[a-z0-9]+(//[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*)?$`)
+
+// Downloads and module caches are disabled. Unknown registry inputs are safe
+// only if neither they nor the module's outputs can feed local policy checks.
+func isolatedRegistry(bodies map[string]*hclsyntax.Body) bool {
+	vars, random, modules := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	for _, body := range bodies {
+		for _, b := range body.Blocks {
+			switch b.Type {
+			case "module":
+				if len(b.Labels) != 1 || !registrySource.MatchString(literalString(b.Body.Attributes["source"])) {
+					return false
+				}
+				constraint := literalString(b.Body.Attributes["version"])
+				if _, err := version.NewConstraints(constraint); constraint == "" || err != nil {
+					return false
+				}
+				modules[b.Labels[0]] = true
+			case "variable":
+				if len(b.Labels) == 1 {
+					vars[b.Labels[0]] = true
+				}
+			case "resource":
+				if len(b.Labels) == 2 && b.Labels[0] == "random_string" && b.Body.Attributes["count"] == nil && b.Body.Attributes["for_each"] == nil {
+					random[b.Labels[1]] = true
+				}
+			}
+		}
+	}
+	if len(modules) == 0 {
+		return false
+	}
+	for _, body := range bodies {
+		for _, b := range body.Blocks {
+			if b.Type != "module" && b.Type != "output" {
+				isolated := true
+				hclsyntax.VisitAll(b.Body, func(n hclsyntax.Node) hcl.Diagnostics {
+					if ref, ok := n.(*hclsyntax.ScopeTraversalExpr); ok && (ref.Traversal.RootName() == "module" || ref.Traversal.RootName() == "var") {
+						isolated = false
+					}
+					return nil
+				})
+				if !isolated {
+					return false
+				}
+				continue
+			}
+			for _, a := range b.Body.Attributes {
+				if a.Name == "providers" || a.Name == "depends_on" {
+					return false
+				}
+				for _, ref := range a.Expr.Variables() {
+					if len(ref) < 2 {
+						return false
+					}
+					id, ok := ref[1].(hcl.TraverseAttr)
+					if !ok {
+						return false
+					}
+					if ref.RootName() == "var" && len(ref) == 2 && vars[id.Name] {
+						continue
+					}
+					if len(ref) != 3 {
+						return false
+					}
+					field, ok := ref[2].(hcl.TraverseAttr)
+					if !ok {
+						return false
+					}
+					switch ref.RootName() {
+					case "module":
+						if b.Type != "output" || a.Name != "value" || !modules[id.Name] {
+							return false
+						}
+					case "random_string":
+						if field.Name != "result" || !random[id.Name] {
+							return false
+						}
+					default:
+						return false
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
 func terraformStates(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budget, remaining *int) ([]any, string) {
+	registry := isolatedRegistry(bodies)
 	ctxVars := expansionContext(bodies)
 	cost := map[string]int{}
 	sizes := map[string]int{}
@@ -757,9 +848,15 @@ func terraformStates(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budg
 				}
 				depth = 1
 			case "module":
-				name := moduleSource(b)
-				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || len(b.Body.Blocks) != 0 ||
-					(!strings.HasPrefix(name, "./") && !strings.HasPrefix(name, "../")) {
+				name := literalString(b.Body.Attributes["source"])
+				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || len(b.Body.Blocks) != 0 {
+					return nil, "module_source"
+				}
+				depth = 1
+				if registry {
+					break
+				}
+				if !strings.HasPrefix(name, "./") && !strings.HasPrefix(name, "../") {
 					return nil, "module_source"
 				}
 				child := filepath.Join(dir, name)
@@ -768,7 +865,6 @@ func terraformStates(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budg
 				}
 				children[dir] = append(children[dir], child)
 				calls[child] = append(calls[child], b.Body)
-				depth = 1
 			case "output":
 				if len(b.Labels) != 1 || !hclsyntax.ValidIdentifier(b.Labels[0]) || b.Body.Attributes["value"] == nil || len(b.Body.Blocks) != 0 {
 					return nil, "output"
@@ -858,7 +954,7 @@ func terraformStates(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budg
 		}
 	}
 	for dir, names := range required {
-		if len(calls[dir]) == 0 {
+		if len(calls[dir]) == 0 && !registry {
 			return nil, "missing_input"
 		}
 		for _, call := range calls[dir] {
@@ -922,6 +1018,9 @@ func terraformStates(files fstest.MapFS, bodies map[string]*hclsyntax.Body, budg
 			}
 			instances[module.ModulePath()]--
 			for _, b := range module.GetBlocks() {
+				if registry && (b.Type() == "module" || b.Type() == "output") {
+					continue
+				}
 				switch b.Type() {
 				case "resource", "module", "locals", "output", "provider", "data":
 					if !resolved(b, module) {

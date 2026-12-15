@@ -82,6 +82,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut links = false;
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
+    let mut json = Vec::new();
     let mut mixed = false;
     let mut manifests = 0;
     let mut extensionless = false;
@@ -183,6 +184,16 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 } else {
                     paths.push(relative.to_owned());
                 }
+            } else if ext == "json" && name.ends_with(".json") && json.len() < 8192 {
+                mixed = true;
+                if let Some(path) = entry
+                    .path()
+                    .strip_prefix(root)?
+                    .to_str()
+                    .filter(|p| literal(p))
+                {
+                    json.push(path.to_owned());
+                }
             } else if ext.is_empty()
                 && !matches!(
                     lower.as_str(),
@@ -229,6 +240,9 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let plan = if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
+        if paths.iter().any(|p| terraform_input(p)) && paths.len() + json.len() <= 8192 {
+            paths.extend(json);
+        }
         paths.sort_unstable();
         Plan::Native {
             paths,
@@ -375,8 +389,7 @@ struct Configuration {
 struct Decoded {
     files: Vec<Option<Vec<Value>>>,
     terraform: Option<Vec<Configuration>>,
-    #[serde(default)]
-    reviewed_terraform: bool,
+    reviewed_manifests: usize,
     #[cfg(test)]
     #[serde(default)]
     terraform_fallback: BTreeMap<String, usize>,
@@ -414,11 +427,9 @@ fn evaluate(
 ) -> Result<(Vec<Finding>, Vec<String>, usize)> {
     let mut findings = Vec::new();
     let mut handled = Vec::new();
-    let reviewed = if data.reviewed_terraform {
-        paths.iter().filter(|p| terraform_input(p)).count()
-    } else {
-        0
-    };
+    let reviewed = data.reviewed_manifests;
+    let inputs = paths.iter().filter(|p| terraform_input(p)).count();
+    ensure!(reviewed == 0 || (inputs > 0 && (inputs..=paths.len()).contains(&reviewed)));
     'configuration: for config in data.terraform.into_iter().flatten() {
         ensure!(!config.states.is_empty() && !config.paths.is_empty());
         let mut hits = Vec::new();
@@ -449,7 +460,7 @@ fn evaluate(
     }
     for (docs, path) in data.files.iter().zip(paths) {
         let Some(docs) = docs else { continue };
-        ensure!(!docs.is_empty());
+        ensure!(!docs.is_empty() && !path.ends_with(".json"));
         let (prefix, hits) = match Path::new(&path).extension().and_then(|s| s.to_str()) {
             Some("yaml" | "yml") => ("KSV", pods::checks(docs)),
             _ => ("DS", docker::checks(docs)),

@@ -165,7 +165,7 @@ func dockerCommands(path string, data []byte) []any {
 
 var separator = regexp.MustCompile(`(?m:^---\r?\n)`)
 
-func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS) []any {
+func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS, reviewed *int) []any {
 	info, err := root.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return nil
@@ -180,7 +180,20 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 	if err != nil || *remaining < 0 || len(data) > 1<<20 {
 		return nil
 	}
-	if !strings.HasSuffix(path, ".yaml") && !strings.HasSuffix(path, ".yml") {
+	ext := filepath.Ext(path)
+	if reviewed != nil && (ext == ".yaml" || ext == ".yml" || ext == ".json") {
+		// Only attest a no-op review. Diagnostics, legacy checks and private
+		// namespace suppressions still require the complete manifest pass.
+		check := review{Private: map[string][]int{}}
+		check.kubernetes(path, data)
+		if !check.Incomplete && len(check.Issues) == 0 && len(check.Private) == 0 {
+			*reviewed++
+		}
+	}
+	if ext == ".json" {
+		return nil
+	}
+	if ext != ".yaml" && ext != ".yml" {
 		var docs []any
 		if terraformInput(path) {
 			tf[path] = &fstest.MapFile{Data: data}
@@ -284,20 +297,26 @@ func decodeConfigs(dir string) bool {
 	remaining, budget := 8<<20, 8192
 	tf := fstest.MapFS{}
 	inputs := 0
-	for i, path := range paths {
+	for _, path := range paths {
 		if terraformInput(path) {
 			inputs++
 		}
+	}
+	var checked *int
+	if inputs > 0 {
+		checked = new(int)
+	}
+	for i, path := range paths {
 		if remaining > 0 && budget > 0 {
-			files[i] = r.decodeFile(root, path, &remaining, &budget, tf)
+			files[i] = r.decodeFile(root, path, &remaining, &budget, tf, checked)
 		}
 	}
 	var states []configuration
-	reviewed := false
+	reviewed := 0
 	fallback := map[string]int{}
 	if len(tf) == inputs && inputs > 0 {
 		if bodies := reviewTerraform(tf); bodies != nil {
-			reviewed = true
+			reviewed = inputs + *checked
 			states = configurations(tf, bodies, &budget, fallback)
 		}
 	}
@@ -312,5 +331,5 @@ func decodeConfigs(dir string) bool {
 			}
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "reviewed_terraform": reviewed, "terraform_fallback": fallback, "rules": metadata, "private": r.Private}) == nil
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "reviewed_manifests": reviewed, "terraform_fallback": fallback, "rules": metadata, "private": r.Private}) == nil
 }

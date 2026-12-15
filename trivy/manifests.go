@@ -19,13 +19,13 @@ import (
 	yaml "gopkg.in/yaml.v3"
 )
 
-func manifests(dir string) bool {
+func manifests(dir string, load func() (*rego.Scanner, error)) bool {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return false
 	}
 	defer root.Close()
-	r := review{Checks: []check{}, Private: map[string][]int{}, Issues: []issue{}}
+	r := review{load: load, Checks: []check{}, Private: map[string][]int{}, Issues: []issue{}}
 	remaining, entries := 128<<20, 500000
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		entries--
@@ -60,7 +60,7 @@ func manifests(dir string) bool {
 		}
 		if ext == ".tf" || ext == ".tofu" || ext == ".tfvars" || strings.HasSuffix(path, ".tf.json") || strings.HasSuffix(path, ".tofu.json") || strings.HasSuffix(path, ".tfvars.json") {
 			r.terraform(path, data)
-		} else if bytes.Contains(data, []byte("apiVersion")) && bytes.Contains(data, []byte("kind")) {
+		} else {
 			r.kubernetes(path, data)
 		}
 		if len(r.Issues) > 50000 || len(r.Checks) > 250000 {
@@ -117,6 +117,9 @@ func hasContainers(spec *parser.ManifestNode) bool {
 }
 
 func (r *review) kubernetes(path string, data []byte) {
+	if !bytes.Contains(data, []byte("apiVersion")) || !bytes.Contains(data, []byte("kind")) {
+		return
+	}
 	if strings.Contains("/"+path, "/templates/") && bytes.Contains(data, []byte("{{")) {
 		return
 	}
@@ -184,7 +187,11 @@ func legacy(node *parser.ManifestNode) bool {
 func (r *review) deployment(path string, node *parser.ManifestNode, private bool) {
 	if r.scanner == nil {
 		var err error
-		r.scanner, err = loadPolicies()
+		if r.load == nil {
+			r.Incomplete = true
+			return
+		}
+		r.scanner, err = r.load()
 		if err != nil {
 			r.Incomplete = true
 			return

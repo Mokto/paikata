@@ -805,12 +805,20 @@ a bucket name derives from the working directory.
 
 A Terraform configuration includes every file in a module directory and
 all directories connected by local module calls. When two roots use the
-same child, all three stay together. Unsupported resources, remote modules,
+same child, all three stay together. Unsupported resources, remote dependencies,
 cyclic calls, ignore directives, uncertain relationships or an
 unsupported expression send the **whole connected configuration** to Trivy.
 Independent configurations can still run natively. Missing or computed
 module sources, file-reading functions, override files, Terraform JSON,
 plans or incomplete discovery can prevent splitting the repository at all.
+
+An [isolated registry call](fixtures/terraform-registry) can coexist with
+native checks of local resources. All calls in that configuration must use
+literal `namespace/name/provider` addresses (optionally with a `//subdir`)
+and literal version constraints. Inputs may use declared variables and
+`random_string` results. A root output may refer to a declared module's
+output. If a local resource or local value refers to a module or variable,
+the configuration goes to Trivy. Neither path inspects the registry module.
 
 The native path handles nested blocks, known variables and locals, typed
 objects and collections, indexed references, conditionals, negation, simple
@@ -833,7 +841,7 @@ The decoder accepts static declarations for AWS caller identity, region,
 partition, availability zones, AMIs and IAM policy documents, Google Storage
 project service accounts and Azure client configuration. It accepts static
 `jsonencode` expressions and uses the pinned adapters for IAM attachments,
-ECS task definitions and Nifcloud certificate expiry. Unresolved references
+ECS task definitions and Nifcloud certificate expiry. Unresolved policy inputs
 and composed IAM documents using `source_policy_documents` or
 `override_policy_documents` still require Trivy. Neither path retrieves
 provider values or validates a provider schema.
@@ -856,11 +864,12 @@ whole tree to Trivy.
 
 When Trivy runs, `paikata-trivy` reviews YAML, JSON, `.tf`, `.tofu` and
 `.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
-This second pass is skipped when there are no such files or the decoder
-already checked every one for Terraform syntax and structure without issues.
-A parse error, unread file or invalid bucket versioning assignment keeps
-the diagnostic pass. With a
-single Dockerfile candidate and no manifests, a heredoc marker or variable
+This second pass is skipped when there are no such files or the Terraform
+decoder already reviewed all of them without issues. In mixed trees it uses
+the same Kubernetes review on YAML and JSON. JSON still goes to Trivy for
+policy checks. A parse error, unread file, invalid bucket versioning assignment,
+legacy DeploymentConfig or private namespace suppression keeps the diagnostic
+pass. With a single Dockerfile candidate and no manifests, a heredoc marker or variable
 base image can send the file straight to Trivy without starting the decoder.
 Failed configuration scans or reviews mark `iac` incomplete without discarding
 independent findings. Run `tests/kubernetes.py` in the scanner image to
@@ -1515,7 +1524,9 @@ It verifies archive checksums, extracts only Terraform inputs and compares
 automatic and forced fallback JSON and SARIF. The report counts files by
 the first reason their configuration was rejected, not every unsupported
 construct. A drop below the recorded native file count fails the audit.
-Known fallback keeps the tracker open without failing parity.
+Known fallback keeps the tracker open without failing parity. The
+[registry benchmark](tests/terraform-performance.md#isolated-registry-calls)
+distinguishes coverage of local declarations from analysis of remote code.
 
 The default-branch workflow maintains a separate Terraform issue. It reopens
 and pins it on drift, missing controls, audit failure or remaining fallback

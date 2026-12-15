@@ -691,7 +691,7 @@ fn terraform_examples(report: &mut String) -> Result<(bool, bool)> {
     for (name, total, expected) in [
         ("aws", 105, 0),
         ("azure", 30, 0),
-        ("gcp", 20, 0),
+        ("gcp", 20, 7),
         ("credentials", 48, 8),
         ("dependencies", 4, 4),
         ("expressions", 3, 3),
