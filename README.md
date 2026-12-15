@@ -452,6 +452,7 @@ the trusted signer asserted. Neither the artifact nor its build runs.
 wip-sec cloud aws-rds db.json --target prod-us --out db-results
 wip-sec cloud azure-storage accounts.json --target prod-eu --out storage-results
 wip-sec cloud gcp-bucket buckets.json --target prod-eu --out bucket-results
+wip-sec cloud hetzner-server servers.json --target prod-eu --out server-results
 ```
 
 Use a complete provider JSON response (up to 32 MiB), not a Terraform file,
@@ -467,6 +468,18 @@ account data, infer access from IAM or establish what is deployed now.
 | `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection and Azure RBAC |
 | `gcp-bucket` | Cloud Storage JSON API: `items[].selfLink` | Uniform bucket-level access and versioning |
 | `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups, deletion protection and public IPv4 |
+| `hetzner-server` | Hetzner Cloud List Servers: `servers[].id` | Deletion and rebuild protection |
+| `hetzner-volume` | Hetzner Cloud List Volumes: `volumes[].id` | Deletion protection |
+| `hetzner-load-balancer` | Hetzner Cloud List Load Balancers: `load_balancers[].id` | Deletion protection |
+
+For [Hetzner Cloud](https://docs.hetzner.cloud/reference/cloud), use the raw
+list response, not a CLI array. The scanner checks `protection.delete` and,
+for servers, `protection.rebuild` independently. IDs must be JSON integers
+from 1 through 9007199254740991. A complete review requires a single page
+with `meta.pagination` showing page 1, no previous or next page and a page
+size that covers the collection (at most 50). `last_page` and `total_entries`
+may be null; otherwise they must agree with the response. A partial page
+still yields findings. The scanner never fetches other pages.
 
 The following checks flag explicit network settings, not successful access:
 
@@ -1202,7 +1215,7 @@ deferred log buffer before processing inputs.
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
 | provenance | Paikata and OpenSSL 3 · Apache-2.0 for OpenSSL | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
-| cloud-… | Paikata · MIT | [AWS, Azure and Google Cloud snapshots](#cloud-export-review). |
+| cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config and native Kubernetes, Dockerfile and Terraform checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |

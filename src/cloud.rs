@@ -3,7 +3,7 @@ use anyhow::{Context as _, Result, ensure};
 use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::BTreeSet, path::Path};
+use std::{borrow::Cow, collections::BTreeSet, path::Path};
 
 #[derive(Clone, Copy, ValueEnum, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -14,6 +14,9 @@ pub enum Kind {
     AzureVault,
     GcpBucket,
     GcpSql,
+    HetznerServer,
+    HetznerVolume,
+    HetznerLoadBalancer,
 }
 
 #[derive(Serialize)]
@@ -37,6 +40,9 @@ impl Kind {
             Self::AwsEbs => ("Volumes", "VolumeId"),
             Self::AzureStorage | Self::AzureVault => ("value", "id"),
             Self::GcpBucket | Self::GcpSql => ("items", "selfLink"),
+            Self::HetznerServer => ("servers", "id"),
+            Self::HetznerVolume => ("volumes", "id"),
+            Self::HetznerLoadBalancer => ("load_balancers", "id"),
         }
     }
 
@@ -122,6 +128,32 @@ impl Kind {
                     "Review recovery requirements and enable object versioning with a retention policy.",
                 ),
             ],
+            Self::HetznerServer => &[
+                (
+                    "hetzner-server-deletion",
+                    "/protection/delete",
+                    true,
+                    "Enable deletion protection for servers that must survive accidental removal.",
+                ),
+                (
+                    "hetzner-server-rebuild",
+                    "/protection/rebuild",
+                    true,
+                    "Enable rebuild protection to prevent accidental replacement of the server disk.",
+                ),
+            ],
+            Self::HetznerVolume => &[(
+                "hetzner-volume-deletion",
+                "/protection/delete",
+                true,
+                "Enable deletion protection for persistent volumes and verify backups separately.",
+            )],
+            Self::HetznerLoadBalancer => &[(
+                "hetzner-load-balancer-deletion",
+                "/protection/delete",
+                true,
+                "Enable deletion protection for load balancers that serve production traffic.",
+            )],
             Self::GcpSql => &[
                 (
                     "gcp-sql-backups",
@@ -158,6 +190,19 @@ pub fn check(ctx: &Context, kind: Kind, report: &mut Report) {
     report.cloud = Some(summary);
 }
 
+fn single_hetzner_page(page: &Value, count: usize) -> bool {
+    page["page"] == 1
+        && page["per_page"]
+            .as_u64()
+            .is_some_and(|n| (count as u64..=50).contains(&n))
+        && page.get("previous_page") == Some(&Value::Null)
+        && page.get("next_page") == Some(&Value::Null)
+        && page.get("last_page").is_some_and(|n| n.is_null() || n == 1)
+        && page
+            .get("total_entries")
+            .is_some_and(|n| n.is_null() || n == count)
+}
+
 fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -> Result<()> {
     let doc: Value =
         serde_json::from_slice(&crate::evidence(Path::new(&ctx.input), 32 * 1024 * 1024)?)?;
@@ -170,13 +215,31 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
         && ["NextToken", "Marker", "nextLink", "nextPageToken"]
             .iter()
             .all(|k| doc[*k].is_null());
+    let hetzner = matches!(
+        kind,
+        Kind::HetznerServer | Kind::HetznerVolume | Kind::HetznerLoadBalancer
+    );
+    if hetzner {
+        complete &= single_hetzner_page(&doc["meta"]["pagination"], rows.len());
+    }
     let mut ids = BTreeSet::new();
     for (index, row) in rows.iter().enumerate() {
-        let Some(id) = row[key].as_str().filter(|s| !s.trim().is_empty()) else {
+        let id = if hetzner {
+            row[key]
+                .as_u64()
+                .filter(|n| (1..=9_007_199_254_740_991).contains(n))
+                .map(|n| Cow::Owned(n.to_string()))
+        } else {
+            row[key]
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+                .map(Cow::Borrowed)
+        };
+        let Some(id) = id else {
             complete = false;
             continue;
         };
-        if !ids.insert(id) {
+        if !ids.insert(id.clone()) {
             complete = false;
             continue;
         }
@@ -224,7 +287,7 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                         detail: format!("/{list}/{index}{field} is {value}. {advice}"),
                         ..Default::default()
                     }
-                    .identify(id),
+                    .identify(&id),
                 );
             }
         }
