@@ -75,7 +75,12 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     nested.mkdir()
     lock = json.loads(Path("/fixtures/transitive/package-lock.json").read_bytes())
     packages = lock["packages"]
-    packages["node_modules/@fixture/parent"]["dependencies"]["alias"] = "npm:fixture-lib@1.0.0"
+    parent = packages["node_modules/@fixture/parent"]["dependencies"]
+    parent.update({"alias": "npm:fixture-lib@1.0.0", "plugin": "1.0.0"})
+    packages["node_modules/@fixture/parent/node_modules/plugin"] = {
+        "version": "1.0.0", "peerDependencies": {"lodash": "4.17.10"},
+        "peerDependenciesMeta": {"lodash": {"optional": True}},
+    }
     packages["node_modules/alias"] = {"name": "fixture-lib", "version": "1.0.0"}
     packages["node_modules/tool"] = {"version": "1.0.0", "workspaces": ["packages/*"]}
     packages[""]["devDependencies"] = {"tool": "1.0.0"}
@@ -190,8 +195,8 @@ exec opengrep "$@"
                 nested_versions.add(row["installed_version"])
             if is_nested and row["installed_version"] == "4.17.10":
                 assert row["dependency"]["kind"] == "transitive"
-                assert row["upgrade"]["blocking_parents"] == ["@fixture/parent@1.0.0"]
-                assert "Blocked by @fixture/parent@1.0.0" in row["remediation"]
+                assert row["upgrade"]["blocking_parents"] == ["@fixture/parent@1.0.0", "plugin@1.0.0"]
+                assert "Blocked by @fixture/parent@1.0.0, plugin@1.0.0" in row["remediation"]
             else:
                 if is_nested:
                     assert row["dependency"]["kind"] == "direct"

@@ -26,12 +26,13 @@ fn accepts(range: &str, candidate: [u64; 3]) -> Option<bool> {
             return None;
         }
         let mut allowed = true;
-        for term in branch.split_ascii_whitespace() {
+        let mut terms = branch.split_ascii_whitespace();
+        while let Some(term) = terms.next() {
             if term == "*" {
                 continue;
             }
             let raw = term.trim_start_matches(['^', '~', '=', '>', '<']);
-            let lower = version(raw)?;
+            let lower = version(if raw.is_empty() { terms.next()? } else { raw })?;
             allowed &= match &term[..term.len() - raw.len()] {
                 "" | "=" => candidate == lower,
                 "<" => candidate < lower,
@@ -207,17 +208,22 @@ impl Package {
             .is_some_and(|names| names.contains(name))
     }
 
-    fn declaration(&self, name: &str) -> Option<&str> {
+    fn root_declaration(&self, name: &str) -> Option<&str> {
         if self.workspaces.is_some()
             || self.overridden(name)
             || self.peer_dependencies.contains_key(name)
         {
             return None;
         }
+        self.declaration(name)
+    }
+
+    fn declaration(&self, name: &str) -> Option<&str> {
         let mut declarations = [
             &self.dependencies,
             &self.dev_dependencies,
             &self.optional_dependencies,
+            &self.peer_dependencies,
         ]
         .into_iter()
         .filter_map(|section| section.get(name));
@@ -253,7 +259,8 @@ impl Lock {
         accepts(range, version(installed)?)?.then_some(installed)
     }
 
-    fn resolve(&self, mut parent: &str, name: &str) -> Option<&str> {
+    fn resolve(&self, from: &str, name: &str, peer: bool) -> Option<&str> {
+        let mut parent = from;
         loop {
             let path = if parent.is_empty() {
                 format!("node_modules/{name}")
@@ -261,6 +268,9 @@ impl Lock {
                 format!("{parent}/node_modules/{name}")
             };
             if let Some((path, _)) = self.packages.get_key_value(&path) {
+                if peer && (parent == from || path == from) {
+                    return None;
+                }
                 return Some(path);
             }
             if parent.is_empty() {
@@ -304,10 +314,10 @@ impl Lock {
             {
                 return None;
             }
-            for name in entry.peer_dependencies.keys() {
-                wanted.remove(name.as_str());
-            }
             if path.is_empty() {
+                for name in entry.peer_dependencies.keys() {
+                    wanted.remove(name.as_str());
+                }
                 for name in entry
                     .dependencies
                     .keys()
@@ -318,7 +328,7 @@ impl Lock {
                         continue;
                     }
                     if let Some(release) = entry
-                        .declaration(name)
+                        .root_declaration(name)
                         .and_then(|range| self.root_version(name, range))
                     {
                         upgrades.remove(&(name, release));
@@ -360,11 +370,14 @@ impl Lock {
                 .dependencies
                 .keys()
                 .chain(entry.optional_dependencies.keys())
+                .chain(entry.peer_dependencies.keys())
             {
                 if !wanted.contains(name.as_str()) {
                     continue;
                 }
-                if let Some(child) = self.resolve(path, name) {
+                if let Some(child) =
+                    self.resolve(path, name, entry.peer_dependencies.contains_key(name))
+                {
                     incoming.entry(child).or_default().push((parent, entry));
                 } else {
                     wanted.remove(name.as_str());
@@ -464,11 +477,11 @@ fn check_directory(
                 .push(upgrade);
             continue;
         }
-        let Some(range) = manifest.declaration(name) else {
+        let Some(range) = manifest.root_declaration(name) else {
             continue;
         };
         if root.overrides.is_some()
-            || root.declaration(name) != Some(range)
+            || root.root_declaration(name) != Some(range)
             || lock.root_version(name, range) != Some(installed)
             || nested_or_aliased.contains(&(name, installed))
         {
@@ -552,6 +565,8 @@ mod tests {
             ("~1.2.3", [1, 2, 10], true),
             ("~1.2.3", [1, 3, 0], false),
             (">=1.2.3 <1.3.0", [1, 3, 0], false),
+            (">= 1.2.3 < 1.3.0", [1, 2, 3], true),
+            (">= 1.2.3 < 1.3.0", [1, 3, 0], false),
             ("1.2.3 || >1.2.5 <=1.3.0", [1, 3, 0], true),
             ("*", [1, 3, 0], true),
         ] {
@@ -565,6 +580,9 @@ mod tests {
             "workspace:*",
             "latest",
             "1.02.3",
+            ">= 1.2.3 <",
+            "> =1.2.3",
+            ">= ^1.2.3",
             "* || invalid",
             "1.2.3 ||",
             "^9007199254740992.0.0",
@@ -581,6 +599,65 @@ mod tests {
         assert!(serde_json::from_value::<Package>(json!({"overrides":deep})).is_err());
     }
 
+    fn with_manifest(
+        packages: serde_json::Value,
+        manifest: serde_json::Value,
+    ) -> Option<Vec<String>> {
+        let lock: Lock =
+            serde_json::from_value(json!({"lockfileVersion":3, "packages":packages})).unwrap();
+        let manifest = serde_json::from_value(manifest).ok()?;
+        let mut upgrade = Upgrade {
+            version: "1.3.0".into(),
+            advisories: 1,
+            manifest_compatibility: Some(Compatibility::Unknown),
+            blocking_parents: None,
+        };
+        lock.check_parents(
+            &manifest,
+            BTreeMap::from([(("@test/leaf", "1.2.3"), vec![&mut upgrade])]),
+        );
+        upgrade.blocking_parents
+    }
+
+    #[test]
+    fn peers_constrain_siblings_and_hoisted_copies_but_not_private_children() {
+        let root = json!({"dependencies":{"@scope/a":"1.0.0","b":"1.0.0"}});
+        let a = "node_modules/@scope/a";
+        let b = "node_modules/b";
+        let leaf = "node_modules/@test/leaf";
+        let nested = format!("{a}/{leaf}");
+        let check = |packages| with_manifest(packages, root.clone());
+        let mut peer = json!({
+            "":root,
+            a:{"version":"1.0.0","peerDependencies":{"@test/leaf":"~1.2.3"}},
+            b:{"version":"1.0.0","dependencies":{"@test/leaf":"^1.2.3"}},
+            leaf:{"version":"1.2.3"}
+        });
+        assert_eq!(check(peer.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        peer[a]["peerDependenciesMeta"] = json!({"@test/leaf":{"optional":true}});
+        assert_eq!(check(peer.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        peer[a]["peerDependencies"]["@test/leaf"] = json!(">= 1.2.3");
+        assert_eq!(check(peer.clone()), Some(vec![]));
+        for range in ["^2.0.0", "latest", ">=1.2.3-beta"] {
+            peer[a]["peerDependencies"]["@test/leaf"] = json!(range);
+            assert_eq!(check(peer.clone()), None, "{range}");
+        }
+        peer[a]["peerDependencies"]["@test/leaf"] = json!("^1.2.3");
+        peer[&nested] = json!({"version":"1.2.4"});
+        assert_eq!(check(peer.clone()), None);
+
+        peer[&nested]["version"] = json!("1.2.3");
+        peer[leaf]["version"] = json!("1.2.4");
+        peer[a] =
+            json!({"version":"1.0.0","dependencies":{"@test/leaf":"^1.2.3","plugin":"1.0.0"}});
+        peer[format!("{a}/node_modules/plugin")] =
+            json!({"version":"1.0.0","peerDependencies":{"@test/leaf":"1.2.3"}});
+        assert_eq!(check(peer.clone()).unwrap(), ["plugin@1.0.0"]);
+        peer.as_object_mut().unwrap().remove(leaf);
+        peer[b] = json!({"version":"1.0.0","peerDependencies":{"@test/leaf":"*"}});
+        assert_eq!(check(peer), None);
+    }
+
     #[test]
     fn parent_ranges_follow_nearest_installations_and_require_complete_evidence() {
         let root = json!({"dependencies":{"@scope/a":"1.0.0","b":"1.0.0"}});
@@ -588,22 +665,6 @@ mod tests {
         let b = "node_modules/b";
         let leaf = "node_modules/@test/leaf";
         let nested = format!("{a}/{leaf}");
-        let with_manifest = |packages: serde_json::Value, manifest| {
-            let lock: Lock =
-                serde_json::from_value(json!({"lockfileVersion":3, "packages":packages})).unwrap();
-            let manifest = serde_json::from_value(manifest).ok()?;
-            let mut upgrade = Upgrade {
-                version: "1.3.0".into(),
-                advisories: 1,
-                manifest_compatibility: Some(Compatibility::Unknown),
-                blocking_parents: None,
-            };
-            lock.check_parents(
-                &manifest,
-                BTreeMap::from([(("@test/leaf", "1.2.3"), vec![&mut upgrade])]),
-            );
-            upgrade.blocking_parents
-        };
         let check = |packages| with_manifest(packages, root.clone());
         let mut packages = json!({
             "":root,
@@ -741,6 +802,7 @@ mod tests {
             ("unrelated-alias", InRange),
             ("replacement", Unknown),
             ("workspace-entry", Unknown),
+            ("root-peer", Unknown),
             ("pinned", ManifestChangeRequired),
             ("workspace", Unknown),
             ("alias", Unknown),
@@ -777,6 +839,10 @@ mod tests {
                 "unrelated-alias" => manifest["overrides"] = json!({"other":"npm:@test/fork@1"}),
                 "replacement" => manifest["overrides"] = json!({"other":"npm:@scope/module@1"}),
                 "workspace-entry" => packages[entry]["workspaces"] = json!(["packages/*"]),
+                "root-peer" => {
+                    manifest = json!({"peerDependencies":{"@scope/module":"^1.2.3"}});
+                    packages[""] = manifest.clone();
+                }
                 "alias" => packages[entry]["name"] = json!("other"),
                 "bundled" => packages[entry]["inBundle"] = json!(true),
                 "nested" => {
