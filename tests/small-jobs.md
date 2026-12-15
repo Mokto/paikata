@@ -984,3 +984,70 @@ folding can assemble from pieces, and `ruby-command-injection` matches
 backtick commands and built strings. Anchors on Python's FastAPI and Lambda
 sources would skip 14 more of NetBox's 1,310 files, so they were left out.
 
+
+## Native JavaScript taint policies
+
+The ten JavaScript and TypeScript taint policies (the nine request-taint
+`node-*` policies and `dom-xss`) took about 31 of Outline's 37 Opengrep CPU
+seconds, and Koa's `ctx` let 1,500 of its 2,629 files through their
+prefilters. [src/sast/javascript/taint.rs](../src/sast/javascript/taint.rs)
+now evaluates them in Rust, in one pass per file, on the tree-sitter parse
+and repairs that dependency reachability uses. The other policies stay in
+Opengrep. Their rules.yaml definitions remain the reference: a scanned file
+that the native pass can't parse without errors or finish within its work
+budget gets them from Opengrep, together with any parse errors and repairs.
+Only files in Opengrep's `paths.scanned` keep native matches, so its ignore
+list, size limit and language selection decide the files. A root
+`.semgrepignore` or `.opengrepignore` keeps the policies in Opengrep.
+
+The engine follows Opengrep 2.1's semantics, read from probe files run
+through both. Those include taint inside a sanitizer's argument range,
+callback results of method calls, writes from callbacks passed as
+arguments, field-sensitive assignments, `this` fields across methods,
+`typeof` side effects for NoSQL, and imports that apply only to the code
+after them in the same block. They also include alias resolution, the
+arguments of a source call, `?.` (which no member pattern matches),
+branches that end in `return` or `throw`, and the lone callback of
+`find`-style methods. `matches_opengrep_taint_semantics` and
+`exits_and_lone_callbacks_follow_opengrep` keep files whose expected lines
+came from Opengrep. A digest test fails when the matching part of one of
+these policies changes: update the engine, repeat the comparison below,
+then the digest.
+
+Comparison with the image of `8fb9deb`, both on the same snapshots. The
+policies alone over 14 trees found 153 matches in both. The trees were the
+fixtures, Outline (above), Excalidraw `0d012180`, Vite `c88b7c42`, Koel
+`071385a7`, Halo `5d7a825c`, Mastodon `ddd10dbb`, Juice Shop v20.5.0,
+NodeGoat `c5cb68a7`, DVNA `9ba473ad`, DVWS-node `4221c04f`, vulnerable-node
+`d68f2a3c`, Express `43fca52d` and Nest `06394bbc`. On the same trees,
+`paikata scan`'s 978 `sast` findings, their fingerprints, SARIF results,
+failed scopes and diagnostics were identical in order. The fixtures (also in
+worker mode), `tests/sast_heldout.py` (byte-identical) and
+`tests/docker-parity.sh` passed too. Only the 2 malformed fixtures and 24
+Juice Shop code-fix snippets that Opengrep also rejects fell back.
+
+A broader probe policy, the same sources with a sink at every call's first
+argument, shows where the engine could still diverge on a real sink. Over
+ten of the trees, 717 matches agreed, 48 were native only and 24 Opengrep
+only. They sit mostly in and around callbacks, `delete` operands and a few
+functions taking a request context. None is at a sink of the real policies
+on these trees, and the probe policy is not part of the scanner.
+
+Warm `bundles.py` jobs, five per row, interleaved, 2 CPUs, 2 GiB, no
+network, shared host with load average 5–6 (rough). Times are medians.
+
+| Input | Job s | `sast` stage s | Job CPU s |
+| --- | ---: | ---: | ---: |
+| Outline, before | 12.69 | 12.51 | 23.5 |
+| Outline, after | 4.67 | 4.51 | 8.9 |
+| History root, before | 4.60 | 3.76 | 8.3 |
+| History root, after | 3.88 | 3.03 | 7.0 |
+| Service, before | 0.190 | 0.130 | 0.355 |
+| Service, after | 0.193 | 0.133 | 0.362 |
+
+The service moved within noise: an earlier pair showed +17 ms at the median
+and a lower p95. Outline's cgroup peak, including file cache, varied between
+runs: 550–691 MiB before and 561–898 MiB after, in four runs each. The
+native pass itself peaked at 19 MiB RSS on Outline with one thread. A tree
+whose JavaScript fails to parse natively starts Opengrep a second time for
+those files.

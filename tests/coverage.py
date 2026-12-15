@@ -494,8 +494,7 @@ tiny = fixture_repo("selection")
 probe = root / "opengrep"
 probe.write_text(f"""#!/bin/sh
 set -eu
-cp "$3" "{root}/selected.yaml"
-if [ ! -f "{root}/args" ]; then printf '%s\\n' "$@" > "{root}/args"; fi
+if [ ! -f "{root}/args" ]; then cp "$3" "{root}/selected.yaml"; printf '%s\\n' "$@" > "{root}/args"; fi
 if [ "$FULL" = 1 ]; then
     test -z "$OCAMLRUNPARAM"
     shift 5
@@ -520,8 +519,11 @@ def compare_rules(languages, failed=False, jobs=1):
                 args = (root / "args").read_text().splitlines()
                 assert args[args.index("--jobs") + 1] == str(jobs)
                 assert "--exclude" not in args and args[-1] == str(tiny)
+                # JavaScript taint rules run natively unless a root ignore file decides the files.
+                native = "javascript" in languages and not (tiny / ".semgrepignore").exists()
                 assert yaml.safe_load(selected.read_text())["rules"] == [
-                    rule for rule in rules if languages.intersection(rule["languages"])]
+                    rule for rule in rules if languages.intersection(rule["languages"])
+                    and not (native and "javascript" in rule["languages"] and rule.get("mode") == "taint")]
             else:
                 assert not selected.exists()
         elif languages is not None:
