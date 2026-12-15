@@ -533,5 +533,5 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | python | session | 5 | 5 | 5 | 0 | 0 |
 | python | tls | 9 | 12 | 9 | 0 | 0 |
 | ruby | secure-configuration | 1 | 1 | 1 | 0 | 0 |
-| ruby | tls | 1 | 1 | 1 | 0 | 0 |
+| ruby | tls | 1 | 5 | 3 | 0 | 0 |
 | rust | tls | 2 | 2 | 2 | 0 | 0 |

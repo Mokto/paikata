@@ -388,7 +388,22 @@ rules:
     metadata:
       cwe: CWE-295
       category: tls
-    pattern: $CLIENT.verify_mode = OpenSSL::SSL::VERIFY_NONE
+    pattern-either:
+      - pattern: $CLIENT.verify_mode = OpenSSL::SSL::VERIFY_NONE
+      - pattern: '$F(..., verify_mode: OpenSSL::SSL::VERIFY_NONE, ...)'
+      - pattern: '$F(..., verify_ssl: OpenSSL::SSL::VERIFY_NONE, ...)'
+      - pattern: '$F(..., verify_ssl: false, ...)'
+      - pattern: '$F(..., ssl_verify_peer: false, ...)'
+      - pattern: '$F(..., ssl: {..., verify: false, ...}, ...)'
+      - pattern: '$C.ssl.verify = false'
+      - pattern: '$C.ssl[:verify] = false'
+      - pattern: 'Excon.defaults[:ssl_verify_peer] = false'
+      - pattern: 'HTTParty.$M(..., verify: false, ...)'
+      - patterns:
+          - pattern: '$M(..., verify: false, ...)'
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|default_options|perform_request)$
   - id: rails-production-ssl
     languages: [ruby]
     paths:
