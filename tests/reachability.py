@@ -74,11 +74,15 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     nested = repo / "app/nested"
     nested.mkdir()
     lock = json.loads(Path("/fixtures/transitive/package-lock.json").read_bytes())
-    lock["packages"]["node_modules/@fixture/parent"]["dependencies"]["alias"] = "npm:fixture-lib@1.0.0"
-    lock["packages"]["node_modules/alias"] = {"name": "fixture-lib", "version": "1.0.0"}
+    packages = lock["packages"]
+    packages["node_modules/@fixture/parent"]["dependencies"]["alias"] = "npm:fixture-lib@1.0.0"
+    packages["node_modules/alias"] = {"name": "fixture-lib", "version": "1.0.0"}
+    packages[""]["dependencies"]["lodash"] = "^4.17.21"
+    packages["node_modules/@fixture/parent/node_modules/lodash"] = packages["node_modules/lodash"]
+    packages["node_modules/lodash"] = {"version": "4.17.21"}
     (nested / "package-lock.json").write_text(json.dumps(lock))
     (nested / "package.json").write_text(json.dumps({
-        "dependencies": {"@fixture/parent": "1.0.0"}, "overrides": {"other": "^1.0.0"},
+        "dependencies": packages[""]["dependencies"], "overrides": {"other": "^1.0.0"},
     }))
     (nested / "index.js").write_text('const lib = require("lodash"); lib.template();')
     (repo / "app/main.go").write_text('''package app
@@ -172,22 +176,31 @@ exec opengrep "$@"
         assert row["sources"] == props[row["fingerprint"]]["sources"]
         assert row["dependency"]["kind"] == "direct" and row["remediation"]
     cases = {}
+    nested_versions = set()
     for row in report["findings"]:
         if row["scope"] != "deps:acme/demo":
             continue
         if row.get("package") == "lodash" and "upgrade" in row:
             expected = {"app/package-lock.json": "in_range", "other/package-lock.json": "manifest_change_required"}
             assert row["upgrade"] == props[row["fingerprint"]]["upgrade"]
-            assert row["upgrade"]["manifest_compatibility"] == expected.get(row["file"], "unknown")
-            if row["file"] == "app/nested/package-lock.json":
+            is_nested = row["file"] == "app/nested/package-lock.json"
+            if is_nested:
+                nested_versions.add(row["installed_version"])
+            if is_nested and row["installed_version"] == "4.17.10":
+                assert row["dependency"]["kind"] == "transitive"
                 assert row["upgrade"]["blocking_parents"] == ["@fixture/parent@1.0.0"]
                 assert "Blocked by @fixture/parent@1.0.0" in row["remediation"]
             else:
+                if is_nested:
+                    assert row["dependency"]["kind"] == "direct"
+                    expected[row["file"]] = "in_range"
                 assert "blocking_parents" not in row["upgrade"]
+            assert row["upgrade"]["manifest_compatibility"] == expected.get(row["file"], "unknown")
         evidence = row["reachability"]
         assert evidence == props[row["fingerprint"]]["reachability"]
         for advisory in row["ids"]:
             cases[row["file"], advisory] = evidence
+    assert nested_versions == {"4.17.10", "4.17.21"}
     go, js = "GO-2024-3250", "GHSA-35jh-r3h4-6jhm"
     assert cases["app/go.mod", go] == dict(level="affected_call", symbol="Parse", file="app/main.go", line=3)
     assert cases["app/go.mod", "GO-2025-3553"]["level"] == "package_call"
