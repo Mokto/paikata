@@ -2,7 +2,7 @@ use super::{Context, Package, Reason, Scan};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     time::{Duration, Instant},
@@ -239,6 +239,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
     };
     let mut remaining = 32 * 1024 * 1024;
     let gem_paths = gem_paths(root, &files, &extracted, &present, &mut remaining);
+    let cargo_paths = cargo_paths(root, &files, &extracted, &mut remaining);
     let mut pnpm_budget: u64 = 64 * 1024 * 1024;
     let mut packages = 0;
     let mut selected = Vec::new();
@@ -255,6 +256,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 ".pnp.data.json",
             ],
             "composer.json" => &["composer.lock", "vendor/composer/installed.json"],
+            "Cargo.toml" if cargo_paths.contains(file) => continue,
             "Cargo.toml" => &["Cargo.lock"],
             "Gemfile" => &["Gemfile.lock"],
             "Gemfile.lock" | "package-lock.json" | "npm-shrinkwrap.json"
@@ -508,6 +510,110 @@ fn gem_paths(
         }
     }
     paths
+}
+
+/// Cargo.toml files without a Cargo.lock beside them that another Cargo.toml names as a
+/// `path` dependency and whose package, by name and version, the nearest enclosing extracted
+/// Cargo.lock records as a local package (no `source`).
+fn cargo_paths(
+    root: &Path,
+    files: &BTreeSet<String>,
+    extracted: &BTreeSet<std::path::PathBuf>,
+    remaining: &mut u64,
+) -> BTreeSet<String> {
+    let lock_of = |file: &str| {
+        let dir = Path::new(file).parent().unwrap();
+        if extracted.contains(&dir.join("Cargo.lock")) {
+            return None;
+        }
+        dir.ancestors()
+            .skip(1)
+            .map(|a| a.join("Cargo.lock"))
+            .find(|l| extracted.contains(l))
+    };
+    let manifests: Vec<_> = files
+        .iter()
+        .filter(|f| filename(f) == "Cargo.toml")
+        .collect();
+    if !manifests.iter().any(|f| lock_of(f).is_some()) {
+        return BTreeSet::new();
+    }
+    let read = |path: &Path, remaining: &mut u64| -> Option<Value> {
+        let bytes = crate::evidence(&root.join(path), (*remaining).min(8 << 20)).ok()?;
+        *remaining -= bytes.len() as u64;
+        toml::from_str(std::str::from_utf8(&bytes).ok()?).ok()
+    };
+    let mut parsed = BTreeMap::new();
+    let mut referenced = BTreeSet::new();
+    for file in &manifests {
+        let Some(manifest) = read(Path::new(file), remaining) else {
+            continue;
+        };
+        let dir = Path::new(file).parent().unwrap();
+        let mut tables = vec![&manifest["workspace"]["dependencies"]];
+        for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            tables.push(&manifest[section]);
+            if let Some(targets) = manifest.get("target").and_then(Value::as_object) {
+                tables.extend(targets.values().map(|t| &t[section]));
+            }
+        }
+        for spec in tables
+            .into_iter()
+            .filter_map(Value::as_object)
+            .flat_map(|t| t.values())
+        {
+            if let Some(path) = spec["path"].as_str()
+                && !Path::new(path).is_absolute()
+            {
+                let mut target = dir.to_path_buf();
+                for part in Path::new(path).components() {
+                    match part {
+                        std::path::Component::ParentDir => {
+                            target.pop();
+                        }
+                        std::path::Component::Normal(name) => target.push(name),
+                        _ => {}
+                    }
+                }
+                referenced.insert(target);
+            }
+        }
+        parsed.insert(file.as_str(), manifest);
+    }
+    let mut locks = BTreeMap::<std::path::PathBuf, BTreeSet<(String, String)>>::new();
+    let mut covered = BTreeSet::new();
+    for file in manifests {
+        let (Some(lock), Some(manifest)) = (lock_of(file), parsed.get(file.as_str())) else {
+            continue;
+        };
+        let package = &manifest["package"];
+        let (Some(name), Some(version)) = (package["name"].as_str(), package["version"].as_str())
+        else {
+            continue;
+        };
+        if !referenced.contains(Path::new(file).parent().unwrap()) {
+            continue;
+        }
+        let local = locks.entry(lock.clone()).or_insert_with(|| {
+            let packages = read(&lock, remaining)
+                .and_then(|l| l.get("package").and_then(Value::as_array).cloned())
+                .unwrap_or_default();
+            packages
+                .iter()
+                .filter(|p| p.get("source").is_none())
+                .filter_map(|p| {
+                    Some((
+                        p["name"].as_str()?.to_owned(),
+                        p["version"].as_str()?.to_owned(),
+                    ))
+                })
+                .collect()
+        });
+        if local.contains(&(name.to_owned(), version.to_owned())) {
+            covered.insert(file.clone());
+        }
+    }
+    covered
 }
 
 /// Workspace member paths from the `importers` sections of a pnpm-lock.yaml, and the bytes read.

@@ -339,4 +339,18 @@ exec opengrep "$@"
                for r in partial["findings"])
     assert all(r["reachability"]["level"] == "unknown" for r in partial["findings"]
                if r.get("file") == "unused/package-lock.json" and "reachability" in r)
+    for name in ("incomplete.js", "incomplete.ts", "incomplete.py", "incomplete.rs"):
+        (repo / "app" / name).unlink()
+    (repo / "web/src/incomplete.php").unlink()
+    (repo / "unused/external.ts").unlink()
+    data = repo / "app/data.py"
+    data.write_text("TABLE = (\n" + "    ('AD-ALV', 'Andorra la Vella'),\n" * 40000 + ")\n")
+    assert data.stat().st_size > 1 << 20
+    assert "reachability:acme/demo" not in scan(root / "oversized-data")["failed_scopes"]
+    with data.open("a") as f:
+        f.write("import yaml\n")
+    oversized = scan(root / "oversized-code")
+    assert "reachability:acme/demo" in oversized["failed_scopes"]
+    assert {d["code"] for d in oversized["diagnostics"] if d["scope"].startswith("reachability")} == {"resource_limit"}
+    data.unlink()
     print("Reachability: source/worker parity, advisory-specific calls, import-only, unknown and partial controls")

@@ -952,8 +952,10 @@ them: Cargo `[workspace]` members, `package.json` `workspaces` for npm, Yarn
 and Bun, uv `[tool.uv.workspace]` members, and the importers that
 `pnpm-lock.yaml` records. Manifest entries match exact member paths and a
 trailing `/*`; Cargo and uv `exclude` and npm `!` patterns are honoured, and
-members matched by other glob shapes stay unresolved. This does not validate
-lockfile freshness. Bun lists workspace members as `workspace:` versions;
+members matched by other glob shapes stay unresolved. A Cargo crate outside
+the members is locked too when another `Cargo.toml` names its directory as a
+`path` dependency and the enclosing `Cargo.lock` lists a local package with
+its name and version. This does not validate lockfile freshness. Bun lists workspace members as `workspace:` versions;
 these are project code and are skipped, as are `workspace:` dependencies
 in a `package.json`. A gemspec is locked by a `Gemfile.lock` beside it or
 one that lists its directory as a `PATH` source (relative, without `..`).
@@ -1266,7 +1268,10 @@ The pass skips `.git`, `node_modules`, `vendor` and `.yarn` (Yarn's own
 release, plugins and cache), and Yarn's generated `.pnp.cjs` and
 `.pnp.loader.mjs`. An unreadable, malformed,
 overly nested, symlinked or oversized candidate source file leaves
-`reachability:<target>` incomplete without discarding other findings. Limits:
+`reachability:<target>` incomplete without discarding other findings. An
+oversized Python, JavaScript, TypeScript or Go file that never mentions
+`import` (or `require` for JavaScript and TypeScript), such as a generated
+data table, can't reference a package and is skipped. Limits:
 1 MiB per file, 128 MiB of source, 250,000 directory entries and at most
 600 seconds (or a shorter `--timeout`). `--metrics` records this stage separately.
 

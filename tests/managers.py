@@ -513,6 +513,16 @@ with tempfile.TemporaryDirectory() as work:
         report = case(f"cargo-member-{name}", {"Cargo.lock": cargo_lock, "Cargo.toml": f"[workspace]\n{workspace}\n",
                                                 "crates/app/Cargo.toml": member}, failed=partial)
         assert {d["code"] for d in report["diagnostics"]} == {"unresolved_dependency"}, name
+    path_lock = (cargo_lock.replace('dependencies = ["regex"]\n', 'dependencies = ["ev", "regex"]\n', 1)
+                 + '[[package]]\nname = "ev"\nversion = "0.6.0"\ndependencies = ["regex"]\n')
+    vendored = '[package]\nname = "ev"\nversion = "0.6.0"\n[dependencies]\nregex = "1"\n'
+    referencing = member + 'ev = { version = "0.6.0", path = "../../vendor/ev" }\n'
+    for name, app, ev, failed in [("referenced", referencing, vendored, ()),
+                                  ("other-version", referencing, vendored.replace("0.6.0", "0.7.0"), partial),
+                                  ("unreferenced", member, vendored, partial)]:
+        report = case(f"cargo-path-{name}", {"Cargo.lock": path_lock, "Cargo.toml": '[workspace]\nmembers = ["crates/app"]\n',
+                                             "crates/app/Cargo.toml": app, "vendor/ev/Cargo.toml": ev}, failed=failed)
+        assert issues(report) == ({("vendor/ev/Cargo.toml", "unlocked_dependencies")} if failed else set()), name
     bundle = ("GIT\n  remote: https://example.invalid/PRIVATE_SENTINEL.git\n  revision: abc\n  specs:\n    forked (0.1.0)\n"
               "      rack (>= 2.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    actionpack (8.0.2)\n"
               "      rack (>= 2.2.4)\n    pinned (1.0.0)\n      rack (= 2.2.4)\n    rack (2.2.4)\n"

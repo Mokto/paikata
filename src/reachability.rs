@@ -39,6 +39,30 @@ pub struct Evidence {
 
 pub type Symbols = BTreeMap<String, BTreeSet<String>>;
 
+/// Whether a file contains any of `words`, read in bounded chunks up to `limit` bytes.
+fn mentions(path: &Path, words: &[&str], limit: u64, deadline: Instant) -> Result<bool> {
+    use std::io::Read;
+    let mut file = crate::regular_file(path)?.take(limit);
+    let overlap = words.iter().map(|w| w.len()).max().unwrap_or(1) - 1;
+    let mut window = Vec::with_capacity((1 << 20) + overlap);
+    let mut buf = vec![0; 1 << 20];
+    loop {
+        ensure!(Instant::now() < deadline, crate::Reason::Timeout);
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            return Ok(false);
+        }
+        window.extend_from_slice(&buf[..n]);
+        if words
+            .iter()
+            .any(|w| window.windows(w.len()).any(|chunk| chunk == w.as_bytes()))
+        {
+            return Ok(true);
+        }
+        window.drain(..window.len().saturating_sub(overlap));
+    }
+}
+
 impl Finding {
     pub fn add_symbols(&mut self, symbols: &Symbols) {
         for (path, names) in symbols {
@@ -561,8 +585,20 @@ impl Analysis for Usage {
                     continue;
                 }
                 if size > 1024 * 1024 {
-                    problem = crate::Reason::ResourceLimit;
-                    complete = false;
+                    // Python, JavaScript and Go reach a package only through these keywords.
+                    let markers: &[&str] = match ext {
+                        "py" | "go" => &["import"],
+                        "rs" | "php" => &[],
+                        _ => &["import", "require"],
+                    };
+                    let unused = !markers.is_empty() && size <= remaining && {
+                        remaining -= size;
+                        !mentions(&entry.path(), markers, size, deadline).unwrap_or(true)
+                    };
+                    if !unused {
+                        problem = crate::Reason::ResourceLimit;
+                        complete = false;
+                    }
                     continue;
                 }
                 ensure!(size <= remaining, crate::Reason::ResourceLimit);
@@ -611,6 +647,19 @@ impl Analysis for Usage {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn oversized_marker_search_spans_chunk_boundaries() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data.py");
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut body = vec![b'x'; (1 << 20) - 3];
+        body.extend_from_slice(b"import yaml\n");
+        std::fs::write(&path, &body).unwrap();
+        assert!(mentions(&path, &["import"], 2 << 20, deadline).unwrap());
+        assert!(!mentions(&path, &["import"], 1 << 20, deadline).unwrap());
+        assert!(!mentions(&path, &["require"], 2 << 20, deadline).unwrap());
+    }
 
     #[test]
     fn rust_functions_require_matching_osv_and_rustsec_evidence() {
