@@ -461,10 +461,17 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 continue;
             }
             if !key.valid() {
-                scan.problems.insert(Reason::UnsupportedInput);
+                // A registry package without a version, such as a Maven dependency managed by a
+                // remote parent POM, needs resolution; other shapes aren't supported.
+                let reason = if key.version.is_empty() && key.kind().is_some() {
+                    Reason::UnresolvedDependency
+                } else {
+                    Reason::UnsupportedInput
+                };
+                scan.problems.insert(reason);
                 // Trivy lists Git-sourced npm packages as registry purls; keep the gap for rechecks.
                 if let Some(file) = &file {
-                    scan.gap(file, Reason::UnsupportedInput);
+                    scan.gap(file, reason);
                 }
                 continue;
             }

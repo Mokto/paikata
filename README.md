@@ -967,6 +967,9 @@ with `dependency.declared: true`. For these rows `installed_version` is the
 **declared pin**, not an observed installation. A successful declaration
 check does not cover unlisted transitive packages. Supplemental CycloneDX
 libraries backed only by declarations have `paikata:manifest:declared=true`.
+A registry package listed without a version, such as a Maven dependency
+whose version a remote parent POM or BOM manages, leaves `deps` incomplete
+with `unresolved_dependency`.
 
 The fallback reads npm runtime, development, optional and peer declarations
 (including literal npm aliases), Composer requirements, Cargo dependencies,

@@ -410,6 +410,13 @@ with tempfile.TemporaryDirectory() as work:
     r_package = "Package: app\nVersion: 1.0\nImports: commonmark (>= 1.8)\n"
     assert {d["code"] for d in case("gap-description", {"DESCRIPTION": r_package}, failed=partial)["diagnostics"]} == {
         "unresolved_dependency"}
+    managed = ("<project><modelVersion>4.0.0</modelVersion><parent><groupId>org.springframework.boot</groupId>"
+               "<artifactId>spring-boot-starter-parent</artifactId><version>3.5.0</version></parent>"
+               "<groupId>a</groupId><artifactId>b</artifactId><version>1</version><dependencies><dependency>"
+               "<groupId>com.h2database</groupId><artifactId>h2</artifactId></dependency></dependencies></project>")
+    parent = case("maven-managed-version", {"pom.xml": managed}, failed=partial)
+    assert {d["code"] for d in parent["diagnostics"]} == {"unresolved_dependency"}
+    assert issues(parent) == {("pom.xml", "unlocked_dependencies")}
     unpinned = case("unpinned-requirements", {"requirements.txt": "demo_unpinned\nflask==2.2.2\n"}, failed=partial)
     assert {d["code"] for d in unpinned["diagnostics"]} == {"unresolved_python_version"}
     assert issues(unpinned) == {("requirements.txt", "unlocked_dependencies")}
