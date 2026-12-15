@@ -352,11 +352,13 @@ enum IssueCode {
     UnsupportedDependencyFile,
     UnreadableDependencyFile,
     DependencyLimitReached,
+    UnparsedSourceFile,
+    SourceAnalysisLimitReached,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub struct ConfigurationIssue {
-    file: String,
+    pub(crate) file: String,
     code: IssueCode,
     #[serde(skip_serializing_if = "Option::is_none")]
     line: Option<std::num::NonZeroU64>,
@@ -375,6 +377,19 @@ impl ConfigurationIssue {
             file: file.to_owned(),
             code,
             line: None,
+        }
+    }
+
+    pub fn source(file: String, line: Option<u64>, reason: crate::Reason) -> Self {
+        use crate::Reason::*;
+        let code = match reason {
+            ResourceLimit | Timeout => IssueCode::SourceAnalysisLimitReached,
+            _ => IssueCode::UnparsedSourceFile,
+        };
+        Self {
+            file,
+            code,
+            line: line.and_then(std::num::NonZeroU64::new),
         }
     }
 }

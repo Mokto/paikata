@@ -473,7 +473,8 @@ report = json.loads((out / "findings.json").read_bytes())
 assert "iac:repo" in report["failed_scopes"]
 assert any(f["rule_id"] == "KSV-0001" for f in report["findings"])
 assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["file"].startswith("bad.")} == {
-    ("bad.tf", "invalid_terraform_syntax"), ("bad.yaml", "invalid_kubernetes_syntax")}
+    ("bad.tf", "invalid_terraform_syntax"), ("bad.yaml", "invalid_kubernetes_syntax"),
+    ("bad.yaml", "unparsed_source_file")}
 for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
     assert b"SENTINEL" not in data
 

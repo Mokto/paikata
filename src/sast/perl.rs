@@ -1,6 +1,7 @@
 //! Native Perl policies: Opengrep has no Perl parser. Request taint is local to a file and to each
 //! subroutine plus the file scope, and follows assignments, loops, interpolation and expressions.
-use super::{Context, Finding, Severity};
+use super::{ConfigurationIssue, Context, Finding, Severity};
+use crate::Reason;
 use anyhow::{Context as _, Result, ensure};
 use serde::Deserialize;
 use std::{
@@ -143,22 +144,43 @@ struct Metadata {
     cwe: String,
 }
 
-/// Returns findings in path, line and rule order and whether every Perl file was fully analysed.
-pub(super) fn scan(ctx: &Context, deadline: Instant) -> (Vec<Finding>, bool) {
+/// Returns findings in path, line and rule order, whether every Perl file was fully analysed and
+/// the files that were not.
+pub(super) fn scan(
+    ctx: &Context,
+    deadline: Instant,
+) -> (Vec<Finding>, bool, Vec<ConfigurationIssue>) {
     let Ok(policies) = serde_json::from_str::<Policies>(POLICIES) else {
-        return (vec![], false);
+        return (vec![], false, vec![]);
     };
     let root = Path::new(&ctx.input);
     let Ok((files, mut complete)) = walk(root) else {
-        return (vec![], false);
+        return (vec![], false, vec![]);
     };
     let mut findings = Vec::new();
+    let mut issues = Vec::new();
     for path in files {
-        let Ok((matches, parsed)) = analyze(&path, deadline) else {
-            complete = false;
-            continue;
+        let (matches, parsed) = match analyze(&path, deadline) {
+            Ok(result) => result,
+            Err(error) => {
+                complete = false;
+                let reason = if Instant::now() >= deadline {
+                    Reason::Timeout
+                } else {
+                    Reason::classify(&error)
+                };
+                issues
+                    .extend(file(ctx, &path).map(|f| ConfigurationIssue::source(f, None, reason)));
+                continue;
+            }
         };
-        complete &= parsed;
+        if !parsed {
+            complete = false;
+            issues.extend(
+                file(ctx, &path)
+                    .map(|f| ConfigurationIssue::source(f, None, Reason::ExtractionFailed)),
+            );
+        }
         let mut ordinals = BTreeMap::new();
         for (line, id) in matches {
             let Some(policy) = policies.rules.iter().find(|p| p.id == id) else {
@@ -175,7 +197,7 @@ pub(super) fn scan(ctx: &Context, deadline: Instant) -> (Vec<Finding>, bool) {
                     title: id.replace('-', " "),
                     detail: policy.message.clone(),
                     severity: Severity::parse(&policy.severity.as_str().into()),
-                    file: path.to_str().and_then(|p| ctx.file(p)),
+                    file: file(ctx, &path),
                     line: Some(line),
                     ids: vec![policy.metadata.cwe.clone()],
                     ..Default::default()
@@ -184,7 +206,11 @@ pub(super) fn scan(ctx: &Context, deadline: Instant) -> (Vec<Finding>, bool) {
             );
         }
     }
-    (findings, complete)
+    (findings, complete, issues)
+}
+
+fn file(ctx: &Context, path: &Path) -> Option<String> {
+    path.to_str().and_then(|p| ctx.file(p))
 }
 
 fn walk(root: &Path) -> Result<(Vec<PathBuf>, bool)> {

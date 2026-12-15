@@ -165,6 +165,10 @@ trait Analysis {
     fn name(&self) -> &'static str;
     fn prefixes(&self) -> &'static [&'static str];
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()>;
+    /// Files behind an incomplete result, reported whether or not `run` failed.
+    fn issues(&self) -> Vec<iac::ConfigurationIssue> {
+        Vec::new()
+    }
 }
 
 fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
@@ -176,6 +180,7 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
             report.fail(ctx.scope(prefix), Reason::classify(&error));
         }
     }
+    report.configuration_issues.extend(analysis.issues());
 }
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
@@ -281,9 +286,12 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         .into_iter()
         .flatten(),
     );
-    report
-        .configuration_issues
-        .splice(0..0, iac.configuration_issues);
+    report.configuration_issues.splice(
+        0..0,
+        [iac.configuration_issues, code.configuration_issues]
+            .into_iter()
+            .flatten(),
+    );
     report.diagnostics.splice(
         failures..failures,
         [

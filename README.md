@@ -703,11 +703,17 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `unsupported_dependency_file` | A recognized dependency file or entry has no advisory source Paikata can check. |
 | `unreadable_dependency_file` | A dependency manifest or lockfile could not be parsed. |
 | `dependency_limit_reached` | A dependency file exceeded its size limit or the package count limit. |
+| `unparsed_source_file` | Static analysis could not fully parse a source file; `line` is the first skipped line when known. |
+| `source_analysis_limit_reached` | Static analysis of a source file hit a time or memory limit. |
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
 the files behind a `deps` scope gap: manifests Paikata reads itself, and
-lockfile entries without a checkable version or registry coordinate. Other
-gaps, such as a scanner failure, have a `diagnostics` entry without a file.
+lockfile entries without a checkable version or registry coordinate. The
+two source codes name the files behind a `sast` scope gap, one entry per
+file and code. Valid files that the parser rejects are listed too, so the
+list shows where coverage is missing, not only invalid input. A file that
+neither `iac` nor `sast` can parse is listed under both codes. Other gaps,
+such as a scanner failure, have a `diagnostics` entry without a file.
 Like other configuration issues they are absent from SBOM rechecks. The two structural checks run on
 parsed inputs and do not by themselves mean the scan failed. An invalid
 versioning assignment is not evidence that versioning is disabled: Paikata

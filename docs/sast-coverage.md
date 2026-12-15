@@ -251,8 +251,17 @@ validation or framework route discovery for other languages.
   some valid scripts (127 of 1,917, 7%), such as a line starting with `&&`
   or a one-line `case` arm. A partial parse marks `sast` incomplete, so most
   C and C++ repositories, and many repositories with shell scripts, report
-  `sast` as incomplete; findings elsewhere in those files are kept. The
-  parser also accepts some invalid scripts silently (a stray `fi`).
+  `sast` as incomplete; findings elsewhere in those files are kept, and each
+  affected file is named in `configuration_issues` (`unparsed_source_file`,
+  with the first skipped line). The parser also accepts some invalid scripts
+  silently (a stray `fi`).
+  Treating a partial parse as complete when the skipped tokens hold no
+  policy identifier was measured and rejected. Skipped spans are short (8,418
+  of 8,849 cover one line), but even counting only sink names every C
+  repository above kept 3 to 43 files with a sink on a skipped line, so no
+  repository would become complete. The project macros behind those spans
+  (`CURLOPT(...)`, `OSSL_PACKAGE` string pasting, `CXX11_OVERRIDE`) differ
+  from project to project, so no general repair was found.
 - Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
 ## Held-out evaluation
@@ -764,16 +773,12 @@ policies are checked by the fixtures and the noise check above.
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **Partial parses**: decide how C, C++ and shell files that Opengrep
-   parses only partly should count, for example by proving that a skipped
-   region holds none of the selected policies' literals, and measure the
-   effect on the repositories above.
-2. **Cross-cutting**: evaluate cross-file taint (and inter-method flow for
+1. **Cross-cutting**: evaluate cross-file taint (and inter-method flow for
    Ruby, where `taint_intrafile` is too slow), destructured request sources,
    Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
    C network sources (`recv`, CGI variables) for taint policies,
-   template engine sinks, and surface files Opengrep skips (size limit,
-   built-in ignores) as coverage notes. Evaluate a tree-sitter-kotlin
+   template engine sinks, and name files Opengrep skips (size limit,
+   built-in ignores) in `configuration_issues` like files it cannot parse. Evaluate a tree-sitter-kotlin
    fallback for files Opengrep's Kotlin parser rejects.
 
 ## Measured fixture coverage

@@ -1,4 +1,6 @@
-use crate::{Analysis, Context, Finding, Severity, report::required, tool};
+use crate::{
+    Analysis, Context, Finding, Severity, iac::ConfigurationIssue, report::required, tool,
+};
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{
@@ -52,6 +54,7 @@ pub struct Sast {
     targets: usize,
     weighted_bytes: u64,
     custom_ignore: bool,
+    issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
 impl Sast {
@@ -153,11 +156,18 @@ impl Analysis for Sast {
     fn prefixes(&self) -> &'static [&'static str] {
         &["sast"]
     }
+    fn issues(&self) -> Vec<ConfigurationIssue> {
+        std::mem::take(&mut self.issues.lock().unwrap())
+    }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
-        let (perl, perl_complete) = perl::scan(ctx, deadline);
+        let (perl, perl_complete, perl_issues) = perl::scan(ctx, deadline);
         let opengrep = self.opengrep(ctx, findings);
         findings.extend(perl);
+        let mut issues = self.issues.lock().unwrap();
+        issues.extend(perl_issues);
+        issues.sort_by(|a, b| a.file.cmp(&b.file));
+        drop(issues);
         opengrep?;
         ensure!(perl_complete, crate::Reason::ExtractionFailed);
         Ok(())
@@ -219,15 +229,50 @@ impl Sast {
                 recovered.insert(path);
             }
         }
-        let complete = status.as_array().is_some_and(|errors| {
-            errors.iter().all(|e| {
-                repairable(e).is_some_and(|p| recovered.contains(p)) || unmatchable_yaml(ctx, e)
+        let unexplained: Vec<_> = status
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| {
+                !repairable(e).is_some_and(|p| recovered.contains(p)) && !unmatchable_yaml(ctx, e)
             })
-        });
+            .collect();
+        let complete = status.is_array() && unexplained.is_empty();
+        self.issues
+            .lock()
+            .unwrap()
+            .extend(unparsed_files(ctx, &unexplained));
         findings.extend(parse(ctx, &data)?);
         ensure!(complete, crate::Reason::ExtractionFailed);
         Ok(())
     }
+}
+
+/// One issue per file and kind behind an incomplete scan, at the first skipped line when known.
+fn unparsed_files(ctx: &Context, errors: &[&Value]) -> Vec<ConfigurationIssue> {
+    use crate::Reason;
+    let mut files = BTreeMap::new();
+    for error in errors {
+        let Some(file) = error["path"].as_str().and_then(|p| ctx.file(p)) else {
+            continue;
+        };
+        let kind = error["type"].as_str().or(error["type"][0].as_str());
+        let reason = match kind.unwrap_or_default() {
+            k if k.contains("imeout") => Reason::Timeout,
+            k if k.contains("memory") || k.starts_with("Too many") => Reason::ResourceLimit,
+            _ => Reason::ExtractionFailed,
+        };
+        let line = error["spans"][0]["start"]["line"].as_u64();
+        let entry = files.entry((file, reason)).or_insert(line);
+        *entry = match (*entry, line) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+    files
+        .into_iter()
+        .map(|((file, reason), line)| ConfigurationIssue::source(file, line, reason))
+        .collect()
 }
 
 fn dockerfile(path: &str) -> bool {
@@ -599,4 +644,29 @@ fn parse_recovery_is_limited_to_rules_that_could_match() {
         }
     }
     assert!(kube >= 9 && docker >= 4, "{kube} {docker}");
+}
+
+#[test]
+fn names_each_file_behind_an_incomplete_scan() {
+    let span = |line| serde_json::json!({"start": {"line": line}});
+    let errors = serde_json::json!([
+        {"type": ["PartialParsing", []], "path": "/data/repo/b.c", "spans": [span(40), span(9)]},
+        {"type": ["PartialParsing", []], "path": "/data/repo/b.c", "spans": [span(7)]},
+        {"type": "Syntax error", "path": "/data/repo/a.sh"},
+        {"type": "Timeout", "path": "/data/repo/b.c", "rule_id": "c-gets"},
+        {"type": "Out of memory", "path": "/data/repo/c.rb"},
+        {"type": "Syntax error", "path": "/elsewhere/d.c"},
+        {"type": "Rule parse error", "message": "bad rule"},
+    ]);
+    let errors: Vec<_> = errors.as_array().unwrap().iter().collect();
+    let issues = serde_json::to_value(unparsed_files(&crate::fixture(), &errors)).unwrap();
+    assert_eq!(
+        issues,
+        serde_json::json!([
+            {"file": "a.sh", "code": "unparsed_source_file"},
+            {"file": "b.c", "code": "source_analysis_limit_reached"},
+            {"file": "b.c", "code": "unparsed_source_file", "line": 7},
+            {"file": "c.rb", "code": "source_analysis_limit_reached"},
+        ])
+    );
 }

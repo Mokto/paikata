@@ -107,7 +107,9 @@ def git_repo(source, dest):
 def report(out):
     data = json.loads((out / "findings.json").read_text())
     failed = [s for s in data["failed_scopes"] if s.startswith("sast:")]
-    sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]["results"]
+    run = json.loads((out / "findings.sarif").read_text())["runs"][0]
+    assert data.get("configuration_issues") == run["properties"].get("configuration_issues")
+    sarif = run["results"]
     assert len(sarif) == len(data["findings"])
     by_print = {r["partialFingerprints"]["wipSec/v1"]: r for r in sarif}
     for row in data["findings"]:
@@ -143,6 +145,7 @@ def main():
     revision = git_repo(FIXTURES, repo)
     data, failed = scan(["scan", repo], root / "local", local)
     assert not failed, failed
+    assert not source_issues(data), source_issues(data)
     actual = Counter()
     for row in data["findings"]:
         if not row["scope"].startswith("sast:"):
@@ -193,6 +196,11 @@ def sast_rows(data):
     return sorted((r for r in data["findings"] if r["scope"].startswith("sast:")), key=lambda r: r["fingerprint"])
 
 
+def source_issues(data):
+    return [i for i in data.get("configuration_issues", [])
+            if i["code"] in ("unparsed_source_file", "source_analysis_limit_reached")]
+
+
 def malformed(root, local, policies):
     """Each malformed fixture marks sast incomplete, keeps valid findings elsewhere and leaks no source."""
     for case in sorted((FIXTURES / "malformed").iterdir()):
@@ -203,6 +211,9 @@ def malformed(root, local, policies):
         out = root / f"out-{case.name}"
         data, failed = scan(["scan", repo], out, True)
         assert [s for s in failed if s.startswith("sast:")], (case.name, "parse failure reported as clean")
+        broken = [f"case/{path.name}" for path in case.iterdir()]
+        assert [i["file"] for i in source_issues(data)] == broken, (case.name, source_issues(data))
+        assert {i["code"] for i in source_issues(data)} == {"unparsed_source_file"}, case.name
         assert any(r["file"].startswith("valid/") for r in data["findings"] if r["scope"].startswith("sast:")), case
         for name in ("findings.json", "findings.sarif"):
             assert b"SENTINEL" not in (out / name).read_bytes(), (case.name, name)
