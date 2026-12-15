@@ -4,8 +4,14 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod composer;
 mod npm;
-pub use npm::{Compatibility, check_manifests};
+pub use npm::Compatibility;
+
+pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
+    npm::check_manifests(ctx, rows);
+    composer::check_manifests(ctx, rows);
+}
 
 #[derive(Clone, Serialize)]
 pub struct Upgrade {
@@ -56,7 +62,7 @@ impl Release {
         {
             return None;
         }
-        let raw = if eco == "golang" {
+        let raw = if matches!(eco, "golang" | "composer") {
             version.strip_prefix('v').unwrap_or(version)
         } else {
             version
@@ -470,6 +476,12 @@ mod tests {
             ),
             ("cargo", "0.2.9", "0.2.10, 0.3.0", vec!["0.2.10"]),
             ("golang", "v1.2.3", "v1.2.4, 1.2.5", vec!["1.2.4", "1.2.5"]),
+            (
+                "composer",
+                "v5.4.45",
+                "5.4.46, v5.4.50, 6.4.0",
+                vec!["5.4.46", "5.4.50"],
+            ),
             ("npm", "0.0.1", "0.0.2", vec![]),
             (
                 "npm",
