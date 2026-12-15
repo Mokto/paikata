@@ -3692,3 +3692,525 @@ rules:
       - pattern: ini_set("session.cookie_httponly", "0")
       - pattern: ini_set("session.cookie_secure", 0)
       - pattern: ini_set("session.cookie_httponly", 0)
+  - id: java-sql-injection
+    languages: [java]
+    severity: ERROR
+    message: SQL text is built from request data or string concatenation. Use PreparedStatement placeholders, JdbcTemplate arguments, or JPA parameters (setParameter) instead of building the statement.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $M(..., @$A(...) $T $P, ...) { ... }
+              - pattern-inside: |
+                  $RET $M(..., @$A $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: '"$SQL" + $X'
+              - pattern: String.format("$SQL", ...)
+          - pattern-not: '"$SQL" + "$CONST"'
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?is)^\s*(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|with\s|.*\b(where|order\s+by|and|or|values)\b)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: Integer.valueOf(...)
+          - pattern: Long.valueOf(...)
+          - pattern: UUID.fromString(...)
+          - patterns:
+              - pattern-inside: |
+                  $RET $M(..., $T $P, ...) { ... }
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|long|short|byte|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|UUID)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $STMT.executeQuery($SQL, ...)
+              - pattern: $STMT.executeUpdate($SQL, ...)
+              - pattern: $STMT.execute($SQL, ...)
+              - pattern: $STMT.executeLargeUpdate($SQL, ...)
+              - pattern: $STMT.addBatch($SQL)
+              - pattern: $STMT.prepareStatement($SQL, ...)
+              - pattern: $STMT.prepareCall($SQL, ...)
+              - pattern: $STMT.query($SQL, ...)
+              - pattern: $STMT.queryForObject($SQL, ...)
+              - pattern: $STMT.queryForList($SQL, ...)
+              - pattern: $STMT.queryForMap($SQL, ...)
+              - pattern: $STMT.queryForRowSet($SQL, ...)
+              - pattern: $STMT.update($SQL, ...)
+              - pattern: $STMT.batchUpdate($SQL, ...)
+              - pattern: $STMT.createQuery($SQL, ...)
+              - pattern: $STMT.createNativeQuery($SQL, ...)
+              - pattern: $STMT.createSQLQuery($SQL, ...)
+          - metavariable-regex:
+              metavariable: $STMT
+              regex: (?i)^(.*\.)?(\w*(stmt|statement|conn|connection|jdbc|template|em|entityManager|manager|session|db|dao))$|^.*\.(createStatement|getConnection|getCurrentSession|openSession)\(.*\)$
+          - focus-metavariable: $SQL
+  - id: java-command-injection
+    languages: [java]
+    severity: ERROR
+    message: Request data reaches a process command. Run a fixed program with separate arguments and validate values against an allowlist; never pass input to a shell.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $M(..., @$A(...) $T $P, ...) { ... }
+              - pattern-inside: |
+                  $RET $M(..., @$A $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - patterns:
+              - pattern-inside: |
+                  $RET $M(..., $T $P, ...) { ... }
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|long|short|byte|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|UUID)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec($CMD, ...)
+              - pattern: $RT.exec($CMD, ...)
+              - pattern: new ProcessBuilder(..., $CMD, ...)
+              - pattern: new java.lang.ProcessBuilder(..., $CMD, ...)
+              - pattern: $PB.command(..., $CMD, ...)
+          - focus-metavariable: $CMD
+  - id: java-path-traversal
+    languages: [java]
+    severity: ERROR
+    message: Request data selects a file path. Normalize the path, check it stays under a fixed base directory (resolved.startsWith(base)), or map identifiers to known files.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $M(..., @$A(...) $T $P, ...) { ... }
+              - pattern-inside: |
+                  $RET $M(..., @$A $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: FilenameUtils.getName(...)
+          - pattern: $P.getFileName()
+          - pattern: Integer.parseInt(...)
+          - pattern: UUID.fromString(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new File($PATH, ...)
+              - pattern: new File($BASE, $PATH)
+              - pattern: new FileInputStream($PATH)
+              - pattern: new FileOutputStream($PATH, ...)
+              - pattern: new FileReader($PATH, ...)
+              - pattern: new FileWriter($PATH, ...)
+              - pattern: new RandomAccessFile($PATH, ...)
+              - pattern: new java.io.File($PATH, ...)
+              - pattern: new java.io.File($BASE, $PATH)
+              - pattern: new java.io.FileInputStream($PATH)
+              - pattern: new java.io.FileOutputStream($PATH, ...)
+              - pattern: new java.io.FileReader($PATH, ...)
+              - pattern: new java.io.FileWriter($PATH, ...)
+              - pattern: new java.io.RandomAccessFile($PATH, ...)
+              - pattern: Paths.get(..., $PATH, ...)
+              - pattern: Path.of(..., $PATH, ...)
+              - pattern: java.nio.file.Paths.get(..., $PATH, ...)
+              - pattern: java.nio.file.Path.of(..., $PATH, ...)
+              - pattern: $BASEPATH.resolve($PATH)
+              - pattern: new FileSystemResource($PATH)
+              - pattern: new ClassPathResource($PATH)
+          - focus-metavariable: $PATH
+  - id: java-ssrf
+    languages: [java]
+    severity: WARNING
+    message: Request data controls the destination of a server-side HTTP request. Allow only expected hosts and schemes, and block private, loopback and link-local addresses after DNS resolution.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $M(..., @$A(...) $T $P, ...) { ... }
+              - pattern-inside: |
+                  $RET $M(..., @$A $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - patterns:
+              - pattern-inside: |
+                  $RET $M(..., $T $P, ...) { ... }
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|long|short|byte|double|float|boolean|Integer|Long|Short|Double|Float|Boolean|UUID)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new URL($U)
+              - pattern: URI.create($U)
+              - pattern: new URI($U)
+              - pattern: $REST.getForObject($U, ...)
+              - pattern: $REST.getForEntity($U, ...)
+              - pattern: $REST.postForObject($U, ...)
+              - pattern: $REST.postForEntity($U, ...)
+              - pattern: $REST.exchange($U, ...)
+              - pattern: $WEB.uri($U, ...)
+          - pattern-not: new URL("$LIT" + $X)
+          - pattern-not: URI.create("$LIT" + $X)
+          - pattern-not: $REST.$M("$LIT" + $X, ...)
+          - focus-metavariable: $U
+  - id: java-open-redirect
+    languages: [java]
+    severity: WARNING
+    message: Request data controls a redirect target. Redirect only to relative paths or allowlisted hosts.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $M(..., @$A(...) $T $P, ...) { ... }
+              - pattern-inside: |
+                  $RET $M(..., @$A $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RESP.sendRedirect($U)
+              - pattern: new RedirectView($U, ...)
+              - pattern: return "redirect:" + $U;
+              - pattern: new ModelAndView("redirect:" + $U, ...)
+          - pattern-not: $RESP.sendRedirect("$LIT" + $X)
+          - focus-metavariable: $U
+  - id: java-reflected-xss
+    languages: [java]
+    severity: ERROR
+    message: Request data is written into the servlet response without HTML encoding. Encode it for the HTML context (for example with OWASP Java Encoder's Encode.forHtml) or render it through an escaping template.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $RET $M(..., @$A(...) $T $P, ...) { ... }
+              - pattern-inside: |
+                  $RET $M(..., @$A $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Encode.forHtml(...)
+          - pattern: Encode.forHtmlContent(...)
+          - pattern: Encode.forHtmlAttribute(...)
+          - pattern: HtmlUtils.htmlEscape(...)
+          - pattern: StringEscapeUtils.escapeHtml4(...)
+          - pattern: ESAPI.encoder().encodeForHTML(...)
+          - pattern: Integer.parseInt(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RESP.getWriter().$W(..., $OUT, ...)
+              - pattern: $RESP.getOutputStream().$W(..., $OUT, ...)
+              - pattern: $WRITER.$W(..., $OUT, ...)
+          - metavariable-regex:
+              metavariable: $W
+              regex: ^(write|print|println|printf|append|format)$
+          - metavariable-regex:
+              metavariable: $WRITER
+              regex: ^(out|writer|pw|printWriter|response\.getWriter\(\))$
+          - focus-metavariable: $OUT
+  - id: java-unsafe-deserialization
+    languages: [java]
+    severity: WARNING
+    message: Java serialization and polymorphic decoders instantiate classes named by the data, which enables gadget-chain code execution. Use a data format such as JSON without default typing, or install an ObjectInputFilter allowlist.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    pattern-either:
+      - patterns:
+          - pattern: $OIS.readObject()
+          - pattern-either:
+              - pattern-inside: |
+                  ObjectInputStream $OIS = new ObjectInputStream(...);
+                  ...
+              - pattern-inside: |
+                  var $OIS = new ObjectInputStream(...);
+                  ...
+          - pattern-not-inside: |
+              $OIS.setObjectInputFilter(...);
+              ...
+      - pattern: new ObjectInputStream(...).readObject()
+      - pattern: new XMLDecoder(...).readObject()
+      - patterns:
+          - pattern: $D.readObject()
+          - pattern-inside: |
+              XMLDecoder $D = new XMLDecoder(...);
+              ...
+      - pattern: $MAPPER.enableDefaultTyping(...)
+      - pattern: $MAPPER.activateDefaultTyping(...)
+      - pattern: new Yaml().load(...)
+      - pattern: new XStream().fromXML(...)
+  - id: java-xml-external-entities
+    languages: [java]
+    severity: WARNING
+    message: This XML parser factory is used without disabling DTDs or external entities, which allows XXE file disclosure and SSRF. Set the disallow-doctype-decl feature (or XMLConstants.FEATURE_SECURE_PROCESSING with external entities off) before creating the parser.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    patterns:
+      - pattern-either:
+          - pattern: $F.newDocumentBuilder()
+          - pattern: $F.newSAXParser()
+          - pattern: $F.createXMLStreamReader(...)
+          - pattern: $F.createXMLEventReader(...)
+      - pattern-either:
+          - pattern-inside: |
+              $FT $F = DocumentBuilderFactory.newInstance();
+              ...
+          - pattern-inside: |
+              $FT $F = SAXParserFactory.newInstance();
+              ...
+          - pattern-inside: |
+              $FT $F = XMLInputFactory.newInstance();
+              ...
+          - pattern-inside: |
+              $FT $F = XMLInputFactory.newFactory();
+              ...
+      - pattern-not-inside: |
+          $F.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+          ...
+      - pattern-not-inside: |
+          $F.setFeature("http://xml.org/sax/features/external-general-entities", false);
+          ...
+      - pattern-not-inside: |
+          $F.setProperty(XMLInputFactory.SUPPORT_DTD, false);
+          ...
+      - pattern-not-inside: |
+          $F.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false);
+          ...
+      - pattern-not-inside: |
+          $F.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+          ...
+  - id: jvm-weak-hash
+    languages: [java, kotlin]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use SHA-256 or stronger for signatures, integrity and identifiers that must resist forgery.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: MessageDigest.getInstance("$ALG", ...)
+          - pattern: java.security.MessageDigest.getInstance("$ALG", ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(md2|md4|md5|sha|sha-?1)$
+  - id: jvm-weak-cipher
+    languages: [java, kotlin]
+    severity: WARNING
+    message: This cipher or mode is obsolete or leaks plaintext patterns; "AES" alone defaults to ECB. Use AES/GCM/NoPadding with a unique IV.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: Cipher.getInstance("$ALG", ...)
+          - pattern: javax.crypto.Cipher.getInstance("$ALG", ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(des|desede|tripledes|rc2|rc4|arcfour|blowfish|idea|aes)(/.*)?$|.*/ecb/.*
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(?!aes/(gcm|cbc|ctr|ccm)/).*
+  - id: jvm-trust-all-certificates
+    languages: [java, kotlin]
+    severity: ERROR
+    message: This trust manager or hostname verifier accepts every certificate or host, so TLS no longer authenticates the server. Use the platform defaults, or pin the expected CA or certificate.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - pattern: |
+          public void checkServerTrusted(...) {}
+      - pattern: (String $H, SSLSession $S) -> true
+      - pattern: ($H, $S) -> true
+      - pattern: NoopHostnameVerifier.INSTANCE
+      - pattern: new NoopHostnameVerifier()
+      - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
+      - pattern: new TrustAllStrategy()
+      - pattern: TrustAllStrategy.INSTANCE
+      - pattern: InsecureTrustManagerFactory.INSTANCE
+  - id: spring-csrf-disabled
+    languages: [java, kotlin]
+    severity: WARNING
+    message: CSRF protection is disabled. Keep it enabled for applications that authenticate browsers with cookies or sessions; disable it only for stateless token-authenticated APIs.
+    metadata:
+      cwe: CWE-352
+      category: authentication
+    pattern-either:
+      - pattern: $HTTP.csrf().disable()
+      - pattern: $HTTP.csrf($C -> $C.disable())
+      - pattern: $HTTP.csrf(AbstractHttpConfigurer::disable)
+  - id: spring-cors-any-origin-credentials
+    languages: [java, kotlin]
+    severity: WARNING
+    message: CORS accepts any origin while allowing credentials, so any website can make authenticated requests and read the responses. List the trusted origins explicitly.
+    metadata:
+      cwe: CWE-942
+      category: browser-security
+    pattern-either:
+      - pattern: '@CrossOrigin(..., originPatterns = "*", ..., allowCredentials = "true", ...)'
+      - pattern: '@CrossOrigin(..., allowCredentials = "true", ..., originPatterns = "*", ...)'
+      - pattern: '@CrossOrigin(..., origins = "*", ..., allowCredentials = "true", ...)'
+      - pattern: '@CrossOrigin(..., allowCredentials = "true", ..., origins = "*", ...)'
+      - pattern: $REG.allowedOriginPatterns("*").allowCredentials(true)
+      - pattern: $REG.allowCredentials(true).allowedOriginPatterns("*")
+      - pattern: |
+          $CFG.addAllowedOriginPattern("*");
+          ...
+          $CFG.setAllowCredentials(true);
+      - pattern: |
+          $CFG.setAllowCredentials(true);
+          ...
+          $CFG.addAllowedOriginPattern("*");
+  - id: jvm-cookie-insecure
+    languages: [java, kotlin]
+    severity: WARNING
+    message: This cookie explicitly disables the Secure or HttpOnly attribute. Keep session and authentication cookies Secure and HttpOnly, and set SameSite.
+    metadata:
+      cwe: CWE-614
+      category: session
+    pattern-either:
+      - pattern: $C.setSecure(false)
+      - pattern: $C.setHttpOnly(false)
+      - pattern: $B.secure(false)
+      - pattern: $B.httpOnly(false)
+  - id: jvm-hardcoded-jwt-secret
+    languages: [java, kotlin]
+    severity: WARNING
+    message: The JWT signing key is a literal in source code. Load it from a secret store or configuration outside the repository and rotate the exposed value.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    pattern-either:
+      - pattern: Algorithm.HMAC256("...")
+      - pattern: Algorithm.HMAC384("...")
+      - pattern: Algorithm.HMAC512("...")
+      - pattern: Keys.hmacShaKeyFor("...".getBytes(...))
+      - pattern: $B.signWith($ALG, "...")
+      - pattern: $P.setSigningKey("...")
+  - id: jvm-jwt-none-algorithm
+    languages: [java, kotlin]
+    severity: ERROR
+    message: Unsigned JWTs ('none' algorithm) can be forged by anyone. Sign and verify tokens with a real algorithm and key.
+    metadata:
+      cwe: CWE-347
+      category: authentication
+    pattern-either:
+      - pattern: Algorithm.none()
+      - pattern: $P.parseClaimsJwt(...)
+      - pattern: $P.parseUnsecuredClaims(...)

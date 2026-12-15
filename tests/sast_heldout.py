@@ -14,7 +14,10 @@ some families only with request data or string formatting, so a lower recall the
 PHP: DVWA (GPL-3.0, downloaded for the test, not distributed) keeps each flaw in the low, medium and high
 source of a module and removes it in impossible.php.
 
-    python3 tests/sast_heldout.py [--juice-shop archive] [--ruff archive] [--dvwa archive] [--local]
+Java: OWASP Benchmark 1.2 (GPL-2.0, downloaded for the test) labels each test case with a category and
+whether it is a real vulnerability.
+
+    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark archive ...] [--local]
 """
 
 import ast
@@ -54,6 +57,17 @@ PHP = {
     "xss_r": {"php-reflected-xss"},
     "open_redirect": {"php-open-redirect"},
 }
+BENCHMARK = ("6fa3c606634d3c3d7127c76782afcb5b01147713",
+             "a609b66e375a1bf89550be66625e44b4daff88e8f34dc4feffadad723b014504")
+JAVA = {
+    "sqli": {"java-sql-injection"},
+    "cmdi": {"java-command-injection"},
+    "pathtraver": {"java-path-traversal"},
+    "xss": {"java-reflected-xss"},
+    "crypto": {"jvm-weak-cipher"},
+    "hash": {"jvm-weak-hash"},
+    "securecookie": {"jvm-cookie-insecure"},
+}
 revision = "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23"  # v20.5.0
 checksum = "c1f2169b5b639d0e3313f5095f9672ca2c4d481f574d04e7e4c8c9708865859c"
 url = f"https://codeload.github.com/juice-shop/juice-shop/tar.gz/{revision}"
@@ -91,7 +105,44 @@ def main():
     javascript = juice_shop(local)
     bandit = ruff_bandit(local)
     php = dvwa(local)
-    print(json.dumps({"javascript": javascript, "python": bandit, "php": php}, indent=1, sort_keys=True))
+    java = owasp_benchmark(local)
+    print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java},
+                     indent=1, sort_keys=True))
+
+
+def owasp_benchmark(local):
+    """Each BenchmarkTest file is labelled with a category and whether it is a real vulnerability."""
+    revision, digest = BENCHMARK
+    data = download("--benchmark", f"https://codeload.github.com/OWASP-Benchmark/BenchmarkJava/tar.gz/{revision}",
+                    digest)
+    repo = Path(tempfile.mkdtemp()) / "benchmark"
+    labels = {}
+    prefix = "src/main/java/org/owasp/benchmark/testcode/"
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive.getmembers():
+            rel = "/".join(Path(member.name).parts[1:])
+            if member.isfile() and rel == "expectedresults-1.2.csv":
+                for row in archive.extractfile(member).read().decode().splitlines()[1:]:
+                    name, category, real, _ = row.split(",")
+                    if category in JAVA:
+                        labels[f"{prefix}{name}.java"] = (category, real == "true")
+        for member in archive.getmembers():
+            rel = "/".join(Path(member.name).parts[1:])
+            if member.isfile() and rel in labels:
+                target = repo / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.extractfile(member).read())
+    report = scan(repo, "benchmark", local)
+    found = defaultdict(set)
+    for f in report["findings"]:
+        if f["scope"] == "sast:benchmark":
+            found[f["file"]].add(f["rule_id"])
+    scores = {category: Counter() for category in JAVA}
+    for rel, (category, real) in labels.items():
+        hit = bool(found[rel] & JAVA[category])
+        scores[category][("TP" if hit else "FN") if real else ("FP" if hit else "TN")] += 1
+    return {"revision": revision, "scores": {k: dict(v) for k, v in scores.items()},
+            "incomplete": "sast:benchmark" in report["failed_scopes"]}
 
 
 def dvwa(local):

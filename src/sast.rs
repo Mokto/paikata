@@ -10,6 +10,7 @@ use std::{
 mod perl;
 
 const JS: &str = "javascript, typescript";
+const JVM: &str = "java, kotlin";
 const RULES: &str = include_str!("../rules.yaml");
 
 // Superset of Opengrep 2.1's extensions and special filenames for our embedded rules.
@@ -18,6 +19,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("dockerfile", &["dockerfile"]),
     ("go", &["go"]),
     ("java", &["java"]),
+    (JVM, &["java", "kt", "kts"]),
     (JS, &["cjs", "js", "jsx", "mjs", "ts", "tsx", "cts", "mts"]),
     ("json", &["json", "ipynb"]),
     ("php", &["php", "tpl", "phtml"]),
@@ -33,7 +35,7 @@ const SERIAL_BYTES: u64 = 64 * 1024;
 
 fn weighted_bytes(language: &str, bytes: u64) -> u64 {
     match language {
-        JS | "ruby" | "csharp" | "java" => bytes.saturating_mul(2),
+        JS | "ruby" | "csharp" | "java" | JVM => bytes.saturating_mul(2),
         _ => bytes,
     }
 }
@@ -84,8 +86,10 @@ impl Sast {
             return;
         }
         let suffix = if name == "dockerfile" { name } else { ext };
-        if let Some(&(language, _)) = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix)) {
+        let mut groups = GROUPS.iter().filter(|(_, exts)| exts.contains(&suffix));
+        if let Some(&(language, _)) = groups.next() {
             self.languages.insert(language);
+            self.languages.extend(groups.map(|g| g.0));
             self.targets += 1;
             if self.targets <= SERIAL_FILES {
                 let size = entry.metadata().map_or(u64::MAX, |m| m.len());
@@ -386,7 +390,9 @@ fn selects_complete_language_groups() -> Result<()> {
         ("Dockerfile", "dockerfile"),
         ("build.dockerfile", "dockerfile"),
         ("pkg.go", "go"),
-        ("App.java", "java"),
+        ("App.java", "java, kotlin|java"),
+        ("Main.kt", "java, kotlin"),
+        ("build.gradle.kts", "java, kotlin"),
         ("app.mts", "javascript, typescript"),
         (".py", "python"),
         ("api.pyi", "python"),
@@ -406,9 +412,10 @@ fn selects_complete_language_groups() -> Result<()> {
             .lines()
             .filter_map(|line| line.strip_prefix("    languages: "))
             .collect();
+        let expected: BTreeSet<_> = group.split('|').map(|g| format!("[{g}]")).collect();
         assert_eq!(
             languages,
-            BTreeSet::from([format!("[{group}]").as_str()]),
+            expected.iter().map(String::as_str).collect(),
             "{name}"
         );
         fs::remove_file(path)?;
