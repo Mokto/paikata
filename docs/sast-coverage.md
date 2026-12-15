@@ -26,7 +26,7 @@ Parser availability is not language support.
 | Perl | Tested (native) | CGI, Mojolicious, Dancer, Plack, DBI, LWP, IO::Socket::SSL, Mojo::UserAgent, XML::LibXML, Storable, Digest::MD5/SHA, File::Temp, CGI::Cookie | Cross-file and inter-subroutine flow, Catalyst and DBIx::Class specifics, `s///e`, string `eval` through aliases, template engines (Template Toolkit, Mason), taint mode (`-T`) awareness |
 | PHP | Tested | Plain PHP superglobals, Laravel (`Request`, `DB`, query builder, `Http`, `Storage`, redirects), Symfony `Request` and responses, mysqli, PDO, pgsql, cURL, OpenSSL, libxml | Cross-file flow (included files, output assembled elsewhere), backtick operator, validation guards, WordPress `$wpdb`, Twig/Blade raw output, `preg_replace` `/e`, CSRF middleware, session fixation |
 | Java | Tested | Spring MVC (`@RequestParam`, `@PathVariable`, `@RequestBody` and other binding annotations), JAX-RS parameters, Servlet API, JDBC, JdbcTemplate, JPA/Hibernate, RestTemplate, WebClient, Spring Security, auth0 java-jwt, jjwt, Jackson, SnakeYAML, XStream, JAXP parser factories, Apache HttpClient, Netty, Android WebView | Cross-file flow (helper classes returning request data), validation guards, LDAP and XPath injection, `java.util.Random` secrets, algorithms read from configuration, Thymeleaf/JSP unescaped output, Spring Boot properties files |
-| Kotlin | Partial | Shared JVM policies only: weak hashes and ciphers, trust-all TLS, Spring Security CSRF and CORS, cookies, JWT keys | Request-data taint (Spring Kotlin controllers), Kotlin DSL forms such as `csrf { disable() }` and `{ _, _ -> true }` verifiers, Ktor |
+| Kotlin | Tested | Spring MVC and Spring Security (including the Kotlin DSL), JAX-RS and Micronaut parameters, Servlet API, Ktor server routes, Ktor client and kotlinx.html, JDBC, JdbcTemplate, JPA, Exposed `exec`, R2DBC `DatabaseClient`, RestTemplate, WebClient, OkHttp, Jackson, SnakeYAML, XStream, JAXP, Android WebView | Cross-file flow, validation guards, property-style Spring CORS configuration, Ktor CORS and sessions, `kotlin.random.Random` secrets, Android intents and content providers, files using syntax the Kotlin parser rejects (such as `AbstractHttpConfigurer<*, *>::disable`) |
 | Go | Partial | crypto/tls | `database/sql` injection, `os/exec`, `text/template`, `math/rand`, HTTP server timeouts, Gin debug |
 | Ruby | Partial | Net::HTTP, Rails `force_ssl` | ActiveRecord injection, `system` and backticks, `YAML.load` and `Marshal.load`, `html_safe`, open redirect, CSRF protection |
 | C#, .NET | Partial | ASP.NET Core cookies and JWT bearer metadata | ADO.NET injection, `Process.Start`, `BinaryFormatter`, XML resolvers, certificate callbacks, weak crypto |
@@ -39,31 +39,31 @@ Parser availability is not language support.
 
 Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
-| Category | CWE | JS/TS | Python | PHP | Java | Go | Ruby | C# | Rust | Perl |
+| Category | CWE | JS/TS | Python | PHP | Java, Kotlin | Go | Ruby | C# | Rust | Perl |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | OS command injection | 78 | Taint | Taint | Taint | Taint | — | — | — | — | Taint |
 | Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | — | — | — | Taint |
-| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL | — | — | — | — | Interpolated or concatenated DBI SQL |
+| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | — | — | — | — | Interpolated or concatenated DBI SQL |
 | NoSQL injection | 943 | Taint | — | — | — | — | — | — | — | — |
 | Path traversal | 22 | Taint | Taint | Taint | Taint | — | — | — | — | Taint |
 | SSRF | 918 | Taint | Taint | Taint | Taint | — | — | — | — | — |
 | Open redirect | 601 | Taint | Taint | Taint | Taint | — | — | — | — | Taint |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers | — | — | — | — | Taint |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | — | — | — | — | Taint |
 | ReDoS from input | 1333 | Taint | — | — | — | — | — | — | — | — |
 | Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | — | — | — | Storable |
 | XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | — | — | — | XML::LibXML |
-| TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers (also Kotlin) | Yes | Yes | — | Yes | Yes |
+| TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers | Yes | Yes | — | Yes | Yes |
 | Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | — | — | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers (also Kotlin) | — | — | — | — | Hashes |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | — | — | — | — | Hashes |
 | Insecure randomness | 338 | Yes | Yes | Yes | — | — | — | — | — | Yes |
-| JWT verification | 347, 613 | Yes | Yes | — | `none` (also Kotlin) | — | — | — | — | — |
-| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT (also Kotlin) | — | — | — | — | Mojolicious |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes (also Kotlin) | — | — | Yes | — | Yes |
-| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS, WebView mixed content | — | — | — | — | — |
+| JWT verification | 347, 613 | Yes | Yes | — | `none` | — | — | — | — | — |
+| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | — | — | — | — | Mojolicious |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | — | — | Yes | — | Yes |
+| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | — | — | — | — | — |
 | Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | — | — | — | — | — |
 | HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — |
 | Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | — | — | — | — |
-| CSRF protection disabled | 352 | — | — | — | Spring Security (also Kotlin) | — | — | — | — | — |
+| CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | — | — | — | — |
 | Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — |
 | Missing timeouts | 400 | — | Requests, HTTPX |
 | Server-side template injection | 1336 | — | Taint | — | — | — | — | — | — | Mojolicious `inline` |
@@ -93,10 +93,16 @@ constant propagation and taint tracking. Paikata uses it as follows:
   string formatting (`%`, `.format`, f-strings, `+`) as a source, so a query
   built in one function and executed in another is still reported; a
   validated integer interpolated into an f-string is a known false positive.
-  Java SQL policies do the same for concatenation with SQL text and
-  `String.format`.
+  Java and Kotlin SQL policies do the same for concatenation with SQL text and
+  `String.format`; Kotlin also treats string templates (including raw
+  strings) that interpolate into SQL text as a source, so a numeric value in
+  such a template is a known false positive.
 - **Multi-language rules**: patterns that parse as both Java and Kotlin use
-  the `java, kotlin` language group, so `.kt` and `.kts` files select them. Numeric
+  the `java, kotlin` language group, so `.kt` and `.kts` files select them.
+  Kotlin syntax (constructors without `new`, property access, trailing
+  lambdas, templates, Ktor's `call`, Spring parameter annotations) lives in
+  `kotlin` rules. Kotlin parameters typed `Int`, `Long`, `Boolean`, `UUID` and
+  similar, and `toInt()`/`toLongOrNull()` conversions, are sanitizers. Numeric
   conversion and context-specific encoders are sanitizers. A `typeof` check
   clears a local variable, but not a request field path such as
   `req.body.id`.
@@ -126,7 +132,7 @@ validation or framework route discovery for other languages.
 
 - A parse error in a file that could match a selected rule marks `sast`
   incomplete; valid findings elsewhere are kept. Fixtures under
-  `tests/sast/malformed` check JavaScript, TypeScript, Python and Perl.
+  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.
 - Opengrep's Python parser silently recovers from some syntax errors (for
@@ -134,13 +140,19 @@ validation or framework route discovery for other languages.
   produce findings and are not reported as incomplete.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
-- Kotlin files get only the shared JVM policies. C, C++ and shell files are
-  not analysed and not reported.
+- Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable
+  references (`AbstractHttpConfigurer<*, *>::disable`), the `..<` range
+  operator, function types with a receiver (`Config.() -> Unit`) and calls
+  named like soft keywords (`annotation(...)` in Gradle scripts). Such files
+  mark `sast` incomplete rather than clean; matches elsewhere in them are
+  kept. In spring-petclinic-kotlin and ktor-samples this affected 5 of 247
+  Kotlin files, both before and after the Kotlin policies were added.
+- C, C++ and shell files are not analysed and not reported.
 - Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
 ## Held-out evaluation
 
-[tests/sast_heldout.py](../tests/sast_heldout.py) scores two external corpora.
+[tests/sast_heldout.py](../tests/sast_heldout.py) scores external corpora.
 It reports numbers and never fails on them; compare a run against the tables
 below before and after changing a policy.
 
@@ -305,28 +317,34 @@ conditionals. `weakrand`, `ldapi`, `xpathi` and `trustbound` have no policy.
 No labelled, licence-compatible Perl vulnerability corpus has been found
 yet, so the Perl policies are measured only by the development fixtures.
 
+### Kotlin
+
+OWASP Benchmark is Java only. No openly licensed, labelled server-side Kotlin
+corpus has been found yet (Android training apps label mostly
+platform-specific flaws), so the Kotlin policies are measured only by the
+development fixtures.
+
 ## Roadmap
 
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **Kotlin request taint**: Spring and Ktor controllers with Kotlin
-   syntax, and Kotlin DSL forms of the shared JVM checks.
-2. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
+1. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
    `text/template` for HTML, `math/rand` secrets, `http.Server` without
    timeouts, Gin release mode.
-3. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
+2. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
    and backticks, `YAML.load`/`Marshal.load`, `html_safe`/`raw`,
    `render inline:`, `redirect_to params`, disabled CSRF protection.
-4. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
+3. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
    `BinaryFormatter`, `XmlResolver`, `ServerCertificateValidationCallback`
    returning true, MD5/SHA-1/DES, `System.Random` secrets.
-5. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
+4. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
    non-literal format strings, `system`; `curl -k`, `wget
    --no-check-certificate`, `curl | sh`, `eval` of variables.
-6. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
+5. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
    template engine sinks, and surface files Opengrep skips (size limit,
-   built-in ignores) as coverage notes.
+   built-in ignores) as coverage notes. Evaluate a tree-sitter-kotlin
+   fallback for files Opengrep's Kotlin parser rejects.
 
 ## Measured fixture coverage
 
@@ -347,12 +365,12 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | java | input-validation | 1 | 2 | 1 | 0 | 0 |
 | java | output-encoding | 1 | 2 | 1 | 0 | 0 |
 | java | secure-configuration | 1 | 1 | 1 | 0 | 0 |
-| java/kotlin | authentication | 2 | 3 | 2 | 0 | 0 |
+| java/kotlin | authentication | 2 | 5 | 2 | 0 | 0 |
 | java/kotlin | browser-security | 1 | 1 | 1 | 0 | 0 |
 | java/kotlin | cryptography | 2 | 6 | 4 | 0 | 0 |
 | java/kotlin | secrets | 1 | 1 | 1 | 0 | 0 |
 | java/kotlin | session | 1 | 2 | 2 | 0 | 0 |
-| java/kotlin | tls | 1 | 3 | 1 | 0 | 0 |
+| java/kotlin | tls | 1 | 5 | 5 | 0 | 0 |
 | javascript/typescript | authentication | 2 | 2 | 2 | 0 | 0 |
 | javascript/typescript | browser-security | 3 | 4 | 4 | 0 | 0 |
 | javascript/typescript | cryptography | 4 | 10 | 5 | 0 | 0 |
@@ -366,6 +384,16 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | javascript/typescript | sensitive-data | 2 | 5 | 4 | 0 | 0 |
 | javascript/typescript | session | 1 | 2 | 1 | 0 | 0 |
 | javascript/typescript | tls | 6 | 9 | 8 | 0 | 0 |
+| kotlin | authentication | 1 | 1 | 1 | 0 | 0 |
+| kotlin | browser-security | 1 | 2 | 1 | 0 | 0 |
+| kotlin | deserialization | 2 | 6 | 4 | 0 | 0 |
+| kotlin | file-handling | 1 | 4 | 3 | 0 | 0 |
+| kotlin | injection | 3 | 13 | 6 | 0 | 1 |
+| kotlin | input-validation | 1 | 4 | 4 | 0 | 0 |
+| kotlin | output-encoding | 1 | 3 | 3 | 0 | 0 |
+| kotlin | secure-configuration | 1 | 1 | 1 | 0 | 0 |
+| kotlin | session | 1 | 3 | 2 | 0 | 0 |
+| kotlin | tls | 1 | 2 | 2 | 0 | 0 |
 | perl | cryptography | 3 | 5 | 3 | 0 | 0 |
 | perl | deserialization | 2 | 2 | 2 | 0 | 0 |
 | perl | file-handling | 2 | 3 | 3 | 0 | 0 |
