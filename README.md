@@ -1183,15 +1183,19 @@ For npm candidates, `scan`, `run` and `worker` also report
   declaration before refreshing the lockfile.
 - `unknown`: the evidence is missing, ambiguous or unsupported. This includes
   transitive paths, shared workspaces, aliases, overrides affecting the
-  package and prerelease ranges.
+  package and hyphen ranges.
 
 This static check requires a direct dependency with the same declaration in
 `package.json` and the adjacent v2/v3 `package-lock.json` root, and one matching
 installation at `node_modules/<name>`. The range must accept the installed version.
 Paikata checks `dependencies`, `devDependencies` and `optionalDependencies`.
-It supports `*`, stable three-part versions with an optional `=`, `^`, `~`,
-`<`, `<=`, `>` or `>=` prefix, space-separated comparisons and `||` alternatives.
-A space can separate the operator and version, as in `>= 4.21.0`.
+It supports `*`, versions with an optional `=`, `^`, `~`, `<`, `<=`, `>` or
+`>=` prefix, space-separated comparisons and `||` alternatives. A space can
+separate the operator and version, as in `>= 4.21.0`. Versions can be partial,
+as in `^1`, `1.2` or `3.x`, and can carry a prerelease tag, as in `^7.0.0-0`.
+Candidates and installed versions are always stable releases. Hyphen ranges,
+tags such as `latest`, build metadata and `npm:`, `file:` or Git specifiers stay
+unknown.
 The result is per lockfile and doesn't change candidate selection or detection.
 
 For transitive npm candidates, `manifest_compatibility` stays `unknown`:
@@ -1224,8 +1228,10 @@ name. Paikata doesn't infer compatibility from root peer declarations.
 An alias, a bundled installation or workspace metadata on an installed
 package leaves the result unknown for that package and version and for
 candidates it directly constrains, not for unrelated packages. Both the
-alias and the underlying package name count. Links and root workspaces
-still prevent parent checks across the lockfile. Ambiguous or unsupported
+alias and the underlying package name count. A `file:` link, or a lockfile
+entry outside `node_modules` such as a link target, leaves the result unknown
+for the names it installs and every name it declares in any dependency map.
+Root workspaces still prevent parent checks across the lockfile. Ambiguous or unsupported
 constraints, paths deeper than 32 packages or longer than 2,048 bytes,
 and more than eight distinct blockers can leave the result unknown. The
 list is sorted and deduplicated; it never includes raw dependency declarations.
@@ -1810,7 +1816,7 @@ never run upstream code. An incomplete scan is not a negative result.
   separately on source scans and SBOM rechecks. Two controls are unscored
   because unversioned requirements leave coverage incomplete.
 - [npm upgrade scorecard](tests/remediation.md) checks three pinned teaching
-  projects' manifest pairs and four synthetic declarations. It separates
+  projects' manifest pairs and five synthetic declarations. It separates
   advisory clearance, publication and acceptance by the currently locked
   parents. A clean package recheck does not establish that an upgrade fits.
   The [first](tests/remediation.md#first-parent-constraint-holdout) and

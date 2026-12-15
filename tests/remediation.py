@@ -68,7 +68,8 @@ controls = {
     "caret": ("^4.19.2", "in_range"),
     "exact": ("4.19.2", "manifest_change_required"),
     "tilde": ("~4.19.2", "manifest_change_required"),
-    "wildcard": ("4.x", "unknown"),
+    "wildcard": ("4.x", "in_range"),
+    "hyphen": ("4.19.2 - 4", "unknown"),
 }
 
 
