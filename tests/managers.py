@@ -507,6 +507,17 @@ with tempfile.TemporaryDirectory() as work:
     ]:
         report = case(name, files, failed=partial)
         assert issues(report) == {(unlocked, "unlocked_dependencies")}, (name, issues(report))
+    bundler = case("gems-locked", {"gems.rb": "gem 'rack', '2.0.5'\n", "gems.locked": gemfile_lock,
+                                   "app.gemspec": "PRIVATE_SENTINEL"}, failed=())
+    assert not bundler["diagnostics"] and not issues(bundler)
+    assert {(f["file"], f["package"]) for f in dependencies(bundler).values()} == {("gems.locked", "rack")}
+    assert "pkg:gem/rack@2.0.5" in inventory("gems-locked")
+    report = case("gems-rb-unlocked", {"gems.rb": "gem 'rack', '~> 2.0'\n"}, failed=partial)
+    assert issues(report) == {("gems.rb", "unlocked_dependencies")}, issues(report)
+    pods = case("podfile-lock", {"Podfile.lock": "PODS:\n  - AFNetworking (2.5.1)\n\nDEPENDENCIES:\n"
+                                                 "  - AFNetworking (= 2.5.1)\n\nCOCOAPODS: 1.11.3\n"}, failed=("deps",))
+    assert {d["code"] for d in pods["diagnostics"]} == {"unsupported_input"}
+    assert issues(pods) == {("Podfile.lock", "unsupported_dependency_file")}, issues(pods)
     netty = ("<project><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>b</artifactId><version>1</version>"
              "<dependencies><dependency><groupId>io.netty</groupId><artifactId>netty-codec-http</artifactId>"
              "<version>4.1.86.Final</version></dependency></dependencies></project>")

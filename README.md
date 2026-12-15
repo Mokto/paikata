@@ -710,8 +710,9 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
 the files behind a `deps` scope gap: manifests Paikata reads itself,
-lockfile entries without a checkable version or registry coordinate, and
-lockfiles OSV-Scanner reports it could not extract. The
+lockfile entries without a checkable version, registry coordinate or
+advisory source (such as CocoaPods and conda), and lockfiles OSV-Scanner
+reports it could not extract. The
 two source codes name the files behind a `sast` scope gap, one entry per
 file and code. Valid files that the parser rejects are listed too, so the
 list shows where coverage is missing, not only invalid input. A file that
@@ -932,7 +933,7 @@ not every file a package manager can generate.
 | Maven | JVM (Java, Kotlin, Scala, Clojure) | `pom.xml`, `gradle.lockfile`, rules_jvm_external `maven_install.json`, `libs.versions.toml`, literal Gradle, sbt, `deps.edn` and Leiningen declarations |
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
-| RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
+| RubyGems | Ruby | `Gemfile.lock`, `gems.locked`, literal `Gemfile` and `gems.rb` pins |
 | CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, installed `lib/perl5/*/.meta/*/install.json`, `cpanfile` `==` pins, CycloneDX `pkg:cpan/name@version` |
 | ConanCenter | C/C++ | `conan.lock` (Trivy; OSV requires a separate snapshot) |
 | Hex | Elixir, Erlang, Gleam | mix.lock, rebar.lock, Gleam manifest.toml |

@@ -628,6 +628,7 @@ fn catalog(
     let problems = &mut scan.problems;
     let mut files = BTreeMap::<Package, BTreeSet<String>>::new();
     let mut refs = BTreeMap::new();
+    let mut flagged = BTreeMap::new();
     let mut apps = Vec::new();
     for c in list(bom, "components")? {
         let key = c["bom-ref"].as_str();
@@ -652,10 +653,14 @@ fn catalog(
         }
         let Some(version) = c["version"].as_str().filter(|s| !s.is_empty()) else {
             if c["type"] == "library" {
-                if path.contains('@') {
-                    problems.insert(Reason::ExtractionFailed);
-                } else if kind == "pypi" {
-                    problems.insert(Reason::UnresolvedPythonVersion);
+                let reason = if path.contains('@') {
+                    Some(Reason::ExtractionFailed)
+                } else {
+                    (kind == "pypi").then_some(Reason::UnresolvedPythonVersion)
+                };
+                if let Some(reason) = reason {
+                    problems.insert(reason);
+                    flagged.extend(key.map(|k| (k, reason)));
                 }
             }
             continue;
@@ -687,11 +692,13 @@ fn catalog(
                 )
             {
                 problems.insert(Reason::UnsupportedInput);
+                flagged.extend(key.map(|k| (k, Reason::UnsupportedInput)));
             }
             continue;
         };
         if !pkg.valid() {
             problems.insert(Reason::UnsupportedInput);
+            flagged.extend(key.map(|k| (k, Reason::UnsupportedInput)));
             continue;
         }
         files.entry(pkg.clone()).or_default();
@@ -705,6 +712,7 @@ fn catalog(
             edges.insert(k, list(row, "dependsOn")?);
         }
     }
+    let mut named = BTreeSet::new();
     for (app, file) in apps {
         let mut queue = vec![app];
         let mut seen = BTreeSet::new();
@@ -714,6 +722,9 @@ fn catalog(
             }
             if let Some(pkg) = refs.get(k) {
                 files.get_mut(pkg).unwrap().insert(file.clone());
+            }
+            if let Some(&reason) = flagged.get(k) {
+                named.insert((file.clone(), reason));
             }
             if let Some(children) = edges.get(k) {
                 queue.extend(children.iter().filter_map(Value::as_str));
@@ -742,6 +753,7 @@ fn catalog(
             files.entry(pkg).or_default().insert(file);
         }
     }
+    scan.gap_files.extend(named);
     Ok(files)
 }
 

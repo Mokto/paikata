@@ -25,6 +25,7 @@ pub(super) fn osv_only(file: &str) -> bool {
         || matches!(
             name,
             "npm-shrinkwrap.json"
+                | "gems.locked"
                 | "pdm.lock"
                 | "renv.lock"
                 | "stack.yaml.lock"
@@ -75,6 +76,7 @@ fn declaration(file: &str) -> bool {
             | "pyproject.toml"
             | "setup.py"
             | "Gemfile"
+            | "gems.rb"
             | "libs.versions.toml"
             | "build.gradle"
             | "build.gradle.kts"
@@ -192,6 +194,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "bun.lockb"
                         | "go.sum"
                         | "Gemfile.lock"
+                        | "gems.locked"
                         | "paket.dependencies"
                         | "Makefile.PL"
                         | "Build.PL"
@@ -259,7 +262,8 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             "Cargo.toml" if cargo_paths.contains(file) => continue,
             "Cargo.toml" => &["Cargo.lock"],
             "Gemfile" => &["Gemfile.lock"],
-            "Gemfile.lock" | "package-lock.json" | "npm-shrinkwrap.json"
+            "gems.rb" => &["gems.locked"],
+            "Gemfile.lock" | "gems.locked" | "package-lock.json" | "npm-shrinkwrap.json"
                 if extracted.contains(Path::new(file)) =>
             {
                 continue;
@@ -301,7 +305,9 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             }
             "DESCRIPTION" if present(dir, "renv.lock") => continue,
             name if name.ends_with(".gemspec")
-                && (present(dir, "Gemfile.lock") || gem_paths.contains(dir)) =>
+                && (present(dir, "Gemfile.lock")
+                    || present(dir, "gems.locked")
+                    || gem_paths.contains(dir)) =>
             {
                 continue;
             }
@@ -822,9 +828,9 @@ impl Manifest<'_> {
             }
             "status" => return self.vcpkg(src),
             "fish_plugins" => return self.fisher(src),
-            "Gemfile" => return self.gemfile(src),
+            "Gemfile" | "gems.rb" => return self.gemfile(src),
             "build.gradle" | "build.gradle.kts" => return self.gradle_build(src),
-            "Gemfile.lock" => {
+            "Gemfile.lock" | "gems.locked" => {
                 let mut lines = src.lines();
                 ensure!(
                     lines.any(|s| s == "DEPENDENCIES") && lines.next().is_none_or(str::is_empty),
