@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.6.0](https://github.com/Mokto/paikata/compare/v0.5.0...v0.6.0) (2026-12-15)
+
+
+### Features
+
+* name npm parents that block transitive upgrade candidates ([#59](https://github.com/Mokto/paikata/issues/59)) ([2c1ed04](https://github.com/Mokto/paikata/commit/2c1ed04734909b6a53104a2ad4ae4ffca13acc9a))
+* review Hetzner Cloud server, volume and load balancer exports for protection settings ([#74](https://github.com/Mokto/paikata/issues/74)) ([b919a61](https://github.com/Mokto/paikata/commit/b919a610516d5d92e3eff9303098e1deb6ef0139))
+* scan only changed source files for pull requests with --diff-base ([#63](https://github.com/Mokto/paikata/issues/63)) ([7ac4ee7](https://github.com/Mokto/paikata/commit/7ac4ee7195c02d0cf210e5148e5f1720b0764d04))
+
+
+### Bug Fixes
+
+* evaluate all remaining Terraform policies natively and retry Opengrep download ([#52](https://github.com/Mokto/paikata/issues/52)) ([e9dedf8](https://github.com/Mokto/paikata/commit/e9dedf83913c599b94a05b80bc597bf1383beba7))
+* expose crates.io lockfile packages as standard CycloneDX components ([#54](https://github.com/Mokto/paikata/issues/54)) ([98e015b](https://github.com/Mokto/paikata/commit/98e015b57db284786724df2f985f63d1614fa0ca))
+* isolate aliased and bundled npm installations so unrelated upgrade candidates still get parent guidance ([#66](https://github.com/Mokto/paikata/issues/66)) ([91a872b](https://github.com/Mokto/paikata/commit/91a872b069eeba7a2c6fa1a9c9acfc7e61080ab6))
+* isolate npm alias override replacements and installed workspace metadata so more upgrade candidates get parent guidance ([#77](https://github.com/Mokto/paikata/issues/77)) ([72ed1f9](https://github.com/Mokto/paikata/commit/72ed1f99ccb16364792c99342f26c45bdc73aef5))
+* isolate npm root overrides so unrelated upgrade candidates still get parent guidance ([#72](https://github.com/Mokto/paikata/issues/72)) ([32757ab](https://github.com/Mokto/paikata/commit/32757abfe6cb119d410262c6f2562a7d92adfa83))
+* keep unpinned Python requirements in the inventory and report unresolved_python_version ([#51](https://github.com/Mokto/paikata/issues/51)) ([e9c0e89](https://github.com/Mokto/paikata/commit/e9c0e893046cb8529744ad7669d76e36364f6b10))
+* lock the shared cargo registry cache mount between parallel Rust stages ([#65](https://github.com/Mokto/paikata/issues/65)) ([0455b88](https://github.com/Mokto/paikata/commit/0455b88677eef924c40770024f7158150ff41992))
+* report AWS-0346 for Terraform wildcard resources that Trivy's IAM adapter turns into arrays ([#56](https://github.com/Mokto/paikata/issues/56)) ([31dd08a](https://github.com/Mokto/paikata/commit/31dd08ab4ee5948561b17249432bb1c641e25a64))
+* separate direct and nested npm versions of the same package so transitive parent guidance still applies ([#75](https://github.com/Mokto/paikata/issues/75)) ([4896d90](https://github.com/Mokto/paikata/commit/4896d9014c072753671084b8760d66cf2de9da6c))
+
+
+### Performance Improvements
+
+* bound native JS/TS script selection instead of falling back past 128 scripts ([#47](https://github.com/Mokto/paikata/issues/47)) ([93be666](https://github.com/Mokto/paikata/commit/93be6661cee0838a94aa1d4c2fd4244108c3b4ef))
+* evaluate independent Terraform configurations natively and run fallback roots concurrently ([#48](https://github.com/Mokto/paikata/issues/48)) ([4aa9a1e](https://github.com/Mokto/paikata/commit/4aa9a1e6fe3d2eff23f54bd313d3e7208b8aab5f))
+* evaluate nested JavaScript and TypeScript scripts natively with Opengrep fallback ([#50](https://github.com/Mokto/paikata/issues/50)) ([8bd1c8a](https://github.com/Mokto/paikata/commit/8bd1c8a6bac3f9397c6241b29eea2304d5e4cd27))
+* evaluate shared Terraform modules and root outputs natively with per-root states ([#60](https://github.com/Mokto/paikata/issues/60)) ([d4460bb](https://github.com/Mokto/paikata/commit/d4460bb0879b9a16f566cd37d89ae35254be8c6e))
+* extract Terraform count and for_each references once per attribute when ordering blocks ([#71](https://github.com/Mokto/paikata/issues/71)) ([bca1581](https://github.com/Mokto/paikata/commit/bca15810ca0cb5ebd7ed10d490d8ff1692291a8d))
+* pass Opengrep the remaining files after native exclusions and widen the TypeScript helper pass ([#68](https://github.com/Mokto/paikata/issues/68)) ([c7f65b2](https://github.com/Mokto/paikata/commit/c7f65b281be31068073bcceb141ca6b32a9c8f0b))
+* report direct TypeScript constructor matches natively and rule out more large files before Opengrep ([#73](https://github.com/Mokto/paikata/issues/73)) ([345414d](https://github.com/Mokto/paikata/commit/345414d3ff35cdbd65952f2b327d58c32a6b7dd3))
+* run isolated Terraform registry calls natively and reuse manifest review in mixed trees ([#67](https://github.com/Mokto/paikata/issues/67)) ([4d3ccfa](https://github.com/Mokto/paikata/commit/4d3ccfa52fe18360375080b3d49b8038945246e2))
+* shrink the scanner runtime image and cut TypeScript parser work ([#62](https://github.com/Mokto/paikata/issues/62)) ([c56742e](https://github.com/Mokto/paikata/commit/c56742e7b685105865c6dbd1d796acfa8034637b))
+* skip duplicate JS/TS parsing before Opengrep fallback and size the parallel Opengrep minor heap ([#55](https://github.com/Mokto/paikata/issues/55)) ([10c3e75](https://github.com/Mokto/paikata/commit/10c3e7576809f815f3674475e69e659f488bf548))
+* skip Opengrep parsing of large TypeScript files that cannot match using a pinned-grammar Rust helper ([#58](https://github.com/Mokto/paikata/issues/58)) ([d7da0a1](https://github.com/Mokto/paikata/commit/d7da0a1c43526486d6d0f5abd4f51062b21c4373))
+
 ## [0.5.0](https://github.com/Mokto/paikata/compare/v0.4.0...v0.5.0) (2026-12-14)
 
 
