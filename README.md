@@ -734,8 +734,8 @@ the files behind a `deps` scope gap: manifests Paikata reads itself,
 lockfile entries without a checkable version, registry coordinate or
 advisory source (such as CocoaPods and conda), and lockfiles OSV-Scanner
 reports it could not extract. The
-two source codes name the files behind a `sast` scope gap, one entry per
-file and code. Valid files that the parser rejects are listed too, so the
+two source codes name the files behind a `sast` or `reachability` scope gap,
+one entry per file and code. Valid files that the parser rejects are listed too, so the
 list shows where coverage is missing, not only invalid input. A file that
 neither `iac` nor `sast` can parse is listed under both codes. Other gaps,
 such as a scanner failure, have a `diagnostics` entry without a file.
@@ -1316,7 +1316,10 @@ The pass skips `.git`, `node_modules`, `vendor` and `.yarn` (Yarn's own
 release, plugins and cache), and Yarn's generated `.pnp.cjs` and
 `.pnp.loader.mjs`. An unreadable, malformed,
 overly nested, symlinked or oversized candidate source file leaves
-`reachability:<target>` incomplete without discarding other findings. An
+`reachability:<target>` incomplete without discarding other findings, and
+is named in `configuration_issues` without a line. A Go `new(...)` whose
+argument is an expression rather than a type (Go 1.26) is parsed as an
+ordinary call. An
 oversized Python, JavaScript, TypeScript or Go file that never mentions
 `import` (or `require` for JavaScript and TypeScript), such as a generated
 data table, can't reference a package and is skipped. Limits:

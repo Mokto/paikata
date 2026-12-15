@@ -2,7 +2,9 @@ mod php;
 mod syntax;
 pub(crate) use syntax::overloads;
 
-use crate::{Analysis, Context, Finding, dependency::Kind, evidence};
+use crate::{
+    Analysis, Context, Finding, Reason, dependency::Kind, evidence, iac::ConfigurationIssue,
+};
 use anyhow::{Result, ensure};
 use serde::Serialize;
 use std::{
@@ -12,7 +14,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub struct Usage;
+#[derive(Default)]
+pub struct Usage {
+    issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
+}
 
 #[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -376,6 +381,9 @@ impl Analysis for Usage {
     fn prefixes(&self) -> &'static [&'static str] {
         &["reachability"]
     }
+    fn issues(&self) -> Vec<ConfigurationIssue> {
+        std::mem::take(&mut self.issues.lock().unwrap())
+    }
     fn run(&self, ctx: &Context, rows: &mut Vec<Finding>) -> Result<()> {
         let mut manifests = BTreeMap::<PathBuf, Packages>::new();
         let scope = ctx.scope("deps");
@@ -418,6 +426,7 @@ impl Analysis for Usage {
         let mut complete = true;
         let mut problem = crate::Reason::ExtractionFailed;
         let mut namespaces = BTreeMap::<PathBuf, Vec<Namespace>>::new();
+        let mut skipped = BTreeMap::new();
         for (path, packages) in &mut manifests {
             ensure!(Instant::now() < deadline, crate::Reason::Timeout);
             let bytes;
@@ -577,6 +586,7 @@ impl Analysis for Usage {
                 };
                 if !kind.is_file() || file.to_str().is_none() {
                     complete = false;
+                    skipped.insert(file, Reason::ExtractionFailed);
                     continue;
                 }
                 ensure!(Instant::now() < deadline, crate::Reason::Timeout);
@@ -598,6 +608,7 @@ impl Analysis for Usage {
                     if !unused {
                         problem = crate::Reason::ResourceLimit;
                         complete = false;
+                        skipped.insert(file, Reason::ResourceLimit);
                     }
                     continue;
                 }
@@ -635,9 +646,20 @@ impl Analysis for Usage {
                         return Err(crate::Reason::Timeout.into());
                     }
                     complete = false;
+                    skipped.insert(file, Reason::ExtractionFailed);
                 }
             }
         }
+        self.issues
+            .lock()
+            .unwrap()
+            .extend(skipped.into_iter().filter_map(|(file, reason)| {
+                Some(ConfigurationIssue::source(
+                    file.to_str()?.to_owned(),
+                    None,
+                    reason,
+                ))
+            }));
         ensure!(complete, problem);
         Ok(())
     }

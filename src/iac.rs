@@ -341,7 +341,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     assert!(plan(root.path()).is_err());
 }
 
-#[derive(serde::Deserialize, serde::Serialize)]
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 enum IssueCode {
     InvalidKubernetesSyntax,
@@ -365,6 +365,12 @@ pub struct ConfigurationIssue {
 }
 
 impl ConfigurationIssue {
+    /// Several analyses can name the same file for the same reason.
+    pub fn dedup(issues: &mut Vec<Self>) {
+        let mut seen = BTreeSet::new();
+        issues.retain(|i| seen.insert((i.file.clone(), i.code)));
+    }
+
     pub fn dependency(file: &str, reason: crate::Reason) -> Self {
         use crate::Reason::*;
         let code = match reason {

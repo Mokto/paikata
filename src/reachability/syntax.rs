@@ -568,6 +568,70 @@ fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     Ok(tree)
 }
 
+// tree-sitter-go 0.25 accepts only a type in `new(...)`, but Go 1.26 also allows an expression,
+// as in `new("x")`. Rename such a `new` to `n3w` in place, which keeps every byte offset.
+fn go_new(src: &str, deadline: Instant) -> Result<String> {
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut from = 0;
+    while let Some(at) = src[from..].find("new(") {
+        let start = from + at;
+        from = start + 4;
+        if start > 0
+            && (bytes[start - 1].is_ascii_alphanumeric() || b"_.".contains(&bytes[start - 1]))
+        {
+            continue;
+        }
+        let Some(end) = go_close(bytes, start + 3) else {
+            continue;
+        };
+        let decl = format!("package p\nvar _ {}\n", &src[start + 4..end]);
+        if raw(&decl, "go", deadline)?.root_node().has_error() {
+            out[start + 1] = b'3';
+        }
+    }
+    Ok(String::from_utf8(out)?)
+}
+
+/// The `)` matching the `(` at `open`, skipping strings, runes and comments.
+fn go_close(bytes: &[u8], open: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    let mut i = open;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            quote @ (b'"' | b'\'') => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != quote {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    if bytes[i..].first() == Some(&b'\n') {
+                        return None;
+                    }
+                    i += 1;
+                }
+            }
+            b'`' => i += bytes[i + 1..].iter().position(|&b| b == b'`')? + 1,
+            b'/' if bytes.get(i + 1) == Some(&b'/') => {
+                i += bytes[i..].iter().position(|&b| b == b'\n')?;
+            }
+            b'/' if bytes.get(i + 1) == Some(&b'*') => {
+                i += bytes[i + 2..].windows(2).position(|w| w == b"*/")? + 3;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 // Both TypeScript parsers can miss automatic semicolons before generic overloads.
 // Replace indentation, not source tokens, to preserve every byte offset and line.
 pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_sitter::Tree)> {
@@ -810,6 +874,7 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
     let repair = |src: &str| match ext {
         "ts" | "cts" | "mts" => Ok(overloads(src, deadline)?.1),
         "js" | "jsx" | "mjs" | "cjs" | "tsx" => jsx(src, ext, deadline),
+        "go" => tree(&go_new(src, deadline)?, ext, deadline),
         _ => tree(src, ext, deadline),
     };
     let tree = match tree(src, ext, deadline) {
@@ -1124,6 +1189,23 @@ mod tests {
         ] {
             assert!(calls("go", &format!("{src}{body}")).is_empty(), "{body}");
         }
+    }
+
+    #[test]
+    fn go_new_with_an_expression() {
+        let src = "package app\nimport \"example.test/lib\"\n\
+                   type T struct{ A *string; B *float64; C *[]byte; D *map[string]int }\n\
+                   func f() T {\n\
+                   \treturn T{A: new(\"a)\"), B: new(float64(1)), C: new([]byte), D: new(map[string]int)}\n\
+                   }\n\
+                   func g() *int { return new(lib.Render(`)`, ')', /* ) */ 1)) }\n";
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(raw(src, "go", deadline).unwrap().root_node().has_error());
+        let repaired = go_new(src, deadline).unwrap();
+        assert_eq!(repaired.len(), src.len());
+        assert_eq!(repaired.matches("n3w(").count(), 3, "{repaired}");
+        assert_eq!(calls("go", src), [("example.test/lib", "Render")]);
+        assert!(parse(&src.replace("new([]byte)", "new([]byte"), "go", deadline).is_err());
     }
 
     #[test]

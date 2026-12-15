@@ -334,6 +334,10 @@ exec opengrep "$@"
     assert "sast:acme/demo" in partial["failed_scopes"]
     assert {d["code"] for d in partial["diagnostics"]} == {"extraction_failed"}
     assert recovered(partial) == [1, 7]
+    named = {(i["file"], i["code"]) for i in partial["configuration_issues"]}
+    assert {(f, "unparsed_source_file") for f in ("app/incomplete.js", "app/incomplete.ts", "app/incomplete.py",
+            "app/incomplete.rs", "web/src/incomplete.php", "unused/external.ts")} <= named, named
+    assert len(named) == len(partial["configuration_issues"]), partial["configuration_issues"]
     assert any(r.get("reachability", {}).get("symbol") == "Parse" for r in partial["findings"])
     assert any(r.get("file") == "web/composer.lock" and r["reachability"]["level"] == "package_call"
                for r in partial["findings"])
@@ -352,5 +356,6 @@ exec opengrep "$@"
     oversized = scan(root / "oversized-code")
     assert "reachability:acme/demo" in oversized["failed_scopes"]
     assert {d["code"] for d in oversized["diagnostics"] if d["scope"].startswith("reachability")} == {"resource_limit"}
+    assert {"file": "app/data.py", "code": "source_analysis_limit_reached"} in oversized["configuration_issues"]
     data.unlink()
     print("Reachability: source/worker parity, advisory-specific calls, import-only, unknown and partial controls")

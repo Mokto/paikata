@@ -327,7 +327,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         ctx.cli.timed("remediation", || {
             upgrade::check_manifests(ctx, &mut report.findings)
         });
-        check(&reachability::Usage, ctx, report);
+        check(&reachability::Usage::default(), ctx, report);
         (failures, bom)
     });
     let findings = report.findings.partition_point(|f| f.tool == "trivy");
@@ -348,6 +348,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             .into_iter()
             .flatten(),
     );
+    iac::ConfigurationIssue::dedup(&mut report.configuration_issues);
     report.diagnostics.splice(
         failures..failures,
         [
