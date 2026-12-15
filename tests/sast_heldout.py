@@ -11,7 +11,10 @@ Python: Ruff's flake8-bandit Markdown tests (MIT) for families whose intent matc
 is a candidate; lines Ruff marks with `snapshot:` or `error:` for that family are positives. Paikata reports
 some families only with request data or string formatting, so a lower recall there is by design.
 
-    python3 tests/sast_heldout.py [--juice-shop archive.tar.gz] [--ruff archive.tar.gz] [--local]
+PHP: DVWA (GPL-3.0, downloaded for the test, not distributed) keeps each flaw in the low, medium and high
+source of a module and removes it in impossible.php.
+
+    python3 tests/sast_heldout.py [--juice-shop archive] [--ruff archive] [--dvwa archive] [--local]
 """
 
 import ast
@@ -40,6 +43,16 @@ PYTHON = {
     "unsafe-markup-use": {"python-unsafe-markup"},
     "django-raw-sql": {"python-sql-injection"},
     "django-extra": {"python-sql-injection"},
+}
+DVWA = ("5c41a21910ff71d9aabfa356193c2fb9af035661",
+        "7f29b1c16d72fe794d74a27c014aa8088dbb2e3dba07f7b3ddefaec8b94da248")
+PHP = {
+    "sqli": {"php-sql-injection"},
+    "sqli_blind": {"php-sql-injection"},
+    "exec": {"php-command-injection"},
+    "fi": {"php-file-inclusion"},
+    "xss_r": {"php-reflected-xss"},
+    "open_redirect": {"php-open-redirect"},
 }
 revision = "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23"  # v20.5.0
 checksum = "c1f2169b5b639d0e3313f5095f9672ca2c4d481f574d04e7e4c8c9708865859c"
@@ -77,7 +90,40 @@ def main():
     local = "--local" in sys.argv
     javascript = juice_shop(local)
     bandit = ruff_bandit(local)
-    print(json.dumps({"javascript": javascript, "python": bandit}, indent=1, sort_keys=True))
+    php = dvwa(local)
+    print(json.dumps({"javascript": javascript, "python": bandit, "php": php}, indent=1, sort_keys=True))
+
+
+def dvwa(local):
+    """DVWA's low, medium and high levels keep each flaw; `impossible.php` fixes it."""
+    revision, digest = DVWA
+    data = download("--dvwa", f"https://codeload.github.com/digininja/DVWA/tar.gz/{revision}", digest)
+    repo = Path(tempfile.mkdtemp()) / "dvwa"
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive.getmembers():
+            parts = Path(member.name).parts[1:]
+            if (member.isfile() and len(parts) == 4 and parts[0] == "vulnerabilities"
+                    and parts[1] in PHP and parts[2] == "source" and parts[3].endswith(".php")):
+                target = repo.joinpath(*parts)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.extractfile(member).read())
+    report = scan(repo, "dvwa", local)
+    scores, disagreements = {}, []
+    for family, rules in PHP.items():
+        counts = Counter()
+        for level in ("low", "medium", "high", "impossible"):
+            rel = f"vulnerabilities/{family}/source/{level}.php"
+            if not (repo / rel).exists():
+                continue
+            hit = any(f["scope"] == "sast:dvwa" and f["file"] == rel and f["rule_id"] in rules
+                      for f in report["findings"])
+            outcome = ("FP" if hit else "TN") if level == "impossible" else ("TP" if hit else "FN")
+            counts[outcome] += 1
+            if outcome.startswith("F"):
+                disagreements.append(f"{outcome} {family}/{level}")
+        scores[family] = dict(counts)
+    return {"revision": revision, "scores": scores, "disagreements": disagreements,
+            "incomplete": "sast:dvwa" in report["failed_scopes"]}
 
 
 def ruff_bandit(local):

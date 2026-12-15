@@ -139,7 +139,7 @@ PY
 python3 /tests/coverage.py --worker
 python3 /tests/sast.py --worker
 python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
-python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"])'
+python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"], d["php"]["scores"])'
 python3 /tests/worker.py
 python3 /tests/evidence.py
 python3 /tests/reachability.py

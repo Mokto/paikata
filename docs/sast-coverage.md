@@ -24,7 +24,7 @@ Parser availability is not language support.
 | JavaScript, TypeScript, Node.js | Tested | Express, Koa, Fastify, hapi, NestJS, Next.js route handlers, AWS Lambda, React, Angular, Electron, jsonwebtoken, express-session, cors, helmet, Prisma, Knex, TypeORM, Sequelize, MongoDB/Mongoose, pg, mysql2 | Cross-file flow, destructured request parameters, template engines (EJS, Pug, Handlebars unescaped output), prototype pollution, Vue `v-html`, GraphQL, CSRF and authorization middleware, mass assignment |
 | Python | Tested | Flask, Django, FastAPI/Starlette, AWS Lambda, DB-API, SQLAlchemy, pandas, Jinja2, Mako, markupsafe, PyJWT, python-jose, PyYAML, pickle/dill/joblib, PyTorch, NumPy, lxml, pycryptodome, cryptography, paramiko, Requests, HTTPX, urllib3, ssl, pyOpenSSL, flask-cors, django-cors-headers | Cross-file flow, Django URL parameters as sources, guard-based validation, ORM `extra` with plain variables, Jinja2 environments that omit `autoescape`, `tarfile` extraction, `tempfile` permissions, Django `@csrf_exempt` |
 | Perl | Tested (native) | CGI, Mojolicious, Dancer, Plack, DBI, LWP, IO::Socket::SSL, Mojo::UserAgent, XML::LibXML, Storable, Digest::MD5/SHA, File::Temp, CGI::Cookie | Cross-file and inter-subroutine flow, Catalyst and DBIx::Class specifics, `s///e`, string `eval` through aliases, template engines (Template Toolkit, Mason), taint mode (`-T`) awareness |
-| PHP | Partial | cURL | SQL, command, code and file inclusion injection, `unserialize`, XSS, Laravel and Symfony configuration, weak crypto |
+| PHP | Tested | Plain PHP superglobals, Laravel (`Request`, `DB`, query builder, `Http`, `Storage`, redirects), Symfony `Request` and responses, mysqli, PDO, pgsql, cURL, OpenSSL, libxml | Cross-file flow (included files, output assembled elsewhere), backtick operator, validation guards, WordPress `$wpdb`, Twig/Blade raw output, `preg_replace` `/e`, CSRF middleware, session fixation |
 | Java | Partial | Android WebView | Spring MVC and Security, JDBC and JPA injection, deserialization, XXE, crypto, cookies, CORS |
 | Kotlin | Parser only | — | Not in the language selection; no policies |
 | Go | Partial | crypto/tls | `database/sql` injection, `os/exec`, `text/template`, `math/rand`, HTTP server timeouts, Gin debug |
@@ -41,27 +41,28 @@ Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
 | Category | CWE | JS/TS | Python | PHP | Java | Go | Ruby | C# | Rust | Perl |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OS command injection | 78 | Taint | Taint | — | — | — | — | — | — | Taint |
-| Code injection | 94, 95 | Taint, `new Function` | Taint | — | — | — | — | — | — | Taint |
-| SQL injection | 89 | Taint | Taint, formatted SQL | — | — | — | — | — | — | Interpolated or concatenated DBI SQL |
+| OS command injection | 78 | Taint | Taint | Taint | — | — | — | — | — | Taint |
+| Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | — | — | — | Taint |
+| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | — | — | — | — | — | Interpolated or concatenated DBI SQL |
 | NoSQL injection | 943 | Taint | — | — | — | — | — | — | — | — |
-| Path traversal | 22 | Taint | Taint | — | — | — | — | — | — | Taint |
-| SSRF | 918 | Taint | Taint | — | — | — | — | — | — | — |
-| Open redirect | 601 | Taint | Taint | — | — | — | — | — | — | Taint |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | — | — | — | — | — | — | Taint |
+| Path traversal | 22 | Taint | Taint | Taint | — | — | — | — | — | Taint |
+| SSRF | 918 | Taint | Taint | Taint | — | — | — | — | — | — |
+| Open redirect | 601 | Taint | Taint | Taint | — | — | — | — | — | Taint |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | — | — | — | — | — | Taint |
 | ReDoS from input | 1333 | Taint | — | — | — | — | — | — | — | — |
-| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | — | — | — | — | — | — | Storable |
-| XXE | 611 | libxmljs | lxml, SAX | — | — | — | — | — | — | XML::LibXML |
-| TLS verification | 295, 297 | Yes | Yes | Yes | — | Yes | Yes | — | Yes | Yes |
+| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | — | — | — | — | — | Storable |
+| XXE | 611 | libxmljs | lxml, SAX | libxml flags | — | — | — | — | — | XML::LibXML |
+| TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | — | Yes | Yes | — | Yes | Yes |
 | Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | — | — | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | — | — | — | — | — | — | Hashes |
-| Insecure randomness | 338 | Yes | Yes | — | — | — | — | — | — | Yes |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | — | — | — | — | — | Hashes |
+| Insecure randomness | 338 | Yes | Yes | Yes | — | — | — | — | — | Yes |
 | JWT verification | 347, 613 | Yes | Yes | — | — | — | — | — | — | — |
 | Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | — | — | — | — | — | Mojolicious |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | — | — | — | — | Yes | — | Yes |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | — | — | — | Yes | — | Yes |
 | CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Mixed content | — | — | — | — | — |
-| Debug or development mode | 489 | Electron | Django, Flask | — | WebView | — | — | — | — | — |
+| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | — | — | — | — | — |
 | HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — |
+| Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | — | — | — | — |
 | Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — |
 | Missing timeouts | 400 | — | Requests, HTTPX |
 | Server-side template injection | 1336 | — | Taint | — | — | — | — | — | — | Mojolicious `inline` |
@@ -222,6 +223,37 @@ Remaining disagreements are by design:
   paramiko clients. Paikata matches the method name.
 - Ruff flags a bare reference to `pickle.load`.
 
+### PHP: DVWA
+
+DVWA (GPL-3.0, downloaded during the test and not distributed) ships each
+module's `low`, `medium` and `high` source, which keep the flaw, and an
+`impossible` source that removes it. Only the module source files are
+scanned, so code in the shared page templates is out of view. The PHP
+policies were written before DVWA was read.
+
+First run:
+
+| Module | Policy | Vulnerable flagged | Fixed flagged |
+| --- | --- | --- | --- |
+| sqli | php-sql-injection | 1/3 | 0/1 |
+| sqli_blind | php-sql-injection | 3/3 | 0/1 |
+| exec | php-command-injection | 3/3 | 1/1 |
+| fi | php-file-inclusion | 0/3 | 0/1 |
+| xss_r | php-reflected-xss | 0/3 | 0/1 |
+| open_redirect | php-open-redirect | 0/3 | 0/1 |
+
+One general correction followed: the `Location` header name is matched
+case-insensitively, after which open redirect is 3/3 with the fixed source
+quiet. The remaining disagreements are by design or known limits:
+
+- `xss_r` builds `$html` that a shared template echoes, and `fi` includes the
+  file from the module's `index.php`; both flows cross files.
+- `sqli/medium` escapes a value with `mysqli_real_escape_string` and uses it
+  unquoted, which the sanitizer list cannot judge; `sqli/high` reads the
+  value from `$_SESSION`, which is not a request source.
+- `exec/impossible` validates each octet with `is_numeric` guards that taint
+  tracking cannot see.
+
 ### Perl
 
 No labelled, licence-compatible Perl vulnerability corpus has been found
@@ -232,28 +264,24 @@ yet, so the Perl policies are measured only by the development fixtures.
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **PHP**: `$_GET`/`$_POST`/`$_REQUEST` taint into `mysqli_query`, PDO
-   `query`, `system`/`exec`/`shell_exec`/backticks, `eval`, `include`/`require`,
-   `unserialize`, `echo`, `file_get_contents`; Laravel `DB::raw`/`whereRaw`
-   and `APP_DEBUG`; `md5` passwords.
-2. **Java and Kotlin**: add `kt`/`kts` to the language selection; Spring MVC
+1. **Java and Kotlin**: add `kt`/`kts` to the language selection; Spring MVC
    request sources into JDBC `Statement`, `JdbcTemplate`, JPA `createQuery`,
    `Runtime.exec`, `ProcessBuilder`; `ObjectInputStream`; XML parser
    factories; DES/ECB/MD5; `java.util.Random` secrets; Spring Security
    `csrf().disable()` and permissive CORS.
-3. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
+2. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
    `text/template` for HTML, `math/rand` secrets, `http.Server` without
    timeouts, Gin release mode.
-4. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
+3. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
    and backticks, `YAML.load`/`Marshal.load`, `html_safe`/`raw`,
    `render inline:`, `redirect_to params`, disabled CSRF protection.
-5. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
+4. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
    `BinaryFormatter`, `XmlResolver`, `ServerCertificateValidationCallback`
    returning true, MD5/SHA-1/DES, `System.Random` secrets.
-6. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
+5. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
    non-literal format strings, `system`; `curl -k`, `wget
    --no-check-certificate`, `curl | sh`, `eval` of variables.
-7. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
+6. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
    template engine sinks, and surface files Opengrep skips (size limit,
    built-in ignores) as coverage notes.
 
@@ -293,7 +321,15 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | perl | secrets | 1 | 1 | 1 | 0 | 0 |
 | perl | session | 1 | 1 | 1 | 0 | 0 |
 | perl | tls | 1 | 5 | 2 | 0 | 0 |
-| php | tls | 2 | 3 | 2 | 0 | 0 |
+| php | cryptography | 4 | 8 | 5 | 0 | 0 |
+| php | deserialization | 2 | 2 | 3 | 0 | 0 |
+| php | file-handling | 1 | 2 | 2 | 0 | 0 |
+| php | injection | 5 | 13 | 10 | 1 | 0 |
+| php | input-validation | 2 | 5 | 5 | 0 | 0 |
+| php | output-encoding | 1 | 1 | 2 | 0 | 0 |
+| php | secure-configuration | 1 | 1 | 1 | 0 | 0 |
+| php | session | 1 | 1 | 1 | 0 | 0 |
+| php | tls | 3 | 5 | 3 | 0 | 0 |
 | python | authentication | 1 | 1 | 1 | 0 | 0 |
 | python | browser-security | 2 | 3 | 4 | 0 | 0 |
 | python | cryptography | 4 | 9 | 6 | 0 | 0 |
