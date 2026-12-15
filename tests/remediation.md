@@ -227,12 +227,63 @@ the root:
 
 The first panel stayed at 30/35. These are regression results.
 
-## Replay both parent holdouts
+## Third parent-constraint holdout
 
-Use Python 3.10+ and Docker. Download the eight checksummed files
+We froze [scanner #75](https://github.com/Mokto/paikata/commit/4896d9014c072753671084b8760d66cf2de9da6c)
+and the successor below before opening the two projects reserved in
+[#69](https://github.com/Mokto/paikata/pull/69). Use both root manifest
+pairs from the last lockfile revisions before June 2025, the [same
+protocol](#protocol), effective incoming ranges and frozen databases.
+Scan these pairs together, separately from the other panels. Report
+overlap with earlier suggestions by package, installed version and
+proposed version, counting each suggestion once per project.
+
+- [Rollup](https://github.com/rollup/rollup/tree/0fbd796d4efcb32ab55dba4560cb5751a64cbe2e) (MIT)
+- [nyc](https://github.com/istanbuljs/nyc/tree/41f4476f9f1010367d62c9e7841e14cfe4a2801a) (ISC)
+
+### First results (Linux arm64, scanner 4896d90)
+
+| Project | Affected | Direct | Transitive withheld | Correct parent sets | Wrong sets | Unknown: would fit | Unknown: blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rollup | 53 | 4 | 15 | 0 | 0 | 30 | 4 |
+| nyc | 30 | 2 | 10 | 15 | 0 | 3 | 0 |
+
+**Coverage was 15/52 (29%).** All 52 transitive suggestions had reference
+verdicts. All 15 answers correctly indicated that the parents accept
+the candidate. The scanner abstained on all four blocked upgrades; it
+did not incorrectly call them compatible. Keep the [first observations](parents3.json)
+separate from later regression results.
+
+- **Rollup:** 1,179 installations. The root overrides `readable-stream`
+  with an npm alias. The [scanner](https://github.com/Mokto/paikata/blob/4896d9014c072753671084b8760d66cf2de9da6c/src/upgrade/npm.rs)
+  rejects that manifest for compatibility checks. Independently,
+  `emmet@2.4.11` has workspace metadata in its lockfile entry, which
+  prevents parent checks across the lockfile. Neither is evidence that
+  a particular upgrade is blocked. All four direct suggestions fit their
+  root declarations but had unknown manifest compatibility.
+- **nyc:** 929 installations. All 18 transitive suggestions fit. The three
+  abstentions (`@babel/core`, `browserslist` and `yaml`) have peer
+  constraints. Both direct recommendations were withheld.
+- **Overlap:** 13/18 nyc and 9/34 Rollup suggestions repeated earlier
+  version changes. Only 2/30 previously unseen changes received a verdict.
+  Seven changes appeared in both projects. For example, nyc's parents
+  accept the same Lodash upgrade that Rollup's licence plugin excludes.
+
+All four blocked upgrades were in Rollup:
+
+| Installed | Suggested | Parents that exclude the suggestion |
+| --- | --- | --- |
+| @vue/server-renderer 3.5.16 | 3.5.42 | vue 3.5.16 |
+| lodash 4.17.21 | 4.18.1 | rollup-plugin-license 3.6.0 |
+| lodash-es 4.17.21 | 4.18.1 | @chevrotain/cst-dts-gen 11.0.3, @chevrotain/gast 11.0.3, chevrotain 11.0.3 |
+| moment 2.30.1 | 2.31.0 | rollup-plugin-license 3.6.0 |
+
+## Replay all three parent holdouts
+
+Use Python 3.10+ and Docker. Download the twelve checksummed files
 into a new directory. The pinned Node image supplies npm's reference
-libraries, not a scanner dependency. The scorer checks all four graph hashes
-and both original result tables without requiring the advisory snapshots.
+libraries, not a scanner dependency. The scorer checks all six graph hashes
+and all three original result tables without requiring the advisory snapshots.
 
 ```sh
 PAIRS=$(mktemp -d)
@@ -263,9 +314,9 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 
 ## Unscored successor
 
-Reserve the last root lockfile revisions before June 2025 in these two
+Reserve the last root lockfile revisions before December 2025 in these two
 other repositories. Freeze another disjoint reserve before opening them.
 Do not fetch or score these pairs in the runner or during development.
 
-- [Rollup](https://github.com/rollup/rollup/tree/0fbd796d4efcb32ab55dba4560cb5751a64cbe2e)
-- [nyc](https://github.com/istanbuljs/nyc/tree/41f4476f9f1010367d62c9e7841e14cfe4a2801a)
+- [Cache](https://github.com/actions/cache/tree/5868a9c4a9ad6586e6f5d43cb1250d1ae7937d61)
+- [Axios](https://github.com/axios/axios/tree/08b84b52d5835d0c7b81049c365c3d271ade8bff)
