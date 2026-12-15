@@ -699,6 +699,21 @@ with tempfile.TemporaryDirectory() as work:
         assert codes == ({"unresolved_dependency"} if gap else set()), (name, codes)
         assert any(f.get("package") in ("lodash", "requests") for f in report["findings"]), name
     print("Workspace members: npm, bun, pnpm and uv members locked by the root lockfile, with negated and unlisted controls")
+    alias_lock = ("lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      old-lodash:\n"
+                  "        specifier: npm:lodash@4.17.10\n        version: lodash@4.17.10\n      wrapper:\n"
+                  "        specifier: 1.0.0\n        version: 1.0.0\n\npackages:\n\n"
+                  "  lodash@4.17.10:\n    resolution: {integrity: sha512-AAAA}\n\n"
+                  "  lodash@4.17.11:\n    resolution: {integrity: sha512-BBBB}\n\n"
+                  "  wrapper@1.0.0:\n    resolution: {integrity: sha512-CCCC}\n\nsnapshots:\n\n"
+                  "  lodash@4.17.10: {}\n\n  lodash@4.17.11: {}\n\n"
+                  "  wrapper@1.0.0:\n    dependencies:\n      inner-lodash: lodash@4.17.11\n")
+    alias_app = json.dumps({"name": "app", "dependencies": {"wrapper": "1.0.0", "old-lodash": "npm:lodash@4.17.10"}})
+    aliased = case("pnpm-aliases", {"package.json": alias_app, "pnpm-lock.yaml": alias_lock}, failed=())
+    kinds = {(f["installed_version"], f["dependency"]["kind"], tuple(f["dependency"].get("path", [])))
+             for f in aliased["findings"] if f.get("package") == "lodash"}
+    assert kinds == {("4.17.10", "direct", ("lodash@4.17.10",)),
+                     ("4.17.11", "transitive", ("wrapper@1.0.0", "lodash@4.17.11"))}, kinds
+    print("pnpm aliases: direct alias and aliased snapshot dependency keep their kind and path")
     print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace, Bundler, Poetry and uv ranges, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 

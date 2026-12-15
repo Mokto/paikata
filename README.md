@@ -981,6 +981,13 @@ Trivy matched against the alias and rechecks the installed package offline.
 It leaves an entry unchanged when a Classic alias names no version, which
 could be a dist-tag, or when two entries share the alias name and version.
 
+Trivy's pnpm v9 parser looks up importer and snapshot dependencies by their
+alias name. Paikata reads the lockfile's project document and restores what
+it drops: a direct `npm:` alias or an importer's optional dependency is
+labelled direct, not transitive, and a snapshot's aliased dependency keeps
+its edge, so the dependency path and blocking parents still lead to it.
+Older lockfile versions are left as Trivy reports them.
+
 #### Declarations, inventories and coverage gaps
 
 `scan`, `run`, `worker` and directory `sbom` read additional manifests

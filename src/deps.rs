@@ -199,6 +199,7 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
     ensure!(report.schema_version == 2, crate::Reason::ExtractionFailed);
     let rows = report.results.as_deref_mut().unwrap_or_default();
     let renamed = rename_yarn_aliases(ctx, rows);
+    link_pnpm_aliases(ctx, rows);
     if findings.is_some() && !renamed.is_empty() {
         let mut found = BTreeMap::<_, Vec<Vulnerability>>::new();
         for vuln in alias_advisories(ctx, &renamed)? {
@@ -306,6 +307,140 @@ fn rename_yarn_aliases(ctx: &Context, rows: &mut [Row]) -> Vec<(usize, String, S
         }
     }
     renamed
+}
+
+// Trivy's pnpm v9 parser matches importer and snapshot dependencies by their alias name, so an
+// `npm:` alias loses its edge and a direct alias or optional dependency is reported as transitive.
+fn link_pnpm_aliases(ctx: &Context, rows: &mut [Row]) {
+    let mut remaining: u64 = 128 << 20;
+    for row in rows {
+        if row.package_type.as_deref() != Some("pnpm") {
+            continue;
+        }
+        let Some(file) = ctx.file(&row.target) else {
+            continue;
+        };
+        let limit = remaining.min(64 << 20);
+        let Ok(bytes) = crate::evidence(&std::path::Path::new(&ctx.input).join(file), limit) else {
+            remaining -= limit;
+            continue;
+        };
+        remaining -= bytes.len() as u64;
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let (direct, edges) = pnpm_aliases(text);
+        let Some(packages) = &mut row.packages else {
+            continue;
+        };
+        let ids: BTreeSet<_> = packages.iter().filter_map(|p| p.id.clone()).collect();
+        for package in packages {
+            let Some(id) = package.id.as_deref() else {
+                continue;
+            };
+            let bare = id.split_once('(').map_or(id, |(bare, _)| bare);
+            if direct.contains(bare) {
+                package.relationship = Some("direct".into());
+            }
+            let Some(extra) = edges.get(id) else {
+                continue;
+            };
+            let Value::Array(depends) = package
+                .metadata
+                .entry("DependsOn".into())
+                .or_insert_with(|| Value::Array(Vec::new()))
+            else {
+                continue;
+            };
+            for target in extra.iter().filter(|t| ids.contains(*t)) {
+                if !depends.iter().any(|d| d == target) {
+                    depends.push(target.clone().into());
+                }
+            }
+            depends.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        }
+    }
+}
+
+/// From the project document of a pnpm v9 lockfile: the `name@version` of every package an importer
+/// declares, including through an alias or as optional, and the aliased dependencies of each snapshot.
+fn pnpm_aliases(text: &str) -> (BTreeSet<String>, BTreeMap<String, Vec<String>>) {
+    let unquote = |s: &str| s.trim().trim_matches(['\'', '"']).to_owned();
+    // An alias resolves to `name@version`; a plain version, link or URL does not start with a name.
+    let alias = |value: &str| {
+        let at = value.get(1..)?.find('@')? + 1;
+        let (name, version) = (&value[..at], &value[at + 1..]);
+        let bare = name
+            .strip_prefix('@')
+            .and_then(|n| n.split_once('/'))
+            .map_or(name, |(_, n)| n);
+        (version.starts_with(|c: char| c.is_ascii_digit())
+            && !bare.is_empty()
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"@/-._~".contains(&b)))
+        .then(|| value.to_owned())
+    };
+    for document in text.split("\n---") {
+        let (mut section, mut sub, mut key, mut dep) = ("", "", String::new(), String::new());
+        let (mut version, mut env) = (0.0, false);
+        let mut direct = BTreeSet::new();
+        let mut edges = BTreeMap::<String, Vec<String>>::new();
+        for line in document.lines() {
+            let indent = line.len() - line.trim_start_matches(' ').len();
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+            let (name, value) = trimmed
+                .split_once(": ")
+                .unwrap_or((trimmed.trim_end_matches(':'), ""));
+            match indent {
+                0 => {
+                    section = name;
+                    if name == "lockfileVersion" {
+                        version = unquote(value).parse().unwrap_or(0.0);
+                    }
+                }
+                2 => key = unquote(name),
+                4 => {
+                    sub = name;
+                    env |= section == "importers"
+                        && matches!(name, "configDependencies" | "packageManagerDependencies");
+                }
+                6 if section == "importers" => dep = unquote(name),
+                6 if section == "snapshots"
+                    && matches!(sub, "dependencies" | "optionalDependencies") =>
+                {
+                    if let Some(target) = alias(&unquote(value)) {
+                        edges.entry(key.clone()).or_default().push(target);
+                    }
+                }
+                8 if section == "importers"
+                    && name == "version"
+                    && matches!(
+                        sub,
+                        "dependencies" | "devDependencies" | "optionalDependencies"
+                    ) =>
+                {
+                    let value = unquote(value);
+                    let value = value.split_once('(').map_or(value.as_str(), |(v, _)| v);
+                    match alias(value) {
+                        Some(target) => direct.insert(target),
+                        None if sub == "optionalDependencies" => {
+                            direct.insert(format!("{dep}@{value}"))
+                        }
+                        None => false,
+                    };
+                }
+                _ => (),
+            }
+        }
+        if version >= 9.0 && !env {
+            return (direct, edges);
+        }
+    }
+    Default::default()
 }
 
 fn alias_advisories(
@@ -624,6 +759,35 @@ fn trivy_projection_preserves_paths_aliases_and_validation() {
     assert_eq!(check(&report).unwrap().len(), 1);
     report["SchemaVersion"] = 3.into();
     assert!(check(&report).is_err());
+}
+
+#[test]
+fn pnpm_aliases_restore_direct_packages_and_edges() {
+    let lock = "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies:\n      x:\n        \
+                version: x@1.0.0\n---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      \
+                old-lodash:\n        specifier: npm:lodash@4.17.10\n        version: lodash@4.17.10\n      \
+                react:\n        specifier: ^18\n        version: 18.2.0\n      local:\n        specifier: link:../l\n        \
+                version: link:../l\n    optionalDependencies:\n      fsevents:\n        specifier: ^2\n        \
+                version: 2.3.3\n  packages/a:\n    devDependencies:\n      '@t/x':\n        specifier: npm:@types/y@1\n        \
+                version: '@types/y@1.0.0(react@18.2.0)'\n\npackages:\n\n  lodash@4.17.10:\n    resolution: {}\n\n\
+                snapshots:\n\n  lodash@4.17.11: {}\n\n  '@w/wrapper@1.0.0(react@18.2.0)':\n    dependencies:\n      \
+                inner: lodash@4.17.11\n      react: 18.2.0\n      tar: https://x/y.tgz\n";
+    let (direct, edges) = pnpm_aliases(lock);
+    assert_eq!(
+        direct.into_iter().collect::<Vec<_>>(),
+        ["@types/y@1.0.0", "fsevents@2.3.3", "lodash@4.17.10"]
+    );
+    assert_eq!(
+        edges.into_iter().collect::<Vec<_>>(),
+        [(
+            "@w/wrapper@1.0.0(react@18.2.0)".to_owned(),
+            vec!["lodash@4.17.11".to_owned()]
+        )]
+    );
+    assert_eq!(
+        pnpm_aliases(&lock.replace("'9.0'", "'6.0'")),
+        Default::default()
+    );
 }
 
 #[test]
