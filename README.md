@@ -1381,6 +1381,18 @@ declarations, other glob shapes, path dependencies outside the checkout,
 `Cargo.lock` doesn't record each crate's requirements, so transitive Cargo
 candidates never get `blocking_parents`.
 
+RubyGems candidates get both fields from `Gemfile.lock` alone, which records
+the Gemfile's requirements under `DEPENDENCIES` and every locked gem's own
+requirements. Paikata doesn't evaluate the Gemfile, which is Ruby code. A
+direct gem needs a `DEPENDENCIES` requirement that accepts the locked version.
+For a transitive gem, `blocking_parents` lists locked gems, including those
+from git and path sources, whose requirement excludes the candidate; every
+requirement must accept the locked version. Requirements support `=`, `!=`,
+`>`, `>=`, `<`, `<=` and `~>` with comma conjunctions and release versions of
+any length. Prerelease versions, gems from git, path or plugin sources, gems
+locked at several versions (platform variants of one version count once),
+malformed lockfiles and more than eight blockers leave the result unknown.
+
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability
 and compatibility, regenerate the lockfile, test and rescan. Database gaps can

@@ -138,6 +138,7 @@ def dependencies(report):
         if "upgrade" in row:
             row["upgrade"] = dict(row["upgrade"])
             row["upgrade"].pop("manifest_compatibility", None)
+            row["upgrade"].pop("blocking_parents", None)
             row.pop("remediation")  # its range advice is source-only
         assert row["fingerprint"] not in rows
         rows[row["fingerprint"]] = row
@@ -463,7 +464,21 @@ with tempfile.TemporaryDirectory() as work:
         report = case(f"cargo-member-{name}", {"Cargo.lock": cargo_lock, "Cargo.toml": f"[workspace]\n{workspace}\n",
                                                 "crates/app/Cargo.toml": member}, failed=partial)
         assert {d["code"] for d in report["diagnostics"]} == {"unresolved_dependency"}, name
-    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace ranges, with recheck parity")
+    bundle = ("GIT\n  remote: https://example.invalid/PRIVATE_SENTINEL.git\n  revision: abc\n  specs:\n    forked (0.1.0)\n"
+              "      rack (>= 2.0)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    actionpack (8.0.2)\n"
+              "      rack (>= 2.2.4)\n    pinned (1.0.0)\n      rack (= 2.2.4)\n    rack (2.2.4)\n"
+              "    rails-html-sanitizer (1.4.3)\n\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  actionpack (~> 8.0)\n  forked!\n"
+              "  pinned\n  rails-html-sanitizer (= 1.4.3)\n\nBUNDLED WITH\n   2.6.2\n")
+    report = case("gem-ranges", {"Gemfile.lock": bundle}, failed=())
+    advice = {f["package"]: (f["dependency"]["kind"], f["upgrade"].get("manifest_compatibility"),
+                             f["upgrade"].get("blocking_parents"), f["remediation"].split(".")[0])
+              for f in report["findings"] if f["scope"] == "deps:acme/demo" and "upgrade" in f}
+    assert advice == {
+        "actionpack": ("direct", "in_range", None, "The declared range accepts this candidate"),
+        "rails-html-sanitizer": ("direct", "manifest_change_required", None, "Change the declared range to allow this candidate and refresh the lockfile"),
+        "rack": ("transitive", "unknown", ["pinned@1.0.0"], "Blocked by pinned@1"),
+    }, advice
+    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace and Bundler ranges, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 
     unsafe = Path("unsafe")

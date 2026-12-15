@@ -229,12 +229,21 @@ with tempfile.TemporaryDirectory() as working:
         assert baseline == local, "Indexed and full OSV findings differ"
     run("sbom", repo, root / "inventory", OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=str(root / "empty"))
     shutil.rmtree(repo)
-    for row in local.values():
+    advised = set()
+    for key, row in local.items():
         row.pop("reachability", None)
         if "upgrade" in row and (row.get("package") == "lodash" or row.get("file", "").endswith("Cargo.lock")):
-            assert row["upgrade"].pop("manifest_compatibility") == "unknown"
+            assert row["upgrade"]["manifest_compatibility"] == "unknown"
+        if "upgrade" in row:
+            compatibility = row["upgrade"].pop("manifest_compatibility", "unknown")
+            if row["upgrade"].pop("blocking_parents", None) is not None or compatibility != "unknown":
+                advised.add(key)
+                row.pop("remediation")
+    assert {local[key]["package"] for key in advised} == {"rack"}, advised
     for source in ("local", "inventory"):
         checked = run("sbom", root / source / "sbom.cdx.json", root / "recheck")
+        for key in advised:
+            checked[key].pop("remediation")
         assert checked == local, f"Source-free {source} findings changed"
     print(f"{len(cases)} application ecosystems plus embedded Debian SBOMs; {len(local)} matching source and rechecked findings")
 
