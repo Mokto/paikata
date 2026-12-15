@@ -947,7 +947,7 @@ not every file a package manager can generate.
 
 | Ecosystem | Language or platform | Tested input |
 | --- | --- | --- |
-| npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock`, `deno.json` npm imports, `package.json` pins |
+| npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock` (including keys with resolved peers), `deno.json` npm imports, `package.json` pins |
 | crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
 | Go | Go | `go.mod`, `vendor/modules.txt` |
 | PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt` and `requirements*.in`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, PyPI entries in `pixi.lock` and `conda-lock.yml`, `Pipfile` and `pyproject.toml` pins |
@@ -988,9 +988,10 @@ could be a dist-tag, or when two entries share the alias name and version.
 installed inventory with extracted packages takes precedence in the same
 directory. Workspace members share the root lockfile when the root lists
 them: Cargo `[workspace]` members, `package.json` `workspaces` for npm, Yarn
-and Bun, uv `[tool.uv.workspace]` members, and the importers that
-`pnpm-lock.yaml` records. Manifest entries match exact member paths and a
-trailing `/*`; Cargo and uv `exclude` and npm `!` patterns are honoured, and
+and Bun, uv `[tool.uv.workspace]` members, `deno.json` `workspace` members
+beside a `deno.lock`, and the importers that `pnpm-lock.yaml` records.
+Manifest entries match exact member paths, with or without a leading `./`,
+and a trailing `/*`; Cargo and uv `exclude` and npm `!` patterns are honoured, and
 members matched by other glob shapes stay unresolved. A Cargo crate outside
 the members is locked too when another `Cargo.toml` names its directory as a
 `path` dependency and the enclosing `Cargo.lock` lists a local package with

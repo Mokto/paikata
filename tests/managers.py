@@ -530,6 +530,25 @@ with tempfile.TemporaryDirectory() as work:
     ]:
         report = case(name, files, failed=partial)
         assert issues(report) == {(unlocked, "unlocked_dependencies")}, (name, issues(report))
+    deno_lock = ('{"version":"5","npm":{"lodash@4.17.10_@types+node@24.3.0":{"integrity":"sha512-AAAA"},'
+                 '"left_pad@1.0.0":{"integrity":"sha512-BBBB"}}}')
+    deno = case("deno-workspace", {
+        "deno.json": '{"workspace":["./packages/*","./www/"],"imports":{"a":"npm:lodash@^4"}}',
+        "deno.lock": deno_lock,
+        "packages/app/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
+        "www/deno.json": '{"imports":{"pad":"npm:left_pad@^1"}}',
+        "packages/app/tests/fixture/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
+    }, failed=partial)
+    assert issues(deno) == {("packages/app/tests/fixture/deno.json", "unlocked_dependencies")}, issues(deno)
+    assert {(f["file"], f["package"], f["installed_version"]) for f in dependencies(deno).values()} == {
+        ("deno.lock", "lodash", "4.17.10")}
+    assert {"pkg:npm/lodash@4.17.10", "pkg:npm/left_pad@1.0.0"} <= inventory("deno-workspace"), inventory("deno-workspace")
+    members = case("deno-workspace-members", {"deno.json": '{"workspace":{"members":["www"]}}', "deno.lock": deno_lock,
+                                              "www/deno.json": '{"imports":{"pad":"npm:left_pad@^1"}}'}, failed=())
+    assert not members["diagnostics"] and not issues(members)
+    report = case("deno-unlisted-member", {"deno.json": '{"workspace":["./www"]}', "deno.lock": deno_lock,
+                                           "api/deno.json": '{"imports":{"pad":"npm:left_pad@^1"}}'}, failed=partial)
+    assert issues(report) == {("api/deno.json", "unlocked_dependencies")}, issues(report)
     pods = case("podfile-lock", {"Podfile.lock": "PODS:\n  - AFNetworking (2.5.1)\n\nDEPENDENCIES:\n"
                                                  "  - AFNetworking (= 2.5.1)\n\nCOCOAPODS: 1.11.3\n"}, failed=("deps",))
     assert {d["code"] for d in pods["diagnostics"]} == {"unsupported_input"}

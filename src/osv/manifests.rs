@@ -273,6 +273,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             "deno.json" | "deno.jsonc"
                 if files.contains(dir.join("deno.lock").to_str().unwrap()) =>
             {
+                selected.push((file, true));
                 continue;
             }
             "go.sum" => &["go.mod", "vendor/modules.txt"],
@@ -418,6 +419,17 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                             }
                         }
                     }
+                    "deno.json" | "deno.jsonc" => {
+                        let Ok(deno) = serde_json::from_str::<Value>(src) else {
+                            return Ok(());
+                        };
+                        let globs = &deno["workspace"];
+                        include = list(if globs.is_array() {
+                            globs
+                        } else {
+                            &globs["members"]
+                        });
+                    }
                     "pyproject.toml" if uv.contains(dir) => {
                         let Ok(project) = toml::from_str::<Value>(src) else {
                             return Ok(());
@@ -431,7 +443,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 let paths = |globs: Vec<String>| {
                     globs
                         .iter()
-                        .map(|p| p.trim_end_matches('/'))
+                        .map(|p| p.trim_end_matches('/').trim_start_matches("./"))
                         .filter(|p| {
                             !Path::new(p).is_absolute() && !p.split('/').any(|part| part == "..")
                         })
@@ -1040,7 +1052,12 @@ impl Manifest<'_> {
                     .as_object()
                     .context(Reason::ExtractionFailed)?
                 {
-                    if let Some((name, version)) = key.rsplit_once('@')
+                    // Deno appends resolved peers to the key: `name@version_peer@version`.
+                    let parsed = key.get(1..).and_then(|k| k.find('@')).map(|i| {
+                        let (name, version) = key.split_at(i + 1);
+                        (name, version[1..].split('_').next().unwrap_or_default())
+                    });
+                    if let Some((name, version)) = parsed
                         && entry.is_object()
                     {
                         self.pin("npm", name, version)?;
