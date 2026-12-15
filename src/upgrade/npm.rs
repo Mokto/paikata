@@ -87,6 +87,23 @@ fn override_names<'de, D: Deserializer<'de>>(
         spec.len() <= 256 && accepts(spec, [0; 3]).is_some()
     }
 
+    fn replacement(spec: &str, names: &mut BTreeSet<String>) -> bool {
+        let Some(alias) = spec.strip_prefix("npm:") else {
+            return range(spec);
+        };
+        let Some((name, constraint)) = alias.rsplit_once('@') else {
+            return false;
+        };
+        if !npm_name(name) || constraint.len() > 256 {
+            return false;
+        }
+        if !range(constraint) && version(&format!("{constraint}.0.0")).is_none() {
+            return false;
+        }
+        names.insert(name.to_owned());
+        true
+    }
+
     impl<'de> de::DeserializeSeed<'de> for Rules<'_> {
         type Value = ();
 
@@ -103,7 +120,7 @@ fn override_names<'de, D: Deserializer<'de>>(
         }
 
         fn visit_str<E: de::Error>(self, spec: &str) -> Result<(), E> {
-            range(spec)
+            replacement(spec, self.names)
                 .then_some(())
                 .ok_or_else(|| E::custom("unsupported override"))
         }
@@ -118,7 +135,7 @@ fn override_names<'de, D: Deserializer<'de>>(
                     return Err(de::Error::custom("too many or duplicate overrides"));
                 }
                 if key == "." && self.depth > 0 {
-                    if !range(&map.next_value::<String>()?) {
+                    if !replacement(&map.next_value::<String>()?, self.names) {
                         return Err(de::Error::custom("invalid self override"));
                     }
                     continue;
@@ -178,8 +195,10 @@ struct Package {
 }
 
 impl Package {
-    fn bundled_or_aliased(&self, name: &str) -> bool {
-        self.in_bundle == Some(true) || self.name.as_deref().is_some_and(|actual| actual != name)
+    fn ambiguous_installation(&self, name: &str) -> bool {
+        self.workspaces.is_some()
+            || self.in_bundle == Some(true)
+            || self.name.as_deref().is_some_and(|actual| actual != name)
     }
 
     fn overridden(&self, name: &str) -> bool {
@@ -228,7 +247,7 @@ impl Lock {
     fn root_version(&self, name: &str, range: &str) -> Option<&str> {
         let entry = self.packages.get(&format!("node_modules/{name}"))?;
         let installed = entry.version.as_deref()?;
-        if entry.link == Some(true) || entry.bundled_or_aliased(name) {
+        if entry.link == Some(true) || entry.ambiguous_installation(name) {
             return None;
         }
         accepts(range, version(installed)?)?.then_some(installed)
@@ -260,6 +279,7 @@ impl Lock {
     ) -> Option<()> {
         let root = self.packages.get("")?;
         if root.in_bundle == Some(true)
+            || root.workspaces.is_some()
             || manifest.workspaces.is_some()
             || manifest.dependencies != root.dependencies
             || manifest.dev_dependencies != root.dev_dependencies
@@ -280,7 +300,6 @@ impl Lock {
                 || path.matches("node_modules/").count() > 32
                 || entry.link == Some(true)
                 || entry.has_shrinkwrap == Some(true)
-                || entry.workspaces.is_some()
                 || entry.overrides.is_some()
             {
                 return None;
@@ -324,7 +343,7 @@ impl Lock {
                 return None;
             }
             if let Some(release) = entry.version.as_deref() {
-                if entry.bundled_or_aliased(parent) {
+                if entry.ambiguous_installation(parent) {
                     upgrades.remove(&(parent, release));
                     upgrades.remove(&(actual, release));
                 } else if wanted.contains(parent) {
@@ -358,7 +377,7 @@ impl Lock {
             let mut blocked = BTreeSet::new();
             for path in installs.get(&(name, installed))? {
                 for &(parent, entry) in incoming.get(path)? {
-                    if entry.bundled_or_aliased(parent) || manifest.overridden(parent) {
+                    if entry.ambiguous_installation(parent) || manifest.overridden(parent) {
                         return None;
                     }
                     let range = entry.declaration(name)?;
@@ -602,7 +621,16 @@ mod tests {
             (json!({"@test/leaf":"1.2.3"}), false),
             (json!({"other":{"@test/leaf@^1.0.0":"1.2.3"}}), false),
             (json!({"@scope/a":"1.0.0"}), false),
+            (json!({"other":"npm:@scope/replacement@1"}), true),
+            (json!({"other":{".":"npm:replacement@^2.0.0"}}), true),
+            (json!({"@test/leaf":"npm:replacement@1"}), false),
             (json!({"other":"npm:@test/leaf@1.2.3"}), false),
+            (json!({"other":{"child":{".":"npm:@scope/a@1"}}}), false),
+            (json!({"other":"npm:b@1"}), false),
+            (json!({"other":"npm:@bad@1"}), false),
+            (json!({"other":"npm:replacement@latest"}), false),
+            (json!({"other":"npm:foo@npm:bar@1"}), false),
+            (json!({"other":"npm:replacement@01"}), false),
             (json!({"other":"$reference"}), false),
             (json!({"other":false}), false),
             (json!({"../other":"1.0.0"}), false),
@@ -617,7 +645,11 @@ mod tests {
         }
         packages[&nested] = json!({"version":"1.2.4"});
         assert_eq!(check(packages.clone()), Some(vec![]));
-        for (field, value) in [("name", json!("other")), ("inBundle", json!(true))] {
+        for (field, value) in [
+            ("name", json!("other")),
+            ("inBundle", json!(true)),
+            ("workspaces", json!(["packages/*"])),
+        ] {
             let mut input = packages.clone();
             input[a][field] = value;
             assert_eq!(check(input.clone()), Some(vec![]));
@@ -648,6 +680,10 @@ mod tests {
         let mut same = packages.clone();
         same[""]["dependencies"]["@test/leaf"] = json!("^1.2.3");
         assert_eq!(with_manifest(same.clone(), same[""].clone()), None);
+        let mut workspace = packages.clone();
+        workspace["node_modules/unrelated"] =
+            json!({"version":"1.0.0","workspaces":["packages/*"]});
+        assert_eq!(check(workspace).unwrap(), ["@scope/a@1.0.0"]);
         let alias = "node_modules/another";
         packages[alias] = json!({"name":"@test/leaf","version":"1.2.4"});
         packages["node_modules/unrelated"] = json!({"inBundle":true,"version":"1.2.3"});
@@ -655,6 +691,8 @@ mod tests {
         for case in [
             "aliased-copy",
             "bundled-copy",
+            "workspace-copy",
+            "root-workspace",
             "stale",
             "unsupported",
             "peer",
@@ -669,6 +707,8 @@ mod tests {
             match case {
                 "aliased-copy" => input[alias]["version"] = json!("1.2.3"),
                 "bundled-copy" => input[&nested]["inBundle"] = json!(true),
+                "workspace-copy" => input[&nested]["workspaces"] = json!(["packages/*"]),
+                "root-workspace" => input[""]["workspaces"] = json!(["packages/*"]),
                 "stale" => input[b]["optionalDependencies"]["@test/leaf"] = json!("^2.0.0"),
                 "unsupported" => {
                     input[b]["optionalDependencies"]["@test/leaf"] = json!("file:PRIVATE_SENTINEL")
@@ -698,6 +738,9 @@ mod tests {
             ("compatible", InRange),
             ("unrelated-override", InRange),
             ("target-override", Unknown),
+            ("unrelated-alias", InRange),
+            ("replacement", Unknown),
+            ("workspace-entry", Unknown),
             ("pinned", ManifestChangeRequired),
             ("workspace", Unknown),
             ("alias", Unknown),
@@ -731,6 +774,9 @@ mod tests {
                 }
                 "unrelated-override" => manifest["overrides"] = json!({"other":"^1.2.3"}),
                 "target-override" => manifest["overrides"] = json!({"@scope/module":"^1.2.3"}),
+                "unrelated-alias" => manifest["overrides"] = json!({"other":"npm:@test/fork@1"}),
+                "replacement" => manifest["overrides"] = json!({"other":"npm:@scope/module@1"}),
+                "workspace-entry" => packages[entry]["workspaces"] = json!(["packages/*"]),
                 "alias" => packages[entry]["name"] = json!("other"),
                 "bundled" => packages[entry]["inBundle"] = json!(true),
                 "nested" => {

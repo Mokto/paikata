@@ -1150,24 +1150,28 @@ Paikata checks other versions nested under parents separately. The root
 installation must be unambiguous and satisfy the declaration. Direct and
 nested copies of the same version remain unknown.
 
-An aliased or bundled installation makes the
-result unknown for that package and version and for candidates it directly
-constrains, not for unrelated packages. Both the alias and the underlying
-package name count. Links, workspaces, ambiguous or unsupported
+An alias, a bundled installation or workspace metadata on an installed
+package leaves the result unknown for that package and version and for
+candidates it directly constrains, not for unrelated packages. Both the
+alias and the underlying package name count. Links and root workspaces
+still prevent parent checks across the lockfile. Ambiguous or unsupported
 constraints (including peer constraints on the target),
 paths deeper than 32 packages or longer than 2,048 bytes, and more than
 eight distinct blockers can leave the result unknown. The list is sorted
 and deduplicated; it never includes raw dependency declarations.
 
-A root `package.json` override no longer prevents checks of unrelated
-packages. Paikata treats every package named in a selector as potentially
-overridden, even in a nested rule or a version-specific selector. It
-leaves compatibility unknown for those names and omits the parent verdict
-when an immediate parent is among them. It does not simulate npm's override
-resolution. Selectors and replacements must use the supported range syntax
-above. Unsupported replacements (including aliases and `$dependency`
-references), duplicate keys or nesting beyond 16 levels leave compatibility
-unknown for the manifest. The findings and upgrade candidates remain.
+For root `package.json` overrides, Paikata treats every package named
+in a selector as potentially overridden, even in nested rules and
+version-specific selectors. For `npm:name@range` replacements, this also
+includes the replacement package. Paikata leaves compatibility unknown
+for those names and omits the parent verdict when an immediate parent
+is among them. It does not simulate npm's override resolution.
+
+Override ranges use the syntax above. An alias replacement can also
+specify a major version, as in `npm:@scope/fork@1`. Unsupported replacements
+(including tags and `$dependency` references), duplicate keys or nesting
+beyond 16 levels leave compatibility unknown for the manifest. The
+findings and upgrade candidates remain.
 
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability

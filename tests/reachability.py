@@ -77,12 +77,14 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     packages = lock["packages"]
     packages["node_modules/@fixture/parent"]["dependencies"]["alias"] = "npm:fixture-lib@1.0.0"
     packages["node_modules/alias"] = {"name": "fixture-lib", "version": "1.0.0"}
+    packages["node_modules/tool"] = {"version": "1.0.0", "workspaces": ["packages/*"]}
+    packages[""]["devDependencies"] = {"tool": "1.0.0"}
     packages[""]["dependencies"]["lodash"] = "^4.17.21"
     packages["node_modules/@fixture/parent/node_modules/lodash"] = packages["node_modules/lodash"]
     packages["node_modules/lodash"] = {"version": "4.17.21"}
     (nested / "package-lock.json").write_text(json.dumps(lock))
     (nested / "package.json").write_text(json.dumps({
-        "dependencies": packages[""]["dependencies"], "overrides": {"other": "^1.0.0"},
+        **packages[""], "overrides": {"alias": "npm:fixture-lib@1"},
     }))
     (nested / "index.js").write_text('const lib = require("lodash"); lib.template();')
     (repo / "app/main.go").write_text('''package app
