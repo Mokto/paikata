@@ -31,45 +31,49 @@ Parser availability is not language support.
 | Ruby | Tested | Rails (controller `params`, cookies and request headers, ActiveRecord including legacy `find(:all, :conditions => ...)` options, `render`, `redirect_to`, `send_file`, strong parameters, `protect_from_forgery`, environment and session store configuration), Sinatra, Rack, Open3, Kernel, IO, File and Pathname, ERB, Haml, Slim, Tilt, Psych/YAML, Marshal, Oj, CSV, Nokogiri, LibXML, OpenSSL, Digest, ruby-jwt, rack-cors, Net::HTTP, open-uri, Faraday, HTTParty, RestClient, Excon, Typhoeus, pg, mysql2, sqlite3, Sequel | Cross-file and inter-method flow (instance variables set in `before_action`, helpers returning `params`), model attributes as sources, view templates (ERB, Haml), validation guards other than `include?` allowlists, `link_to` href XSS, symbol creation, unscoped finds, Rails version advisories |
 | C#, .NET | Tested | ASP.NET Core MVC, Web API and Razor Pages (action parameters, `[From*]` binding, minimal API handlers, `HttpRequest`), classic ASP.NET (`Request.QueryString`, `Params`, `Form`, `Response.Write`, `IHttpHandler`), SignalR hubs, ADO.NET (SqlClient, Npgsql, MySql, SQLite, Oracle, OleDb, Odbc), Entity Framework and EF Core raw SQL, Dapper, NHibernate, `Process`, `System.IO`, `HttpClient`, `WebClient`, `WebRequest`, RestSharp, DirectoryServices, XPath, `Regex`, Roslyn scripting, CodeDom, RazorEngine, RazorLight, MongoDB driver, BinaryFormatter and other formatters, Json.NET, `XmlReaderSettings`, `XmlDocument`, XSLT, `System.Security.Cryptography`, Microsoft.IdentityModel tokens, cookies, CORS, antiforgery, developer exception page | Cross-file and cross-method flow (helpers, fields, services), Razor views (`.cshtml`), WebForms controls (`Label.Text`), validation by `int.TryParse` or similar before using the original string, cookies created without `Secure` (only an explicit `false` is reported), version-dependent XML parser defaults |
 | Rust | Partial | reqwest | `unsafe` misuse, `Command` with shell, SQL string building in sqlx and diesel raw queries |
-| C, C++ | Parser only | — | Not in the language selection; unbounded copies, format strings, `system`, `rand` |
-| Shell | Parser only | — | Not in the language selection; `curl -k`, `curl \| sh`, `eval`, world-writable files. GitHub Actions `run:` interpolation is covered separately |
+| C, C++ | Tested | libc and POSIX (`system`, `popen`, `exec*` with `sh -c`, the printf family, `syslog`, `err`/`warn`, string copies, `scanf`, temporary names, `access`, `chmod`, `umask`, `rand`), C++ `std::` equivalents and `std::cin`, OpenSSL, libcurl, mbed TLS, Windows CryptoAPI and CNG, CommonCrypto | No taint tracking (all policies are structural), calls hidden behind macros (`#define SYSTEM system`), `v*printf` wrappers, buffer sizes and integer overflow, memory lifetime (use after free, double free), parse errors on macro-heavy code (see below) |
+| Shell | Tested | Bash and POSIX `sh` scripts (`.sh`, `.bash`, and extensionless executables with a shell shebang): curl, wget, git, npm, yarn, ssh, scp, rsync, `eval`, `chmod`, `mktemp` | Values from arguments or the environment are not tracked, `eval` of strings built in the same command, zsh/fish, shell in Dockerfile `RUN` and CI `run:` steps (GitHub Actions interpolation is covered separately), parse errors (see below) |
 | Scala, Swift, Dart, Elixir, Lua, Solidity, Apex, Julia, OCaml, Clojure | Parser only | — | No policies |
 
 ## Security categories
 
 Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
-| Category | CWE | JS/TS | Python | PHP | Java, Kotlin | Go | Ruby | C# | Rust | Perl |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | Taint | Taint | — | Taint |
-| Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | Taint, `load`/`require`, unsafe reflection | Taint (Roslyn, CodeDom), unsafe reflection, XSLT scripts | — | Taint |
-| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | Taint, interpolated or concatenated SQL (ActiveRecord, pg, mysql2, sqlite3, Sequel) | Taint, interpolated or concatenated SQL (ADO.NET, EF, Dapper) | — | Interpolated or concatenated DBI SQL |
-| NoSQL injection | 943 | Taint | — | — | — | — | — | MongoDB | — | — |
-| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | Taint | Taint | — | Taint |
-| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | — | — |
-| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | — | Taint |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | Taint, `html_safe`/`raw` on interpolated strings | Taint | — | Taint |
-| ReDoS from input | 1333 | Taint | — | — | — | — | Taint | Taint | — | — |
-| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | YAML, Marshal, Oj, CSV | BinaryFormatter family, Json.NET `TypeNameHandling` | — | Storable |
-| XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | Nokogiri, LibXML | `DtdProcessing.Parse`, resolvers | — | XML::LibXML |
-| TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers | Yes | Yes | Callbacks | Yes | Yes |
-| Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | Yes | — | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers, RSA keys, PBKDF2 | — | Hashes |
-| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | Yes | Yes | — | Yes |
-| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | Yes | Yes | — | — |
-| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | JWT, Rails secrets | JWT, keys, connection strings | — | Mojolicious |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | Yes | Yes | — | Yes |
-| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | CORS | CORS | CORS | — | — |
-| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | Gin | Rails, Sinatra | ASP.NET Core | — | — |
-| HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — |
-| Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | Rails `permit!` (915) | `TryUpdateModel` (915) | — | — |
-| CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | Rails | ASP.NET Core | — | — |
-| Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — |
-| Missing timeouts | 400 | — | Requests, HTTPX | — | — | HTTP server read timeouts | — | — | — | — |
-| Server-side template injection | 1336 | — | Taint | — | — | Taint | Taint | Razor | — | Mojolicious `inline` |
-| SSH host key verification | 295 | — | paramiko | — | — | — | — | — | — | — |
-| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` |
-| World-writable file permissions | 732 | — | — | — | — | `os.Chmod` | — | — | — | — |
+| Category | CWE | JS/TS | Python | PHP | Java, Kotlin | Go | Ruby | C# | Rust | Perl | C, C++ | Shell |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | Taint | Taint | — | Taint | Shell with a command built at run time | — |
+| Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | Taint, `load`/`require`, unsafe reflection | Taint (Roslyn, CodeDom), unsafe reflection, XSLT scripts | — | Taint | — | `eval` of a variable |
+| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | Taint, interpolated or concatenated SQL (ActiveRecord, pg, mysql2, sqlite3, Sequel) | Taint, interpolated or concatenated SQL (ADO.NET, EF, Dapper) | — | Interpolated or concatenated DBI SQL | — | — |
+| NoSQL injection | 943 | Taint | — | — | — | — | — | MongoDB | — | — | — | — |
+| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | Taint | Taint | — | Taint | — | — |
+| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | — | — | — | — |
+| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | — | Taint | — | — |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | Taint, `html_safe`/`raw` on interpolated strings | Taint | — | Taint | — | — |
+| ReDoS from input | 1333 | Taint | — | — | — | — | Taint | Taint | — | — | — | — |
+| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | YAML, Marshal, Oj, CSV | BinaryFormatter family, Json.NET `TypeNameHandling` | — | Storable | — | — |
+| XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | Nokogiri, LibXML | `DtdProcessing.Parse`, resolvers | — | XML::LibXML | — | — |
+| TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers | Yes | Yes | Callbacks | Yes | Yes | OpenSSL, libcurl, mbed TLS | curl, wget, git, npm, yarn, environment switches |
+| Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | Yes | — | — | OpenSSL, libcurl | — |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers, RSA keys, PBKDF2 | — | Hashes | Hashes, ciphers, ECB | — |
+| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | Yes | Yes | — | Yes | `rand` in secret contexts | — |
+| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | Yes | Yes | — | — | — | — |
+| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | JWT, Rails secrets | JWT, keys, connection strings | — | Mojolicious | — | — |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | Yes | Yes | — | Yes | — | — |
+| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | CORS | CORS | CORS | — | — | — | — |
+| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | Gin | Rails, Sinatra | ASP.NET Core | — | — | — | — |
+| HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — | — | — |
+| Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | Rails `permit!` (915) | `TryUpdateModel` (915) | — | — | — | — |
+| CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | Rails | ASP.NET Core | — | — | — | — |
+| Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — | — | — |
+| Missing timeouts | 400 | — | Requests, HTTPX | — | — | HTTP server read timeouts | — | — | — | — | — | — |
+| Server-side template injection | 1336 | — | Taint | — | — | Taint | Taint | Razor | — | Mojolicious `inline` | — | — |
+| SSH host key verification | 295 | — | paramiko | — | — | — | — | — | — | — | — | ssh, scp, rsync, `GIT_SSH_COMMAND` |
+| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` | `tmpnam`, `tempnam`, `mktemp` | `mktemp -u` |
+| World-writable file permissions | 732 | — | — | — | — | `os.Chmod` | — | — | — | — | `chmod`, `umask(0)` | `chmod` |
+| Format string | 134 | — | — | — | — | — | — | — | — | — | `printf` family with a non-literal format | — |
+| Unbounded copy or read | 120, 242 | — | — | — | — | — | — | — | — | — | `gets`, `strcpy`/`strcat`, `sprintf %s`, `scanf %s`, `cin >>` into arrays | — |
+| Check-then-use race | 367 | — | — | — | — | — | — | — | — | — | `access` then open | — |
+| Download without integrity check | 494 | — | — | — | — | — | — | — | — | — | — | `curl`/`wget` piped or substituted into a shell |
 
 Hard-coded credentials in general are a `secrets` scope concern (Gitleaks),
 not `sast`.
@@ -145,6 +149,25 @@ constant propagation and taint tracking. Paikata uses it as follows:
   findings; 54 of them are explicit antiforgery opt-outs, mostly OrchardCore
   API endpoints, and most SQL findings interpolate table or sequence names
   read from configuration or code.
+- **C and C++**: the policies are structural. A shell call (`system`,
+  `popen`, `execl` of `sh -c`) whose command is not a string literal, a
+  constant pointer to one or an all-caps macro is reported as a command
+  built at run time, whatever its source; a `printf`-family call whose only
+  argument after the stream or buffer is a non-literal format is a format
+  string finding. `v*printf` calls are not reported, because variadic
+  logging wrappers pass their own format parameter. Opengrep does not
+  expand macros, so `#define SYSTEM system` hides the call. A noise check on
+  curl, redis, nginx, git and aria2 (3,638 C and C++ files) gave 22, 13, 8,
+  23 and 7 findings, mostly OpenSSL SHA-1 use (`INFO`), libcurl examples
+  that turn off verification, and `strcpy` between buffers of known size.
+- **Shell**: `eval` is reported when its first argument is a single
+  variable (`eval "$cmd"`), which runs a stored command; indirect
+  assignments such as `eval "$name=\$value"` are not. A noise check on
+  acme.sh, nvm, docker-install, dokku, kubernetes, git, curl and redis
+  (1,917 shell scripts) gave 20 findings in acme.sh (reload hooks run with
+  `eval`), 37 in git (mostly test helpers), 15 in kubernetes (`curl -k`
+  against local test clusters and `StrictHostKeyChecking=no` in log
+  collection), 2 in dokku, 1 in redis and none in the others.
 - **Multi-language rules**: patterns that parse as both Java and Kotlin use
   the `java, kotlin` language group, so `.kt` and `.kts` files select them.
   Kotlin syntax (constructors without `new`, property access, trailing
@@ -180,7 +203,7 @@ validation or framework route discovery for other languages.
 
 - A parse error in a file that could match a selected rule marks `sast`
   incomplete; valid findings elsewhere are kept. Fixtures under
-  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go, Ruby, C# and Perl.
+  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go, Ruby, C#, C, shell and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.
 - Opengrep's Python parser silently recovers from some syntax errors (for
@@ -221,7 +244,15 @@ validation or framework route discovery for other languages.
   other rules and files are kept.
 - Opengrep can report one taint match once per identical trace; Paikata keeps
   one finding per rule and location.
-- C, C++ and shell files are not analysed and not reported.
+- Opengrep's C and C++ parser does not expand macros and gives a partial
+  parse for many valid files: in the noise check above, 693 of 3,638 C and
+  C++ files (19%), for example `"%" FMT_OFF_T` string pasting and
+  attribute macros such as `CURL_DEPRECATED(...)`. Its Bash parser rejects
+  some valid scripts (127 of 1,917, 7%), such as a line starting with `&&`
+  or a one-line `case` arm. A partial parse marks `sast` incomplete, so most
+  C and C++ repositories, and many repositories with shell scripts, report
+  `sast` as incomplete; findings elsewhere in those files are kept. The
+  parser also accepts some invalid scripts silently (a stray `fi`).
 - Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
 ## Held-out evaluation
@@ -670,17 +701,77 @@ positives are of two kinds: a literal assigned in one branch of `if (false)`,
 or split with `Split`, and then concatenated into SQL, and `int.Parse(data)`
 used as validation before the original string `data` is compiled.
 
+### C and C++: Juliet C/C++ 1.3
+
+The NSA Center for Assured Software's Juliet C/C++ 1.3 suite (NIST SARD,
+public domain) is scored like the C# suite: single-file cases only (flow
+variants without a letter suffix), a finding in a function named `*_bad`
+or `bad*` detects the case and one in `good*` is a false positive. Only
+families with a matching policy are scored; buffer overflows, integer
+errors and memory lifetime need size and flow reasoning that the
+structural policies do not attempt. The policies were written before
+these files were read.
+
+First run:
+
+| Family | Policy | TP | FN | FP | TN |
+| --- | --- | ---: | ---: | ---: | ---: |
+| access-race | `c-access-check-race` | 0 | 36 | 0 | 36 |
+| command | `c-command-injection` | 0 | 2800 | 0 | 2800 |
+| format | `c-format-string` | 468 | 1212 | 180 | 1500 |
+| gets | `c-gets` | 18 | 0 | 0 | 18 |
+| random | `c-insecure-random` | 0 | 18 | 0 | 18 |
+| temp-file | `c-insecure-temp-file` | 0 | 144 | 0 | 144 |
+| unbounded-read | `c-unbounded-copy` | 18 | 0 | 0 | 18 |
+| weak-cipher | `c-weak-cipher` | 54 | 0 | 0 | 54 |
+| weak-hash | `c-weak-hash` | 54 | 0 | 0 | 54 |
+
+General correction after the first run: a variable is excluded as a
+literal only when it is declared as a pointer to a string literal.
+Opengrep's constant propagation also treated a buffer initialised to `""`
+as constant after `fgets` or `strncat` wrote to it through `buf + len`,
+which hid format strings and commands built in such buffers.
+
+| Family | Policy | TP | FN | FP | TN |
+| --- | --- | ---: | ---: | ---: | ---: |
+| access-race | `c-access-check-race` | 0 | 36 | 0 | 36 |
+| command | `c-command-injection` | 0 | 2800 | 0 | 2800 |
+| format | `c-format-string` | 558 | 1122 | 550 | 1130 |
+| gets | `c-gets` | 18 | 0 | 0 | 18 |
+| random | `c-insecure-random` | 0 | 18 | 0 | 18 |
+| temp-file | `c-insecure-temp-file` | 0 | 144 | 0 | 144 |
+| unbounded-read | `c-unbounded-copy` | 18 | 0 | 0 | 18 |
+| weak-cipher | `c-weak-cipher` | 54 | 0 | 0 | 54 |
+| weak-hash | `c-weak-hash` | 54 | 0 | 0 | 54 |
+
+Juliet wraps the OS command calls in macros (`#define SYSTEM system`,
+`POPEN`, `EXECL`) and the temporary-file and `access` calls likewise
+(`MKTEMP`, `TMPNAM`, `ACCESS`), so those families score zero: Opengrep
+does not expand macros. The format string misses are `snprintf` (also a
+macro) and the `vprintf`, `vfprintf` and `vsnprintf` sinks, which are left
+out by design. The false positives copy a literal into a buffer with
+`strcpy` and print the buffer as the format. Juliet counts every `rand`
+call as weak, while Paikata reports it only in a security context.
+
+### Shell
+
+No openly licensed, labelled corpus of shell security flaws was found.
+ShellCheck's tests cover correctness rather than security. The shell
+policies are checked by the fixtures and the noise check above.
+
 ## Roadmap
 
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
-   non-literal format strings, `system`; `curl -k`, `wget
-   --no-check-certificate`, `curl | sh`, `eval` of variables.
+1. **Partial parses**: decide how C, C++ and shell files that Opengrep
+   parses only partly should count, for example by proving that a skipped
+   region holds none of the selected policies' literals, and measure the
+   effect on the repositories above.
 2. **Cross-cutting**: evaluate cross-file taint (and inter-method flow for
    Ruby, where `taint_intrafile` is too slow), destructured request sources,
-   Razor views and WebForms controls,
+   Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
+   C network sources (`recv`, CGI variables) for taint policies,
    template engine sinks, and surface files Opengrep skips (size limit,
    built-in ignores) as coverage notes. Evaluate a tree-sitter-kotlin
    fallback for files Opengrep's Kotlin parser rejects.
@@ -694,6 +785,15 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 
 | Language | Category | Rules | Positive cases | Safe controls | Known FN | Known FP |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| bash | file-handling | 2 | 4 | 4 | 0 | 0 |
+| bash | injection | 1 | 2 | 4 | 0 | 0 |
+| bash | supply-chain | 1 | 5 | 2 | 0 | 0 |
+| bash | tls | 2 | 11 | 5 | 0 | 0 |
+| c/cpp | cryptography | 3 | 10 | 7 | 0 | 0 |
+| c/cpp | file-handling | 3 | 8 | 8 | 0 | 0 |
+| c/cpp | injection | 2 | 10 | 14 | 0 | 0 |
+| c/cpp | memory-safety | 2 | 6 | 8 | 0 | 0 |
+| c/cpp | tls | 2 | 5 | 4 | 0 | 0 |
 | csharp | authentication | 2 | 3 | 3 | 0 | 0 |
 | csharp | browser-security | 1 | 1 | 2 | 0 | 0 |
 | csharp | cryptography | 4 | 9 | 7 | 0 | 0 |

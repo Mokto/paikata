@@ -25,12 +25,13 @@ test) and the warnings its tests assert or rule out at a file and line. Only war
 matches a Paikata policy count; view templates and version advisories are out of scope. A finding matches the
 nearest warning within two lines. Brakeman follows data through models and views, so it is not ground truth either.
 
-C#: the Juliet C# 1.3 test suite (NIST SARD, public domain; downloaded for the test). Each single-file test case
+C# and C/C++: the Juliet C# 1.3 and C/C++ 1.3 test suites (NIST SARD, public domain; downloaded for the test). Each single-file test case
 has Bad methods that contain the flaw and Good methods that do not. Multi-file variants test flow across classes
 and files, which Paikata does not follow, so they are left out. Taint families are also scored on the cases whose
 source is request data, because Paikata does not treat files, sockets, databases or the console as sources.
+The C/C++ suite is scored the same way on single-file cases, by function name; its C policies are structural.
 
-    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark|--gosec|--brakeman|--juliet archive ...] [--local]
+    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark|--gosec|--brakeman|--juliet|--juliet-c archive ...] [--local]
 """
 
 import ast
@@ -151,6 +152,21 @@ REQUEST_SOURCE = re.compile(r"__(?:Web_)?(QueryString_Web|Params_Get_Web|Params_
 JULIET_CASE = re.compile(r"src/testcases/(CWE\d+)_[^/]+/(?:s\d+/)?([^/]+)_\d\d\.cs$")
 METHOD = re.compile(r"^\s*(?:(?:public|private|protected|internal|static|override|virtual|async)\s+)+"
                     r"[\w<>\[\],. ]+?\s+(\w+)\s*\(")
+JULIET_C = ("https://samate.nist.gov/SARD/downloads/test-suites/2017-10-01-juliet-test-suite-for-c-cplusplus-v1-3.zip",
+            "ada9d7e1c323d283446df3f55bdee0d00bda1fed786785fe98764d58688f38eb")
+C = {
+    "command": ({"CWE78"}, {"c-command-injection"}),
+    "format": ({"CWE134"}, {"c-format-string"}),
+    "gets": ({"CWE242"}, {"c-gets"}),
+    "unbounded-read": ({"CWE676"}, {"c-unbounded-copy"}),
+    "weak-cipher": ({"CWE327"}, {"c-weak-cipher"}),
+    "weak-hash": ({"CWE328"}, {"c-weak-hash"}),
+    "random": ({"CWE338"}, {"c-insecure-random"}),
+    "access-race": ({"CWE367"}, {"c-access-check-race"}),
+    "temp-file": ({"CWE377"}, {"c-insecure-temp-file"}),
+}
+JULIET_C_CASE = re.compile(r"/testcases/(CWE\d+)_[^/]+/(?:s\d+/)?([^/]+)_\d\d\.(?:c|cpp)$")
+FUNCTION = re.compile(r"^(?:static\s+)?[A-Za-z_][\w \t*]*?\b(\w+)\s*\([^;]*$")
 ASSERTION = re.compile(r"assert_(no_)?warning\b(.*?)(?=\n\s*(?:end|assert_\w+)\b)", re.S)
 GO_STRING = re.compile(r'\s*(?:`([^`]*)`|"((?:[^"\\\n]|\\.)*)")\s*')
 GO_ERRORS = re.compile(r"\s*,\s*(?:Errors:\s*)?(\d+)\s*,")
@@ -196,20 +212,33 @@ def main():
     go = gosec_samples(local)
     ruby = brakeman_apps(local)
     csharp = juliet_csharp(local)
+    c = juliet_c(local)
     print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java, "go": go,
-                      "ruby": ruby, "csharp": csharp}, indent=1, sort_keys=True))
+                      "ruby": ruby, "csharp": csharp, "c": c}, indent=1, sort_keys=True))
 
 
 def juliet_csharp(local):
     """Juliet marks the flaw in methods named Bad* and its absence in methods named Good*."""
-    address, digest = JULIET
-    data = download("--juliet", address, digest)
+    return juliet(local, "--juliet", JULIET, CSHARP, JULIET_CASE, METHOD,
+                  lambda name: "bad" if name.startswith("bad") else "good" if name.startswith("good") else None)
+
+
+def juliet_c(local):
+    """Juliet C/C++ names flawed functions *_bad, bad* or *Bad*, and fixed ones good* or *_good*."""
+    return juliet(local, "--juliet-c", JULIET_C, C, JULIET_C_CASE, FUNCTION,
+                  lambda name: "bad" if re.search(r"(^|_)bad", name) else
+                  "good" if re.search(r"(^|_)good", name) else None)
+
+
+def juliet(local, flag, archive_source, families, case, function, kind_of):
+    address, digest = archive_source
+    data = download(flag, address, digest)
     repo = Path(tempfile.mkdtemp()) / "juliet"
-    family_of = {cwe: family for family, (cwes, _) in CSHARP.items() for cwe in cwes}
+    family_of = {cwe: family for family, (cwes, _) in families.items() for cwe in cwes}
     regions, cases = {}, defaultdict(set)
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         for name in archive.namelist():
-            match = JULIET_CASE.search(name)
+            match = case.search(name)
             if not match or match[1] not in family_of:
                 continue
             rel = Path(name).name
@@ -218,10 +247,9 @@ def juliet_csharp(local):
             (repo / rel).write_text(text)
             kinds, kind = [], None
             for line in text.splitlines():
-                method = METHOD.match(line)
+                method = function.match(line)
                 if method:
-                    lowered = method[1].lower()
-                    kind = "bad" if lowered.startswith("bad") else "good" if lowered.startswith("good") else None
+                    kind = kind_of(method[1].lower())
                 kinds.append(kind)
             regions[rel] = (family_of[match[1]], kinds)
             cases[family_of[match[1]]].add(rel)
@@ -232,7 +260,7 @@ def juliet_csharp(local):
             continue
         family, kinds = regions[f["file"]]
         kind = kinds[f["line"] - 1] if f["line"] <= len(kinds) else None
-        if kind and f["rule_id"] in CSHARP[family][1]:
+        if kind and f["rule_id"] in families[family][1]:
             hits[f["file"]].add(kind)
     scores, disagreements = defaultdict(Counter), []
     for family, files in sorted(cases.items()):

@@ -11319,3 +11319,478 @@ rules:
       - pattern: TryUpdateModel($M, $P)
       - pattern: UpdateModel($M)
       - pattern: UpdateModel($M, $P)
+  - id: c-command-injection
+    languages: [c, cpp]
+    severity: ERROR
+    message: A shell runs a command string built at run time, so shell metacharacters in any part of it run extra commands. Run a fixed program with an argument vector (posix_spawn or fork and execv) and validate each argument against an allowlist.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    patterns:
+      - pattern-either:
+          - pattern: system($X)
+          - pattern: std::system($X)
+          - pattern: _wsystem($X)
+          - pattern: popen($X, ...)
+          - pattern: _popen($X, ...)
+          - pattern: _wpopen($X, ...)
+          - patterns:
+              - pattern-either:
+                  - pattern: execl($SH, $A, "-c", $X, ...)
+                  - pattern: execlp($SH, $A, "-c", $X, ...)
+                  - pattern: execle($SH, $A, "-c", $X, ...)
+              - metavariable-regex:
+                  metavariable: $SH
+                  regex: ^"(/usr)?(/bin/)?(sh|bash|dash|ksh|zsh)"$
+      - metavariable-regex:
+          metavariable: $X
+          regex: ^(?![A-Z_][A-Z0-9_]*$)(?!(L|u8|u|U)?")(?!\(char ?\*\) ?NULL$)
+      - pattern-not-inside: |
+          const char *$X = "...";
+          ...
+      - pattern-not-inside: |
+          char *$X = "...";
+          ...
+      - pattern-not-inside: |
+          const char *const $X = "...";
+          ...
+      - pattern-not-inside: |
+          const wchar_t *$X = L"...";
+          ...
+  - id: c-format-string
+    languages: [c, cpp]
+    severity: WARNING
+    message: The format string is not a literal, so % directives in the data read the stack or write memory with %n. Pass a literal format such as "%s" and the data as an argument.
+    metadata:
+      cwe: CWE-134
+      category: injection
+    patterns:
+      - pattern-either:
+          - pattern: printf($F)
+          - pattern: std::printf($F)
+          - pattern: std::fprintf($S, $F)
+          - pattern: std::sprintf($B, $F)
+          - pattern: std::snprintf($B, $N, $F)
+          - pattern: wprintf($F)
+          - pattern: fprintf($S, $F)
+          - pattern: fwprintf($S, $F)
+          - pattern: dprintf($S, $F)
+          - pattern: sprintf($B, $F)
+          - pattern: snprintf($B, $N, $F)
+          - pattern: swprintf($B, $N, $F)
+          - pattern: syslog($P, $F)
+          - pattern: err($C, $F)
+          - pattern: errx($C, $F)
+          - pattern: warn($F)
+          - pattern: warnx($F)
+      - metavariable-pattern:
+          metavariable: $F
+          patterns:
+            - pattern: $Y
+            - pattern-not: _("...")
+            - pattern-not: N_("...")
+            - pattern-not: gettext("...")
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(?![A-Z_][A-Z0-9_]*$)(?!(L|u8|u|U)?")(?!(_|N_|Q_|gettext|dgettext|ngettext)\(\s*")(?![^"]*\?\s*"(?:[^"\\]|\\.)*"\s*:\s*"(?:[^"\\]|\\.)*"$)
+      - pattern-not-inside: |
+          const char *$F = "...";
+          ...
+      - pattern-not-inside: |
+          char *$F = "...";
+          ...
+      - pattern-not-inside: |
+          const char *const $F = "...";
+          ...
+      - pattern-not-inside: |
+          const wchar_t *$F = L"...";
+          ...
+  - id: c-gets
+    languages: [c, cpp]
+    severity: ERROR
+    message: gets cannot limit the input to the buffer size, so any long line overflows it. Use fgets with the buffer size, or getline.
+    metadata:
+      cwe: CWE-242
+      category: memory-safety
+    pattern-either:
+      - pattern: gets($B)
+      - pattern: std::gets($B)
+      - pattern: _getws($B)
+  - id: c-unbounded-copy
+    languages: [c, cpp]
+    severity: WARNING
+    message: This copy or read does not limit its length to the destination buffer, so longer input overflows it. Use snprintf, strlcpy or a length-checked memcpy, give %s a width in scanf formats, or read into std::string.
+    metadata:
+      cwe: CWE-120
+      category: memory-safety
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: strcpy($D, $S)
+              - pattern: strcat($D, $S)
+              - pattern: wcscpy($D, $S)
+              - pattern: wcscat($D, $S)
+              - pattern: stpcpy($D, $S)
+              - pattern: lstrcpy($D, $S)
+              - pattern: lstrcat($D, $S)
+          - metavariable-regex:
+              metavariable: $S
+              regex: ^(?![A-Z_][A-Z0-9_]*$)(?!(L|u8|u|U)?")
+          - pattern-not-inside: |
+              const char *$S = "...";
+              ...
+          - pattern-not-inside: |
+              char *$S = "...";
+              ...
+          - pattern-not-inside: |
+              const char *const $S = "...";
+              ...
+          - pattern-not-inside: |
+              const wchar_t *$S = L"...";
+              ...
+      - patterns:
+          - pattern-either:
+              - pattern: sprintf($D, "$FMT", ...)
+              - pattern: vsprintf($D, "$FMT", ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: '^(?:[^%]|%%|%[^%s]*?[diouxXeEfgGcpn])*%[-+ #0]*\*?\d*l?s'
+      - patterns:
+          - pattern-either:
+              - pattern: scanf("$FMT", ...)
+              - pattern: fscanf($IN, "$FMT", ...)
+              - pattern: sscanf($STR, "$FMT", ...)
+          - metavariable-regex:
+              metavariable: $FMT
+              regex: ^.*%l?(s|\[)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  char $B[$N];
+                  ...
+              - pattern-inside: |
+                  wchar_t $B[$N];
+                  ...
+          - pattern-either:
+              - pattern: cin >> $B
+              - pattern: std::cin >> $B
+              - pattern: wcin >> $B
+              - pattern: std::wcin >> $B
+          - pattern-not-inside: |
+              $IN.width(...);
+              ...
+          - pattern-not: $IN >> std::setw(...) >> $B
+  - id: c-insecure-temp-file
+    languages: [c, cpp]
+    severity: WARNING
+    message: This function returns a temporary file name without creating the file, so another process can create or link it first. Use mkstemp, tmpfile or mkdtemp.
+    metadata:
+      cwe: CWE-377
+      category: file-handling
+    patterns:
+      - pattern: $F(...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(std::)?(tmpnam|tmpnam_r|tempnam|mktemp|_tempnam|_mktemp|_wtmpnam|_wtempnam|_wmktemp)$
+  - id: c-access-check-race
+    languages: [c, cpp]
+    severity: WARNING
+    message: The file is checked with access() and then opened by name, so it can be replaced between the check and the use. Open the file first, then check it through the descriptor (fstat), or drop privileges before opening.
+    metadata:
+      cwe: CWE-367
+      category: file-handling
+    patterns:
+      - pattern-either:
+          - pattern: open($P, ...)
+          - pattern: fopen($P, ...)
+          - pattern: freopen($P, ...)
+          - pattern: creat($P, ...)
+          - pattern: chmod($P, ...)
+          - pattern: chown($P, ...)
+          - pattern: unlink($P)
+          - pattern: rename($P, ...)
+          - pattern: truncate($P, ...)
+      - pattern-either:
+          - pattern-inside: |
+              if (<... access($P, $MODE) ...>) { ... }
+          - pattern-inside: |
+              if (<... access($P, $MODE) ...>) { ... } else { ... }
+          - pattern-inside: |
+              if (<... access($P, $MODE) ...>) return ...;
+              ...
+          - pattern-inside: |
+              if (<... access($P, $MODE) ...>) { ... }
+              ...
+      - metavariable-regex:
+          metavariable: $MODE
+          regex: ^(?!F_OK$)
+  - id: c-insecure-random
+    languages: [c, cpp]
+    severity: WARNING
+    message: rand and random are predictable, so values used as tokens, passwords, keys or nonces can be guessed. Use getrandom, arc4random_buf, RAND_bytes or BCryptGenRandom.
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: $V = <... $R() ...>
+      - metavariable-regex:
+          metavariable: $R
+          regex: ^(std::)?(rand|random|drand48|lrand48|mrand48)$
+      - metavariable-regex:
+          metavariable: $V
+          regex: (?i).*(token|secret|passw|nonce|salt|otp|api_?key|session_?id|csrf|reset|verif|invite|activation)
+  - id: c-weak-hash
+    languages: [c, cpp]
+    severity: INFO
+    message: MD2, MD4, MD5 and SHA-1 are broken for collision resistance and are too fast for passwords. Use SHA-256 or SHA-3 for integrity, and Argon2, scrypt or PBKDF2 with a high iteration count for passwords.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    pattern-either:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(MD2|MD4|MD5|SHA1|MD4_Init|MD5_Init|SHA1_Init|EVP_md2|EVP_md4|EVP_md5|EVP_md5_sha1|EVP_sha1|mbedtls_md5|mbedtls_md5_starts|mbedtls_sha1|mbedtls_sha1_starts|CC_MD5|CC_SHA1)$
+      - patterns:
+          - pattern-either:
+              - pattern: CryptCreateHash($P, $ALG, ...)
+              - pattern: BCryptOpenAlgorithmProvider($H, $ALG, ...)
+              - pattern: EVP_get_digestbyname($ALG)
+          - metavariable-regex:
+              metavariable: $ALG
+              regex: ^(CALG_MD2|CALG_MD4|CALG_MD5|CALG_SHA|CALG_SHA1|BCRYPT_MD2_ALGORITHM|BCRYPT_MD4_ALGORITHM|BCRYPT_MD5_ALGORITHM|BCRYPT_SHA1_ALGORITHM|"(?i:md2|md4|md5|sha1|sha-1)")$
+  - id: c-weak-cipher
+    languages: [c, cpp]
+    severity: WARNING
+    message: DES, 3DES, RC2, RC4, RC5, Blowfish and ECB mode are obsolete or leak patterns in the plaintext. Use AES-GCM or ChaCha20-Poly1305.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(EVP_(des|rc2|rc4|rc5|bf|cast5|idea|seed)\w*|EVP_\w+_ecb|DES_\w*(encrypt|set_key)\w*|RC4_set_key|RC4|BF_set_key|mbedtls_des3?_setkey\w*|mbedtls_arc4_setup)$
+      - patterns:
+          - pattern-either:
+              - pattern: CryptDeriveKey($P, $ALG, ...)
+              - pattern: CryptGenKey($P, $ALG, ...)
+              - pattern: CryptImportKey($P, ...)
+              - pattern: BCryptOpenAlgorithmProvider($H, $ALG, ...)
+              - pattern: EVP_get_cipherbyname($ALG)
+          - metavariable-regex:
+              metavariable: $ALG
+              regex: ^(CALG_DES|CALG_3DES|CALG_3DES_112|CALG_DESX|CALG_RC2|CALG_RC4|CALG_RC5|BCRYPT_DES_ALGORITHM|BCRYPT_3DES_ALGORITHM|BCRYPT_3DES_112_ALGORITHM|BCRYPT_DESX_ALGORITHM|BCRYPT_RC2_ALGORITHM|BCRYPT_RC4_ALGORITHM|"(?i:des|des3|des-\w+|rc2|rc4|bf|bf-\w+|\w+-ecb)")$
+  - id: c-tls-verification-disabled
+    languages: [c, cpp]
+    severity: WARNING
+    message: TLS certificate or host name verification is turned off, so anyone on the network path can impersonate the server. Keep SSL_VERIFY_PEER and CURLOPT_SSL_VERIFYPEER/VERIFYHOST enabled and add a private CA to the trust store if needed.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - pattern: SSL_CTX_set_verify($C, SSL_VERIFY_NONE, ...)
+      - pattern: SSL_set_verify($C, SSL_VERIFY_NONE, ...)
+      - pattern: mbedtls_ssl_conf_authmode($C, MBEDTLS_SSL_VERIFY_NONE)
+      - patterns:
+          - pattern: curl_easy_setopt($C, $OPT, $V)
+          - metavariable-regex:
+              metavariable: $OPT
+              regex: ^CURLOPT_(PROXY_)?SSL_VERIFY(PEER|HOST)$
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^(0L?|FALSE|false|\(long\) ?0)$
+  - id: c-legacy-tls
+    languages: [c, cpp]
+    severity: WARNING
+    message: SSL 2.0, SSL 3.0, TLS 1.0 and TLS 1.1 have known attacks and are disabled by current clients. Use TLS_method or TLS_client_method with a minimum of TLS1_2_VERSION.
+    metadata:
+      cwe: CWE-327
+      category: tls
+    pattern-either:
+      - patterns:
+          - pattern: $F()
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(SSLv2|SSLv3|TLSv1|TLSv1_1)_(client_|server_)?method$
+      - patterns:
+          - pattern-either:
+              - pattern: SSL_CTX_set_min_proto_version($C, $V)
+              - pattern: SSL_set_min_proto_version($C, $V)
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^(SSL2_VERSION|SSL3_VERSION|TLS1_VERSION|TLS1_1_VERSION)$
+      - patterns:
+          - pattern: curl_easy_setopt($C, CURLOPT_SSLVERSION, $V)
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^CURL_SSLVERSION_(SSLv2|SSLv3|TLSv1_0|TLSv1_1)$
+  - id: c-world-writable-permissions
+    languages: [c, cpp]
+    severity: WARNING
+    message: This mode lets every local user modify the file or directory. Grant write access only to the owner (for example 0644 or 0600), and do not clear the umask.
+    metadata:
+      cwe: CWE-732
+      category: file-handling
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: chmod($P, $M)
+              - pattern: fchmod($P, $M)
+              - pattern: fchmodat($D, $P, $M, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(0[0246]?[0-7][0-7][2367]|.*\bS_I(RWXO|WOTH)\b.*)$
+      - patterns:
+          - pattern: umask($M);
+          - pattern-not: $X = umask($M);
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^0+$
+  - id: shell-tls-verification-disabled
+    languages: [bash]
+    severity: WARNING
+    message: TLS certificate verification is turned off, so anyone on the network path can serve a different file or read credentials. Remove the flag and add a private CA with --cacert, CURL_CA_BUNDLE or the system trust store.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: curl ... $F ...
+              - pattern: sudo ... curl ... $F ...
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(--insecure|--proxy-insecure|-[sSfLvqiIOJRgGlnNp#0-6]*k[a-zA-Z#0-6]*)$
+      - patterns:
+          - pattern-either:
+              - pattern: wget ... $F ...
+              - pattern: sudo ... wget ... $F ...
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^--no-check-certificate$
+      - patterns:
+          - pattern: git ... -c $F ...
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^["']?http\.(\S+\.)?sslverify=(false|0|no|off)["']?$
+      - patterns:
+          - pattern: git config ... $K $V
+          - metavariable-regex:
+              metavariable: $K
+              regex: (?i)^http\.(\S+\.)?sslverify$
+          - metavariable-regex:
+              metavariable: $V
+              regex: (?i)^["']?(false|0|no|off)["']?$
+      - patterns:
+          - pattern-either:
+              - pattern: npm config set $K $V
+              - pattern: yarn config set $K $V
+          - metavariable-regex:
+              metavariable: $K
+              regex: ^strict-ssl$
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^["']?false["']?$
+      - patterns:
+          - pattern-either:
+              - pattern: $N=$V
+              - pattern: export $N=$V
+          - metavariable-regex:
+              metavariable: $N
+              regex: ^(GIT_SSL_NO_VERIFY|NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY|CURL_INSECURE)$
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^["']?(0|false|1|true)["']?$
+  - id: shell-download-piped-to-shell
+    languages: [bash]
+    severity: WARNING
+    message: A script downloaded at run time is executed without checking it, so a compromised server, CDN or redirect runs its code here. Download to a file, verify a pinned SHA-256 checksum or signature, then run it.
+    metadata:
+      cwe: CWE-494
+      category: supply-chain
+    patterns:
+      - pattern-either:
+          - pattern: $GET ... | $SH ...
+          - pattern: $GET ... | sudo ... $SH ...
+          - pattern: $GET ... | ... | $SH ...
+          - pattern: $GET ... | ... | sudo ... $SH ...
+          - pattern: $SH <($GET ...)
+          - pattern: $SH -c "$($GET ...)"
+          - pattern: $SH -c "$($GET ...)" ...
+          - pattern: source <($GET ...)
+          - pattern: . <($GET ...)
+      - metavariable-regex:
+          metavariable: $GET
+          regex: ^(curl|wget|fetch)$
+      - metavariable-regex:
+          metavariable: $SH
+          regex: ^(sh|bash|dash|zsh|ksh|source|\.)$
+  - id: shell-eval-injection
+    languages: [bash]
+    severity: WARNING
+    message: eval runs the text held in a variable as shell code, so quotes, semicolons or $(...) in it run as further commands. Store the command in an array and run "${cmd[@]}", or call a function, and validate any value that comes from configuration or arguments.
+    metadata:
+      cwe: CWE-95
+      category: injection
+    patterns:
+      - pattern: eval $A ...
+      - metavariable-regex:
+          metavariable: $A
+          regex: ^"?\$(\{?[A-Za-z_][A-Za-z_0-9]*\}?|\{?[1-9@*]\}?)("|\s|$)
+  - id: shell-world-writable-permissions
+    languages: [bash]
+    severity: WARNING
+    message: This mode lets every local user modify the file or directory. Grant write access only to the owner (for example 755 or 644) or to a dedicated group.
+    metadata:
+      cwe: CWE-732
+      category: file-handling
+    patterns:
+      - pattern: chmod ... $M ...
+      - metavariable-regex:
+          metavariable: $M
+          regex: ^(0?[0246]?[0-7][0-7][2367]|(.*,)?[ugo]*[ao][ugoa]*[+=][rwxXst]*w.*)$
+  - id: shell-ssh-host-key-disabled
+    languages: [bash]
+    severity: WARNING
+    message: Host key checking is turned off, so a man-in-the-middle can impersonate the server and capture credentials or commands. Pin the host key in a known_hosts file (ssh-keyscan once, then review) and keep StrictHostKeyChecking enabled.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - patterns:
+          - pattern: $SSH ... $O ...
+          - metavariable-regex:
+              metavariable: $SSH
+              regex: ^(ssh|scp|sftp|rsync|autossh|sshpass)$
+          - metavariable-regex:
+              metavariable: $O
+              regex: (?i)^.*(StrictHostKeyChecking[= ]*["']?(no|off)|UserKnownHostsFile[= ]*["']?/dev/null)
+      - patterns:
+          - pattern-either:
+              - pattern: $N=$V
+              - pattern: export $N=$V
+          - metavariable-regex:
+              metavariable: $N
+              regex: ^(GIT_SSH_COMMAND|RSYNC_RSH)$
+          - metavariable-regex:
+              metavariable: $V
+              regex: (?i)^.*(StrictHostKeyChecking[= ]*["']?(no|off)|UserKnownHostsFile[= ]*["']?/dev/null)
+  - id: shell-insecure-temp-file
+    languages: [bash]
+    severity: WARNING
+    message: mktemp -u only prints an unused name, so another process can create or link the file before this script does. Let mktemp create the file or directory (mktemp, mktemp -d) and use the returned path.
+    metadata:
+      cwe: CWE-377
+      category: file-handling
+    pattern-either:
+      - pattern: mktemp ... -u ...
+      - pattern: mktemp ... --dry-run ...
+      - patterns:
+          - pattern: mktemp ... $F ...
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^-[dqt]*u[dqtp]*$

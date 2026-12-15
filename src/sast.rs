@@ -15,6 +15,11 @@ const RULES: &str = include_str!("../rules.yaml");
 
 // Superset of Opengrep 2.1's extensions and special filenames for our embedded rules.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("bash", &["sh", "bash"]),
+    (
+        "c, cpp",
+        &["c", "h", "cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"],
+    ),
     ("csharp", &["cs", "ashx", "asmx"]),
     ("dockerfile", &["dockerfile"]),
     ("go", &["go"]),
@@ -469,6 +474,12 @@ fn selects_complete_language_groups() -> Result<()> {
     fs::write(repo.path().join("README.md"), "")?;
     assert_eq!(select(), "");
     for (name, group) in [
+        ("deploy.sh", "bash"),
+        ("install.bash", "bash"),
+        ("server.c", "c, cpp"),
+        ("server.h", "c, cpp"),
+        ("Session.cpp", "c, cpp"),
+        ("table.hpp", "c, cpp"),
         ("App.ashx", "csharp"),
         ("api.asmx", "csharp"),
         ("Dockerfile", "dockerfile"),
