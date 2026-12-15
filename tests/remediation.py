@@ -39,6 +39,15 @@ second_holdout = {
               "e15bbc518323bfcc1707d9fc5f615b0bc52678d841fd4aca5d3a7ae5c522fb49",
               "c71b19a6d808eadfc8448b86d7911071ef37f9fec079c889b066a2ca04859303"),
 }
+third_holdout = {
+    "rollup": ("rollup/rollup/0fbd796d4efcb32ab55dba4560cb5751a64cbe2e",
+               "87ce8617472d57ecc8c2721380a378dfe765e94cc5a43d5b9f2bf2dcc2b6c2b1",
+               "eb233cdefa1f43922ea6ccbd63919778d7621597d301a90bdc7ba39378247bf6"),
+    "nyc": ("istanbuljs/nyc/41f4476f9f1010367d62c9e7841e14cfe4a2801a",
+            "42675aaf2d855bd763551fe6dac8f68f5b8bb405730708b6ae5d05416c61dbd4",
+            "40f0e1fa84e63e3e45dc18b1bf612be745fb6ce2b11d2c4751925128ddfd74c1"),
+}
+holdouts = (first_holdout, second_holdout, third_holdout)
 blockers = {
     "body-parser": ["express@4.19.2"],
     "on-headers": ["compression@1.7.4", "morgan@1.10.0"],
@@ -274,12 +283,14 @@ def score(root, cache):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         if sys.argv[1:2] == ["--fetch-parents"]:
-            for key, files in (first_holdout | second_holdout).items():
-                copy_pair(Path(sys.argv[2]), None, key, *files)
+            for holdout in holdouts:
+                for key, files in holdout.items():
+                    copy_pair(Path(sys.argv[2]), None, key, *files)
         elif sys.argv[1:2] == ["--parents"]:
             cache = Path(sys.argv[2])
-            cases = parent_cases(Path(work) / "first", cache, first_holdout)
-            cases += parent_cases(Path(work) / "second", cache, second_holdout)
+            cases = []
+            for index, holdout in enumerate(holdouts):
+                cases.extend(parent_cases(Path(work) / str(index), cache, holdout))
             print(json.dumps(cases, sort_keys=True))
         else:
             print(json.dumps(score(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None), sort_keys=True))
