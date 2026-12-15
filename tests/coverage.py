@@ -255,7 +255,7 @@ rules = yaml.safe_load(Path("/rules.yaml").read_text())["rules"]
 annotated = {rule.strip() for f in Path("/tests/sast").rglob("*") if f.is_file()
              for m in re.finditer(r"\bruleid: ([\w, -]+)", f.read_text(errors="replace")) for rule in m[1].split(",")}
 assert len(rules) == len({r["id"] for r in rules}), "duplicate rules"
-assert {r["id"] for r in rules} == {rule for rule, _ in expected} | annotated, "rules without samples"
+assert {r["id"] for r in rules} <= {rule for rule, _ in expected} | annotated, "rules without samples"
 levels = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
 severities = {r["id"]: levels[r["severity"]] for r in rules}
 sast_count = len(expected)

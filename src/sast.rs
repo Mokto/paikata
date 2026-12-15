@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod perl;
+
 const JS: &str = "javascript, typescript";
 const RULES: &str = include_str!("../rules.yaml");
 
@@ -138,6 +140,18 @@ impl Analysis for Sast {
         &["sast"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
+        let (perl, perl_complete) = perl::scan(ctx, deadline);
+        let opengrep = self.opengrep(ctx, findings);
+        findings.extend(perl);
+        opengrep?;
+        ensure!(perl_complete, crate::Reason::ExtractionFailed);
+        Ok(())
+    }
+}
+
+impl Sast {
+    fn opengrep(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let selected = self.selected();
         let single_job = match selected {
             Some(_) => self.single_job(),

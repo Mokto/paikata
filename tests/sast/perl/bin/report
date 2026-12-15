@@ -1,0 +1,9 @@
+#!/usr/bin/env perl
+use strict;
+use warnings;
+
+my $target = $ENV{QUERY_STRING};
+# ruleid: perl-command-injection
+system("report --for $target");
+# ok: perl-command-injection
+system('report', '--for', $ARGV[0]);
