@@ -1,13 +1,14 @@
-use super::{Compatibility, Upgrade};
-use crate::{Context, Finding, dependency::Kind, evidence};
+use super::Compatibility;
+#[cfg(test)]
+use super::Upgrade;
+use crate::{Context, Finding, dependency::Kind};
 use std::{
     cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
-    path::{Component, Path},
-    time::{Duration, Instant},
+    path::Path,
 };
 
-fn parts(raw: &str) -> Option<Vec<u64>> {
+pub(super) fn parts(raw: &str) -> Option<Vec<u64>> {
     let parts = raw
         .split('.')
         .map(|s| {
@@ -19,7 +20,7 @@ fn parts(raw: &str) -> Option<Vec<u64>> {
 }
 
 /// Gem::Version order for release versions: missing segments count as zero.
-fn compare(a: &[u64], b: &[u64]) -> Ordering {
+pub(super) fn compare(a: &[u64], b: &[u64]) -> Ordering {
     (0..a.len().max(b.len()))
         .map(|i| a.get(i).unwrap_or(&0).cmp(b.get(i).unwrap_or(&0)))
         .find(|o| o.is_ne())
@@ -134,15 +135,11 @@ fn blockers(lock: &Lock, name: &str, from: &[u64], to: &[u64]) -> Option<Vec<Str
     (blocked.len() <= 8).then(|| blocked.into_iter().collect())
 }
 
-fn check_lock(path: &Path, rows: Vec<(Kind, &str, &str, &mut Upgrade)>, remaining: &mut u64) {
-    let limit = (*remaining).min(16 * 1024 * 1024);
-    let bytes = evidence(path, limit).ok();
-    *remaining -= bytes.as_ref().map_or(limit, |b| b.len() as u64);
-    let Some(lock) = bytes
-        .as_deref()
-        .and_then(|b| std::str::from_utf8(b).ok())
-        .and_then(parse)
-    else {
+fn check_lock(path: &Path, rows: super::LockRows, remaining: &mut u64) {
+    let Some(lock) = super::text(path, 16 * 1024 * 1024, remaining) else {
+        return;
+    };
+    let Some(lock) = parse(&lock) else {
         return;
     };
     for (kind, name, installed, upgrade) in rows {
@@ -174,46 +171,7 @@ fn check_lock(path: &Path, rows: Vec<(Kind, &str, &str, &mut Upgrade)>, remainin
 }
 
 pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
-    let mut locks = BTreeMap::<_, Vec<_>>::new();
-    for row in rows {
-        let (Some("gem"), Some(upgrade)) = (row.ecosystem, &mut row.upgrade) else {
-            continue;
-        };
-        upgrade.manifest_compatibility = Some(Compatibility::Unknown);
-        let (Some(file), Some(name), Some(installed)) =
-            (&row.file, &row.package, &row.installed_version)
-        else {
-            continue;
-        };
-        let file = Path::new(file);
-        if let Some(kind @ (Kind::Direct | Kind::Transitive)) =
-            row.dependency.as_ref().map(|d| d.kind)
-            && file.ends_with("Gemfile.lock")
-            && file.components().all(|c| matches!(c, Component::Normal(_)))
-        {
-            locks
-                .entry(file)
-                .or_default()
-                .push((kind, name.as_str(), installed.as_str(), upgrade));
-        }
-    }
-    if locks.is_empty() {
-        return;
-    }
-    let Ok(root) = Path::new(&ctx.input).canonicalize() else {
-        return;
-    };
-    let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-    let mut remaining = 128 * 1024 * 1024;
-    for (file, group) in locks.into_iter().take(10_000) {
-        if remaining == 0 || Instant::now() >= deadline {
-            break;
-        }
-        let path = root.join(file);
-        if path.parent().and_then(|p| p.canonicalize().ok()).as_deref() == path.parent() {
-            check_lock(&path, group, &mut remaining);
-        }
-    }
+    super::lockfiles(ctx, rows, "gem", &["Gemfile.lock"], check_lock);
 }
 
 #[cfg(test)]

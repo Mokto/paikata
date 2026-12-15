@@ -478,7 +478,33 @@ with tempfile.TemporaryDirectory() as work:
         "rails-html-sanitizer": ("direct", "manifest_change_required", None, "Change the declared range to allow this candidate and refresh the lockfile"),
         "rack": ("transitive", "unknown", ["pinned@1.0.0"], "Blocked by pinned@1"),
     }, advice
-    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace and Bundler ranges, with recheck parity")
+    def py_package(name, version, deps=""):
+        return f'[[package]]\nname = "{name}"\nversion = "{version}"\n\n[package.dependencies]\n{deps}\n'
+    poetry = "".join([py_package("requests", "2.31.0", 'urllib3 = ">=1.21.1,<3"\nidna = ">=2.5,<3.7"'),
+                      py_package("urllib3", "2.0.6"), py_package("idna", "3.4"), py_package("jinja2", "3.1.2")])
+    pyproject = '[tool.poetry.dependencies]\npython = "^3.9"\nrequests = "^2.31"\nJinja2 = "3.1.2"\n'
+    uv = ('version = 1\n\n[[package]]\nname = "app"\nversion = "0.1.0"\nsource = { virtual = "." }\n'
+          'dependencies = [{ name = "jinja2" }, { name = "requests" }]\n\n[package.metadata]\n'
+          'requires-dist = [{ name = "jinja2", specifier = "==3.1.2" }, { name = "requests", specifier = ">=2.31,<3" }]\n'
+          + "".join(f'\n[[package]]\nname = "{n}"\nversion = "{v}"\nsource = {{ registry = "https://pypi.org/simple" }}\n{d}'
+                    for n, v, d in [("requests", "2.31.0", 'dependencies = [{ name = "idna" }, { name = "urllib3" }]\n'),
+                                    ("urllib3", "2.0.6", ""), ("idna", "3.4", ""), ("jinja2", "3.1.2", "")]))
+    direct = {"requests": ("direct", "in_range", None, "The declared range accepts this candidate"),
+              "jinja2": ("direct", "manifest_change_required", None, "Change the declared range to allow this candidate and refresh the lockfile")}
+    for name, files, transitive in [
+        ("poetry", {"pyproject.toml": pyproject, "poetry.lock": poetry},
+         {"urllib3": ("transitive", "unknown", [], "All locked parent ranges accept this candidate"),
+          "idna": ("transitive", "unknown", ["requests@2.31.0"], "Blocked by requests@2")}),
+        ("uv", {"pyproject.toml": '[project]\nname = "app"\nversion = "0.1.0"\n', "uv.lock": uv},
+         {"urllib3": ("transitive", "unknown", None, "Update requests@2"),
+          "idna": ("transitive", "unknown", None, "Update requests@2")}),
+    ]:
+        report = case(f"pypi-ranges-{name}", files, failed=())
+        advice = {f["package"].lower(): (f["dependency"]["kind"], f["upgrade"].get("manifest_compatibility"),
+                                         f["upgrade"].get("blocking_parents"), f["remediation"].split(".")[0])
+                  for f in report["findings"] if f["scope"] == "deps:acme/demo" and "upgrade" in f}
+        assert advice == direct | transitive, (name, advice)
+    print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace, Bundler, Poetry and uv ranges, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 
     unsafe = Path("unsafe")
