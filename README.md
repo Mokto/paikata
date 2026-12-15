@@ -1057,7 +1057,9 @@ versions, unsupported formats recognized by the fallback and parse failures
 keep independent matches and mark `deps` and `malware` incomplete on source
 scans. Directory inventories mark `sbom` incomplete. Keep the
 `paikata:manifest:incomplete` metadata properties: a source-free recheck
-uses them to keep `deps` incomplete. Common npm ranges can retain a
+uses them to keep `deps` incomplete. Lockfile packages OSV cannot match,
+such as npm packages installed from Git, add the same property because the
+SBOM lists them as registry versions. Common npm ranges can retain a
 versionless library. No range is converted to a minimum installed release.
 
 The extra reader skips `.git`, `node_modules` and `.venv`, never follows

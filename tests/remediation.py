@@ -121,12 +121,11 @@ def prepare(repo, cache):
     return direct
 
 
-def scan(mode, path, out, failed=(), exact=True):
+def scan(mode, path, out, failed=()):
     subprocess.run(["wip-sec", mode, path, "--offline", "--target", "sample", "--out", out],
                    check=True, timeout=180, capture_output=True)
     report = json.loads((out / "findings.json").read_bytes())
-    observed = set(report["failed_scopes"])
-    assert observed == set(failed) if exact else observed <= set(failed), report["failed_scopes"]
+    assert sorted(report["failed_scopes"]) == sorted(failed), report["failed_scopes"]
     sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
     rows = {}
     for row, result in zip(report["findings"], sarif["results"], strict=True):
@@ -192,9 +191,8 @@ def observe(root, failed=()):
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "snapshot"], cwd=repo, check=True)
     source = scan("scan", repo, root / "source", failed)
-    # ponytail: SBOMs list Git-sourced npm packages as registry releases, so rechecks miss
-    # that incompleteness. Require equality once the SBOM marks them.
-    recheck = scan("sbom", root / "source/sbom.cdx.json", root / "check", failed, exact=False)
+    recheck = scan("sbom", root / "source/sbom.cdx.json", root / "check",
+                   [s for s in failed if not s.startswith("malware:")])
     assert source.keys() == recheck.keys()
     groups = defaultdict(list)
     installed = defaultdict(set)
