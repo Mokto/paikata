@@ -1498,7 +1498,11 @@ measure partial fallback and concurrent root evaluation. The
 [shared module measurements](tests/terraform-performance.md#shared-modules-and-root-outputs)
 separate native coverage gains from changes in Trivy fallback cost.
 Both paths use the same pinned HCL evaluator with a per-key object merge
-that avoids sorting attributes and copying an intermediate map.
+that avoids sorting attributes and copying an intermediate map. When ordering
+blocks, the [parser patch](trivy/references.patch) extracts references once
+per `count` or `for_each` expression instead of once per candidate block.
+Trivy still matches each reference and orders the blocks. See the
+[iteration measurements](tests/terraform-performance.md#iteration-references).
 
 The matrix lists representative resources, inputs and joins, not a provider
 schema. `omitted` is the pinned verdict on the [defaults corpus](fixtures/terraform/defaults),
@@ -1530,8 +1534,9 @@ drift, and requires explicit FAIL and PASS verdicts per paired native ID. It che
 omitted inputs, overrides, file handling and complete finding records against
 both pinned and latest stable Trivy. It compares pinned JSON and SARIF bytes
 against forced fallback and checks [a mixed fallback case](fixtures/terraform-fallback)
-where an unsupported expression must go to Trivy and the independent
-OpenTofu root must run natively. The [Linux checks](tests/docker-parity.sh) also compare
+where a resource using `for_each` on a later declaration goes to Trivy
+alongside an unsupported expression. The independent OpenTofu root must
+expand a multi-variable `count` natively. The [Linux checks](tests/docker-parity.sh) also compare
 ordinary source, bundle and worker scans. Hosted JSON adds the verified
 `source` envelope; worker and bundle bytes must match including that envelope.
 

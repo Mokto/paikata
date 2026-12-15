@@ -1,4 +1,14 @@
-resource "aws_efs_file_system" "example" { encrypted = false }
+variable "enabled" { default = true }
+
+resource "aws_efs_file_system" "example" {
+  for_each  = var.enabled ? aws_efs_file_system.seed : {}
+  encrypted = each.key == "private"
+}
+
+resource "aws_efs_file_system" "seed" {
+  for_each  = { private = true, logs = true }
+  encrypted = true
+}
 resource "aws_api_gateway_rest_api" "example" { name = "test" }
 resource "aws_api_gateway_stage" "example" {
   rest_api_id = aws_api_gateway_rest_api.example.id

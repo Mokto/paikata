@@ -22,6 +22,7 @@
 !trivy/pods.go
 !trivy/terraform.go
 !trivy/roots.patch
+!trivy/references.patch
 !trivy/iam.patch
 !trivy/objects.patch
 !trivy/manifests.go

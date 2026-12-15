@@ -1,0 +1,20 @@
+--- a/parser/sort.go
++++ b/parser/sort.go
+@@ -40,9 +40,13 @@
+ 		if attr := block.GetAttribute(attrName); attr.IsNotNil() {
+ 			hasRecursion = true
++			refs := attr.AllReferences()
++			if len(refs) == 0 {
++				continue
++			}
+ 			for _, other := range blocks {
+-				if attr.ReferencesBlock(other) {
+-					depth := c.countBlockRecursion(other, blocks, count)
+-					if depth > maxCount {
+-						maxCount = depth
++				for _, ref := range refs {
++					if ref.RefersTo(other.Reference()) {
++						maxCount = max(maxCount, c.countBlockRecursion(other, blocks, count))
++						break
+ 					}
+ 				}
