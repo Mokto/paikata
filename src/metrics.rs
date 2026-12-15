@@ -71,10 +71,12 @@ impl Cli {
         for failed in &report.failed_scopes {
             *stats.incomplete.entry(scope(failed).into()).or_default() += 1;
         }
-        let status = if report.failed_scopes.is_empty() {
-            "complete"
-        } else {
+        let status = if !report.failed_scopes.is_empty() {
             "partial"
+        } else if report.changes.is_some() {
+            "changes"
+        } else {
+            "complete"
         };
         write(&self.out.join("metrics.prom"), |file| {
             metric(
@@ -235,7 +237,7 @@ impl Worker {
                 "counter",
                 "Worker requests by outcome, including rejected requests.",
             )?;
-            for status in ["complete", "partial", "failed"] {
+            for status in ["complete", "changes", "partial", "failed"] {
                 writeln!(
                     file,
                     "paikata_worker_jobs_total{{status=\"{status}\"}} {}",

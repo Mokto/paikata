@@ -28,6 +28,9 @@ pub struct Source {
 pub struct Job {
     #[command(flatten)]
     pub source: Source,
+    /// Compare source-only changes against the merge base with this full commit SHA.
+    #[arg(long)]
+    pub diff_base: Option<String>,
     /// Read a repository-scoped GitHub installation token from stdin.
     #[arg(long, required_unless_present="bundle", conflicts_with_all=["bundle","offline"])]
     token_stdin: bool,
@@ -142,6 +145,105 @@ pub fn valid_repository(name: &str) -> bool {
     })
 }
 
+#[derive(Serialize)]
+pub struct Changes {
+    pub base: String,
+    pub merge_base: String,
+    pub files: usize,
+}
+
+pub fn changes(root: &Path, base: &str, timeout: u64) -> Result<(TempDir, Changes)> {
+    let mut revision = String::new();
+    tool::run(
+        git(root).args(["merge-base", "--all", base, "HEAD"]),
+        timeout,
+        &[0],
+    )?
+    .take(82)
+    .read_to_string(&mut revision)?;
+    let merge_base = revision.trim();
+    ensure!(valid_commit(merge_base), "ambiguous merge base");
+    let diff = tool::run(
+        git(root).args([
+            "diff",
+            "--raw",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-z",
+            merge_base,
+            "HEAD",
+            "--",
+        ]),
+        timeout,
+        &[0],
+    )?;
+    let mut data = String::new();
+    diff.take(1024 * 1024 + 1).read_to_string(&mut data)?;
+    ensure!(
+        data.len() <= 1024 * 1024 && data.ends_with('\0'),
+        "invalid diff"
+    );
+    let tree = tempfile::tempdir()?;
+    let mut rows = data.split_terminator('\0');
+    let mut files = 0;
+    while let Some(header) = rows.next() {
+        let path = Path::new(rows.next().context("missing path")?);
+        let fields: Vec<_> = header.split(' ').collect();
+        ensure!(
+            matches!(
+                fields.as_slice(),
+                [":100644" | ":100755", "100644" | "100755", _, _, "M"]
+                    | [":000000", "100644" | "100755", _, _, "A"]
+            ),
+            "not a regular addition or modification"
+        );
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .context("invalid filename")?
+            .to_ascii_lowercase();
+        ensure!(
+            path.components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+                && !name.starts_with("dockerfile")
+                && !name.starts_with("containerfile")
+                && name != "setup.py"
+                && matches!(
+                    path.extension().and_then(|s| s.to_str()),
+                    Some(
+                        "rs" | "go"
+                            | "java"
+                            | "cs"
+                            | "js"
+                            | "jsx"
+                            | "ts"
+                            | "tsx"
+                            | "mjs"
+                            | "cjs"
+                            | "py"
+                            | "rb"
+                            | "php"
+                    )
+                ),
+            "not source only"
+        );
+        files += 1;
+        ensure!(files <= 1024, "large diff");
+        let dest = tree.path().join(path);
+        fs::create_dir_all(dest.parent().unwrap())?;
+        fs::hard_link(root.join(path), dest)?;
+    }
+    Ok((
+        tree,
+        Changes {
+            base: base.to_owned(),
+            merge_base: merge_base.to_owned(),
+            files,
+        },
+    ))
+}
+
 impl Job {
     pub fn checkout(&self, cli: &Cli) -> Result<TempDir> {
         let Source {
@@ -151,6 +253,10 @@ impl Job {
         } = &self.source;
         ensure!(valid_repository(repository), "expected owner/repository");
         ensure!(valid_commit(commit), "expected full commit SHA");
+        ensure!(
+            self.diff_base.as_deref().is_none_or(valid_commit),
+            "expected full base SHA"
+        );
         fs::create_dir_all(&cli.out)?;
         ensure!(
             fs::read_dir(&cli.out)?.next().is_none(),
@@ -218,6 +324,9 @@ impl Job {
                 ])
                 .arg(format!("https://{host}/{repository}.git"))
                 .arg(commit);
+            if let Some(base) = &self.diff_base {
+                fetch.arg(base);
+            }
             tool::run(&mut fetch, cli.timeout, &[0]).context("GitHub fetch failed")?;
         }
         tool::run(

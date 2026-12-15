@@ -179,6 +179,26 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
 }
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
+    if let Mode::Run(job) = &ctx.cli.command
+        && let Some(base) = &job.diff_base
+        && let Ok((tree, changes)) = runner::changes(Path::new(&ctx.input), base, ctx.cli.timeout)
+    {
+        let files = Context {
+            cli: ctx.cli,
+            input: tree
+                .path()
+                .to_str()
+                .context("expected UTF-8 path")?
+                .to_owned(),
+            target: ctx.target.clone(),
+        };
+        let sast = iac::discover(tree.path()).map_or_else(|_| sast::Sast::all(), |(_, sast)| sast);
+        check(&secrets::Tree, &files, report);
+        check(&history::History(Some(&changes.merge_base)), ctx, report);
+        check(&sast, &files, report);
+        report.changes = Some(changes);
+        return Ok(None);
+    }
     let mut credentials = Report::new();
     let mut history = Report::new();
     let pending_tree = std::sync::Mutex::new(Some(&mut credentials));
@@ -209,7 +229,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         });
         let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
         let history_check = scope.spawn(|| {
-            check(&history::History, ctx, &mut history);
+            check(&history::History(None), ctx, &mut history);
             check_tree();
         });
         let inventory = ctx
@@ -445,7 +465,9 @@ fn main() -> Result<ExitCode> {
             if let Some(dir) = checkout {
                 dir.close()?;
             }
-            sbom::lifecycle(&ctx, &mut report, bom);
+            if report.changes.is_none() {
+                sbom::lifecycle(&ctx, &mut report, bom);
+            }
         }
         Mode::Sbom { .. } | Mode::Image { .. } => {
             if !sbom::existing(&ctx) {
@@ -478,6 +500,7 @@ fn main() -> Result<ExitCode> {
     if staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
         let done = worker::Completion {
             partial: !report.failed_scopes.is_empty(),
+            changes: report.changes.is_some(),
             restart: report.failed_scopes.contains(&ctx.scope("iac")),
             metrics: cli.metrics.then(|| cli.stats.into_inner().unwrap()),
             metrics_error,

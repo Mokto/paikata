@@ -93,6 +93,11 @@ echo '{"results":[],"errors":[]}'
     assert!(!failed.contains(&Value::from("sast:acme/demo")));
     assert!(!run(&[]));
     fs::remove_dir_all(&out).unwrap();
+    assert!(!run(&["--diff-base", "main"]));
+    let base = "a".repeat(40);
+    assert!(run(&["--diff-base", &base]));
+    assert!(fetch_args().contains(&format!("{SHA} {base}")));
+    fs::remove_dir_all(&out).unwrap();
     let ca = root.path().join("ca.pem");
     fs::write(&ca, "fixture").unwrap();
     for host in ["acme.ghe.com", "git.acme.internal"] {

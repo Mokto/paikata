@@ -352,6 +352,8 @@ pub struct Report {
     pub schema_version: u8,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<crate::runner::Source>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub changes: Option<crate::runner::Changes>,
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
@@ -390,6 +392,7 @@ impl Report {
         Self {
             schema_version: 1,
             source: None,
+            changes: None,
             findings: vec![],
             failed_scopes: vec![],
             diagnostics: vec![],
@@ -419,6 +422,9 @@ impl Report {
     pub fn write(&self, out: &Path) -> Result<()> {
         let mut properties =
             json!({"failed_scopes":self.failed_scopes, "diagnostics":self.diagnostics});
+        if let Some(changes) = &self.changes {
+            properties["changes"] = serde_json::to_value(changes)?;
+        }
         if !self.configuration_issues.is_empty() {
             properties["configuration_issues"] = serde_json::to_value(&self.configuration_issues)?;
         }
