@@ -13,6 +13,8 @@ public class SecurityConfig {
         http.csrf().disable();
         // ok: spring-csrf-disabled
         http.csrf(csrf -> csrf.ignoringRequestMatchers("/webhooks/**"));
+        // ruleid: spring-csrf-disabled
+        http.csrf(csrf -> csrf.disable());
     }
 
     // ruleid: jvm-hardcoded-jwt-secret
@@ -28,6 +30,8 @@ public class SecurityConfig {
     HostnameVerifier anyHost = (hostname, session) -> true;
     // ok: jvm-trust-all-certificates
     HostnameVerifier strict = (hostname, session) -> hostname.equals("api.example.invalid");
+    // ok: jvm-trust-all-certificates
+    java.util.function.BiPredicate<String, String> sameHost = (a, b) -> a.regionMatches(true, 0, b, 0, 3);
 
     X509TrustManager trustAll = new X509TrustManager() {
         public void checkClientTrusted(java.security.cert.X509Certificate[] chain, String type) {}

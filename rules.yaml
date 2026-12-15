@@ -4136,8 +4136,19 @@ rules:
     pattern-either:
       - pattern: |
           public void checkServerTrusted(...) {}
-      - pattern: (String $H, SSLSession $S) -> true
-      - pattern: ($H, $S) -> true
+      - patterns:
+          - pattern-either:
+              - pattern: ($H, $S) -> $BODY
+              - pattern: (String $H, SSLSession $S) -> $BODY
+          - metavariable-regex:
+              metavariable: $BODY
+              regex: ^true$
+          - pattern-either:
+              - pattern-inside: $B.hostnameVerifier(...)
+              - pattern-inside: $B.setHostnameVerifier(...)
+              - pattern-inside: $B.setDefaultHostnameVerifier(...)
+              - pattern-inside: HostnameVerifier(...)
+              - pattern-inside: HostnameVerifier $V = ...;
       - pattern: NoopHostnameVerifier.INSTANCE
       - pattern: new NoopHostnameVerifier()
       - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
@@ -4153,7 +4164,7 @@ rules:
       category: authentication
     pattern-either:
       - pattern: $HTTP.csrf().disable()
-      - pattern: $HTTP.csrf($C -> $C.disable())
+      - pattern: $HTTP.csrf($_ -> $D.disable())
       - pattern: $HTTP.csrf(AbstractHttpConfigurer::disable)
   - id: spring-cors-any-origin-credentials
     languages: [java, kotlin]
@@ -4214,3 +4225,811 @@ rules:
       - pattern: Algorithm.none()
       - pattern: $P.parseClaimsJwt(...)
       - pattern: $P.parseUnsecuredClaims(...)
+  - id: kotlin-sql-injection
+    languages: [kotlin]
+    severity: ERROR
+    message: SQL text is built from request data or string templates. Use PreparedStatement placeholders, JdbcTemplate arguments, JPA parameters (setParameter) or the Exposed DSL instead of building the statement.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: '"$SQL" + $X'
+                      - pattern: String.format("$SQL", ...)
+                      - pattern: '"$SQL".format(...)'
+                  - pattern-not: '"$SQL" + "$CONST"'
+                  - metavariable-regex:
+                      metavariable: $SQL
+                      regex: (?is)^\s*(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|with\s|.*\b(where|order\s+by|and|or|values)\b)
+              - patterns:
+                  - pattern: $STR
+                  - pattern-inside: '"...${$X}..."'
+                  - metavariable-regex:
+                      metavariable: $STR
+                      regex: (?is)^"{1,3}\s*(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|with\s|.*\b(where|order\s+by|and|or|values)\b)
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      fun $M(..., @$A $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., @$A(...) $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., @$A $P: $T, ...) = $BODY
+                  - pattern-inside: |
+                      fun $M(..., @$A(...) $P: $T, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $A
+                  regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|MatrixVariable|RequestPart|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|QueryValue|Header|Body)$
+              - pattern: $P
+          - patterns:
+              - pattern: $REQ.$GET(...)
+              - metavariable-regex:
+                  metavariable: $GET
+                  regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+          - patterns:
+              - pattern: $REQ.$PROP
+              - metavariable-regex:
+                  metavariable: $PROP
+                  regex: ^(parameterMap|queryString|requestURI|requestURL|pathInfo|cookies|inputStream|reader)$
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+          - pattern-either:
+              - pattern: call.parameters
+              - pattern: call.request.queryParameters
+              - pattern: call.request.rawQueryParameters
+              - pattern: call.request.headers
+              - pattern: call.request.cookies
+              - pattern: call.request.uri
+              - pattern: call.request.path()
+              - pattern: call.request.queryString()
+              - pattern: call.request.header(...)
+              - pattern: call.receiveParameters()
+              - pattern: call.receiveText()
+              - pattern: call.receiveMultipart()
+              - pattern: call.receive<$RT>()
+              - pattern: call.receiveNullable<$RT>()
+              - pattern: call.receive(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - pattern: $X.toInt()
+          - pattern: $X.toLong()
+          - pattern: $X.toIntOrNull()
+          - pattern: $X.toLongOrNull()
+          - pattern: $X.toBoolean()
+          - pattern: $X?.toInt()
+          - pattern: $X?.toLong()
+          - pattern: $X?.toIntOrNull()
+          - pattern: $X?.toLongOrNull()
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(Int|Long|Short|Byte|Double|Float|Boolean|UUID)\??$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $STMT.executeQuery($SQL, ...)
+              - pattern: $STMT.executeUpdate($SQL, ...)
+              - pattern: $STMT.execute($SQL, ...)
+              - pattern: $STMT.executeLargeUpdate($SQL, ...)
+              - pattern: $STMT.addBatch($SQL)
+              - pattern: $STMT.prepareStatement($SQL, ...)
+              - pattern: $STMT.prepareCall($SQL, ...)
+              - pattern: $STMT.query($SQL, ...)
+              - pattern: $STMT.queryForObject($SQL, ...)
+              - pattern: $STMT.queryForList($SQL, ...)
+              - pattern: $STMT.queryForMap($SQL, ...)
+              - pattern: $STMT.queryForRowSet($SQL, ...)
+              - pattern: $STMT.update($SQL, ...)
+              - pattern: $STMT.batchUpdate($SQL, ...)
+              - pattern: $STMT.createQuery($SQL, ...)
+              - pattern: $STMT.createNativeQuery($SQL, ...)
+              - pattern: $STMT.createSQLQuery($SQL, ...)
+          - metavariable-regex:
+              metavariable: $STMT
+              regex: (?i)^(.*\.)?(\w*(stmt|statement|conn|connection|jdbc|template|em|entityManager|manager|session|db|dao))$|^.*\.(createStatement|getConnection|getCurrentSession|openSession)\(.*\)$
+          - focus-metavariable: $SQL
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: $CLIENT.sql($SQL)
+                  - metavariable-regex:
+                      metavariable: $CLIENT
+                      regex: (?i)^(.*\.)?\w*(databaseClient|db)$
+              - patterns:
+                  - pattern: $TX.exec($SQL, ...)
+                  - metavariable-regex:
+                      metavariable: $TX
+                      regex: (?i)^(.*\.)?(tx|transaction|TransactionManager\.current\(\))$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          transaction { ... }
+                      - pattern-inside: |
+                          transaction($DB) { ... }
+                      - pattern-inside: |
+                          newSuspendedTransaction { ... }
+                  - pattern: exec($SQL, ...)
+          - focus-metavariable: $SQL
+  - id: kotlin-command-injection
+    languages: [kotlin]
+    severity: ERROR
+    message: Request data reaches a process command. Run a fixed program with separate arguments and validate values against an allowlist; never pass input to a shell.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) = $BODY
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|MatrixVariable|RequestPart|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|QueryValue|Header|Body)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(parameterMap|queryString|requestURI|requestURL|pathInfo|cookies|inputStream|reader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - pattern-either:
+          - pattern: call.parameters
+          - pattern: call.request.queryParameters
+          - pattern: call.request.rawQueryParameters
+          - pattern: call.request.headers
+          - pattern: call.request.cookies
+          - pattern: call.request.uri
+          - pattern: call.request.path()
+          - pattern: call.request.queryString()
+          - pattern: call.request.header(...)
+          - pattern: call.receiveParameters()
+          - pattern: call.receiveText()
+          - pattern: call.receiveMultipart()
+          - pattern: call.receive<$RT>()
+          - pattern: call.receiveNullable<$RT>()
+          - pattern: call.receive(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - pattern: $X.toInt()
+          - pattern: $X.toLong()
+          - pattern: $X.toIntOrNull()
+          - pattern: $X.toLongOrNull()
+          - pattern: $X.toBoolean()
+          - pattern: $X?.toInt()
+          - pattern: $X?.toLong()
+          - pattern: $X?.toIntOrNull()
+          - pattern: $X?.toLongOrNull()
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(Int|Long|Short|Byte|Double|Float|Boolean|UUID)\??$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Runtime.getRuntime().exec($CMD, ...)
+              - patterns:
+                  - pattern: $RT.exec($CMD, ...)
+                  - metavariable-regex:
+                      metavariable: $RT
+                      regex: (?i)^(.*\.)?(runtime|rt)$
+              - pattern: ProcessBuilder(..., $CMD, ...)
+              - pattern: java.lang.ProcessBuilder(..., $CMD, ...)
+              - patterns:
+                  - pattern: $PB.command(..., $CMD, ...)
+                  - metavariable-regex:
+                      metavariable: $PB
+                      regex: (?i)^(.*\.)?(\w*builder|pb)$|^ProcessBuilder\(.*\)$
+          - focus-metavariable: $CMD
+  - id: kotlin-path-traversal
+    languages: [kotlin]
+    severity: ERROR
+    message: Request data selects a file path. Normalize the path, check it stays under a fixed base directory (resolved.startsWith(base)), or map identifiers to known files.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) = $BODY
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|MatrixVariable|RequestPart|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|QueryValue|Header|Body)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(parameterMap|queryString|requestURI|requestURL|pathInfo|cookies|inputStream|reader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - pattern-either:
+          - pattern: call.parameters
+          - pattern: call.request.queryParameters
+          - pattern: call.request.rawQueryParameters
+          - pattern: call.request.headers
+          - pattern: call.request.cookies
+          - pattern: call.request.uri
+          - pattern: call.request.path()
+          - pattern: call.request.queryString()
+          - pattern: call.request.header(...)
+          - pattern: call.receiveParameters()
+          - pattern: call.receiveText()
+          - pattern: call.receiveMultipart()
+          - pattern: call.receive<$RT>()
+          - pattern: call.receiveNullable<$RT>()
+          - pattern: call.receive(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - pattern: $X.toInt()
+          - pattern: $X.toLong()
+          - pattern: $X.toIntOrNull()
+          - pattern: $X.toLongOrNull()
+          - pattern: $X.toBoolean()
+          - pattern: $X?.toInt()
+          - pattern: $X?.toLong()
+          - pattern: $X?.toIntOrNull()
+          - pattern: $X?.toLongOrNull()
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(Int|Long|Short|Byte|Double|Float|Boolean|UUID)\??$
+              - pattern: $P
+      - pattern-either:
+          - pattern: FilenameUtils.getName(...)
+          - pattern: $P.getFileName()
+          - pattern: $P.fileName
+          - pattern: File(...).name
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: File($PATH, ...)
+              - pattern: File($BASE, $PATH)
+              - pattern: FileInputStream($PATH)
+              - pattern: FileOutputStream($PATH, ...)
+              - pattern: FileReader($PATH, ...)
+              - pattern: FileWriter($PATH, ...)
+              - pattern: RandomAccessFile($PATH, ...)
+              - pattern: java.io.File($PATH, ...)
+              - pattern: java.io.File($BASE, $PATH)
+              - pattern: java.io.FileInputStream($PATH)
+              - pattern: java.io.FileOutputStream($PATH, ...)
+              - pattern: Paths.get(..., $PATH, ...)
+              - pattern: Path.of(..., $PATH, ...)
+              - pattern: Path($PATH, ...)
+              - pattern: java.nio.file.Paths.get(..., $PATH, ...)
+              - pattern: java.nio.file.Path.of(..., $PATH, ...)
+              - pattern: $BASEPATH.resolve($PATH)
+              - pattern: $BASEPATH.div($PATH)
+              - pattern: $BASEPATH / $PATH
+              - pattern: FileSystemResource($PATH)
+              - pattern: ClassPathResource($PATH)
+              - pattern: $CALL.respondFile($BASE, $PATH, ...)
+          - focus-metavariable: $PATH
+  - id: kotlin-ssrf
+    languages: [kotlin]
+    severity: WARNING
+    message: Request data controls the destination of a server-side HTTP request. Allow only expected hosts and schemes, and block private, loopback and link-local addresses after DNS resolution.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) = $BODY
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|MatrixVariable|RequestPart|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|QueryValue|Header|Body)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(parameterMap|queryString|requestURI|requestURL|pathInfo|cookies|inputStream|reader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - pattern-either:
+          - pattern: call.parameters
+          - pattern: call.request.queryParameters
+          - pattern: call.request.rawQueryParameters
+          - pattern: call.request.headers
+          - pattern: call.request.cookies
+          - pattern: call.request.uri
+          - pattern: call.request.path()
+          - pattern: call.request.queryString()
+          - pattern: call.request.header(...)
+          - pattern: call.receiveParameters()
+          - pattern: call.receiveText()
+          - pattern: call.receiveMultipart()
+          - pattern: call.receive<$RT>()
+          - pattern: call.receiveNullable<$RT>()
+          - pattern: call.receive(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - pattern: $X.toInt()
+          - pattern: $X.toLong()
+          - pattern: $X.toIntOrNull()
+          - pattern: $X.toLongOrNull()
+          - pattern: $X.toBoolean()
+          - pattern: $X?.toInt()
+          - pattern: $X?.toLong()
+          - pattern: $X?.toIntOrNull()
+          - pattern: $X?.toLongOrNull()
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(Int|Long|Short|Byte|Double|Float|Boolean|UUID)\??$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: URL($U)
+              - pattern: java.net.URL($U)
+              - pattern: URI.create($U)
+              - pattern: URI($U)
+              - pattern: $REST.getForObject($U, ...)
+              - pattern: $REST.getForEntity($U, ...)
+              - pattern: $REST.postForObject($U, ...)
+              - pattern: $REST.postForEntity($U, ...)
+              - pattern: $REST.exchange($U, ...)
+              - pattern: $WEB.uri($U, ...)
+              - patterns:
+                  - pattern: $BUILDER.url($U)
+                  - metavariable-regex:
+                      metavariable: $BUILDER
+                      regex: (?i)^(.*\.)?\w*builder(\(\))?$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CLIENT.get($U, ...)
+                      - pattern: $CLIENT.post($U, ...)
+                      - pattern: $CLIENT.put($U, ...)
+                      - pattern: $CLIENT.delete($U, ...)
+                      - pattern: $CLIENT.request($U, ...)
+                      - pattern: $CLIENT.prepareGet($U, ...)
+                  - metavariable-regex:
+                      metavariable: $CLIENT
+                      regex: (?i)^(.*\.)?\w*client$
+          - metavariable-regex:
+              metavariable: $U
+              regex: ^(?!"https?://[^/"$+]+/)
+          - focus-metavariable: $U
+  - id: kotlin-open-redirect
+    languages: [kotlin]
+    severity: WARNING
+    message: Request data controls a redirect target. Redirect only to relative paths or allowlisted hosts.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) = $BODY
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|MatrixVariable|RequestPart|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|QueryValue|Header|Body)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(parameterMap|queryString|requestURI|requestURL|pathInfo|cookies|inputStream|reader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - pattern-either:
+          - pattern: call.parameters
+          - pattern: call.request.queryParameters
+          - pattern: call.request.rawQueryParameters
+          - pattern: call.request.headers
+          - pattern: call.request.cookies
+          - pattern: call.request.uri
+          - pattern: call.request.path()
+          - pattern: call.request.queryString()
+          - pattern: call.request.header(...)
+          - pattern: call.receiveParameters()
+          - pattern: call.receiveText()
+          - pattern: call.receiveMultipart()
+          - pattern: call.receive<$RT>()
+          - pattern: call.receiveNullable<$RT>()
+          - pattern: call.receive(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Integer.parseInt(...)
+          - pattern: Long.parseLong(...)
+          - pattern: UUID.fromString(...)
+          - pattern: $X.toInt()
+          - pattern: $X.toLong()
+          - pattern: $X.toIntOrNull()
+          - pattern: $X.toLongOrNull()
+          - pattern: $X.toBoolean()
+          - pattern: $X?.toInt()
+          - pattern: $X?.toLong()
+          - pattern: $X?.toIntOrNull()
+          - pattern: $X?.toLongOrNull()
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) { ... }
+                  - pattern-inside: |
+                      fun $M(..., $P: $T, ...) = $BODY
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(Int|Long|Short|Byte|Double|Float|Boolean|UUID)\??$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RESP.sendRedirect($U)
+              - pattern: RedirectView($U, ...)
+              - pattern: '"redirect:" + $U'
+              - pattern: '"redirect:${$U}..."'
+              - pattern: $CALL.respondRedirect($U, ...)
+              - pattern: $RESP.setHeader("Location", $U)
+              - pattern: $RESP.addHeader("Location", $U)
+          - metavariable-regex:
+              metavariable: $U
+              regex: ^(?!"/[^/\\])
+          - focus-metavariable: $U
+  - id: kotlin-reflected-xss
+    languages: [kotlin]
+    severity: ERROR
+    message: Request data is written into an HTML response without encoding. Encode it for the HTML context (for example with OWASP Java Encoder's Encode.forHtml), or render it through an escaping template or the kotlinx.html builders without unsafe blocks.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) { ... }
+              - pattern-inside: |
+                  fun $M(..., @$A $P: $T, ...) = $BODY
+              - pattern-inside: |
+                  fun $M(..., @$A(...) $P: $T, ...) = $BODY
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(RequestParam|PathVariable|RequestBody|RequestHeader|CookieValue|ModelAttribute|MatrixVariable|RequestPart|QueryParam|PathParam|FormParam|HeaderParam|CookieParam|MatrixParam|QueryValue|Header|Body)$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$GET(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(getParameter|getParameterValues|getParameterMap|getHeader|getHeaders|getQueryString|getRequestURI|getRequestURL|getPathInfo|getCookies|getInputStream|getReader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(parameterMap|queryString|requestURI|requestURL|pathInfo|cookies|inputStream|reader)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httpRequest|servletRequest)$
+      - pattern-either:
+          - pattern: call.parameters
+          - pattern: call.request.queryParameters
+          - pattern: call.request.rawQueryParameters
+          - pattern: call.request.headers
+          - pattern: call.request.cookies
+          - pattern: call.request.uri
+          - pattern: call.request.path()
+          - pattern: call.request.queryString()
+          - pattern: call.request.header(...)
+          - pattern: call.receiveParameters()
+          - pattern: call.receiveText()
+          - pattern: call.receiveMultipart()
+          - pattern: call.receive<$RT>()
+          - pattern: call.receiveNullable<$RT>()
+          - pattern: call.receive(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: Encode.forHtml(...)
+          - pattern: Encode.forHtmlContent(...)
+          - pattern: Encode.forHtmlAttribute(...)
+          - pattern: HtmlUtils.htmlEscape(...)
+          - pattern: StringEscapeUtils.escapeHtml4(...)
+          - pattern: $X.escapeHTML()
+          - pattern: Integer.parseInt(...)
+          - pattern: $X.toInt()
+          - pattern: $X.toLong()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RESP.writer.$W(..., $OUT, ...)
+                      - pattern: $RESP.getWriter().$W(..., $OUT, ...)
+                      - pattern: $RESP.outputStream.$W(..., $OUT, ...)
+                      - pattern: $RESP.getOutputStream().$W(..., $OUT, ...)
+                  - metavariable-regex:
+                      metavariable: $W
+                      regex: ^(write|print|println|printf|append|format)$
+                  - metavariable-regex:
+                      metavariable: $RESP
+                      regex: (?i)^(.*\.)?(res|resp|response|httpResponse|servletResponse)$
+              - pattern: $CALL.respondText($OUT, ContentType.Text.Html, ...)
+              - pattern: $CALL.respondText(..., contentType = ContentType.Text.Html, ..., text = $OUT, ...)
+              - pattern: $CALL.respondText(..., text = $OUT, ..., contentType = ContentType.Text.Html, ...)
+              - patterns:
+                  - pattern-inside: |
+                      unsafe { ... }
+                  - pattern: +$OUT
+          - focus-metavariable: $OUT
+  - id: kotlin-unsafe-deserialization
+    languages: [kotlin]
+    severity: WARNING
+    message: Java serialization and polymorphic decoders instantiate classes named by the data, which enables gadget-chain code execution. Use a data format such as JSON without default typing, or install an ObjectInputFilter allowlist.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    pattern-either:
+      - patterns:
+          - pattern: $OIS.readObject()
+          - pattern-inside: |
+              val $OIS = ObjectInputStream(...)
+              ...
+          - pattern-not-inside: |
+              $OIS.setObjectInputFilter(...)
+              ...
+          - pattern-not-inside: |
+              $OIS.objectInputFilter = $F
+              ...
+      - patterns:
+          - pattern: $IT.readObject()
+          - pattern-inside: |
+              ObjectInputStream(...).use($F)
+          - pattern-not-inside: |
+              $IT.setObjectInputFilter(...)
+              ...
+          - pattern-not-inside: |
+              $IT.objectInputFilter = $F
+              ...
+      - pattern: ObjectInputStream(...).readObject()
+      - pattern: XMLDecoder(...).readObject()
+      - patterns:
+          - pattern: $D.readObject()
+          - pattern-either:
+              - pattern-inside: |
+                  val $D = XMLDecoder(...)
+                  ...
+              - pattern-inside: |
+                  XMLDecoder(...).use($F)
+      - pattern: $MAPPER.enableDefaultTyping(...)
+      - pattern: $MAPPER.activateDefaultTyping(...)
+      - pattern: Yaml().load(...)
+      - pattern: XStream().fromXML(...)
+  - id: kotlin-xml-external-entities
+    languages: [kotlin]
+    severity: WARNING
+    message: This XML parser factory is used without disabling DTDs or external entities, which allows XXE file disclosure and SSRF. Set the disallow-doctype-decl feature (or XMLConstants.FEATURE_SECURE_PROCESSING with external entities off) before creating the parser.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    pattern-either:
+      - pattern: DocumentBuilderFactory.newInstance().newDocumentBuilder()
+      - pattern: SAXParserFactory.newInstance().newSAXParser()
+      - pattern: XMLInputFactory.newInstance().createXMLStreamReader(...)
+      - pattern: XMLInputFactory.newFactory().createXMLStreamReader(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $F.newDocumentBuilder()
+              - pattern: $F.newSAXParser()
+              - pattern: $F.createXMLStreamReader(...)
+              - pattern: $F.createXMLEventReader(...)
+          - pattern-either:
+              - pattern-inside: |
+                  val $F = DocumentBuilderFactory.newInstance()
+                  ...
+              - pattern-inside: |
+                  val $F = SAXParserFactory.newInstance()
+                  ...
+              - pattern-inside: |
+                  val $F = XMLInputFactory.newInstance()
+                  ...
+              - pattern-inside: |
+                  val $F = XMLInputFactory.newFactory()
+                  ...
+          - pattern-not-inside: |
+              $F.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+              ...
+          - pattern-not-inside: |
+              $F.setFeature("http://xml.org/sax/features/external-general-entities", false)
+              ...
+          - pattern-not-inside: |
+              $F.setProperty(XMLInputFactory.SUPPORT_DTD, false)
+              ...
+          - pattern-not-inside: |
+              $F.setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
+              ...
+          - pattern-not-inside: |
+              $F.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+              ...
+  - id: kotlin-spring-csrf-disabled
+    languages: [kotlin]
+    severity: WARNING
+    message: CSRF protection is disabled. Keep it enabled for applications that authenticate browsers with cookies or sessions; disable it only for stateless token-authenticated APIs.
+    metadata:
+      cwe: CWE-352
+      category: authentication
+    patterns:
+      - pattern-inside: |
+          csrf { ... }
+      - pattern: disable()
+  - id: kotlin-trust-all-certificates
+    languages: [kotlin]
+    severity: ERROR
+    message: This trust manager or hostname verifier accepts every certificate or host, so TLS no longer authenticates the server. Use the platform defaults, or pin the expected CA or certificate.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - pattern: |
+          override fun checkServerTrusted(...) {}
+      - pattern: |
+          override fun checkServerTrusted(...) = Unit
+      - pattern: NoopHostnameVerifier()
+      - pattern: TrustAllStrategy()
+  - id: kotlin-cookie-insecure
+    languages: [kotlin]
+    severity: WARNING
+    message: This cookie explicitly disables the Secure or HttpOnly attribute. Keep session and authentication cookies Secure and HttpOnly, and set SameSite.
+    metadata:
+      cwe: CWE-614
+      category: session
+    pattern-either:
+      - pattern: $C.secure = false
+      - pattern: $C.isSecure = false
+      - pattern: $C.isHttpOnly = false
+      - pattern: $C.httpOnly = false
+      - pattern: Cookie(..., secure = false, ...)
+      - pattern: Cookie(..., httpOnly = false, ...)
+      - pattern: $COOKIES.append(..., secure = false, ...)
+      - pattern: $COOKIES.append(..., httpOnly = false, ...)
+  - id: kotlin-android-webview-debug
+    languages: [kotlin]
+    severity: INFO
+    message: WebView remote debugging exposes page content and JavaScript to anyone with USB or ADB access. Enable it only in debug builds (for example behind BuildConfig.DEBUG).
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
+    pattern-either:
+      - pattern: WebView.setWebContentsDebuggingEnabled(true)
+      - pattern: android.webkit.WebView.setWebContentsDebuggingEnabled(true)
+  - id: kotlin-android-webview-mixed-content
+    languages: [kotlin]
+    severity: WARNING
+    message: This WebView loads HTTP resources into HTTPS pages, so a network attacker can inject scripts. Use MIXED_CONTENT_NEVER_ALLOW.
+    metadata:
+      cwe: CWE-319
+      category: browser-security
+    pattern-either:
+      - pattern: $SETTINGS.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+      - pattern: $SETTINGS.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+      - pattern: mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+      - pattern: $SETTINGS.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
+      - pattern: $SETTINGS.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
