@@ -68,6 +68,18 @@ snapshots:
     'cs/Project.csproj': '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.1"/></ItemGroup></Project>',
     'central/Directory.Packages.props': '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="12.0.1"/></ItemGroup></Project>',
     'js/missing/package.json': '{"dependencies":{"left":"npm:lodash@4.17.10","@types/node":"18.0.0"}}',
+    'r/renv.lock': '{"R":{"Version":"4.3.0"},"Packages":{"commonmark":{"Package":"commonmark","Version":"1.8.0",'
+                   '"Source":"Repository","Repository":"CRAN"}}}',
+    'stack/stack.yaml.lock': 'packages:\n- completed:\n    hackage: aeson-2.0.3.0@sha256:aaaa,1\n    pantry-tree:\n'
+                             '      sha256: aaaa\n      size: 1\n  original:\n    hackage: aeson-2.0.3.0\nsnapshots: []\n',
+    'cabal/cabal.project.freeze': 'active-repositories: hackage.haskell.org:merge\nconstraints: any.aeson ==2.0.3.0\n',
+    'julia/Manifest.toml': 'julia_version = "1.9.0"\nmanifest_format = "2.0"\n[[deps.HTTP]]\n'
+                           'uuid = "cd3eb016-35fb-5094-929b-558a96fad6f3"\nversion = "1.5.0"\n',
+    'erlang/rebar.lock': '{"1.2.0",\n[{<<"cowboy">>,{pkg,<<"cowboy">>,<<"2.8.0">>},0}]}.\n',
+    'pip-dev/requirements-dev.txt': 'requests==2.21.0\n',
+    'django/requirements/base.txt': '# shared\n-r ../requirements-dev.txt\n--index-url https://pypi.org/simple\n'
+                                    'Requests[socks]==2.21.0 ; python_version >= "3.8" \\\n    --hash=sha256:aaaa  # pinned\n',
+    'pip-in/requirements.in': 'requests==2.21.0\n',
 }
 
 
@@ -179,6 +191,10 @@ with tempfile.TemporaryDirectory() as work:
         "symfony/http-foundation": "GHSA-3rg7-wf37-54rm",
         "newtonsoft.json": "GHSA-5crp-9r3c-p9vr",
         "org.apache.logging.log4j:log4j-core": "GHSA-3pxv-7cmr-fjr4",
+        "commonmark": "RSEC-2023-8",
+        "aeson": "HSEC-2026-0007",
+        "http": "JLSEC-2025-1",
+        "cowboy": "EEF-CVE-2026-8466",
     }
     for path in manifests:
         hits = [f for f in rows.values() if f["file"] == path]
@@ -187,6 +203,8 @@ with tempfile.TemporaryDirectory() as work:
     scan("inventory", "sbom", repo)
     assert inventory("local") == inventory("inventory")
     assert "pkg:npm/%40types/node@18.0.0" in inventory("local")
+    assert {"pkg:cran/commonmark@1.8.0", "pkg:hackage/aeson@2.0.3.0", "pkg:julia/HTTP@1.5.0",
+            "pkg:hex/cowboy@2.8.0"} <= inventory("local"), inventory("local")
     for mode in ("local", "inventory"):
         checked = scan("check-" + mode, "sbom", mode + "/sbom.cdx.json")
         assert not any("reachability" in f for f in checked["findings"])
@@ -272,7 +290,7 @@ with tempfile.TemporaryDirectory() as work:
     assert {d["code"] for d in bad["diagnostics"]} == {"extraction_failed"}
     print("CPANSA: affected, fixed, independent advisory, malformed and source-free controls")
 
-    def perl_case(name, files, failed=("malware",)):
+    def case(name, files, failed=("malware",)):
         for path in sorted(perl.rglob("*"), reverse=True):
             if ".git" not in path.parts:
                 path.unlink() if path.is_file() else path.rmdir()
@@ -289,31 +307,60 @@ with tempfile.TemporaryDirectory() as work:
         return [(f["file"], f["package"], f["installed_version"], f["dependency"].get("declared", False))
                 for f in report["findings"] if f["tool"] == "cpansa" and cve in f["ids"]]
 
-    pinned = perl_case("cpanfile-pin", {"cpanfile": "requires 'perl', '5.010';\nrequires 'HTTP::Tiny', '== 0.082';\n"
+    pinned = case("cpanfile-pin", {"cpanfile": "requires 'perl', '5.010';\nrequires 'HTTP::Tiny', '== 0.082';\n"
                                                     "requires 'Fixture::Unlisted', '1.0';\n"
                                                     "on test => sub {\n    requires 'Test::More';\n};\n"})
     assert {d["code"] for d in pinned["diagnostics"]} == {"unsupported_input"}
     assert hits(pinned) == [("cpanfile", "HTTP-Tiny", "0.082", True)]
     assert "pkg:cpan/HTTP-Tiny@0.082" in inventory("cpanfile-pin")
-    assert not hits(perl_case("cpanfile-fixed", {"cpanfile": "requires 'HTTP::Tiny', '== 0.083';\n"}))
-    ranged = perl_case("cpanfile-range", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n"}, failed=partial)
+    assert not hits(case("cpanfile-fixed", {"cpanfile": "requires 'HTTP::Tiny', '== 0.083';\n"}))
+    ranged = case("cpanfile-range", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n"}, failed=partial)
     assert {d["code"] for d in ranged["diagnostics"]} == {"unsupported_input", "unresolved_dependency"}
     assert not hits(ranged) and "pkg:cpan/HTTP-Tiny" in inventory("cpanfile-range")
-    nested = perl_case("cpanfile-module", {"cpanfile": "requires 'Plack::Loader::Delayed', '== 1.0030';\n"}, failed=partial)
+    nested = case("cpanfile-module", {"cpanfile": "requires 'Plack::Loader::Delayed', '== 1.0030';\n"}, failed=partial)
     assert {d["code"] for d in nested["diagnostics"]} == {"unsupported_input"}
     assert not [f for f in nested["findings"] if f["tool"] == "cpansa"] and "pkg:cpan/Plack" in inventory("cpanfile-module")
-    dynamic = perl_case("cpanfile-git", {"cpanfile": "requires 'Fixture::Unlisted', git => 'PRIVATE_SENTINEL';\n"}, failed=partial)
+    dynamic = case("cpanfile-git", {"cpanfile": "requires 'Fixture::Unlisted', git => 'PRIVATE_SENTINEL';\n"}, failed=partial)
     assert {d["code"] for d in dynamic["diagnostics"]} == {"unsupported_input", "unresolved_dependency"}
     meta = "local/lib/perl5/x86_64-linux/.meta/HTTP-Tiny-0.082/install.json"
     installed = '{"name":"HTTP::Tiny","version":"0.082","dist":"HTTP-Tiny-0.082"}'
-    local = perl_case("carton-local", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n", meta: installed})
+    local = case("carton-local", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n", meta: installed})
     assert hits(local) == [(meta, "HTTP-Tiny", "0.082", False)]
-    locked = perl_case("carton-locked", {meta: installed, "cpanfile.snapshot": (repo / "perl/cpanfile.snapshot").read_text()
+    locked = case("carton-locked", {meta: installed, "cpanfile.snapshot": (repo / "perl/cpanfile.snapshot").read_text()
                                          .replace("0.082", "0.083")})
     assert not hits(locked) and hits(locked, "CVE-2026-7010") == [("cpanfile.snapshot", "HTTP-Tiny", "0.083", False)]
-    broken = perl_case("carton-broken", {meta: '{"dist":"PRIVATE_SENTINEL"}'}, failed=partial)
+    broken = case("carton-broken", {meta: '{"dist":"PRIVATE_SENTINEL"}'}, failed=partial)
     assert {d["code"] for d in broken["diagnostics"]} == {"extraction_failed"}
     print("CPANSA: cpanfile pins, ranges, non-main modules, unparsed sources and installed Carton trees")
+
+    gemfile_lock = ("GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.5)\n\nPLATFORMS\n  ruby\n\n"
+                    "DEPENDENCIES\n  rack (= 2.0.5)\n\nBUNDLED WITH\n   2.4.0\n")
+    gaps = {
+        "unsupported_input": ["Cartfile.resolved", "shard.lock", "conda-lock.yml", "pixi.lock", "flake.lock",
+                              "MODULE.bazel.lock", "maven_install.json", "build.zig.zon", "gleam.toml"],
+        "unresolved_dependency": ["Podfile", "build.sbt", "deps.edn", "project.clj", "app.gemspec", "app.nimble"],
+    }
+    for code, names in gaps.items():
+        for n, filename in enumerate(names):
+            report = case(f"gap-{code}-{n}", {filename: "PRIVATE_SENTINEL\n"}, failed=partial)
+            assert {d["code"] for d in report["diagnostics"]} == {code}, filename
+    r_package = "Package: app\nVersion: 1.0\nImports: commonmark (>= 1.8)\n"
+    assert {d["code"] for d in case("gap-description", {"DESCRIPTION": r_package}, failed=partial)["diagnostics"]} == {
+        "unresolved_dependency"}
+    ranged = case("gap-requirements-in", {"requirements.in": "requests>=2\n"}, failed=partial)
+    assert {d["code"] for d in ranged["diagnostics"]} == {"unresolved_dependency"}
+    editable = case("gap-requirements-dir", {"requirements/prod.txt": "-e git+https://example.invalid/PRIVATE_SENTINEL\n"},
+                    failed=partial)
+    assert {d["code"] for d in editable["diagnostics"]} == {"unresolved_dependency"}
+    for name, files in {
+        "locked-gemspec": {"app.gemspec": "PRIVATE_SENTINEL", "Gemfile.lock": gemfile_lock},
+        "locked-description": {"DESCRIPTION": r_package, "renv.lock": manifests["r/renv.lock"]},
+        "compiled-requirements": {"requirements.in": "requests>=2\n", "requirements.txt": "requests==2.21.0\n"},
+        "prose-description": {"DESCRIPTION": "A short description of this project.\n"},
+    }.items():
+        report = case(name, files, failed=())
+        assert not report["diagnostics"], name
+    print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 
     unsafe = Path("unsafe")
     unsafe.mkdir()

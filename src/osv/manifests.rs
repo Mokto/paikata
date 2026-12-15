@@ -18,8 +18,57 @@ fn project(file: &str) -> bool {
     file.ends_with(".csproj") || file.ends_with(".fsproj") || file.ends_with(".vbproj")
 }
 
+// Lockfiles that OSV-Scanner reads and the pinned Trivy does not.
 pub(super) fn osv_only(file: &str) -> bool {
-    project(file) || matches!(filename(file), "npm-shrinkwrap.json" | "pdm.lock")
+    let name = filename(file);
+    project(file)
+        || matches!(
+            name,
+            "npm-shrinkwrap.json"
+                | "pdm.lock"
+                | "renv.lock"
+                | "stack.yaml.lock"
+                | "cabal.project.freeze"
+                | "Manifest.toml"
+                | "rebar.lock"
+        )
+        || (name.ends_with(".txt") && name.contains("requirements") && name != "requirements.txt")
+}
+
+// pip requirement files that neither scanner reads.
+fn pip(file: &str) -> bool {
+    let name = filename(file);
+    (name.ends_with(".txt")
+        && !name.contains("requirements")
+        && Path::new(file)
+            .parent()
+            .is_some_and(|dir| dir.ends_with("requirements")))
+        || (name.starts_with("requirements") && name.ends_with(".in"))
+}
+
+// Recognized dependency inputs without a reader or advisory feed in this scanner.
+fn unsupported(name: &str) -> bool {
+    matches!(
+        name,
+        "Cartfile.resolved"
+            | "shard.lock"
+            | "conda-lock.yml"
+            | "pixi.lock"
+            | "flake.lock"
+            | "MODULE.bazel.lock"
+            | "maven_install.json"
+            | "build.zig.zon"
+            | "gleam.toml"
+    )
+}
+
+// Declarations that need a lockfile or build tool to select versions.
+fn unlocked(name: &str) -> bool {
+    matches!(
+        name,
+        "Podfile" | "build.sbt" | "deps.edn" | "project.clj" | "DESCRIPTION"
+    ) || name.ends_with(".gemspec")
+        || name.ends_with(".nimble")
 }
 
 pub(super) fn declared(file: &str) -> bool {
@@ -53,6 +102,7 @@ fn local_root(file: &str) -> Option<&Path> {
 pub(super) fn extra(file: &str) -> bool {
     declaration(file)
         || osv_only(file)
+        || pip(file)
         || matches!(
             filename(file),
             "deno.lock" | "paket.lock" | "project.assets.json" | ".pnp.data.json" | ".pnp.cjs"
@@ -135,6 +185,9 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "conanfile.py"
                 )
                 || (name == "status" && dir.ends_with("vcpkg"))
+                || unsupported(name)
+                || unlocked(name)
+                || pip(dir.join(name).to_str().unwrap_or_default())
                 || (name == "install.json" && dir.parent().is_some_and(|p| p.ends_with(".meta")))
             {
                 if !ty.is_file() {
@@ -157,6 +210,12 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
     let extracted: BTreeSet<_> = scan.files.values().flatten().map(Path::new).collect();
     let installed: BTreeSet<_> = files.iter().filter_map(|f| local_root(f)).collect();
     let snapshot = |dir: &Path| files.contains(dir.join("cpanfile.snapshot").to_str().unwrap());
+    let present = |dir: &Path, name: &str| {
+        root.join(dir)
+            .join(name)
+            .symlink_metadata()
+            .is_ok_and(|m| m.is_file())
+    };
     let mut remaining = 32 * 1024 * 1024;
     let mut packages = 0;
     let mut selected = Vec::new();
@@ -199,6 +258,15 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 continue;
             }
             "install.json" if local_root(file).is_some_and(&snapshot) => continue,
+            "Podfile" if present(dir, "Podfile.lock") => continue,
+            "DESCRIPTION" if present(dir, "renv.lock") => continue,
+            name if name.ends_with(".gemspec") && present(dir, "Gemfile.lock") => continue,
+            name if name
+                .strip_suffix(".in")
+                .is_some_and(|stem| present(dir, &format!("{stem}.txt"))) =>
+            {
+                continue;
+            }
             "vcpkg.json"
                 if files.contains(dir.join("vcpkg_installed/vcpkg/status").to_str().unwrap()) =>
             {
@@ -429,6 +497,24 @@ impl Manifest<'_> {
                 }
                 return Ok(());
             }
+            "DESCRIPTION" => {
+                if src
+                    .lines()
+                    .next()
+                    .is_some_and(|l| l.starts_with("Package:"))
+                    && src.lines().any(|l| {
+                        ["Depends:", "Imports:", "LinkingTo:"]
+                            .iter()
+                            .any(|key| l.starts_with(key))
+                    })
+                {
+                    self.unresolved();
+                }
+                return Ok(());
+            }
+            name if unsupported(name) => return Err(Reason::UnsupportedInput.into()),
+            name if unlocked(name) => return Err(Reason::UnresolvedDependency.into()),
+            _ if pip(self.file) => return self.requirements(src),
             "setup.py" | "Brewfile" | "deno.jsonc" | "Makefile.PL" | "Build.PL"
             | "conanfile.txt" | "conanfile.py" | "go.sum" | "paket.dependencies" | "bun.lockb" => {
                 return Err(Reason::UnresolvedDependency.into());
@@ -814,6 +900,48 @@ impl Manifest<'_> {
         }
         for (name, version) in pins {
             self.pin("gem", name, version)?;
+        }
+        Ok(())
+    }
+
+    fn requirements(&mut self, src: &str) -> Result<()> {
+        let src = src.replace("\\\n", " ");
+        for line in src.lines() {
+            let line = line
+                .split_once(" #")
+                .map_or(line, |(l, _)| l)
+                .split_once(" --hash")
+                .map_or(line, |(l, _)| l)
+                .trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            let option = line.split([' ', '=']).next().unwrap_or_default();
+            if matches!(
+                option,
+                "-r" | "--requirement"
+                    | "-c"
+                    | "--constraint"
+                    | "--hash"
+                    | "-i"
+                    | "--index-url"
+                    | "--extra-index-url"
+                    | "--trusted-host"
+                    | "--prefer-binary"
+                    | "--only-binary"
+                    | "--no-binary"
+                    | "--pre"
+            ) {
+                continue;
+            }
+            let requirement = line.split_once(';').map_or(line, |(r, _)| r).trim();
+            match requirement.split_once("==") {
+                Some((name, version)) if !line.starts_with('-') => {
+                    let name = name.split_once('[').map_or(name, |(n, _)| n).trim();
+                    self.pin("pypi", name, version.trim())?;
+                }
+                _ => self.unresolved(),
+            }
         }
         Ok(())
     }
