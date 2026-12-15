@@ -562,3 +562,26 @@ assert [f["line"] for f in json.loads((root / "selected/findings.json").read_byt
         if f.get("file") == "overloads.ts"] == [7]
 (tiny / "bad.tsx").write_text("const view = <div>{new Function(body)};\n")
 assert compare_rules({"javascript"}, failed=True) == {"js-dynamic-function"}
+
+tiny = fixture_repo("parse-recovery")
+docker = "FROM alpine:3.18@sha256:" + "0" * 64 + "\n\nARG URL=\n\nRUN true\n\nFROM python:3.14\n"
+(tiny / "Dockerfile").write_text(docker)
+(tiny / "config/locales").mkdir(parents=True)
+(tiny / "config/locales/ru.yml").write_text('ru:\n  hint: "<strong>Лимит</strong> x"\n')
+
+
+def sast_lines(name):
+    return [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
+            if f.get("file") == name and f["scope"] == "sast:tiny"]
+
+
+assert compare_rules({"dockerfile", "yaml"}) == {"docker-mutable-base"}
+assert sast_lines("Dockerfile") == [7] and (tiny / "Dockerfile").read_text() == docker
+# Controls: Kubernetes-shaped YAML that Opengrep rejects, and a Dockerfile the repair can't fix.
+(tiny / "deploy.yaml").write_text('apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n'
+                                  '  a: "<strong>Лимит</strong> x"\nimmutable: false\n')
+compare_rules({"dockerfile", "yaml"}, failed=True)
+(tiny / "deploy.yaml").unlink()
+(tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "LABEL url="))
+compare_rules({"dockerfile", "yaml"}, failed=True)
+assert sast_lines("Dockerfile") == []

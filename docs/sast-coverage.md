@@ -186,6 +186,17 @@ validation or framework route discovery for other languages.
 - Opengrep's Python parser silently recovers from some syntax errors (for
   example an unclosed parameter list in `def f(:`). Those files can still
   produce findings and are not reported as incomplete.
+- Opengrep's YAML parser rejects some valid YAML, such as double-quoted
+  strings mixing markup and Cyrillic in Rails locale files (188 Mastodon
+  locale files). Outside GitHub workflow and action files only the Kubernetes
+  rules read YAML, and each needs a `kind` key, so a rejected file without
+  one doesn't mark `sast` incomplete. A rejected file with a `kind` key still
+  does. A guard test fails if a YAML rule stops needing `kind`.
+- Opengrep's Dockerfile parser rejects `ARG NAME=` with an empty default and
+  skips the following instructions, including a later `FROM`. Paikata
+  rescans a temporary copy with that `=` replaced by a space, which keeps
+  every line and offset, and merges the new matches. Other Dockerfile parse
+  errors, such as `LABEL key=`, still mark `sast` incomplete.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
 - Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable

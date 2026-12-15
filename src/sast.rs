@@ -133,6 +133,10 @@ impl Sast {
                 selected.push_str(chunk);
             }
         }
+        // A block scalar in the last selected rule keeps its final line break.
+        if !selected.is_empty() && !selected.ends_with('\n') {
+            selected.push('\n');
+        }
         Some(selected)
     }
 }
@@ -179,7 +183,7 @@ impl Sast {
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
             let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-            let paths: BTreeSet<_> = errors.iter().filter_map(partial_ts).collect();
+            let paths: BTreeSet<_> = errors.iter().filter_map(repairable).collect();
             let copies: Vec<_> = paths
                 .into_iter()
                 .take(8)
@@ -211,9 +215,9 @@ impl Sast {
             }
         }
         let complete = status.as_array().is_some_and(|errors| {
-            errors
-                .iter()
-                .all(|e| partial_ts(e).is_some_and(|p| recovered.contains(p)))
+            errors.iter().all(|e| {
+                repairable(e).is_some_and(|p| recovered.contains(p)) || unmatchable_yaml(ctx, e)
+            })
         });
         findings.extend(parse(ctx, &data)?);
         ensure!(complete, crate::Reason::ExtractionFailed);
@@ -221,9 +225,80 @@ impl Sast {
     }
 }
 
-fn partial_ts(error: &Value) -> Option<&str> {
+fn dockerfile(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    name == "Dockerfile" || name.starts_with("Dockerfile.") || name.ends_with(".dockerfile")
+}
+
+fn repairable(error: &Value) -> Option<&str> {
     let path = error["path"].as_str()?;
-    (error["type"][0] == "PartialParsing" && path.ends_with(".ts")).then_some(path)
+    (error["type"][0] == "PartialParsing" && (path.ends_with(".ts") || dockerfile(path)))
+        .then_some(path)
+}
+
+/// Opengrep rejects some valid YAML, such as non-Latin locale files. Outside workflow paths only
+/// the Kubernetes rules read YAML, and each needs a `kind` key, so a file without one can't match.
+fn unmatchable_yaml(ctx: &Context, error: &Value) -> bool {
+    let Some(path) = error["path"].as_str() else {
+        return false;
+    };
+    let name = path.rsplit('/').next().unwrap_or_default();
+    if !(path.ends_with(".yml") || path.ends_with(".yaml"))
+        || path.contains("/.github/workflows/")
+        || name.starts_with("action.")
+    {
+        return false;
+    }
+    let source = Path::new(path);
+    let Ok(bytes) = source
+        .starts_with(&ctx.input)
+        .then(|| crate::evidence(source, 16 * 1024 * 1024))
+        .context("outside input")
+        .and_then(|r| r)
+    else {
+        return false;
+    };
+    !kind_key(&bytes)
+}
+
+/// Whether `kind`, optionally quoted, is followed by optional spaces and a colon anywhere.
+fn kind_key(bytes: &[u8]) -> bool {
+    bytes.windows(4).enumerate().any(|(i, w)| {
+        w == b"kind" && {
+            let rest = &bytes[i + 4..];
+            let rest = rest
+                .strip_prefix(b"\"")
+                .or(rest.strip_prefix(b"'"))
+                .unwrap_or(rest);
+            rest.iter().find(|b| !matches!(b, b' ' | b'\t')) == Some(&b':')
+        }
+    })
+}
+
+/// Opengrep's Dockerfile parser rejects `ARG NAME=` with an empty default. Dropping the `=`
+/// keeps every byte offset, and the default value doesn't affect any rule.
+fn empty_args(src: &str) -> Option<String> {
+    let mut changed = false;
+    let mut out = String::with_capacity(src.len());
+    for line in src.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let words: Vec<_> = body.split_whitespace().collect();
+        if let [arg, assignment] = words[..]
+            && arg.eq_ignore_ascii_case("ARG")
+            && let Some(name) = assignment.strip_suffix('=')
+            && !name.is_empty()
+            && !name.contains('=')
+        {
+            let at = body.rfind('=')?;
+            out.push_str(&line[..at]);
+            out.push(' ');
+            out.push_str(&line[at + 1..]);
+            changed = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    changed.then_some(out)
 }
 
 fn location(row: &Value) -> (Option<&str>, Option<u64>) {
@@ -234,10 +309,15 @@ fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::Name
     let source = Path::new(path);
     ensure!(source.starts_with(&ctx.input) && source.canonicalize()? == source);
     let bytes = crate::evidence(source, 1024 * 1024)?;
-    let (fixed, _) = crate::reachability::overloads(std::str::from_utf8(&bytes)?, deadline)?;
+    let src = std::str::from_utf8(&bytes)?;
+    let (fixed, suffix) = if dockerfile(path) {
+        (empty_args(src).context("no repair")?, ".dockerfile")
+    } else {
+        (crate::reachability::overloads(src, deadline)?.0, ".ts")
+    };
     let copy = tempfile::Builder::new()
-        .prefix("overloads")
-        .suffix(".ts")
+        .prefix("repaired")
+        .suffix(suffix)
         .tempfile()?;
     std::fs::write(copy.path(), fixed)?;
     Ok(copy)
@@ -465,4 +545,47 @@ fn detects_both_interpolation_contexts() {
     let deduped = parse(&crate::fixture(), &v).unwrap();
     assert_eq!(deduped.len(), 2);
     assert_eq!(deduped[1].fingerprint, f[1].fingerprint);
+}
+
+#[test]
+fn parse_recovery_is_limited_to_rules_that_could_match() {
+    assert!(kind_key(b"apiVersion: v1\nkind: Pod\n"));
+    assert!(kind_key(b"{\"kind\" : \"Pod\"}"));
+    assert!(kind_key(b"- 'kind':\tPod"));
+    assert!(!kind_key(
+        "title: этот kind of текст\nkinds: x\n".as_bytes()
+    ));
+    let src = "FROM a\nARG URL=\r\n  arg Other=  \nARG SET=1\nARG A= B=\nFROM b\n";
+    let fixed = empty_args(src).unwrap();
+    assert_eq!(
+        fixed,
+        "FROM a\nARG URL \r\n  arg Other   \nARG SET=1\nARG A= B=\nFROM b\n"
+    );
+    assert_eq!(fixed.len(), src.len());
+    assert_eq!(empty_args("FROM a\nARG SET=1\n"), None);
+    // The YAML shortcut and the Dockerfile repair rely on what the embedded rules can match.
+    let (mut kube, mut docker) = (0, 0);
+    for rule in RULES.split("\n  - ").skip(1) {
+        if rule.contains("languages: [yaml]") && !rule.contains(".github/workflows/") {
+            assert!(rule.contains("kind: "), "{rule}");
+            kube += 1;
+        }
+        if rule.contains("languages: [dockerfile]") {
+            for line in rule
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("- pattern"))
+            {
+                let pattern = line
+                    .split_once(": ")
+                    .map_or("", |(_, p)| p.trim_matches(['"', '\'']));
+                assert!(
+                    ["FROM ", "ADD "].iter().any(|i| pattern.starts_with(i)
+                        || line.starts_with("-regex") && pattern.contains(i.trim())),
+                    "{rule}"
+                );
+                docker += 1;
+            }
+        }
+    }
+    assert!(kube >= 9 && docker >= 4, "{kube} {docker}");
 }
