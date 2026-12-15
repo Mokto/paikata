@@ -1359,7 +1359,7 @@ unless Opengrep confirms it scanned each affected file without errors.
 | Source | Checks |
 | --- | --- |
 | GitHub Actions | Event interpolation, write-all and workflow-wide contents write access, persisted checkout credentials, mutable action, reusable workflow and Docker action references |
-| Python | Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
+| Python | Request data flowing into shell commands, `eval`/`exec`, SQL (including formatted SQL reaching DB-API, Django `raw`/`RawSQL`/`extra`, SQLAlchemy `text` and pandas), file paths, outgoing requests, redirects, template compilation and HTML responses (Flask, Django, FastAPI, AWS Lambda); `mark_safe`/`Markup` and disabled Jinja2 autoescaping; pickle-family, PyYAML, PyTorch and NumPy deserialization; lxml and SAX external entities; weak hashes, password hashing, obsolete ciphers and `random` secrets; unverified and literal-key JWTs; literal Flask and Django secret keys; Flask debug mode; CORS any origin with credentials; paramiko host key auto-accept; `tempfile.mktemp`; secrets in logs; Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
 | JavaScript and TypeScript | Request data flowing into shell commands, code evaluation, SQL, MongoDB filters, file paths, outgoing requests, redirects, HTML responses and regular expressions (Express, Koa, Fastify, hapi, NestJS, Next.js route handlers and AWS Lambda events); browser DOM XSS, React `dangerouslySetInnerHTML` and Angular sanitizer bypasses; weak hashes, password hashing, obsolete ciphers and `Math.random` secrets; JWT `none`, ignored expiry and literal keys; literal session secrets and insecure cookie flags; CORS origin reflection with credentials, disabled Helmet protections, `postMessage` to any origin and insecure Electron windows; unverified TLS options in any client, `node-serialize` and XXE parsing; secrets in logs and in browser-exposed environment variables; dynamic function construction and HTTPS agent TLS minimums |
 | Go, Rust, Ruby and PHP | TLS peer and hostname verification settings, Go TLS minimums, Rails production HTTPS |
 | C# and Java | .NET cookie transport and HTTP-only settings, HTTPS metadata, Android WebView debugging and mixed content |
@@ -1380,7 +1380,8 @@ covers, the measured fixture counts, known false negatives and positives,
 and the remaining gaps. Most non-taint policies check explicit settings.
 Injection policies use Opengrep taint mode with intra-file inter-procedural
 flow (`taint_intrafile`): sources are request objects named by convention
-(`req`, `request`, `ctx`, `event`) and framework parameter decorators. They
+(`req`, `request`, `ctx`, `event`), NestJS parameter decorators and FastAPI
+route parameters. Python SQL policies also treat string formatting as a source. They
 don't follow data across files, through destructured request parameters or
 past validation guards on request fields. Every source policy has a CWE
 in `ids` and annotated fixtures in [tests/sast](tests/sast); run
