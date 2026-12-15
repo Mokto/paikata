@@ -444,6 +444,10 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             }
             if !key.valid() {
                 scan.problems.insert(Reason::UnsupportedInput);
+                // Trivy lists Git-sourced npm packages as registry purls; keep the gap for rechecks.
+                if file.is_some() {
+                    scan.gaps.insert(Reason::UnsupportedInput);
+                }
                 continue;
             }
             if let Some(path) = &file {

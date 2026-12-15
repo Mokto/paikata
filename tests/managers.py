@@ -180,6 +180,20 @@ with tempfile.TemporaryDirectory() as work:
     assert {d["code"] for d in unresolved["diagnostics"]} == {"unresolved_dependency"}
     assert inventory("range") == {"pkg:npm/lodash"}
     assert not dependencies(scan("range-check", "sbom", "range/sbom.cdx.json", failed=("deps",)))
+    (repo / "node/package.json").unlink()
+    write({"git/package.json": '{"dependencies":{"lodash":"github:acme/PRIVATE_SENTINEL","ms":"2.1.3"}}',
+           "git/package-lock.json": json.dumps({"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"lodash": "github:acme/PRIVATE_SENTINEL", "ms": "2.1.3"}},
+        "node_modules/ms": {"version": "2.1.3", "resolved": "https://registry.npmjs.org/ms/-/ms-2.1.3.tgz"},
+        "node_modules/lodash": {"version": "4.17.10", "resolved":
+                                 "git+ssh://git@github.com/acme/PRIVATE_SENTINEL.git#" + "0" * 40}}})})
+    commit(repo)
+    git = scan("git", "scan", repo, failed=("malware", "deps"))
+    assert "unsupported_input" in {d["code"] for d in git["diagnostics"]}
+    git_check = scan("git-check", "sbom", "git/sbom.cdx.json", failed=("deps",))
+    assert {d["code"] for d in git_check["diagnostics"]} == {"unsupported_input"}, (git_check["diagnostics"], inventory("git"), git["diagnostics"])
+    for path in (repo / "git").iterdir():
+        path.unlink()
     write(manifests)
     write({"deno/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
            "empty/package-lock.json": '{"lockfileVersion":3,"packages":{"":{"name":"fixture"}}}',

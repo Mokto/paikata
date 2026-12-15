@@ -425,11 +425,11 @@ require exactly these two incomplete scopes for this pair and to score the
 suggestions that the scan still reports. Git-sourced packages cannot receive
 suggestions, so the affected count is a lower bound.
 
-The source-free SBOM recheck of the same scan reported complete coverage,
-because the SBOM lists the three Git packages as ordinary registry versions.
-That is a recheck defect, not a parent-guidance result. Until it is fixed,
-the runner accepts these two incomplete scopes on recheck but still requires
-them on the source scan.
+At scanner b354d90 the source-free SBOM recheck reported complete
+coverage, because the SBOM listed the three Git packages as ordinary
+registry versions. The SBOM now records the gap, so the runner requires
+`deps:sample` on recheck too. An SBOM recheck never establishes malware
+coverage.
 
 - [Marked](https://github.com/markedjs/marked/tree/763f72903f032bca64bb5c3c0633276aa924df70)
 - [Jasmine](https://github.com/jasmine/jasmine/tree/ae3292604d32a1fa2ac1a255bfc2d76a06c3cd79)
