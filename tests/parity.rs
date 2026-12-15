@@ -71,7 +71,7 @@ fn findings(dir: &Path, failed: &[&str]) -> Vec<Value> {
 
 fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value> {
     let out = root.join(name);
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
     cmd.env_clear()
         .env("PAIKATA_WORKER_CPUS", "2")
         .env("PATH", root)
@@ -142,7 +142,7 @@ fn deployed_images(root: &Path) {
     for doc in [inventory, sarif] {
         assert!(!doc.to_string().contains("SENTINEL"));
     }
-    let mut scoped = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    let mut scoped = Command::new(env!("CARGO_BIN_EXE_paikata"));
     scoped
         .env_clear()
         .env("PATH", root)

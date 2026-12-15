@@ -445,7 +445,7 @@ impl Report {
             schema: "https://json.schemastore.org/sarif-2.1.0.json",
             version: "2.1.0",
             runs: [Run {
-                tool: json!({"driver":{"name":"wip-sec","version":env!("CARGO_PKG_VERSION")}}),
+                tool: json!({"driver":{"name":"paikata","version":env!("CARGO_PKG_VERSION")}}),
                 properties,
                 results: &self.findings,
             }],

@@ -1,8 +1,8 @@
 # Paikata
 
 A Rust scanner for source code and infrastructure. Use the local CLI, a
-one-shot job or a [warm Linux worker](#warm-bundle-workers). The binary is still named
-`wip-sec`. It writes local reports and has no upload client or scheduler.
+one-shot job or a [warm Linux worker](#warm-bundle-workers). The binary is `paikata`.
+It writes local reports and has no upload client or scheduler.
 Run it only on code and infrastructure you own or are authorized to check.
 
 ## Hosted repository jobs
@@ -14,19 +14,19 @@ There are two ways to provide the source:
 
 ```sh
 # GitHub.com: pipe a short-lived, read-only installation token from the platform.
-wip-sec run owner/repo "$COMMIT" --token-stdin --out /reports/job-42
+paikata run owner/repo "$COMMIT" --token-stdin --out /reports/job-42
 
 # Enterprise Cloud with data residency: use the enterprise's ghe.com subdomain.
-wip-sec run owner/repo "$COMMIT" --github-host acme.ghe.com --token-stdin --out /reports/job-44
+paikata run owner/repo "$COMMIT" --github-host acme.ghe.com --token-stdin --out /reports/job-44
 
 # Enterprise Server: omit --github-ca-cert if its certificate is publicly trusted.
-wip-sec run owner/repo "$COMMIT" --github-host git.acme.internal \
+paikata run owner/repo "$COMMIT" --github-host git.acme.internal \
   --github-ca-cert /trust/acme-ca.pem --token-stdin --out /reports/job-45
 
 # Alternatively, on a trusted producer with the full history:
 git bundle create /transfer/source.bundle HEAD
 # On an isolated worker with prewarmed scanner databases:
-wip-sec run owner/repo "$COMMIT" --bundle /transfer/source.bundle --offline --out /reports/job-43
+paikata run owner/repo "$COMMIT" --bundle /transfer/source.bundle --offline --out /reports/job-43
 ```
 
 With Docker, use `docker run --rm -i` for the token pipe. Do not put credentials
@@ -109,7 +109,7 @@ docker run --rm -i --init --network none --read-only --tmpfs /tmp:rw,noexec,nosu
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
   -v "$PWD/bundles:/bundles:ro" -v "$PWD/reports:/reports" \
-  wip-sec:local worker acme --bundles /bundles --out /reports --max-jobs 100
+  paikata:local worker acme --bundles /bundles --out /reports --max-jobs 100
 ```
 
 Wait for `{"ready":true}`, then submit one newline-terminated JSON object
@@ -173,8 +173,8 @@ containers instead.
 Add `--metrics` to any scan command or to the worker at startup:
 
 ```sh
-wip-sec scan ./checkout --offline --out reports/job-42 --metrics
-wip-sec worker acme --bundles /bundles --out /reports --metrics
+paikata scan ./checkout --offline --out reports/job-42 --metrics
+paikata worker acme --bundles /bundles --out /reports --metrics
 ```
 
 Metrics use Prometheus textfile format. No HTTP port, network access or push
@@ -237,14 +237,14 @@ a trusted, idle OSV cache warmed for every required ecosystem, and a warm
 Trivy cache. Use a new destination each time.
 
 ```sh
-docker build -t wip-sec:local .
+docker build -t paikata:local .
 mkdir -p "$PWD/reports"
 python3 scripts/prepare-osv-cache.py "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY" "$PWD/osv-snapshot"
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -v "$PWD/source.bundle:/source.bundle:ro" -v "$PWD/reports:/reports" \
-  wip-sec:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
+  paikata:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
 ```
 
 The Python helper retains every ZIP entry without compression and writes
@@ -350,11 +350,11 @@ failed dispatch after correcting the secrets; no image rebuild is required.
 Build from this checkout on Linux/amd64 or Linux/arm64 with Docker BuildKit:
 
 ```sh
-docker build -t wip-sec:local .
-mkdir -p "$PWD/wip-sec-results"
+docker build -t paikata:local .
+mkdir -p "$PWD/paikata-results"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -v "$PWD:/workspace:ro" -v "$PWD/wip-sec-results:/reports" \
-  wip-sec:local scan /workspace --target my-project --out /reports
+  -v "$PWD:/workspace:ro" -v "$PWD/paikata-results:/reports" \
+  paikata:local scan /workspace --target my-project --out /reports
 ```
 
 Use a fresh output directory per run. Prefer a separate mount outside the
@@ -379,16 +379,16 @@ second. Without the decoder, source scans fall back to Trivy.
 `TRIVY_BIN` supplies the other Trivy commands.
 
 ```sh
-wip-sec scan . --target my-project --out reports --fail-on high
-wip-sec sbom . --out inventory
-wip-sec sbom inventory/sbom.cdx.json --target my-project --out recheck --enrich
-wip-sec image "$IMAGE_DIGEST_REF" --out image-results
+paikata scan . --target my-project --out reports --fail-on high
+paikata sbom . --out inventory
+paikata sbom inventory/sbom.cdx.json --target my-project --out recheck --enrich
+paikata image "$IMAGE_DIGEST_REF" --out image-results
 docker save my-app:ci -o my-app.tar
-wip-sec image --archive my-app.tar --out archive-results
-wip-sec cluster --kubeconfig ./read-only.config --target staging --out cluster-results
-wip-sec psa ./rendered --level restricted --minor 34 --offline --out policy-results
-wip-sec deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
-wip-sec web http://127.0.0.1:8081 --out web-results
+paikata image --archive my-app.tar --out archive-results
+paikata cluster --kubeconfig ./read-only.config --target staging --out cluster-results
+paikata psa ./rendered --level restricted --minor 34 --offline --out policy-results
+paikata deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
+paikata web http://127.0.0.1:8081 --out web-results
 ```
 
 - `scan` runs all source checks, including git history and SBOM generation.
@@ -417,7 +417,7 @@ wip-sec web http://127.0.0.1:8081 --out web-results
 ### Signed build provenance
 
 ```sh
-wip-sec verify app.tar --statement statement.json --signature statement.sig \
+paikata verify app.tar --statement statement.json --signature statement.sig \
   --key /trust/release-public.pem --builder https://build.example/release \
   --target release/app --out verified
 ```
@@ -442,10 +442,10 @@ the trusted signer asserted. Neither the artifact nor its build runs.
 ### Cloud export review
 
 ```sh
-wip-sec cloud aws-rds db.json --target prod-us --out db-results
-wip-sec cloud azure-storage accounts.json --target prod-eu --out storage-results
-wip-sec cloud gcp-bucket buckets.json --target prod-eu --out bucket-results
-wip-sec cloud hetzner-server servers.json --target prod-eu --out server-results
+paikata cloud aws-rds db.json --target prod-us --out db-results
+paikata cloud azure-storage accounts.json --target prod-eu --out storage-results
+paikata cloud gcp-bucket buckets.json --target prod-eu --out bucket-results
+paikata cloud hetzner-server servers.json --target prod-eu --out server-results
 ```
 
 Use a complete provider JSON response (up to 32 MiB), not a Terraform file,
@@ -583,7 +583,7 @@ code scanning, explicitly upload `findings.sarif` in your workflow with
 
 ## Output contract
 
-The default directory is `wip-sec-results/`. Each command writes
+The default directory is `paikata-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
 web, PSA, deployed, cloud, verify and inventory rechecks do not create an inventory.
@@ -1498,7 +1498,7 @@ route parameters. Python SQL policies also treat string formatting as a source. 
 don't follow data across files, through destructured request parameters or
 past validation guards on request fields. Every source policy has a CWE
 in `ids` and annotated fixtures in [tests/sast](tests/sast); run
-`python3 tests/sast.py --local` with `wip-sec` and `opengrep` on `PATH` for
+`python3 tests/sast.py --local` with `paikata` and `opengrep` on `PATH` for
 an exact rule, file and line comparison. The timeout rules distinguish Requests (no default timeout)
 from HTTPX (finite default) and don't assume an unpacked options dictionary
 omits the timeout. The AWS load balancer rules distinguish a missing deletion
@@ -1770,7 +1770,7 @@ rules; Opengrep evaluates every source policy.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
 with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
-cache and an indexed npm snapshot. Add `--baseline /path/to/old-wip-sec`
+cache and an indexed npm snapshot. Add `--baseline /path/to/old-paikata`
 to compare two binaries with the same scanners and data. The benchmark
 checks byte-identical JSON and SARIF across repetitions and builds, times
 a synthetic monorepo (`--manifests 250`), its saved inventory and an

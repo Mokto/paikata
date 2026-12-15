@@ -128,7 +128,7 @@ def inventory(bom):
 
 
 def scan(mode, path, out):
-    subprocess.run(["wip-sec", mode, path, "--target", "sample", "--offline", "--out", out],
+    subprocess.run(["paikata", mode, path, "--target", "sample", "--offline", "--out", out],
                    check=True, timeout=180, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return json.loads((out / "findings.json").read_bytes())
 

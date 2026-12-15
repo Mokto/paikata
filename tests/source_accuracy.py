@@ -156,7 +156,7 @@ with tempfile.TemporaryDirectory() as work:
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "external fixtures"], cwd=repo, check=True)
     start = time.monotonic()
-    subprocess.run(["wip-sec", "scan", repo, "--offline", "--out", root / "out"], check=True)
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "out"], check=True)
     elapsed = time.monotonic() - start
     report = json.loads((root / "out/findings.json").read_bytes())
     if report["failed_scopes"]:

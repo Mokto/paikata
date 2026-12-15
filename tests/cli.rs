@@ -18,7 +18,7 @@ exit "$STATUS"
     .unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
     for (status, incomplete) in [("0", false), ("127", true)] {
-        let output = Command::new(env!("CARGO_BIN_EXE_wip-sec"))
+        let output = Command::new(env!("CARGO_BIN_EXE_paikata"))
             .env_clear()
             .env("PATH", dir.path())
             .env("STATUS", status)
@@ -60,7 +60,7 @@ exit 1
         ("no space left on device", "resource_limit"),
         ("unexpected failure", "internal_error"),
     ] {
-        let output = Command::new(env!("CARGO_BIN_EXE_wip-sec"))
+        let output = Command::new(env!("CARGO_BIN_EXE_paikata"))
             .env_clear()
             .env("PATH", dir.path())
             .env("CAUSE", cause)
@@ -125,7 +125,7 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
     )
     .unwrap();
     fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
     cmd.env_clear()
         .env("OPENGREP_BIN", &stub)
         .env("PATH", dir.path())
@@ -176,7 +176,7 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
 #[test]
 fn unavailable_policy_evaluator_is_not_a_pass() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
     cmd.env_clear()
         .env("PATH", dir.path())
         .args([

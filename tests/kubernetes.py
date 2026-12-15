@@ -65,7 +65,7 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
 
 
 def evaluate(directory, out, level, version):
-    cmd = ["wip-sec", "psa", directory, "--offline", "--level", level, "--minor", version[3:],
+    cmd = ["paikata", "psa", directory, "--offline", "--level", level, "--minor", version[3:],
            "--target", "fixtures", "--out", out]
     result = subprocess.run(cmd, check=True, capture_output=True)
     report = json.loads((out / "findings.json").read_text())
@@ -169,7 +169,7 @@ if [ "$1" = manifests ]; then echo manifests >> "{root}/calls"; fi
 exec "{shutil.which("paikata-trivy")}" "$@"
 """)
     trivy.chmod(0o700)
-    cmd = ["wip-sec", "scan", repo, "--offline", "--out"]
+    cmd = ["paikata", "scan", repo, "--offline", "--out"]
     start = time.monotonic()
     subprocess.run([*cmd, root / "out"], check=True,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"})

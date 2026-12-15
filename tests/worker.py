@@ -79,7 +79,7 @@ def bundle(name, source):
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
     subprocess.run(["git", "bundle", "create", bundles / f"{name}.bundle", "HEAD"], cwd=tree, check=True)
     if not source:
-        subprocess.run(["wip-sec", "scan", tree, "--target", f"acme/{name}", "--offline", "--out", root / "local"], check=True)
+        subprocess.run(["paikata", "scan", tree, "--target", f"acme/{name}", "--offline", "--out", root / "local"], check=True)
     shutil.rmtree(tree)
     return dict(id=name, repository=f"acme/{name}", commit=sha)
 
@@ -139,9 +139,9 @@ def recheck(inventory):
         env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache), "TMPDIR": str(scratch)}
         out = root / ("result-" + name)
         target = "git.example.org/acme/first"
-        subprocess.run(["wip-sec", "sbom", inventory, "--offline", "--target", target,
+        subprocess.run(["paikata", "sbom", inventory, "--offline", "--target", target,
                         "--out", root / "standalone"], env=env, check=True, stderr=subprocess.DEVNULL)
-        with subprocess.Popen(["wip-sec", "worker", "acme", "--github-host", "git.example.org",
+        with subprocess.Popen(["paikata", "worker", "acme", "--github-host", "git.example.org",
                                "--bundles", inputs, "--metrics", "--out", out], env=env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
             assert json.loads(worker.stdout.readline()) == {"ready": True}
@@ -194,7 +194,7 @@ with tempfile.TemporaryDirectory() as work:
         if (root / req["id"]).exists():
             shutil.rmtree(root / req["id"])
         start = time.monotonic()
-        subprocess.run(["wip-sec", "run", req["repository"], req["commit"], "--bundle",
+        subprocess.run(["paikata", "run", req["repository"], req["commit"], "--bundle",
                         bundles / (req["id"] + ".bundle"), "--offline", "--out", root / req["id"]],
                        check=True, stderr=subprocess.DEVNULL)
         if req == first:
@@ -205,7 +205,7 @@ with tempfile.TemporaryDirectory() as work:
         assert any(f["scope"].startswith("iac:") for f in report["findings"])
     recheck(root / "first/sbom.cdx.json")
     start = time.monotonic()
-    proc = subprocess.Popen(["wip-sec", "worker", "acme", "--metrics", "--bundles", bundles, "--out", reports,
+    proc = subprocess.Popen(["paikata", "worker", "acme", "--metrics", "--bundles", bundles, "--out", reports,
                              "--timeout", "3", "--max-jobs", str(args.repeat + 11)],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, env={**os.environ, "TMPDIR": str(scratch)})

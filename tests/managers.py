@@ -114,7 +114,7 @@ def write(files):
 
 
 def scan(out, *args, failed=()):
-    result = subprocess.run(["wip-sec", *args, "--offline", "--target", "acme/demo", "--out", out],
+    result = subprocess.run(["paikata", *args, "--offline", "--target", "acme/demo", "--out", out],
                             capture_output=True, check=True, timeout=90)
     folder = Path(out)
     assert b"PRIVATE_SENTINEL" not in result.stderr + result.stdout + b"".join(p.read_bytes() for p in folder.iterdir())
@@ -302,7 +302,7 @@ with tempfile.TemporaryDirectory() as work:
     hosted = scan("hosted", "run", "acme/demo", rev, "--bundle", bundle, failed=partial)
     assert hosted["findings"] == mixed["findings"]
     request = dict(id="source", repository="acme/demo", commit=rev)
-    worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", str(Path.cwd()), "--out", "jobs"],
+    worker = subprocess.run(["paikata", "worker", "acme", "--bundles", str(Path.cwd()), "--out", "jobs"],
                             input=json.dumps(request) + "\n", text=True, capture_output=True, check=True, timeout=120)
     assert json.loads(worker.stdout.splitlines()[-1])["status"] == "partial"
     for filename in ["findings.json", "findings.sarif"]:

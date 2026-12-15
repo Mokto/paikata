@@ -5,7 +5,7 @@ line), `todoruleid: a` (known false negative) or `todook: a` (known false positi
 must produce no source findings. Never execute the fixtures.
 
     python3 tests/sast.py [--worker]          # in the scanner image
-    python3 tests/sast.py --local [--worker]  # with wip-sec, opengrep and git on PATH; other scopes may fail
+    python3 tests/sast.py --local [--worker]  # with paikata, opengrep and git on PATH; other scopes may fail
     python3 tests/sast.py --matrix            # print the measured coverage table only
 """
 
@@ -120,7 +120,7 @@ def report(out):
 
 
 def scan(args, out, local):
-    proc = subprocess.run(["wip-sec", *args, "--target", "sast/fixtures", "--offline", "--out", out],
+    proc = subprocess.run(["paikata", *args, "--target", "sast/fixtures", "--offline", "--out", out],
                           capture_output=True)
     assert local or proc.returncode == 0, proc.stderr.decode()[-2000:]
     return report(out)
@@ -173,7 +173,7 @@ def main():
         assert not failed and sast_rows(hosted) == sast_rows(data), "scan and run disagree"
         if "--worker" in sys.argv:
             request = dict(id="sast", repository="sast/fixtures", commit=revision)
-            proc = subprocess.run(["wip-sec", "worker", "sast", "--bundles", root, "--out", root / "jobs"],
+            proc = subprocess.run(["paikata", "worker", "sast", "--bundles", root, "--out", root / "jobs"],
                                   input=json.dumps(request) + "\n", text=True, capture_output=True)
             assert proc.returncode == 0, proc.stderr[-2000:]
             assert [json.loads(line)["status"] for line in proc.stdout.splitlines()[1:]] == ["complete"]

@@ -118,7 +118,7 @@ def download(flag, address, digest):
 
 def scan(repo, target, local):
     out = repo.parent / f"{target}-out"
-    proc = subprocess.run(["wip-sec", "scan", repo, "--target", target, "--offline", "--out", out],
+    proc = subprocess.run(["paikata", "scan", repo, "--target", target, "--offline", "--out", out],
                           capture_output=True)
     assert local or proc.returncode == 0, proc.stderr.decode()[-2000:]
     return json.loads((out / "findings.json").read_text())
