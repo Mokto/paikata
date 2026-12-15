@@ -318,8 +318,7 @@ are baked into the image; [refresh snapshots separately](#offline-worker-snapsho
 - A stable Git tag such as `v1.2.3` adds image tags `v1.2.3` and `1.2.3`
   to that same signed index, without rebuilding it. A tag on an unpublished
   commit fails.
-- There is no maintained `latest` tag; pin a version or, better, a digest.
-  The existing `latest` stays on the 0.7.0 index.
+- There is no `latest` tag; pin a version or, better, a digest.
 
 Use the index digest in the publish job summary for hosted workers. Verify
 it against the expected main commit before rolling out a new worker pool:
