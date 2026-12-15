@@ -948,6 +948,14 @@ packages. A recognized Conan package needs a ConanCenter snapshot, which
 was unavailable from OSV during testing. The C/C++ Conan fixture verifies
 that Trivy matches survive and coverage is marked incomplete.
 
+Trivy names a transitive `yarn.lock` entry after its alias, so
+`string-width-cjs@npm:string-width@^4.2.0` would be inventoried and matched
+as `string-width-cjs`. Paikata renames such entries to the installed package,
+taken from Berry's `resolution` or the Classic pattern, drops the advisories
+Trivy matched against the alias and rechecks the installed package offline.
+It leaves an entry unchanged when a Classic alias names no version, which
+could be a dist-tag, or when two entries share the alias name and version.
+
 #### Declarations, inventories and coverage gaps
 
 `scan`, `run`, `worker` and directory `sbom` read additional manifests

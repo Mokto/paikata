@@ -2,7 +2,10 @@ use crate::{Context, Finding, Severity, report::required, tool};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, process::Command};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    process::Command,
+};
 
 pub type Relationships = BTreeMap<String, Vec<(String, String)>>;
 
@@ -87,6 +90,25 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
     cmd.args(["--list-all-pkgs=true", "--format", "json", &ctx.input]);
     let mut report: TrivyReport = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
     ensure!(report.schema_version == 2, crate::Reason::ExtractionFailed);
+    let rows = report.results.as_deref_mut().unwrap_or_default();
+    let renamed = rename_yarn_aliases(ctx, rows);
+    if findings.is_some() && !renamed.is_empty() {
+        let mut found = BTreeMap::<_, Vec<Vulnerability>>::new();
+        for vuln in alias_advisories(ctx, &renamed)? {
+            found
+                .entry((vuln.pkg_name.clone(), vuln.installed_version.clone()))
+                .or_default()
+                .push(vuln);
+        }
+        for (i, name, version) in renamed {
+            if let Some(vulns) = found.get(&(name, version)) {
+                rows[i]
+                    .vulnerabilities
+                    .get_or_insert_default()
+                    .extend(vulns.iter().cloned());
+            }
+        }
+    }
     let mut labels = Relationships::new();
     for row in report.results.iter().flatten() {
         let Some(file) = ctx.file(&row.target) else {
@@ -120,6 +142,174 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
         labels,
         inventory: report,
     })
+}
+
+// Trivy names a transitive yarn.lock entry after its first pattern, so `string-width-cjs@npm:string-width@^4`
+// reaches the report and advisory matching as `string-width-cjs`. Rename it to the installed package and
+// replace the advisories matched against the alias.
+fn rename_yarn_aliases(ctx: &Context, rows: &mut [Row]) -> Vec<(usize, String, String)> {
+    let mut renamed = Vec::new();
+    let mut remaining: u64 = 128 << 20;
+    for (i, row) in rows.iter_mut().enumerate() {
+        if row.package_type.as_deref() != Some("yarn") {
+            continue;
+        }
+        let Some(file) = ctx.file(&row.target) else {
+            continue;
+        };
+        let limit = remaining.min(64 << 20);
+        let Ok(bytes) = crate::evidence(&std::path::Path::new(&ctx.input).join(file), limit) else {
+            remaining -= limit;
+            continue;
+        };
+        remaining -= bytes.len() as u64;
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let aliases = yarn_aliases(text);
+        let mut dropped = BTreeSet::new();
+        for package in row.packages.iter_mut().flatten() {
+            let (Some(Value::String(name)), Some(Value::String(version))) = (
+                package.metadata.get("Name"),
+                package.metadata.get("Version"),
+            ) else {
+                continue;
+            };
+            let key = (name.clone(), version.clone());
+            let Some(real) = aliases.get(&key) else {
+                continue;
+            };
+            if package.id.as_deref() != Some(format!("{}@{}", key.0, key.1).as_str()) {
+                continue;
+            }
+            let purl = format!(
+                "pkg:npm/{}@{}",
+                real.replace('@', "%40"),
+                key.1.replace('+', "%2B")
+            );
+            package.metadata.insert("Name".into(), real.clone().into());
+            if let Some(Value::Object(identifier)) = package.metadata.get_mut("Identifier") {
+                identifier.insert("PURL".into(), purl.into());
+            }
+            renamed.push((i, real.clone(), key.1.clone()));
+            dropped.insert(key);
+        }
+        if let Some(vulns) = &mut row.vulnerabilities {
+            vulns.retain(|v| !dropped.contains(&(v.pkg_name.clone(), v.installed_version.clone())));
+        }
+    }
+    renamed
+}
+
+fn alias_advisories(
+    ctx: &Context,
+    renamed: &[(usize, String, String)],
+) -> Result<Vec<Vulnerability>> {
+    let components: BTreeSet<_> = renamed.iter().map(|(_, n, v)| (n, v)).collect();
+    let components: Vec<_> = components
+        .into_iter()
+        .map(|(name, version)| {
+            let purl = format!(
+                "pkg:npm/{}@{}",
+                name.replace('@', "%40"),
+                version.replace('+', "%2B")
+            );
+            serde_json::json!({"type":"library","name":name,"version":version,"purl":purl})
+        })
+        .collect();
+    let input = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+    tool::write_input(
+        &input,
+        &serde_json::json!({"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":components}),
+    )?;
+    let mut cmd = scan(ctx, "sbom", "vuln");
+    cmd.args([
+        "--list-all-pkgs=false",
+        "--format",
+        "template",
+        "--template",
+        RECHECK,
+    ])
+    .arg(input.path());
+    let rows: Vec<Row> = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
+    Ok(rows
+        .into_iter()
+        .flat_map(|r| r.vulnerabilities.unwrap_or_default())
+        .collect())
+}
+
+/// Maps a yarn.lock entry's Trivy identity, its first pattern's name and resolved version, to the
+/// registry package it installs when an `npm:` alias makes the two differ. Berry records the package
+/// in `resolution`; v1 only in the pattern, where a bare `alias@npm:name` could also be a dist-tag.
+fn yarn_aliases(text: &str) -> BTreeMap<(String, String), String> {
+    let mut blocks: Vec<[Option<&str>; 3]> = Vec::new();
+    for line in text.lines() {
+        if !line.starts_with([' ', '#']) && line.ends_with(':') {
+            let first = line
+                .trim_end_matches(':')
+                .split(", ")
+                .next()
+                .unwrap_or_default();
+            blocks.push([Some(first.trim_matches('"')), None, None]);
+        } else if let Some(block) = blocks.last_mut() {
+            if let Some(v) = line.strip_prefix("  version") {
+                block[1] = Some(v.trim_start_matches(':').trim().trim_matches('"'));
+            } else if let Some(r) = line.strip_prefix("  resolution:") {
+                block[2] = Some(r.trim().trim_matches('"'));
+            }
+        }
+    }
+    let valid = |name: &str| {
+        let bare = match name.strip_prefix('@') {
+            Some(scoped) => match scoped.split_once('/') {
+                Some((scope, rest)) if !scope.is_empty() => scope
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-._~".contains(&b))
+                    .then_some(rest),
+                _ => None,
+            },
+            None => Some(name),
+        };
+        bare.is_some_and(|n| {
+            !n.is_empty()
+                && !n.starts_with(['.', '_'])
+                && n.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"-._~".contains(&b))
+        })
+    };
+    let mut seen = BTreeMap::<(String, String), Option<String>>::new();
+    for [first, version, resolution] in blocks {
+        let (Some(first), Some(version)) = (first, version) else {
+            continue;
+        };
+        let Some(at) = first.get(1..).and_then(|s| s.find('@')) else {
+            continue;
+        };
+        let (name, spec) = (&first[..=at], &first[at + 2..]);
+        let real = match resolution {
+            Some(r) => r.get(1..).and_then(|s| s.find("@npm:")).map(|i| &r[..=i]),
+            None => match spec.strip_prefix("npm:") {
+                Some(target) => match target.get(1..).and_then(|s| s.find('@')) {
+                    Some(i) => Some(&target[..=i]),
+                    None => target.starts_with('@').then_some(target),
+                },
+                None => Some(name),
+            },
+        };
+        let Some(real) = real.filter(|r| valid(r)) else {
+            continue;
+        };
+        seen.entry((name.to_owned(), version.to_owned()))
+            .and_modify(|old| {
+                if old.as_deref() != Some(real) {
+                    *old = None
+                }
+            })
+            .or_insert_with(|| Some(real.to_owned()));
+    }
+    seen.into_iter()
+        .filter_map(|(key, real)| real.filter(|r| *r != key.0).map(|r| (key, r)))
+        .collect()
 }
 
 pub fn list<'a>(v: &'a Value, key: &str) -> Result<&'a [Value]> {
@@ -168,7 +358,7 @@ struct Package {
     metadata: BTreeMap<String, Value>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Vulnerability {
     #[serde(rename = "VulnerabilityID")]
@@ -327,4 +517,88 @@ fn trivy_projection_preserves_paths_aliases_and_validation() {
     assert_eq!(check(&report).unwrap().len(), 1);
     report["SchemaVersion"] = 3.into();
     assert!(check(&report).is_err());
+}
+
+#[test]
+fn yarn_aliases_name_the_installed_package() {
+    let berry = r#"__metadata:
+  version: 8
+
+"@typescript/native@npm:typescript@7.0.2, typescript@npm:^5.6 || 6 || 7":
+  version: 7.0.2
+  resolution: "typescript@npm:7.0.2"
+
+"typescript@npm:@typescript/typescript6@6.0.2":
+  version: 6.0.2
+  resolution: "@typescript/typescript6@npm:6.0.2"
+
+"foo-ms@npm:ms":
+  version: 2.1.3
+  resolution: "ms@npm:2.1.3"
+
+"lodash@npm:4.17.10":
+  version: 4.17.10
+  resolution: "lodash@npm:4.17.10"
+
+"app@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "app@workspace:."
+
+"typescript@patch:typescript@npm%3A@typescript/typescript6@6.0.2#optional!builtin<compat/typescript>":
+  version: 6.0.2
+  resolution: "typescript@patch:@typescript/typescript6@npm%3A6.0.2#optional!builtin<compat/typescript>::version=6.0.2&hash=5786d5"
+
+"bad@npm:Not-A-Name@1":
+  version: 1.0.0
+  resolution: "Not-A-Name@npm:1.0.0"
+"#;
+    let v1 = r#"# yarn lockfile v1
+
+
+"string-width-cjs@npm:string-width@^4.2.0", string-width@^4.1.0:
+  version "4.2.3"
+  resolved "https://registry.yarnpkg.com/string-width/-/string-width-4.2.3.tgz"
+
+"foo-uuid@npm:@types/uuid":
+  version "9.0.7"
+
+"foo-ms@npm:ms":
+  version "2.1.3"
+
+"node-gyp@npm:latest":
+  version "10.0.1"
+
+"clash@npm:a@1":
+  version "1.0.0"
+
+"clash@npm:b@1":
+  version "1.0.0"
+
+"same@npm:lodash@1":
+  version "4.17.21"
+
+same@4.17.21:
+  version "4.17.21"
+"#;
+    let pairs = |text| {
+        yarn_aliases(text)
+            .into_iter()
+            .map(|((n, v), r)| format!("{n}@{v}={r}"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        pairs(berry),
+        [
+            "@typescript/native@7.0.2=typescript",
+            "foo-ms@2.1.3=ms",
+            "typescript@6.0.2=@typescript/typescript6",
+        ]
+    );
+    assert_eq!(
+        pairs(v1),
+        [
+            "foo-uuid@9.0.7=@types/uuid",
+            "string-width-cjs@4.2.3=string-width"
+        ]
+    );
 }

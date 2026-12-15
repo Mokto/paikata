@@ -417,6 +417,30 @@ with tempfile.TemporaryDirectory() as work:
     parent = case("maven-managed-version", {"pom.xml": managed}, failed=partial)
     assert {d["code"] for d in parent["diagnostics"]} == {"unresolved_dependency"}
     assert issues(parent) == {("pom.xml", "unlocked_dependencies")}
+    print("Yarn aliases: transitive npm: aliases are scanned and inventoried as the installed package")
+    berry = ('__metadata:\n  version: 8\n  cacheKey: 10c0\n\n'
+             '"app@workspace:.":\n  version: 0.0.0-use.local\n  resolution: "app@workspace:."\n  dependencies:\n'
+             '    wrapper: "npm:1.0.0"\n  languageName: unknown\n  linkType: soft\n\n'
+             '"old-lodash@npm:lodash@4.17.10":\n  version: 4.17.10\n  resolution: "lodash@npm:4.17.10"\n'
+             '  checksum: 10c0/aa\n  languageName: node\n  linkType: hard\n\n'
+             '"wrapper@npm:1.0.0":\n  version: 1.0.0\n  resolution: "wrapper@npm:1.0.0"\n  dependencies:\n'
+             '    old-lodash: "npm:lodash@4.17.10"\n  checksum: 10c0/bb\n  languageName: node\n  linkType: hard\n')
+    classic = ('# yarn lockfile v1\n\n\n"legacy@npm:minimist@1.2.0":\n  version "1.2.0"\n'
+               '  resolved "https://registry.yarnpkg.com/minimist/-/minimist-1.2.0.tgz#aa"\n\n'
+               'wrapper@1.0.0:\n  version "1.0.0"\n  resolved "https://registry.yarnpkg.com/wrapper/-/wrapper-1.0.0.tgz#bb"\n'
+               '  dependencies:\n    legacy "npm:minimist@1.2.0"\n')
+    manifest = '{"name":"app","dependencies":{"wrapper":"1.0.0"}}'
+    aliased = case("yarn-alias", {"berry/package.json": manifest, "berry/yarn.lock": berry,
+                                  "classic/package.json": manifest, "classic/yarn.lock": classic}, failed=())
+    seen = {(f["file"], f["package"], f["installed_version"], f["dependency"]["kind"], f["tool"])
+            for f in dependencies(aliased).values()}
+    print(sorted(seen), sorted(p for p in inventory("yarn-alias") if "wrapper" not in p))
+    assert {row[:4] for row in seen} == {("berry/yarn.lock", "lodash", "4.17.10", "transitive"),
+                                         ("classic/yarn.lock", "minimist", "1.2.0", "transitive")}, seen
+    assert {row[4] for row in seen} == {"trivy"}, seen
+    names = inventory("yarn-alias")
+    assert {"pkg:npm/lodash@4.17.10", "pkg:npm/minimist@1.2.0", "pkg:npm/wrapper@1.0.0"} <= names, names
+    assert not any("old-lodash" in p or "legacy" in p for p in names), names
     unpinned = case("unpinned-requirements", {"requirements.txt": "demo_unpinned\nflask==2.2.2\n"}, failed=partial)
     assert {d["code"] for d in unpinned["diagnostics"]} == {"unresolved_python_version"}
     assert issues(unpinned) == {("requirements.txt", "unlocked_dependencies")}
