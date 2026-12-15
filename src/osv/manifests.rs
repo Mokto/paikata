@@ -160,7 +160,15 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             let name = entry.file_name();
             let name = name.to_str().unwrap_or_default();
             if ty.is_dir() {
-                if !matches!(name, ".git" | "node_modules" | ".venv") {
+                // Bundler's package cache holds third-party gem sources locked by the Gemfile.lock beside it.
+                let gem_cache = name == "cache"
+                    && dir.ends_with("vendor")
+                    && dir.parent().is_some_and(|p| {
+                        p.join("Gemfile.lock")
+                            .symlink_metadata()
+                            .is_ok_and(|m| m.is_file())
+                    });
+                if !matches!(name, ".git" | "node_modules" | ".venv") && !gem_cache {
                     ensure!(
                         dirs.len() < 32768 && dir.components().count() < 128,
                         Reason::ResourceLimit
@@ -230,6 +238,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             .is_ok_and(|m| m.is_file())
     };
     let mut remaining = 32 * 1024 * 1024;
+    let gem_paths = gem_paths(root, &files, &extracted, &present, &mut remaining);
     let mut pnpm_budget: u64 = 64 * 1024 * 1024;
     let mut packages = 0;
     let mut selected = Vec::new();
@@ -289,7 +298,11 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 &[]
             }
             "DESCRIPTION" if present(dir, "renv.lock") => continue,
-            name if name.ends_with(".gemspec") && present(dir, "Gemfile.lock") => continue,
+            name if name.ends_with(".gemspec")
+                && (present(dir, "Gemfile.lock") || gem_paths.contains(dir)) =>
+            {
+                continue;
+            }
             name if name
                 .strip_suffix(".in")
                 .is_some_and(|stem| present(dir, &format!("{stem}.txt"))) =>
@@ -455,6 +468,46 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Directories that an extracted Gemfile.lock lists as `PATH` gem sources; their gemspec
+/// dependencies are locked there. Only read when a gemspec has no Gemfile.lock beside it.
+fn gem_paths(
+    root: &Path,
+    files: &BTreeSet<String>,
+    extracted: &BTreeSet<std::path::PathBuf>,
+    present: &dyn Fn(&Path, &str) -> bool,
+    remaining: &mut u64,
+) -> BTreeSet<std::path::PathBuf> {
+    let mut paths = BTreeSet::new();
+    if !files.iter().any(|f| {
+        f.ends_with(".gemspec") && !present(Path::new(f).parent().unwrap(), "Gemfile.lock")
+    }) {
+        return paths;
+    }
+    for lock in extracted.iter().filter(|f| f.ends_with("Gemfile.lock")) {
+        let Ok(bytes) = crate::evidence(&root.join(lock), (*remaining).min(8 << 20)) else {
+            continue;
+        };
+        *remaining -= bytes.len() as u64;
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let mut section = "";
+        for line in text.lines() {
+            if !line.starts_with(' ') {
+                section = line.trim_end();
+            } else if section == "PATH"
+                && let Some(remote) = line.strip_prefix("  remote: ")
+                && !Path::new(remote).is_absolute()
+                && !remote.split('/').any(|part| part == "..")
+            {
+                let dir = lock.parent().unwrap().join(remote.trim_start_matches("./"));
+                paths.insert(dir.components().collect());
+            }
+        }
+    }
+    paths
 }
 
 /// Workspace member paths from the `importers` sections of a pnpm-lock.yaml, and the bytes read.
@@ -913,6 +966,8 @@ impl Manifest<'_> {
                     {
                         continue;
                     }
+                    // A workspace reference names project code, which its own manifest covers.
+                    "npm" if version.starts_with("workspace:") => continue,
                     "npm" | "composer" => {
                         if kind == "npm"
                             && let Some(alias) = version.strip_prefix("npm:")

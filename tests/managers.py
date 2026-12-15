@@ -393,6 +393,8 @@ with tempfile.TemporaryDirectory() as work:
 
     gemfile_lock = ("GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.5)\n\nPLATFORMS\n  ruby\n\n"
                     "DEPENDENCIES\n  rack (= 2.0.5)\n\nBUNDLED WITH\n   2.4.0\n")
+    path_lock = gemfile_lock.replace("GEM\n", "PATH\n  remote: gems/native\n  specs:\n    native (0.1.0)\n"
+                                                "      rack (>= 2)\n\nGEM\n", 1)
     gaps = {
         "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon"],
         "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble", "gleam.toml",
@@ -449,9 +451,25 @@ with tempfile.TemporaryDirectory() as work:
         "locked-description": {"DESCRIPTION": r_package, "renv.lock": manifests["r/renv.lock"]},
         "compiled-requirements": {"requirements.in": "requests>=2\n", "requirements.txt": "requests==2.21.0\n"},
         "prose-description": {"DESCRIPTION": "A short description of this project.\n"},
+        "path-gemspec": {"Gemfile.lock": path_lock, "gems/native/native.gemspec": "PRIVATE_SENTINEL"},
+        "bundler-cache": {"Gemfile.lock": gemfile_lock, "vendor/cache/lib-0123456789ab/Gemfile": "gem 'rack'\n",
+                          "vendor/cache/lib-0123456789ab/lib.gemspec": "PRIVATE_SENTINEL"},
+        "workspace-reference": {"plugin/package.json": '{"dependencies":{"app":"workspace:*"}}'},
     }.items():
         report = case(name, files, failed=())
         assert not report["diagnostics"], name
+    for name, files, unlocked in [
+        ("unlisted-gemspec", {"Gemfile.lock": path_lock, "gems/other/other.gemspec": "PRIVATE_SENTINEL"},
+         "gems/other/other.gemspec"),
+        ("escaping-gemspec", {"app/Gemfile.lock": path_lock.replace("gems/native", "../gems/native"),
+                              "gems/native/native.gemspec": "PRIVATE_SENTINEL"}, "gems/native/native.gemspec"),
+        ("unlocked-cache", {"vendor/cache/lib-0123456789ab/Gemfile": "gem 'rack'\n"},
+         "vendor/cache/lib-0123456789ab/Gemfile"),
+        ("workspace-and-registry", {"plugin/package.json": '{"dependencies":{"app":"workspace:*","lodash":"^4"}}'},
+         "plugin/package.json"),
+    ]:
+        report = case(name, files, failed=partial)
+        assert issues(report) == {(unlocked, "unlocked_dependencies")}, (name, issues(report))
     netty = ("<project><modelVersion>4.0.0</modelVersion><groupId>a</groupId><artifactId>b</artifactId><version>1</version>"
              "<dependencies><dependency><groupId>io.netty</groupId><artifactId>netty-codec-http</artifactId>"
              "<version>4.1.86.Final</version></dependency></dependencies></project>")

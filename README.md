@@ -953,7 +953,11 @@ and Bun, uv `[tool.uv.workspace]` members, and the importers that
 trailing `/*`; Cargo and uv `exclude` and npm `!` patterns are honoured, and
 members matched by other glob shapes stay unresolved. This does not validate
 lockfile freshness. Bun lists workspace members as `workspace:` versions;
-these are project code and are skipped.
+these are project code and are skipped, as are `workspace:` dependencies
+in a `package.json`. A gemspec is locked by a `Gemfile.lock` beside it or
+one that lists its directory as a `PATH` source (relative, without `..`).
+Bundler's `vendor/cache` beside a `Gemfile.lock` holds third-party gem
+sources and is not searched for manifests.
 
 Without a lockfile, exact pins can still produce findings. For example,
 `"lodash": "4.17.10"` is checked, but `"^4.17.10"` is not evidence that
