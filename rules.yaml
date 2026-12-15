@@ -4136,8 +4136,19 @@ rules:
     pattern-either:
       - pattern: |
           public void checkServerTrusted(...) {}
-      - pattern: (String $H, SSLSession $S) -> true
-      - pattern: ($H, $S) -> true
+      - patterns:
+          - pattern-either:
+              - pattern: ($H, $S) -> $BODY
+              - pattern: (String $H, SSLSession $S) -> $BODY
+          - metavariable-regex:
+              metavariable: $BODY
+              regex: ^true$
+          - pattern-either:
+              - pattern-inside: $B.hostnameVerifier(...)
+              - pattern-inside: $B.setHostnameVerifier(...)
+              - pattern-inside: $B.setDefaultHostnameVerifier(...)
+              - pattern-inside: HostnameVerifier(...)
+              - pattern-inside: HostnameVerifier $V = ...;
       - pattern: NoopHostnameVerifier.INSTANCE
       - pattern: new NoopHostnameVerifier()
       - pattern: SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER
@@ -4153,7 +4164,7 @@ rules:
       category: authentication
     pattern-either:
       - pattern: $HTTP.csrf().disable()
-      - pattern: $HTTP.csrf($C -> $C.disable())
+      - pattern: $HTTP.csrf($_ -> $D.disable())
       - pattern: $HTTP.csrf(AbstractHttpConfigurer::disable)
   - id: spring-cors-any-origin-credentials
     languages: [java, kotlin]
