@@ -422,6 +422,10 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
         for entry in row.packages {
             let key = entry.package.key.clone().normalize();
             let purl = entry.package.purl.as_deref();
+            // Bun lists workspace members, which are project code, as `workspace:<path>` versions.
+            if key.ecosystem == "npm" && key.version.starts_with("workspace:") && file.is_some() {
+                continue;
+            }
             if matches!(input, Input::Inventory)
                 && (key.ecosystem != "npm"
                     || entry.package.commit.is_some()

@@ -225,6 +225,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             .is_ok_and(|m| m.is_file())
     };
     let mut remaining = 32 * 1024 * 1024;
+    let mut pnpm_budget: u64 = 64 * 1024 * 1024;
     let mut packages = 0;
     let mut selected = Vec::new();
     for file in &files {
@@ -300,10 +301,20 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
         let locked = locks
             .iter()
             .any(|lock| extracted.contains(dir.join(lock).as_path()));
-        if !locked || filename(file) == "Cargo.toml" {
+        if !locked
+            || matches!(
+                filename(file),
+                "Cargo.toml" | "package.json" | "pyproject.toml"
+            )
+        {
             selected.push((file, locked));
         }
     }
+    let uv: BTreeSet<_> = extracted
+        .iter()
+        .filter(|f| f.ends_with("uv.lock"))
+        .filter_map(|f| f.parent().map(Path::to_path_buf))
+        .collect();
     selected.sort_by_key(|(_, locked)| !locked);
     let mut members = BTreeSet::new();
     for (file, locked) in selected {
@@ -333,28 +344,77 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             continue;
         }
         remaining -= size;
+        let pnpm = if locked && filename(file) == "package.json" {
+            let (members, read) = pnpm_importers(
+                &path.with_file_name("pnpm-lock.yaml"),
+                pnpm_budget.min(16 << 20),
+            );
+            pnpm_budget -= read;
+            members
+        } else {
+            Vec::new()
+        };
         let result = crate::evidence(&path, size).and_then(|b| {
             let src = std::str::from_utf8(&b)?;
             if locked {
-                let cargo: Value = toml::from_str(src).context(Reason::ExtractionFailed)?;
-                let workspace = &cargo["workspace"];
                 let dir = Path::new(file).parent().unwrap();
-                let paths = |key: &str| {
-                    workspace[key]
-                        .as_array()
+                let list = |v: &Value| {
+                    v.as_array()
                         .into_iter()
                         .flatten()
                         .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect::<Vec<_>>()
+                };
+                let (mut include, mut exclude) = (Vec::new(), Vec::new());
+                match filename(file) {
+                    "Cargo.toml" => {
+                        let cargo: Value = toml::from_str(src).context(Reason::ExtractionFailed)?;
+                        include = list(&cargo["workspace"]["members"]);
+                        exclude = list(&cargo["workspace"]["exclude"]);
+                    }
+                    "package.json" => {
+                        let Ok(npm) = serde_json::from_str::<Value>(src) else {
+                            return Ok(());
+                        };
+                        let globs = &npm["workspaces"];
+                        let globs = if globs.is_array() {
+                            globs
+                        } else {
+                            &globs["packages"]
+                        };
+                        for glob in list(globs).into_iter().chain(pnpm) {
+                            match glob.strip_prefix('!') {
+                                Some(negated) => exclude.push(negated.to_owned()),
+                                None => include.push(glob),
+                            }
+                        }
+                    }
+                    "pyproject.toml" if uv.contains(dir) => {
+                        let Ok(project) = toml::from_str::<Value>(src) else {
+                            return Ok(());
+                        };
+                        let workspace = &project["tool"]["uv"]["workspace"];
+                        include = list(&workspace["members"]);
+                        exclude = list(&workspace["exclude"]);
+                    }
+                    _ => {}
+                }
+                let paths = |globs: Vec<String>| {
+                    globs
+                        .iter()
+                        .map(|p| p.trim_end_matches('/'))
                         .filter(|p| {
                             !Path::new(p).is_absolute() && !p.split('/').any(|part| part == "..")
                         })
                         .map(|p| dir.join(p))
                         .collect::<BTreeSet<_>>()
                 };
-                let exclude = paths("exclude");
-                for member in paths("members") {
+                let exclude = paths(exclude);
+                let name = filename(file);
+                for member in paths(include) {
                     ensure!(members.len() < 8192, Reason::ResourceLimit);
-                    // Cargo also expands other glob shapes; those members stay unresolved.
+                    // Package managers also expand other glob shapes; those members stay unresolved.
                     if member.file_name().is_some_and(|n| n == "*") {
                         let parent = member.parent().unwrap();
                         members.extend(
@@ -362,7 +422,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                                 .iter()
                                 .map(Path::new)
                                 .filter(|f| {
-                                    filename(f.to_str().unwrap()) == "Cargo.toml"
+                                    filename(f.to_str().unwrap()) == name
                                         && f.parent().is_some_and(|m| {
                                             m.parent() == Some(parent) && !exclude.contains(m)
                                         })
@@ -370,7 +430,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                                 .map(Path::to_path_buf),
                         );
                     } else if !exclude.contains(&member) {
-                        let member = member.join("Cargo.toml");
+                        let member = member.join(name);
                         if member.to_str().is_some_and(|p| files.contains(p)) {
                             members.insert(member);
                         }
@@ -390,6 +450,37 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Workspace member paths from the `importers` sections of a pnpm-lock.yaml, and the bytes read.
+/// A truncated read yields fewer members, which then stay unresolved.
+fn pnpm_importers(path: &Path, limit: u64) -> (Vec<String>, u64) {
+    use std::io::{BufRead, BufReader, Read};
+    let Ok(file) = crate::regular_file(path) else {
+        return (Vec::new(), 0);
+    };
+    let mut reader = BufReader::new(file.take(limit));
+    let (mut read, mut inside, mut members, mut line) = (0, false, Vec::new(), String::new());
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => read += n as u64,
+        }
+        let l = line.trim_end();
+        if !l.is_empty() && !l.starts_with(' ') {
+            // pnpm 10 can prepend a separate YAML document for its own toolchain.
+            inside = l == "importers:";
+            continue;
+        }
+        if inside
+            && let Some(key) = l.strip_prefix("  ").filter(|k| !k.starts_with(' '))
+            && let Some(key) = key.strip_suffix(": {}").or_else(|| key.strip_suffix(':'))
+        {
+            members.push(quoted(key).unwrap_or(key).to_owned());
+        }
+    }
+    (members, read)
 }
 
 struct Manifest<'a> {
@@ -1177,4 +1268,23 @@ impl Manifest<'_> {
         }
         Ok(())
     }
+}
+
+#[test]
+fn pnpm_importers_span_documents_and_stop_at_the_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("pnpm-lock.yaml");
+    let lock = "---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies: {}\n\npackages: {}\n\
+                ---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    devDependencies:\n      a:\n        \
+                specifier: ^1\n        version: 1.0.0\n\n  'examples/.test/app': {}\n\n  packages/b:\n    \
+                dependencies: {}\n\npackages:\n\n  a@1.0.0:\n    resolution: {integrity: x}\n";
+    std::fs::write(&path, lock).unwrap();
+    let (members, read) = pnpm_importers(&path, 1 << 20);
+    assert_eq!(members, [".", ".", "examples/.test/app", "packages/b"]);
+    assert_eq!(read, lock.len() as u64);
+    let cut = lock.find("  packages/b").unwrap() as u64;
+    assert_eq!(
+        pnpm_importers(&path, cut).0,
+        [".", ".", "examples/.test/app"]
+    );
 }

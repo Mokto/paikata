@@ -504,6 +504,45 @@ with tempfile.TemporaryDirectory() as work:
                                          f["upgrade"].get("blocking_parents"), f["remediation"].split(".")[0])
                   for f in report["findings"] if f["scope"] == "deps:acme/demo" and "upgrade" in f}
         assert advice == direct | transitive, (name, advice)
+    npm_member = json.dumps({"name": "a", "version": "1.0.0", "dependencies": {"lodash": "^4.17.0"}})
+    npm_lock = json.dumps({"name": "root", "lockfileVersion": 3, "packages": {
+        "": {"name": "root", "workspaces": ["packages/*", "tools/cli/"]},
+        "packages/a": {"name": "a", "version": "1.0.0", "dependencies": {"lodash": "^4.17.0"}},
+        "node_modules/a": {"resolved": "packages/a", "link": True},
+        "node_modules/lodash": {"version": "4.17.20"}}})
+    bun_lock = ('{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": { "name": "root" },\n'
+                '    "packages/a": { "name": "a", "dependencies": { "lodash": "^4.17.0" } },\n  },\n'
+                '  "packages": {\n    "a": ["a@workspace:packages/a"],\n'
+                '    "lodash": ["lodash@4.17.20", "", {}, "sha512-x"],\n  }\n}\n')
+    pnpm_lock = ("lockfileVersion: '9.0'\n\nimporters:\n\n  .: {}\n\n  packages/a:\n    dependencies:\n"
+                 "      lodash:\n        specifier: ^4.17.0\n        version: 4.17.20\n\npackages:\n\n"
+                 "  lodash@4.17.20:\n    resolution: {integrity: sha512-x}\n\nsnapshots:\n\n  lodash@4.17.20: {}\n")
+    uv_root = '[project]\nname = "root"\nversion = "0.1.0"\n[tool.uv.workspace]\nmembers = ["backend"]\n'
+    uv_member = '[project]\nname = "backend"\nversion = "0.1.0"\ndependencies = ["requests>=2.31,<3"]\n'
+    uv_ws = uv.replace('{ virtual = "." }', '{ editable = "backend" }').replace('name = "app"', 'name = "backend"')
+    for name, files, gap in [
+        ("npm", {"package-lock.json": npm_lock, "packages/a/package.json": npm_member, "tools/cli/package.json": npm_member}, None),
+        ("bun", {"bun.lock": bun_lock, "packages/a/package.json": npm_member}, None),
+        ("pnpm", {"pnpm-lock.yaml": pnpm_lock, "pnpm-workspace.yaml": "packages:\n  - 'packages/**'\n",
+                  "packages/a/package.json": npm_member}, None),
+        ("pnpm-unlisted", {"pnpm-lock.yaml": pnpm_lock, "pnpm-workspace.yaml": "packages:\n  - 'packages/**'\n",
+                           "packages/b/package.json": npm_member}, "packages/b"),
+        ("npm-negated", {"package-lock.json": npm_lock.replace('"tools/cli/"', '"!packages/a"'), "packages/a/package.json": npm_member}, "packages/a"),
+        ("npm-unlisted", {"package-lock.json": npm_lock, "other/package.json": npm_member}, "other"),
+        ("uv", {"pyproject.toml": uv_root, "uv.lock": uv_ws, "backend/pyproject.toml": uv_member}, None),
+        ("uv-unlisted", {"pyproject.toml": uv_root.replace("backend", "api"), "uv.lock": uv_ws, "backend/pyproject.toml": uv_member}, "backend"),
+    ]:
+        root_manifest = {"package.json": json.dumps({"name": "root", "workspaces": ["packages/*", "tools/cli/"]})}
+        if name.startswith("pnpm"):
+            root_manifest = {"package.json": json.dumps({"name": "root"})}
+        elif name == "npm-negated":
+            root_manifest = {"package.json": json.dumps({"name": "root", "workspaces": {"packages": ["packages/*", "!packages/a"]}})}
+        files = (root_manifest if "pyproject.toml" not in files else {}) | files
+        report = case(f"workspace-member-{name}", files, failed=partial if gap else ())
+        codes = {d["code"] for d in report["diagnostics"]}
+        assert codes == ({"unresolved_dependency"} if gap else set()), (name, codes)
+        assert any(f.get("package") in ("lodash", "requests") for f in report["findings"]), name
+    print("Workspace members: npm, bun, pnpm and uv members locked by the root lockfile, with negated and unlisted controls")
     print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace, Bundler, Poetry and uv ranges, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 

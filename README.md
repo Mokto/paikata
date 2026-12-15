@@ -936,8 +936,14 @@ that Trivy matches survive and coverage is marked incomplete.
 `scan`, `run`, `worker` and directory `sbom` read additional manifests
 [without executing them](src/osv/manifests.rs). A companion lockfile or
 installed inventory with extracted packages takes precedence in the same
-directory. Explicit Cargo workspace members can share the root lockfile.
-This does not validate lockfile freshness or resolve workspace globs.
+directory. Workspace members share the root lockfile when the root lists
+them: Cargo `[workspace]` members, `package.json` `workspaces` for npm, Yarn
+and Bun, uv `[tool.uv.workspace]` members, and the importers that
+`pnpm-lock.yaml` records. Manifest entries match exact member paths and a
+trailing `/*`; Cargo and uv `exclude` and npm `!` patterns are honoured, and
+members matched by other glob shapes stay unresolved. This does not validate
+lockfile freshness. Bun lists workspace members as `workspace:` versions;
+these are project code and are skipped.
 
 Without a lockfile, exact pins can still produce findings. For example,
 `"lodash": "4.17.10"` is checked, but `"^4.17.10"` is not evidence that
