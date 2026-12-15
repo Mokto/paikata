@@ -9,6 +9,7 @@ docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" \
     --entrypoint sh "$image" -es <<'SH'
 cd "$(mktemp -d)"
+python3 /tests/changes.py
 cp -R /fixtures/repo checkout
 cp /fixtures/malware/package-lock.json checkout/
 mkdir checkout/nested

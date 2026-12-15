@@ -2,8 +2,8 @@ use crate::{Analysis, Context, Finding, secrets};
 use anyhow::{Result, ensure};
 use std::path::Path;
 
-pub struct History;
-impl Analysis for History {
+pub struct History<'a>(pub Option<&'a str>);
+impl Analysis for History<'_> {
     fn name(&self) -> &'static str {
         "git history"
     }
@@ -13,7 +13,7 @@ impl Analysis for History {
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let git = Path::new(&ctx.input).join(".git");
         ensure!(git.exists(), crate::Reason::UnsupportedInput);
-        findings.extend(secrets::scan(ctx, "git", "history")?);
+        findings.extend(secrets::scan(ctx, "git", "history", self.0)?);
         ensure!(
             !git.join("shallow").exists(),
             crate::Reason::UnsupportedInput

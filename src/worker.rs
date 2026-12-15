@@ -38,12 +38,14 @@ struct Request {
     id: String,
     repository: String,
     commit: Option<String>,
+    diff_base: Option<String>,
     sbom_sha256: Option<String>,
 }
 
 #[derive(serde::Serialize, Deserialize)]
 pub struct Completion {
     pub partial: bool,
+    pub changes: bool,
     pub restart: bool,
     pub metrics: Option<metrics::Stats>,
     pub metrics_error: bool,
@@ -180,10 +182,18 @@ impl Worker {
                         "--bundle",
                     ])
                     .arg(&bundle);
+                if let Some(base) = &req.diff_base {
+                    if !runner::valid_commit(base) {
+                        return Ok(("failed", false));
+                    }
+                    cmd.arg("--diff-base").arg(base);
+                }
                 bundle
             }
             (None, Some(digest))
-                if digest.len() == 64 && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
+                if req.diff_base.is_none()
+                    && digest.len() == 64
+                    && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
             {
                 let inventory = inputs.join(format!("{}.cdx.json", req.id));
                 cmd.stdin(Stdio::null())
@@ -243,7 +253,13 @@ impl Worker {
             totals.add(stats);
         }
         Ok((
-            if done.partial { "partial" } else { "complete" },
+            if done.partial {
+                "partial"
+            } else if done.changes {
+                "changes"
+            } else {
+                "complete"
+            },
             done.restart,
         ))
     }

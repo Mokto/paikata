@@ -57,6 +57,23 @@ as the default scope target. Fetch or checkout errors fail the job without a
 findings report.
 Scanner failures follow the partial-report contract below.
 
+For a pull request, pass `--diff-base <full-base-sha>` to `run` or add
+`"diff_base":"<full-base-sha>"` to a worker commit request. Supply both
+commit histories in the bundle. Token mode fetches both. The scanner compares
+the unique merge base to the verified head, not just its last commit.
+For up to 1,024 added or modified regular source files (Rust, Go, Java,
+C#, JavaScript, TypeScript, Python, Ruby and PHP), it runs static policies
+and working-tree secret checks on those whole files at their original paths.
+It also checks PR commits for secrets, including content removed before
+the final revision. It does not evaluate dependencies, usage, inventory,
+agent settings or infrastructure in this mode. This is not a findings delta:
+a pre-existing issue in a touched file can still appear.
+
+Other changes, including deletions, renames, manifests and unrecognized or
+oversized diffs, use the full scan. An unavailable or ambiguous merge base
+in a valid checkout also selects full coverage. Fetch or checkout failure
+is still a failed job. Omit the base to always scan the whole revision.
+
 A temporary directory is **not a sandbox**. For one-shot jobs, use a
 disposable non-root container per job with ephemeral scratch storage, CPU,
 memory, disk and time limits,
@@ -135,7 +152,8 @@ inventory exists or extraction changed, schedule a full scan instead.
 
 Wait for `{"id":"job-42","status":"complete"}` before collecting
 `reports/job-42/`. **Complete means all scopes ran, not zero findings.**
-`partial` preserves successful results alongside `failed_scopes`. A stalled
+`changes` means the changed-file checks succeeded, not a complete scan.
+`partial` preserves successful results alongside `failed_scopes` in either mode. A stalled
 or broken Trivy helper, or a compact helper response over 64 MiB, leaves
 IaC incomplete. The worker replaces the helper before the next job. `failed` means no new report; never reuse an old one. Invalid messages
 can return a null ID. A lost response is unknown. Use `--timeout` for scanner
@@ -173,7 +191,7 @@ for each job and a separate output root per worker process.
   without a report has no snapshot.
 - **Worker:** `<out>/worker.prom` starts with zero jobs and updates after
   each request. It exposes `paikata_worker_jobs_total{status}` (complete,
-  partial or failed, including rejected requests), a
+  changes, partial or failed, including rejected requests), a
   `paikata_worker_job_duration_seconds` histogram, and cumulative
   `paikata_worker_stage_duration_seconds_total{stage}`,
   `paikata_worker_findings_total{scope,severity}`,
@@ -576,6 +594,13 @@ web, PSA, deployed, cloud, verify and inventory rechecks do not create an invent
   ]
 }
 ```
+
+Changed-file reports include `changes: {base, merge_base, files}` in JSON
+and SARIF run properties. The first two fields are full commit SHAs; the
+last is the number of source files selected. These reports have no SBOM.
+Never interpret an empty `failed_scopes` or missing finding in such a report
+as coverage of unchanged files or skipped checks. A full fallback omits
+`changes`.
 
 Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and

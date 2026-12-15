@@ -4,10 +4,13 @@ use serde_json::Value;
 
 pub struct Tree;
 
-pub fn scan(ctx: &Context, mode: &str, kind: &str) -> Result<Vec<Finding>> {
+pub fn scan(ctx: &Context, mode: &str, kind: &str, base: Option<&str>) -> Result<Vec<Finding>> {
     let mut cmd = tool::binary("gitleaks");
     if std::env::var_os("GOMAXPROCS").is_none() {
         cmd.env("GOMAXPROCS", tool::parallelism().to_string());
+    }
+    if let Some(base) = base {
+        cmd.arg(format!("--log-opts={base}..HEAD"));
     }
     cmd.env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "safe.directory")
@@ -78,7 +81,7 @@ impl Analysis for Tree {
         &["secrets"]
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        findings.extend(scan(ctx, "dir", "secrets")?);
+        findings.extend(scan(ctx, "dir", "secrets", None)?);
         Ok(())
     }
 }
