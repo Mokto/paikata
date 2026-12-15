@@ -908,16 +908,16 @@ not every file a package manager can generate.
 | npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock`, `deno.json` npm imports, `package.json` pins |
 | crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
 | Go | Go | `go.mod`, `vendor/modules.txt` |
-| PyPI | Python | `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, `Pipfile` and `pyproject.toml` pins |
+| PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt` and `requirements*.in`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, `Pipfile` and `pyproject.toml` pins |
 | Maven | JVM (Java, Kotlin, Scala) | `pom.xml`, `gradle.lockfile`, `libs.versions.toml`, literal Gradle declarations |
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
 | RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
 | CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, installed `lib/perl5/*/.meta/*/install.json`, `cpanfile` `==` pins, CycloneDX `pkg:cpan/name@version` |
 | ConanCenter | C/C++ | `conan.lock` (Trivy; OSV requires a separate snapshot) |
-| Hex | Elixir, Erlang | mix.lock |
+| Hex | Elixir, Erlang | mix.lock, rebar.lock |
 | Pub | Dart, Flutter | pubspec.lock |
-| Hackage | Haskell | cabal.project.freeze |
+| Hackage | Haskell | cabal.project.freeze, stack.yaml.lock |
 | CRAN | R | renv.lock |
 | Julia | Julia | Manifest.toml |
 | opam | OCaml | .opam-switch/install |
@@ -957,6 +957,24 @@ Build scripts are never run. Unlocked `setup.py`, dependency-bearing
 `setup.cfg`, unparsed `deno.jsonc`, `Brewfile` and binary `bun.lockb` are
 coverage gaps. A standalone `go.sum` is not a dependency selection. A Go
 workspace is checked through its modules, not by resolving `go.work`.
+
+A pip requirements file inside a `requirements` directory, or a
+`requirements*.in` without a compiled `.txt` of the same name, contributes
+its `name==version` lines (extras, environment markers, hashes and
+`-r`/`-c`/index options are allowed). Other lines, including ranges, editable
+installs and URLs, leave `deps` incomplete with `unresolved_dependency`.
+An environment marker is not evaluated, so a pin for another platform
+still counts.
+
+These inputs are recognized but not read, so they leave `deps` incomplete
+with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal
+`shard.lock`, `conda-lock.yml`, `pixi.lock`, Nix `flake.lock`,
+`MODULE.bazel.lock`, rules_jvm_external `maven_install.json`,
+`build.zig.zon` and `gleam.toml`. These declarations need a lockfile or
+build tool, so they leave it incomplete with `unresolved_dependency`: a
+`Podfile` without `Podfile.lock`, `build.sbt`, `deps.edn`, `project.clj`,
+`*.nimble`, a `*.gemspec` without `Gemfile.lock`, and an R package
+`DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no `renv.lock`.
 
 Perl distribution releases are checked against the pinned [CPAN Security
 Advisory database](#checks-and-third-party-software), not OSV. Findings use
@@ -1030,7 +1048,12 @@ Keep CycloneDX package URLs, versions, graph edges and properties intact.
 When Trivy omits a language package or its manifest association, Paikata
 records its ecosystem, name, version and relative path in a
 `paikata:osv:package` metadata property for later rechecks. Other SBOM
-consumers may not read these properties. No advisory verdicts are cached.
+consumers may not read these properties, so packages from lockfiles that
+only OSV-Scanner reads (`renv.lock`, `stack.yaml.lock`,
+`cabal.project.freeze`, Julia `Manifest.toml`, `rebar.lock`,
+`*requirements*.txt` other than `requirements.txt`, `npm-shrinkwrap.json`,
+`pdm.lock` and .NET project files) are also written as standard CycloneDX
+libraries. No advisory verdicts are cached.
 
 For crates.io packages in `Cargo.lock` missing from Trivy's components,
 the scanner also writes a standard CycloneDX library with its Cargo
