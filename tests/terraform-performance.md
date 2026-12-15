@@ -472,3 +472,77 @@ host timings do not establish a general speedup or a memory reduction.
 | publicgcp | 417/920 → 406/989 | 344/719 → 256/718 | 1122/2308 → 1030/2285 | 906 → 384 | 510 → 774 | 4/243 → 4/240 |
 | publicazure | 996/2161 → 933/1134 | 953/1974 → 908/1072 | 2497/5393 → 2465/2944 | 299 → 394 | 504 → 556 | 4/269 → 4/268 |
 | publicaws | 1572/1637 → 1534/1563 | 1538/1604 → 1494/1533 | 4081/4346 → 4062/4105 | 541 → 414 | 503 → 462 | 4/271 → 4/270 |
+
+## Iteration references
+
+Compared `2c4ae58` (#69) to the [ordering patch](../trivy/references.patch)
+on the same revision. The pinned parser asks whether each `count` and
+`for_each` expression references each block. It now walks the expression
+once per attribute, then matches those references in the original block
+order. Matching can still take quadratic time. Nothing is retained between
+expressions, modules or jobs. In separate CPU profiles of 15 warm Terraform
+helper requests per image on the AWS snapshot, block ordering accounted for
+5.26 of 34.63 sampled CPU seconds before and 0.75 of 27.58 after.
+The timings below use uninstrumented images.
+
+**Inputs.** Reused the [registry run](#isolated-registry-calls) inputs
+except the registry fixture. Added the [iteration control](../fixtures/terraform/expressions/iteration)
+and one synthetic file with 250 EFS declarations. Half use
+`count = var.enabled && var.size > 0 ? var.size : 0` with defaults true
+and 1, and encrypt nonzero indices. The others use
+`for_each = var.enabled ? var.items : {}` and encrypt according to
+`each.value`, with defaults `{ first = false, second = true }`.
+That gives 375 instances and 250 AWS-0037 findings.
+
+**Coverage did not change.** Separate offline CLI checks recorded actual
+Trivy calls and skip paths and matched both reports byte for byte against
+forced fallback. Six inputs ran fully natively, two partially (GCP and
+dynamic credentials), two entirely through fallback (AWS and Azure).
+Native: 10/28 connected configurations, 49/237 Terraform files. AWS file
+access and Azure's shared module still prevent a safe split.
+
+**Measurement.** All **360 jobs** matched JSON and SARIF digests across
+repeats, modes and images with no incomplete scopes or cgroup OOMs.
+Same single-commit bundles, offline snapshots and limits per pair: Linux
+arm64 Docker, 3 CPUs, 3 GiB, no network. Nine cold and nine warm jobs per
+input per image, baseline first. p95 is the slowest sample. CPU is summed
+job cgroup CPU. Peak is cgroup memory including cache. Idle RSS gives
+worker/helper maxima between jobs. Startup median/p95 for ten workers per
+image was 311/343 → 305/328 ms, separate from warm job latency.
+
+**Trade-offs.** AWS cold/warm median wall fell 30%/24% and CPU fell 33%/24%.
+Peak rose 24/12 MiB. On the synthetic references input, median IaC time
+more than halved but wall fell only 9%/7%. Small cold median rose 1 ms,
+the small iteration control rose 12 ms cold and the large control rose
+24 ms warm. Azure warm p95 rose 526 → 612 ms. These are selected inputs
+on a shared host, not evidence of a general speedup.
+
+### Cold jobs after #69
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| small | 94/104 → 95/110 | 22/36 → 18/22 | 289/301 → 283/308 | 116 → 107 |
+| large | 131/144 → 128/147 | 36/41 → 38/45 | 361/390 → 362/408 | 142 → 130 |
+| mixed | 117/144 → 114/133 | 37/46 → 39/44 | 362/384 → 357/364 | 153 → 140 |
+| all | 120/141 → 128/146 | 42/46 → 42/48 | 359/381 → 386/405 | 146 → 131 |
+| iteration | 92/104 → 104/125 | 22/32 → 21/24 | 289/301 → 301/346 | 115 → 105 |
+| references | 166/173 → 151/171 | 152/165 → 68/100 | 486/498 → 402/421 | 150 → 132 |
+| dynamic credentials | 396/444 → 391/430 | 383/434 → 375/407 | 758/793 → 764/790 | 133 → 143 |
+| publicgcp | 511/618 → 496/531 | 481/605 → 484/516 | 1111/1394 → 1045/1081 | 398 → 262 |
+| publicazure | 721/838 → 715/768 | 706/823 → 699/755 | 1601/1815 → 1620/1666 | 213 → 207 |
+| publicaws | 1715/2534 → 1193/1320 | 1693/2413 → 1171/1298 | 4178/5526 → 2810/3022 | 305 → 329 |
+
+### Warm jobs after #69
+
+| Input | Wall ms median/p95 | IaC ms median/p95 | CPU ms median/p95 | Peak MiB | Startup ms | Idle RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| small | 95/114 → 92/100 | 18/21 → 21/24 | 288/308 → 284/302 | 200 → 226 | 326 → 305 | 4/164 → 4/201 |
+| large | 129/157 → 153/167 | 38/46 → 43/57 | 366/376 → 400/435 | 234 → 276 | 314 → 291 | 4/178 → 4/162 |
+| mixed | 124/164 → 118/156 | 42/43 → 36/54 | 359/461 → 355/414 | 223 → 239 | 327 → 319 | 5/168 → 4/166 |
+| all | 121/152 → 114/144 | 41/43 → 39/46 | 364/400 → 355/382 | 247 → 224 | 343 → 279 | 5/193 → 5/171 |
+| iteration | 95/99 → 94/98 | 20/27 → 17/20 | 283/294 → 284/294 | 213 → 224 | 324 → 306 | 4/185 → 4/190 |
+| references | 176/186 → 164/184 | 157/171 → 70/103 | 495/514 → 405/440 | 239 → 249 | 307 → 278 | 4/168 → 4/186 |
+| dynamic credentials | 128/152 → 146/178 | 78/107 → 81/126 | 398/438 → 426/472 | 263 → 258 | 302 → 325 | 4/234 → 4/218 |
+| publicgcp | 286/319 → 292/309 | 154/208 → 149/166 | 649/718 → 668/686 | 363 → 355 | 288 → 269 | 5/249 → 4/234 |
+| publicazure | 492/526 → 468/612 | 479/502 → 450/599 | 1313/1437 → 1277/1566 | 301 → 315 | 282 → 305 | 5/268 → 4/269 |
+| publicaws | 1064/1514 → 812/945 | 1040/1475 → 787/921 | 2829/3937 → 2140/2455 | 388 → 400 | 295 → 328 | 5/270 → 4/270 |
