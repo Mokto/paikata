@@ -146,8 +146,7 @@ fn edn_map(items: &[Form], out: &mut Pins) {
     if items.len() % 2 == 1 {
         out.1 = false;
     }
-    for pair in items.chunks_exact(2) {
-        let [key, value] = pair else { unreachable!() };
+    for [key, value] in items.as_chunks::<2>().0 {
         if matches!(key, Form::Seq(..)) {
             out.1 = false;
         }
@@ -158,7 +157,7 @@ fn edn_map(items: &[Form], out: &mut Pins) {
                 for lib in libs.chunks(2) {
                     let pin = match lib {
                         [Form::Atom(symbol), Form::Seq('{', coord)] => {
-                            coord.chunks_exact(2).find_map(|kv| match kv {
+                            coord.as_chunks::<2>().0.iter().find_map(|kv| match kv {
                                 [Form::Atom(k), Form::Str(v)] if k == ":mvn/version" => {
                                     Some((library(symbol)?, v.clone()))
                                 }
