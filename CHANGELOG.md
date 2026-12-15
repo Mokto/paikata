@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.10.0](https://github.com/Mokto/paikata/compare/v0.9.0...v0.10.0) (2026-12-15)
+
+
+### Features
+
+* name oversized source files behind an incomplete sast scope ([c976ee7](https://github.com/Mokto/paikata/commit/c976ee73e21c5ce4790e1a84254ff0d8919b6624))
+
+
+### Bug Fixes
+
+* **deps:** skip Gradle scripts without declarations and local npm paths, and report binary bun.lockb as unsupported ([32c1b8d](https://github.com/Mokto/paikata/commit/32c1b8d257d229405a4524f3476ed7af16cecb1c))
+* **reachability:** blank variance annotations after a const modifier and a comment ([38c1d5c](https://github.com/Mokto/paikata/commit/38c1d5c7765672a507b7f984229a6a0dac3c6ed6))
+* **reachability:** find variance annotations after comments in type parameter lists ([c6ee4bb](https://github.com/Mokto/paikata/commit/c6ee4bb0b7b7d8ccadcf07c8be487dfd7d094e13))
+* **reachability:** parse TypeScript variance annotations and long unions or operator chains ([957f4c3](https://github.com/Mokto/paikata/commit/957f4c33885d419415eab8debc004b1bd1fa16d4))
+* **sast:** recover Drizzle-style import types and implicit for loops, and accept Helm template parse errors ([#121](https://github.com/Mokto/paikata/issues/121)) ([a63b6f0](https://github.com/Mokto/paikata/commit/a63b6f0eef2691b6bc0ea2b77d492de4f3ca44dc))
+* **sast:** skip all of Opengrep's built-in ignored directories in the Perl analysis ([d39457e](https://github.com/Mokto/paikata/commit/d39457e705cb074a9fe8a6ce3782e7eb5b1c4bee))
+
 ## [0.9.0](https://github.com/Mokto/paikata/compare/v0.8.0...v0.9.0) (2026-12-15)
 
 
