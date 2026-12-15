@@ -61,6 +61,12 @@ For a pull request, pass `--diff-base <full-base-sha>` to `run` or add
 `"diff_base":"<full-base-sha>"` to a worker commit request. Supply both
 commit histories in the bundle. Token mode fetches both. The scanner compares
 the unique merge base to the verified head, not just its last commit.
+A bundle can also come from a shallow fetch of both commits. Add a
+`refs/shallow/<sha>` ref for each commit in the fetched repository's `shallow`
+file and bundle with `--all`. The scanner marks those commits shallow. It
+uses the merge base only if no boundary lies among the commits either side
+added since it, so the result matches the full history. Otherwise the job
+takes the full scan, whose history check is incomplete on a shallow bundle.
 It selects checks from what the pull request changed:
 
 - Working-tree secret checks scan up to 1,024 added or modified regular
@@ -86,8 +92,9 @@ dependency checks. This is not a findings delta: a pre-existing issue in a
 touched file, or anywhere in a whole-revision check, can still appear.
 
 Symbolic links, submodules, type changes and oversized diffs use the full
-scan. An unavailable or ambiguous merge base in a valid checkout also selects
-full coverage. Fetch or checkout failure is still a failed job. Omit the
+scan; history still covers only the PR commits. An unavailable or ambiguous
+merge base in a valid checkout also selects full coverage, including all
+history. Fetch or checkout failure is still a failed job. Omit the
 base to always scan the whole revision.
 
 A temporary directory is **not a sandbox**. For one-shot jobs, use a

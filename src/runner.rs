@@ -164,7 +164,9 @@ pub struct Diff {
     pub changes: Changes,
 }
 
-pub fn changes(root: &Path, base: &str, timeout: u64) -> Result<Diff> {
+/// Resolves the unique merge base. In a shallow checkout no boundary may lie above it, so every commit
+/// that either side added since the merge base is present and the result matches the full history.
+pub fn merge_base(root: &Path, base: &str, timeout: u64) -> Result<String> {
     let mut revision = String::new();
     tool::run(
         git(root).args(["merge-base", "--all", base, "HEAD"]),
@@ -175,6 +177,24 @@ pub fn changes(root: &Path, base: &str, timeout: u64) -> Result<Diff> {
     .read_to_string(&mut revision)?;
     let merge_base = revision.trim();
     ensure!(valid_commit(merge_base), "ambiguous merge base");
+    if let Ok(shallow) = fs::read_to_string(root.join(".git/shallow")) {
+        let boundary: std::collections::HashSet<_> = shallow.lines().collect();
+        let mut added = String::new();
+        tool::run(
+            git(root).args(["rev-list", base, "HEAD", "--not", merge_base]),
+            timeout,
+            &[0],
+        )?
+        .read_to_string(&mut added)?;
+        ensure!(
+            !added.lines().any(|c| boundary.contains(c)),
+            "shallow history"
+        );
+    }
+    Ok(merge_base.to_owned())
+}
+
+pub fn changes(root: &Path, base: &str, merge_base: &str, timeout: u64) -> Result<Diff> {
     let diff = tool::run(
         git(root).args([
             "diff",
@@ -296,14 +316,25 @@ impl Job {
         .context("git init failed")?;
         if let Some(path) = &self.bundle {
             ensure!(path.is_file(), "expected a Git bundle");
+            let path = path.canonicalize()?;
+            let mut heads = String::new();
             tool::run(
-                git(dir)
-                    .args(["bundle", "unbundle"])
-                    .arg(path.canonicalize()?),
+                git(dir).args(["bundle", "unbundle"]).arg(&path),
                 cli.timeout,
                 &[0],
             )
-            .context("bundle import failed")?;
+            .context("bundle import failed")?
+            .read_to_string(&mut heads)?;
+            // A bundle made from a shallow fetch names each boundary commit, whose parents it omits.
+            let shallow: String = heads
+                .lines()
+                .filter_map(|line| line.split_once(" refs/shallow/"))
+                .filter(|(commit, name)| commit == name && valid_commit(commit))
+                .map(|(commit, _)| format!("{commit}\n"))
+                .collect();
+            if !shallow.is_empty() {
+                fs::write(dir.join(".git/shallow"), shallow)?;
+            }
         } else {
             ensure!(
                 self.token_stdin && !cli.offline,
@@ -374,4 +405,66 @@ impl Job {
         );
         Ok(work)
     }
+}
+
+#[test]
+fn shallow_boundary_inside_the_pull_request_is_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let (src, dst) = (dir.path().join("src"), dir.path().join("dst"));
+    let run = |cwd: &Path, args: &[&str]| {
+        let out = Command::new("git")
+            .current_dir(cwd)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["-c", "user.name=a", "-c", "user.email=a@example.invalid"])
+            .args(["-c", "protocol.file.allow=always"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    fs::create_dir_all(&src).unwrap();
+    let commit = |name: &str| {
+        fs::write(src.join(name), name).unwrap();
+        run(&src, &["add", name]);
+        run(&src, &["commit", "-qm", name]);
+        run(&src, &["rev-parse", "HEAD"])
+    };
+    run(&src, &["init", "-q", "-b", "main"]);
+    commit("root");
+    // A side branch the pull request merges, three commits deep.
+    run(&src, &["checkout", "-qb", "side"]);
+    for name in ["x1", "x2", "x3"] {
+        commit(name);
+    }
+    run(&src, &["checkout", "-q", "main"]);
+    let ancestor = commit("ancestor");
+    let base = commit("base");
+    run(&src, &["checkout", "-qb", "pr", &ancestor]);
+    commit("change");
+    run(&src, &["merge", "-q", "--no-edit", "side"]);
+    let url = format!("file://{}", src.display());
+    run(dir.path(), &["init", "-q", "dst"]);
+    let fetch = |depth: &str| {
+        run(
+            &dst,
+            &[
+                "fetch",
+                "-q",
+                depth,
+                &url,
+                "pr:refs/heads/pr",
+                "main:refs/heads/main",
+            ],
+        );
+        run(&dst, &["checkout", "-q", "--detach", "pr"]);
+        merge_base(&dst, &base, 30)
+    };
+    // The merge base is found, but x1 sits below the boundary at x2.
+    assert_eq!(
+        fetch("--depth=3").unwrap_err().to_string(),
+        "shallow history"
+    );
+    assert_eq!(fetch("--deepen=2").unwrap(), ancestor);
 }

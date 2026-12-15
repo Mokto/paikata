@@ -190,12 +190,13 @@ fn discover(root: &str) -> (iac::Plan, sast::Sast) {
 }
 
 /// Selects the checks a pull request's changed paths can affect. Any unexpected diff takes the full scan.
-fn changes(ctx: &Context) -> Option<runner::Diff> {
+fn changes(ctx: &Context, merge_base: &str) -> Option<runner::Diff> {
     let Mode::Run(job) = &ctx.cli.command else {
         return None;
     };
     let base = job.diff_base.as_deref()?;
-    let mut diff = runner::changes(Path::new(&ctx.input), base, ctx.cli.timeout).ok()?;
+    let mut diff =
+        runner::changes(Path::new(&ctx.input), base, merge_base, ctx.cli.timeout).ok()?;
     let full = &mut diff.changes.full;
     let ignore = |p: &str| p.ends_with(".semgrepignore") || p.ends_with(".opengrepignore");
     if diff.custom_ignore || diff.paths.iter().any(|(p, _)| ignore(p)) {
@@ -223,7 +224,15 @@ fn changes(ctx: &Context) -> Option<runner::Diff> {
 }
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
-    let diff = changes(ctx);
+    // History covers the pull request's commits whenever the merge base resolves, even on a full scan.
+    let merge_base = match &ctx.cli.command {
+        Mode::Run(runner::Job {
+            diff_base: Some(base),
+            ..
+        }) => runner::merge_base(Path::new(&ctx.input), base, ctx.cli.timeout).ok(),
+        _ => None,
+    };
+    let diff = merge_base.as_deref().and_then(|m| changes(ctx, m));
     let tree = match &diff {
         Some(diff) => Some(Context {
             cli: ctx.cli,
@@ -280,8 +289,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let packages =
             dependencies.then(|| scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx))));
         let history_check = scope.spawn(|| {
-            let base = diff.as_ref().map(|d| d.changes.merge_base.as_str());
-            check(&history::History(base), ctx, &mut history);
+            check(&history::History(merge_base.as_deref()), ctx, &mut history);
             check_tree();
         });
         let inventory = dependencies

@@ -17,8 +17,8 @@ with tempfile.TemporaryDirectory() as work:
         (root / key).mkdir()
         os.environ[key] = str(root / key)
 
-    def git(*args):
-        return subprocess.check_output(['git', *args], cwd=repo, text=True).strip()
+    def git(*args, cwd=repo):
+        return subprocess.check_output(['git', *args], cwd=cwd, text=True).strip()
 
     def commit():
         git('add', '.')
@@ -27,6 +27,8 @@ with tempfile.TemporaryDirectory() as work:
 
     git('init', '-q', '--template=')
     secret = 'AKIA' + 'B2D3F4G5H6J7K2LM'
+    (repo / 'early.txt').write_text('early\n')
+    commit()
     rust = 'fn main() { client.danger_accept_invalid_certs(true); }\n'
     (repo / 'old.rs').write_text(rust + '// ' + secret + '\n')
     (repo / 'Dockerfile').write_text('FROM scratch\nUSER root\n')
@@ -36,6 +38,8 @@ with tempfile.TemporaryDirectory() as work:
     ancestor = commit()
     git('checkout', '-qb', 'base')
     (repo / 'README.md').write_text('unrelated')
+    commit()
+    (repo / 'CHANGELOG.md').write_text('unrelated')
     base = commit()
     git('checkout', '-qb', 'pr', ancestor)
     (repo / 'removed.txt').write_text(secret + '\n')
@@ -58,9 +62,9 @@ with tempfile.TemporaryDirectory() as work:
     bundle = bundles / 'pr.bundle'
     git('bundle', 'create', bundle, '--branches')
 
-    def run(name, sha, *args, **env):
+    def run(name, sha, *args, source=bundle, **env):
         dest = root / name
-        subprocess.run(['paikata', 'run', 'acme/repo', sha, '--offline', '--bundle', bundle,
+        subprocess.run(['paikata', 'run', 'acme/repo', sha, '--offline', '--bundle', source,
                         '--out', dest, *args], check=True, env={**os.environ, **env})
         return json.loads((dest / 'findings.json').read_bytes())
 
@@ -102,8 +106,26 @@ with tempfile.TemporaryDirectory() as work:
     for name, sha, args in [('full', head, []), ('link', branches['link'], ['--diff-base', base]),
                             ('missing', head, ['--diff-base', 'a' * 40])]:
         full = run(name, sha, *args)
-        assert 'changes' not in full
+        assert 'changes' not in full and 'history:acme/repo' not in full['failed_scopes']
         assert ('sast', 'old.rs') in located(full)
+        # A resolved merge base keeps history on the pull request's commits.
+        assert (('history', 'old.rs') in located(full)) == (name != 'link'), name
+        assert ('history', 'removed.txt') in located(full), name
+
+    # A shallow fetch reaching the merge base from both tips gives the same report as full history.
+    shallow = root / 'shallow.git'
+    git('init', '-q', '--bare', '--template=', shallow, cwd=root)
+    git('fetch', '-q', '--depth=3', f'file://{repo}', 'pr:refs/heads/pr', 'base:refs/heads/base', cwd=shallow)
+    assert (shallow / 'shallow').read_text().split() == [ancestor]
+    git('bundle', 'create', root / 'unmarked.bundle', '--branches', cwd=shallow)
+    git('update-ref', f'refs/shallow/{ancestor}', ancestor, cwd=shallow)
+    git('bundle', 'create', root / 'shallow.bundle', '--all', cwd=shallow)
+    assert run('shallow', head, '--diff-base', base, source=root / 'shallow.bundle') == result
+    # Without the boundary refs, or without a base, the history is incomplete rather than clean.
+    for name, args in [('unmarked', ['--diff-base', base]), ('shallow-full', [])]:
+        source = root / ('unmarked.bundle' if name == 'unmarked' else 'shallow.bundle')
+        report = run(name, head, *args, source=source)
+        assert 'changes' not in report and 'history:acme/repo' in report['failed_scopes'], name
 
     request = dict(id='pr', repository='acme/repo', commit=head, diff_base=base)
     replies = subprocess.check_output(['paikata', 'worker', 'acme', '--bundles', bundles, '--metrics',
