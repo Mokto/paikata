@@ -12,7 +12,7 @@ use tree_sitter::Node;
 
 pub(super) const MAX_FILES: usize = 1024;
 const MAX_EXCLUSIONS: usize = 128;
-pub(super) const TS_LIMIT: usize = 64;
+pub(super) const TS_LIMIT: usize = 192;
 const TLS: [&str; 3] = [
     "NODE_TLS_REJECT_UNAUTHORIZED",
     "minVersion",
@@ -177,7 +177,7 @@ pub(super) fn typescript(
     policy()?;
     let root = Path::new(&ctx.input);
     ensure!(root.join(".git").symlink_metadata()?.is_dir());
-    let mut budget = 6 * 1024 * 1024;
+    let mut budget = 8 * 1024 * 1024;
     let mut paths = Vec::new();
     let mut inputs = Vec::new();
     for (size, file) in files.iter().rev() {

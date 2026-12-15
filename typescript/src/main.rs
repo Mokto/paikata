@@ -110,7 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut batch = Vec::new();
     io::stdin().take(16 * 1024 * 1024).read_to_end(&mut batch)?;
     let (jobs, inputs): (usize, Vec<(bool, String)>) = serde_json::from_slice(&batch)?;
-    if !(1..=3).contains(&jobs) || inputs.is_empty() || inputs.len() > 64 {
+    if !(1..=3).contains(&jobs) || inputs.is_empty() || inputs.len() > 192 {
         return Err("invalid batch".into());
     }
     let mut result = vec![false; inputs.len()];

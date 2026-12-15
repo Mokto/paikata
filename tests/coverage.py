@@ -494,7 +494,7 @@ exec /usr/local/bin/opengrep "$@"
 probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False, excluded=(), jobs=1):
+def compare_rules(languages, failed=False, excluded=(), jobs=1, targets=None):
     selected = root / "selected.yaml"
     for mode in ("selected", "full"):
         selected.unlink(missing_ok=True)
@@ -508,6 +508,11 @@ def compare_rules(languages, failed=False, excluded=(), jobs=1):
                 args = (root / "args").read_text().splitlines()
                 assert args[args.index("--jobs") + 1] == str(jobs)
                 assert [args[i + 1] for i, arg in enumerate(args) if arg == "--exclude"] == sorted(excluded)
+                if targets is None:
+                    assert "--force-exclude" not in args and args[-1] == str(tiny)
+                else:
+                    assert args[args.index("--project-root"):] == [
+                        "--project-root", str(tiny), "--force-exclude", *map(str, sorted(targets))]
                 assert yaml.safe_load(selected.read_text())["rules"] == [
                     rule for rule in rules if languages.intersection(rule["languages"])]
             else:
@@ -563,26 +568,26 @@ assert compare_rules(set()) == js_rules
 assert compare_rules({"dockerfile"}) == js_rules | {"docker-mutable-base"}
 (tiny / "Dockerfile").unlink()
 (tiny / "padding.ts").write_text("const data = '" + "x" * 40000 + "';\n")
-native = ["/" + p.relative_to(tiny).as_posix() for p in tiny.rglob("*") if p.suffix in (".ts", ".js")]
 (tiny / "other/src").mkdir(parents=True)
 (tiny / "other/src/repeat.ts").write_text("new Function(unrelated); log.info(done);\n")
 (tiny / "a[1].js").write_text("new Function(brackets)\n")
 extra = tiny / "extra.ts"
+targets = [extra, tiny / "other/src/repeat.ts", tiny / "a[1].js"]
 extra.write_text("new Function(first); const opts = {rejectUnauthorized: false}; https.get(url, opts)\n")
-compare_rules({"javascript"}, excluded=native)
+compare_rules({"javascript"}, targets=targets)
 alias = "import * as h from 'https'; h.get(url, {rejectUnauthorized: false})\n"
 extra.write_text(alias)
-compare_rules({"javascript"}, excluded=native)
+compare_rules({"javascript"}, targets=targets)
 extra.write_text(alias + "x(y,z);\n" * 4200)
-compare_rules({"javascript"}, excluded=native, jobs=3)
+compare_rules({"javascript"}, targets=targets, jobs=3)
 extra.write_text("const build = ({x} = opts) => new Function(x)\n")
 (tiny / "Dockerfile").write_text("FROM alpine:3.18\n")
-assert compare_rules({"javascript", "dockerfile"}, excluded=native) == js_rules | {"docker-mutable-base"}
+assert compare_rules({"javascript", "dockerfile"}, targets=targets + [tiny / "Dockerfile"]) == js_rules | {"docker-mutable-base"}
 (tiny / "Dockerfile").unlink()
 extra.write_text("const broken = ;\nnew Function(first)\n")
-assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
+assert compare_rules({"javascript"}, failed=True, targets=targets) == js_rules
 extra.write_text("const FunctionFoo = ;\n")
-assert compare_rules({"javascript"}, failed=True, excluded=native) == js_rules
+assert compare_rules({"javascript"}, failed=True, targets=targets) == js_rules
 extra.unlink()
 (tiny / ".semgrepignore").write_text("*.js\n")
 compare_rules(all_languages, jobs=3)
@@ -637,7 +642,7 @@ def large_ts(path, source, size=16384):
 
 large_ts("view.tsx", "export const View = () => <div>{makeFunction()}</div>;")
 large_ts("index.ts", "const f: Function = makeFunction(); check(Function); new Map<string, number>();")
-large_ts("short.ts", "makeFunction();", 8191)
+large_ts("short.ts", "makeFunction();", 2047)
 large_ts("options.ts", "const options = { type: Function, name: 'Function' };", 8192)
 (tiny / "tests").mkdir()
 large_ts("tests/ignored.ts", "makeFunction();")
@@ -653,32 +658,44 @@ assert compare_rules({"javascript"}, excluded=checked, jobs=3) == nested_rules
 (tiny / "link.ts").symlink_to("index.ts")
 (tiny / "missing.ts").symlink_to("absent.ts")
 assert compare_rules(all_languages, excluded=checked, jobs=3) == nested_rules
+for i in range(16):
+    large_ts(f"clear{i}.ts", "makeFunction();", 2048)
+(tiny / "tests/skip.ts").write_text("new Function(ignored);")
+(tiny / "skip.min.js").write_text("new Function(ignored);")
+(tiny / "too big.ts").write_text("new Function(ignored);" + " " * 1_000_000)
+(tiny / "script").write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n")
+(tiny / "script").chmod(0o755)
 large_ts("overloads.ts", """export interface Select {
   <T extends object, K extends keyof T>(value: T, keys: K[]): [Pick<T, K>, Omit<T, K>]
 
   <T extends object, K extends Filter<keyof T>>(value: T, keys: K): [T, T]
 }
 new  Function(after);""")
-assert compare_rules(all_languages, excluded=checked, jobs=3) == nested_rules
+targets = [p for p in tiny.rglob("*") if p.is_file() and not p.is_symlink()
+           and ".git" not in p.parts and p.name != "README.md" and not p.name.startswith("clear")
+           and "/" + p.relative_to(tiny).as_posix() not in checked]
+expected = nested_rules | {"python-requests-timeout"}
+assert compare_rules(all_languages, targets=targets, jobs=3) == expected
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "overloads.ts" and f["rule_id"] == "js-dynamic-function"] == [7]
+targets.append(tiny / "bad.tsx")
 large_ts("bad.tsx", "const view = <div role={/* empty */}/>;")
-assert compare_rules(all_languages, excluded=checked, failed=True, jobs=3) == nested_rules
+assert compare_rules(all_languages, targets=targets, failed=True, jobs=3) == expected
 large_ts("bad.tsx", "const x = <div>;")
-assert compare_rules(all_languages, excluded=checked, failed=True, jobs=3) == nested_rules
+assert compare_rules(all_languages, targets=targets, failed=True, jobs=3) == expected
 parser = root / "paikata-typescript"
 parser.write_text("#!/bin/sh\necho '[true]'\n")
 parser.chmod(0o700)
-assert compare_rules(all_languages, failed=True, jobs=3) == nested_rules
+assert compare_rules(all_languages, failed=True, jobs=3) == expected
 parser.unlink()
 (tiny / ".semgrepignore").write_text("bad.tsx\n")
-assert compare_rules(all_languages, jobs=3) == nested_rules
+assert compare_rules(all_languages, jobs=3) == expected
 
-tiny = fixture_repo("typescript-limits")
-for count, size, limit in [(65, 8192, 64), (25, 256 * 1024, 24)]:
+for count, size in [(193, 2048), (33, 256 * 1024)]:
+    tiny = fixture_repo(f"typescript-limits-{size}")
     for i in range(count):
-        large_ts(f"case{i:02}.ts", "makeFunction();", size)
-    assert not compare_rules({"javascript"}, excluded=[f"/case{i:02}.ts" for i in range(count - limit, count)], jobs=3)
+        large_ts(f"case{i:03}.ts", "makeFunction();", size)
+    assert not compare_rules({"javascript"}, targets=[tiny / "case000.ts"], jobs=3)
 
 tiny = fixture_repo("budgets")
 scripts = [tiny / f"case{i:04}.ts" for i in range(1025)]
@@ -689,13 +706,13 @@ scripts[128].write_text("new Function(first); new Function(second); new Function
 dynamic = {"js-dynamic-function"}
 assert compare_rules(set()) == dynamic
 scripts[129].write_text("const FunctionFoo = ;\nnew Function(last);\n" + " " * 100)
-assert compare_rules({"javascript"}, failed=True, excluded=["/" + p.name for p in scripts[:128]]) == dynamic
+assert compare_rules({"javascript"}, failed=True, targets=scripts[128:130]) == dynamic
 for path in scripts[129:-1]:
     path.write_text("https.get(url, {rejectUnauthorized:true});\n")
 scripts[1].write_text("const idle = true;\n")
 scripts[-1].write_text("process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';\n")
 parsed = [scripts[0], *scripts[2:17]]
-assert compare_rules({"javascript"}, excluded=["/" + p.name for p in parsed], jobs=3) == (
+assert compare_rules({"javascript"}, targets=set(scripts) - set(parsed), jobs=3) == (
     dynamic | {"node-global-tls"})
 
 tiny = fixture_repo("matches")

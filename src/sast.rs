@@ -28,6 +28,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("yaml", &["yaml", "yml"]),
 ];
 
+const MAX_INPUTS: usize = 4096;
 const SERIAL_FILES: usize = 192;
 const SERIAL_BYTES: u64 = 64 * 1024;
 
@@ -46,6 +47,7 @@ pub struct Sast {
     script_count: usize,
     scripts: BTreeMap<PathBuf, Option<u64>>,
     typescript: BTreeSet<(u64, PathBuf)>,
+    inputs: Vec<PathBuf>,
     custom_ignore: bool,
 }
 
@@ -76,26 +78,32 @@ impl Sast {
         }
         let file_size = || entry.metadata().map_or(u64::MAX, |m| m.len());
         let size = matches!(ext, "ts" | "tsx").then(file_size);
-        if let Some(bytes) = size.filter(|n| (8 * 1024..=256 * 1024).contains(n)) {
+        if let Some(bytes) = size.filter(|n| (2048..=256 * 1024).contains(n)) {
             self.typescript.insert((bytes, entry.path()));
-            if self.typescript.len() > 192 {
+            if self.typescript.len() > 512 {
                 self.typescript.pop_first();
             }
+        }
+        if self.inputs.len() > MAX_INPUTS && self.languages.len() == GROUPS.len() {
+            return;
+        }
+        let suffix = if name == "dockerfile" { name } else { ext };
+        let group = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix));
+        // Extensionless executables (including dotfiles) may select a language by shebang.
+        let executable = !name.trim_start_matches('.').contains('.')
+            && !entry
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 == 0);
+        if (group.is_some() || executable) && self.inputs.len() <= MAX_INPUTS {
+            self.inputs.push(entry.path());
+        }
+        if executable {
+            self.require_all();
         }
         if self.languages.len() == GROUPS.len() {
             return;
         }
-        // Extensionless executables (including dotfiles) may select a language by shebang.
-        if !name.trim_start_matches('.').contains('.')
-            && !entry
-                .metadata()
-                .is_ok_and(|m| m.permissions().mode() & 0o111 == 0)
-        {
-            self.require_all();
-            return;
-        }
-        let suffix = if name == "dockerfile" { name } else { ext };
-        if let Some(&(language, _)) = GROUPS.iter().find(|(_, exts)| exts.contains(&suffix)) {
+        if let Some(&(language, _)) = group {
             self.languages.insert(language);
             self.targets += 1;
             let bytes = (self.targets <= SERIAL_FILES + javascript::MAX_FILES)
@@ -113,6 +121,31 @@ impl Sast {
                 }
             }
         }
+    }
+
+    fn remaining(&self, root: &Path, excluded: &[String]) -> Option<Vec<&Path>> {
+        if excluded.len() < 16 || self.inputs.len() > MAX_INPUTS || self.custom_ignore {
+            return None;
+        }
+        let excluded: BTreeSet<_> = excluded
+            .iter()
+            .map(|name| name.trim_start_matches('/'))
+            .collect();
+        let mut files = Vec::new();
+        let mut budget = 384usize * 1024;
+        for path in &self.inputs {
+            let name = path.strip_prefix(root).ok()?.to_str()?;
+            if excluded.contains(name) {
+                continue;
+            }
+            budget = budget.checked_sub(path.as_os_str().len() + 1)?;
+            if !path.symlink_metadata().ok()?.is_file() || path.canonicalize().ok()? != *path {
+                return None;
+            }
+            files.push(path.as_path());
+        }
+        files.sort_unstable();
+        (!files.is_empty()).then_some(files)
     }
 
     fn single_job(&self, native_files: usize, native_bytes: u64) -> bool {
@@ -178,6 +211,7 @@ impl Analysis for Sast {
         } else {
             self.targets <= 2
         };
+        let native_count = excluded.len();
         if all_scripts || selected.is_none() {
             excluded.clear();
         } else if !self.custom_ignore
@@ -186,7 +220,6 @@ impl Analysis for Sast {
             && let Ok(paths) = javascript::typescript(ctx, &self.typescript, &excluded)
         {
             excluded.extend(paths);
-            excluded.sort_unstable();
         }
         let config = selected.as_deref().unwrap_or(RULES);
         if config.is_empty() {
@@ -199,13 +232,15 @@ impl Analysis for Sast {
         } else {
             tool::parallelism().min(16)
         };
-        let mut data = scan(
-            rules.path(),
-            [Path::new(&ctx.input)],
-            ctx.cli.timeout,
-            jobs,
-            &excluded,
-        )?;
+        let root = Path::new(&ctx.input);
+        let mut data = if let Some(files) = self.remaining(root, &excluded) {
+            scan(rules.path(), files, ctx.cli.timeout, jobs, &[], Some(root))?
+        } else {
+            // Never drop a native finding's exclusion. Limit only the extra parser exclusions.
+            excluded.truncate(native_count.max(64));
+            excluded.sort_unstable();
+            scan(rules.path(), [root], ctx.cli.timeout, jobs, &excluded, None)?
+        };
         // Opengrep orders the initial matches by file. Recovered occurrences stay at the end.
         let initial = findings.len() + data["results"].as_array().context("missing matches")?.len();
         let status = data.get_mut("errors").map(Value::take).unwrap_or_default();
@@ -296,6 +331,7 @@ fn retry<'a>(
         remaining.as_secs().max(1),
         1,
         &[],
+        None,
     )?;
     ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
     let scanned = report["paths"]["scanned"]
@@ -327,6 +363,7 @@ fn scan<'a>(
     timeout: u64,
     jobs: usize,
     excluded: &[String],
+    project: Option<&Path>,
 ) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
     if jobs > 1
@@ -352,8 +389,12 @@ fn scan<'a>(
             excluded
                 .iter()
                 .flat_map(|name| ["--exclude", name.as_str()]),
-        )
-        .args(inputs);
+        );
+    if let Some(root) = project {
+        // Explicit files otherwise bypass Opengrep's ignore, extension and size filters.
+        cmd.arg("--project-root").arg(root).arg("--force-exclude");
+    }
+    cmd.args(inputs);
     tool::json(&mut cmd, timeout, &[0])
 }
 
@@ -428,6 +469,25 @@ fn sizes_opengrep_after_native_exclusions() -> Result<()> {
     tiny.targets += 1;
     assert!(!tiny.single_job(0, 0));
     assert!(!Sast::all().single_job(0, 0));
+    Ok(())
+}
+
+#[test]
+fn explicit_targets_require_a_bounded_list_of_regular_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().canonicalize()?;
+    let file = root.join("a.ts");
+    std::fs::write(&file, "")?;
+    let mut sast = Sast::default();
+    let excluded: Vec<_> = (0..16).map(|i| format!("/{i}.ts")).collect();
+    sast.inputs.push(file.clone());
+    assert_eq!(sast.remaining(&root, &excluded), Some(vec![file.as_path()]));
+    assert!(sast.remaining(&root, &excluded[..15]).is_none());
+    sast.inputs.push(root.join("link.ts"));
+    std::os::unix::fs::symlink(&file, &sast.inputs[1])?;
+    assert!(sast.remaining(&root, &excluded).is_none());
+    sast.inputs = vec![file; MAX_INPUTS + 1];
+    assert!(sast.remaining(&root, &excluded).is_none());
     Ok(())
 }
 
