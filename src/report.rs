@@ -51,6 +51,7 @@ pub enum Reason {
     MissingAdvisoryData,
     OfflineLookupDisabled,
     UnresolvedPythonVersion,
+    UnresolvedDependency,
     UnsupportedInput,
     ExtractionFailed,
     ToolUnavailable,
@@ -99,6 +100,9 @@ impl Reason {
             Self::UnresolvedPythonVersion => {
                 "A Python dependency has no resolved version. Supply exact pins or a lockfile and rescan the source."
             }
+            Self::UnresolvedDependency => {
+                "A dependency declaration could not be resolved offline. Supply a supported lockfile or exact registry pins."
+            }
             Self::UnsupportedInput => {
                 "Check the supported formats, ecosystems and versions. History checks require a full Git checkout."
             }
@@ -129,7 +133,7 @@ pub struct Diagnostic {
     message: &'static str,
 }
 
-#[derive(Serialize, PartialEq, Eq)]
+#[derive(Clone, Serialize, PartialEq, Eq)]
 pub struct Source {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fingerprint: Option<String>,
@@ -140,7 +144,7 @@ pub struct Source {
     pub fixed_version: Option<String>,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct Finding {
     pub fingerprint: String,
     pub issue_id: String,

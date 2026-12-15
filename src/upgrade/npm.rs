@@ -1,5 +1,9 @@
 use super::{Release, Upgrade};
-use crate::{Context, Finding, Reason, dependency::Kind, evidence};
+use crate::{
+    Context, Finding, Reason,
+    dependency::{Kind, unique},
+    evidence,
+};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -26,12 +30,13 @@ fn accepts(range: &str, candidate: [u64; 3]) -> Option<bool> {
             return None;
         }
         let mut allowed = true;
-        for term in branch.split_ascii_whitespace() {
+        let mut terms = branch.split_ascii_whitespace();
+        while let Some(term) = terms.next() {
             if term == "*" {
                 continue;
             }
             let raw = term.trim_start_matches(['^', '~', '=', '>', '<']);
-            let lower = version(raw)?;
+            let lower = version(if raw.is_empty() { terms.next()? } else { raw })?;
             allowed &= match &term[..term.len() - raw.len()] {
                 "" | "=" => candidate == lower,
                 "<" => candidate < lower,
@@ -51,30 +56,6 @@ fn accepts(range: &str, candidate: [u64; 3]) -> Option<bool> {
     Some(matched)
 }
 
-fn unique<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<BTreeMap<String, T>, D::Error> {
-    struct Map<T>(std::marker::PhantomData<T>);
-    impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Map<T> {
-        type Value = BTreeMap<String, T>;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("unique package entries")
-        }
-
-        fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut entries = BTreeMap::new();
-            while let Some((key, value)) = map.next_entry()? {
-                if entries.len() >= 100_000 || entries.insert(key, value).is_some() {
-                    return Err(de::Error::custom("too many or duplicate package entries"));
-                }
-            }
-            Ok(entries)
-        }
-    }
-    deserializer.deserialize_map(Map(std::marker::PhantomData))
-}
-
 fn override_names<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<BTreeSet<String>>, D::Error> {
@@ -85,6 +66,23 @@ fn override_names<'de, D: Deserializer<'de>>(
 
     fn range(spec: &str) -> bool {
         spec.len() <= 256 && accepts(spec, [0; 3]).is_some()
+    }
+
+    fn replacement(spec: &str, names: &mut BTreeSet<String>) -> bool {
+        let Some(alias) = spec.strip_prefix("npm:") else {
+            return range(spec);
+        };
+        let Some((name, constraint)) = alias.rsplit_once('@') else {
+            return false;
+        };
+        if !npm_name(name) || constraint.len() > 256 {
+            return false;
+        }
+        if !range(constraint) && version(&format!("{constraint}.0.0")).is_none() {
+            return false;
+        }
+        names.insert(name.to_owned());
+        true
     }
 
     impl<'de> de::DeserializeSeed<'de> for Rules<'_> {
@@ -103,7 +101,7 @@ fn override_names<'de, D: Deserializer<'de>>(
         }
 
         fn visit_str<E: de::Error>(self, spec: &str) -> Result<(), E> {
-            range(spec)
+            replacement(spec, self.names)
                 .then_some(())
                 .ok_or_else(|| E::custom("unsupported override"))
         }
@@ -118,7 +116,7 @@ fn override_names<'de, D: Deserializer<'de>>(
                     return Err(de::Error::custom("too many or duplicate overrides"));
                 }
                 if key == "." && self.depth > 0 {
-                    if !range(&map.next_value::<String>()?) {
+                    if !replacement(&map.next_value::<String>()?, self.names) {
                         return Err(de::Error::custom("invalid self override"));
                     }
                     continue;
@@ -178,8 +176,10 @@ struct Package {
 }
 
 impl Package {
-    fn bundled_or_aliased(&self, name: &str) -> bool {
-        self.in_bundle == Some(true) || self.name.as_deref().is_some_and(|actual| actual != name)
+    fn ambiguous_installation(&self, name: &str) -> bool {
+        self.workspaces.is_some()
+            || self.in_bundle == Some(true)
+            || self.name.as_deref().is_some_and(|actual| actual != name)
     }
 
     fn overridden(&self, name: &str) -> bool {
@@ -188,17 +188,22 @@ impl Package {
             .is_some_and(|names| names.contains(name))
     }
 
-    fn declaration(&self, name: &str) -> Option<&str> {
+    fn root_declaration(&self, name: &str) -> Option<&str> {
         if self.workspaces.is_some()
             || self.overridden(name)
             || self.peer_dependencies.contains_key(name)
         {
             return None;
         }
+        self.declaration(name)
+    }
+
+    fn declaration(&self, name: &str) -> Option<&str> {
         let mut declarations = [
             &self.dependencies,
             &self.dev_dependencies,
             &self.optional_dependencies,
+            &self.peer_dependencies,
         ]
         .into_iter()
         .filter_map(|section| section.get(name));
@@ -228,13 +233,14 @@ impl Lock {
     fn root_version(&self, name: &str, range: &str) -> Option<&str> {
         let entry = self.packages.get(&format!("node_modules/{name}"))?;
         let installed = entry.version.as_deref()?;
-        if entry.link == Some(true) || entry.bundled_or_aliased(name) {
+        if entry.link == Some(true) || entry.ambiguous_installation(name) {
             return None;
         }
         accepts(range, version(installed)?)?.then_some(installed)
     }
 
-    fn resolve(&self, mut parent: &str, name: &str) -> Option<&str> {
+    fn resolve(&self, from: &str, name: &str, peer: bool) -> Option<&str> {
+        let mut parent = from;
         loop {
             let path = if parent.is_empty() {
                 format!("node_modules/{name}")
@@ -242,6 +248,9 @@ impl Lock {
                 format!("{parent}/node_modules/{name}")
             };
             if let Some((path, _)) = self.packages.get_key_value(&path) {
+                if peer && (parent == from || path == from) {
+                    return None;
+                }
                 return Some(path);
             }
             if parent.is_empty() {
@@ -260,6 +269,7 @@ impl Lock {
     ) -> Option<()> {
         let root = self.packages.get("")?;
         if root.in_bundle == Some(true)
+            || root.workspaces.is_some()
             || manifest.workspaces.is_some()
             || manifest.dependencies != root.dependencies
             || manifest.dev_dependencies != root.dev_dependencies
@@ -280,15 +290,14 @@ impl Lock {
                 || path.matches("node_modules/").count() > 32
                 || entry.link == Some(true)
                 || entry.has_shrinkwrap == Some(true)
-                || entry.workspaces.is_some()
                 || entry.overrides.is_some()
             {
                 return None;
             }
-            for name in entry.peer_dependencies.keys() {
-                wanted.remove(name.as_str());
-            }
             if path.is_empty() {
+                for name in entry.peer_dependencies.keys() {
+                    wanted.remove(name.as_str());
+                }
                 for name in entry
                     .dependencies
                     .keys()
@@ -299,7 +308,7 @@ impl Lock {
                         continue;
                     }
                     if let Some(release) = entry
-                        .declaration(name)
+                        .root_declaration(name)
                         .and_then(|range| self.root_version(name, range))
                     {
                         upgrades.remove(&(name, release));
@@ -324,7 +333,7 @@ impl Lock {
                 return None;
             }
             if let Some(release) = entry.version.as_deref() {
-                if entry.bundled_or_aliased(parent) {
+                if entry.ambiguous_installation(parent) {
                     upgrades.remove(&(parent, release));
                     upgrades.remove(&(actual, release));
                 } else if wanted.contains(parent) {
@@ -341,11 +350,14 @@ impl Lock {
                 .dependencies
                 .keys()
                 .chain(entry.optional_dependencies.keys())
+                .chain(entry.peer_dependencies.keys())
             {
                 if !wanted.contains(name.as_str()) {
                     continue;
                 }
-                if let Some(child) = self.resolve(path, name) {
+                if let Some(child) =
+                    self.resolve(path, name, entry.peer_dependencies.contains_key(name))
+                {
                     incoming.entry(child).or_default().push((parent, entry));
                 } else {
                     wanted.remove(name.as_str());
@@ -358,7 +370,7 @@ impl Lock {
             let mut blocked = BTreeSet::new();
             for path in installs.get(&(name, installed))? {
                 for &(parent, entry) in incoming.get(path)? {
-                    if entry.bundled_or_aliased(parent) || manifest.overridden(parent) {
+                    if entry.ambiguous_installation(parent) || manifest.overridden(parent) {
                         return None;
                     }
                     let range = entry.declaration(name)?;
@@ -445,11 +457,11 @@ fn check_directory(
                 .push(upgrade);
             continue;
         }
-        let Some(range) = manifest.declaration(name) else {
+        let Some(range) = manifest.root_declaration(name) else {
             continue;
         };
         if root.overrides.is_some()
-            || root.declaration(name) != Some(range)
+            || root.root_declaration(name) != Some(range)
             || lock.root_version(name, range) != Some(installed)
             || nested_or_aliased.contains(&(name, installed))
         {
@@ -533,6 +545,8 @@ mod tests {
             ("~1.2.3", [1, 2, 10], true),
             ("~1.2.3", [1, 3, 0], false),
             (">=1.2.3 <1.3.0", [1, 3, 0], false),
+            (">= 1.2.3 < 1.3.0", [1, 2, 3], true),
+            (">= 1.2.3 < 1.3.0", [1, 3, 0], false),
             ("1.2.3 || >1.2.5 <=1.3.0", [1, 3, 0], true),
             ("*", [1, 3, 0], true),
         ] {
@@ -546,6 +560,9 @@ mod tests {
             "workspace:*",
             "latest",
             "1.02.3",
+            ">= 1.2.3 <",
+            "> =1.2.3",
+            ">= ^1.2.3",
             "* || invalid",
             "1.2.3 ||",
             "^9007199254740992.0.0",
@@ -562,6 +579,65 @@ mod tests {
         assert!(serde_json::from_value::<Package>(json!({"overrides":deep})).is_err());
     }
 
+    fn with_manifest(
+        packages: serde_json::Value,
+        manifest: serde_json::Value,
+    ) -> Option<Vec<String>> {
+        let lock: Lock =
+            serde_json::from_value(json!({"lockfileVersion":3, "packages":packages})).unwrap();
+        let manifest = serde_json::from_value(manifest).ok()?;
+        let mut upgrade = Upgrade {
+            version: "1.3.0".into(),
+            advisories: 1,
+            manifest_compatibility: Some(Compatibility::Unknown),
+            blocking_parents: None,
+        };
+        lock.check_parents(
+            &manifest,
+            BTreeMap::from([(("@test/leaf", "1.2.3"), vec![&mut upgrade])]),
+        );
+        upgrade.blocking_parents
+    }
+
+    #[test]
+    fn peers_constrain_siblings_and_hoisted_copies_but_not_private_children() {
+        let root = json!({"dependencies":{"@scope/a":"1.0.0","b":"1.0.0"}});
+        let a = "node_modules/@scope/a";
+        let b = "node_modules/b";
+        let leaf = "node_modules/@test/leaf";
+        let nested = format!("{a}/{leaf}");
+        let check = |packages| with_manifest(packages, root.clone());
+        let mut peer = json!({
+            "":root,
+            a:{"version":"1.0.0","peerDependencies":{"@test/leaf":"~1.2.3"}},
+            b:{"version":"1.0.0","dependencies":{"@test/leaf":"^1.2.3"}},
+            leaf:{"version":"1.2.3"}
+        });
+        assert_eq!(check(peer.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        peer[a]["peerDependenciesMeta"] = json!({"@test/leaf":{"optional":true}});
+        assert_eq!(check(peer.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        peer[a]["peerDependencies"]["@test/leaf"] = json!(">= 1.2.3");
+        assert_eq!(check(peer.clone()), Some(vec![]));
+        for range in ["^2.0.0", "latest", ">=1.2.3-beta"] {
+            peer[a]["peerDependencies"]["@test/leaf"] = json!(range);
+            assert_eq!(check(peer.clone()), None, "{range}");
+        }
+        peer[a]["peerDependencies"]["@test/leaf"] = json!("^1.2.3");
+        peer[&nested] = json!({"version":"1.2.4"});
+        assert_eq!(check(peer.clone()), None);
+
+        peer[&nested]["version"] = json!("1.2.3");
+        peer[leaf]["version"] = json!("1.2.4");
+        peer[a] =
+            json!({"version":"1.0.0","dependencies":{"@test/leaf":"^1.2.3","plugin":"1.0.0"}});
+        peer[format!("{a}/node_modules/plugin")] =
+            json!({"version":"1.0.0","peerDependencies":{"@test/leaf":"1.2.3"}});
+        assert_eq!(check(peer.clone()).unwrap(), ["plugin@1.0.0"]);
+        peer.as_object_mut().unwrap().remove(leaf);
+        peer[b] = json!({"version":"1.0.0","peerDependencies":{"@test/leaf":"*"}});
+        assert_eq!(check(peer), None);
+    }
+
     #[test]
     fn parent_ranges_follow_nearest_installations_and_require_complete_evidence() {
         let root = json!({"dependencies":{"@scope/a":"1.0.0","b":"1.0.0"}});
@@ -569,22 +645,6 @@ mod tests {
         let b = "node_modules/b";
         let leaf = "node_modules/@test/leaf";
         let nested = format!("{a}/{leaf}");
-        let with_manifest = |packages: serde_json::Value, manifest| {
-            let lock: Lock =
-                serde_json::from_value(json!({"lockfileVersion":3, "packages":packages})).unwrap();
-            let manifest = serde_json::from_value(manifest).ok()?;
-            let mut upgrade = Upgrade {
-                version: "1.3.0".into(),
-                advisories: 1,
-                manifest_compatibility: Some(Compatibility::Unknown),
-                blocking_parents: None,
-            };
-            lock.check_parents(
-                &manifest,
-                BTreeMap::from([(("@test/leaf", "1.2.3"), vec![&mut upgrade])]),
-            );
-            upgrade.blocking_parents
-        };
         let check = |packages| with_manifest(packages, root.clone());
         let mut packages = json!({
             "":root,
@@ -602,7 +662,16 @@ mod tests {
             (json!({"@test/leaf":"1.2.3"}), false),
             (json!({"other":{"@test/leaf@^1.0.0":"1.2.3"}}), false),
             (json!({"@scope/a":"1.0.0"}), false),
+            (json!({"other":"npm:@scope/replacement@1"}), true),
+            (json!({"other":{".":"npm:replacement@^2.0.0"}}), true),
+            (json!({"@test/leaf":"npm:replacement@1"}), false),
             (json!({"other":"npm:@test/leaf@1.2.3"}), false),
+            (json!({"other":{"child":{".":"npm:@scope/a@1"}}}), false),
+            (json!({"other":"npm:b@1"}), false),
+            (json!({"other":"npm:@bad@1"}), false),
+            (json!({"other":"npm:replacement@latest"}), false),
+            (json!({"other":"npm:foo@npm:bar@1"}), false),
+            (json!({"other":"npm:replacement@01"}), false),
             (json!({"other":"$reference"}), false),
             (json!({"other":false}), false),
             (json!({"../other":"1.0.0"}), false),
@@ -617,7 +686,11 @@ mod tests {
         }
         packages[&nested] = json!({"version":"1.2.4"});
         assert_eq!(check(packages.clone()), Some(vec![]));
-        for (field, value) in [("name", json!("other")), ("inBundle", json!(true))] {
+        for (field, value) in [
+            ("name", json!("other")),
+            ("inBundle", json!(true)),
+            ("workspaces", json!(["packages/*"])),
+        ] {
             let mut input = packages.clone();
             input[a][field] = value;
             assert_eq!(check(input.clone()), Some(vec![]));
@@ -648,6 +721,10 @@ mod tests {
         let mut same = packages.clone();
         same[""]["dependencies"]["@test/leaf"] = json!("^1.2.3");
         assert_eq!(with_manifest(same.clone(), same[""].clone()), None);
+        let mut workspace = packages.clone();
+        workspace["node_modules/unrelated"] =
+            json!({"version":"1.0.0","workspaces":["packages/*"]});
+        assert_eq!(check(workspace).unwrap(), ["@scope/a@1.0.0"]);
         let alias = "node_modules/another";
         packages[alias] = json!({"name":"@test/leaf","version":"1.2.4"});
         packages["node_modules/unrelated"] = json!({"inBundle":true,"version":"1.2.3"});
@@ -655,6 +732,8 @@ mod tests {
         for case in [
             "aliased-copy",
             "bundled-copy",
+            "workspace-copy",
+            "root-workspace",
             "stale",
             "unsupported",
             "peer",
@@ -669,6 +748,8 @@ mod tests {
             match case {
                 "aliased-copy" => input[alias]["version"] = json!("1.2.3"),
                 "bundled-copy" => input[&nested]["inBundle"] = json!(true),
+                "workspace-copy" => input[&nested]["workspaces"] = json!(["packages/*"]),
+                "root-workspace" => input[""]["workspaces"] = json!(["packages/*"]),
                 "stale" => input[b]["optionalDependencies"]["@test/leaf"] = json!("^2.0.0"),
                 "unsupported" => {
                     input[b]["optionalDependencies"]["@test/leaf"] = json!("file:PRIVATE_SENTINEL")
@@ -698,6 +779,10 @@ mod tests {
             ("compatible", InRange),
             ("unrelated-override", InRange),
             ("target-override", Unknown),
+            ("unrelated-alias", InRange),
+            ("replacement", Unknown),
+            ("workspace-entry", Unknown),
+            ("root-peer", Unknown),
             ("pinned", ManifestChangeRequired),
             ("workspace", Unknown),
             ("alias", Unknown),
@@ -731,6 +816,13 @@ mod tests {
                 }
                 "unrelated-override" => manifest["overrides"] = json!({"other":"^1.2.3"}),
                 "target-override" => manifest["overrides"] = json!({"@scope/module":"^1.2.3"}),
+                "unrelated-alias" => manifest["overrides"] = json!({"other":"npm:@test/fork@1"}),
+                "replacement" => manifest["overrides"] = json!({"other":"npm:@scope/module@1"}),
+                "workspace-entry" => packages[entry]["workspaces"] = json!(["packages/*"]),
+                "root-peer" => {
+                    manifest = json!({"peerDependencies":{"@scope/module":"^1.2.3"}});
+                    packages[""] = manifest.clone();
+                }
                 "alias" => packages[entry]["name"] = json!("other"),
                 "bundled" => packages[entry]["inBundle"] = json!(true),
                 "nested" => {
@@ -769,6 +861,7 @@ mod tests {
                         Kind::Direct
                     },
                     path: vec![],
+                    declared: false,
                 }),
                 upgrade: Some(Upgrade {
                     version: "1.3.0".into(),

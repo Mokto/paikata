@@ -68,6 +68,13 @@ for section, version in (("dependencies", "*"), ("devDependencies", "latest")):
     sample("npm-floating-dependency", f"{section}/package.json",
            json.dumps({section: {"demo": version, "other": "1.0.0"}}),
            json.dumps({section: {"demo": "1.2.3"}, "peerDependencies": {"host": "*"}}))
+    for group in ("flagged", "control"):
+        folder = tree / group / "npm-floating-dependency" / section
+        manifest = json.loads((folder / "package.json").read_bytes())
+        packages = {"": manifest, "node_modules/demo": {"version": "1.2.3"}}
+        if group == "flagged":
+            packages["node_modules/other"] = {"version": "1.0.0"}
+        (folder / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": packages}))
 sample("npm-missing-integrity", "package-lock.json", lock(entry), lock(dict(entry, integrity="sha512-" + "A" * 86 + "==")))
 step = f"steps:\n  - uses: actions/checkout@{sha}\n    with:\n      fetch-depth: 0\n      persist-credentials: "
 sample("actions-checkout-credentials", workflow, step + "true", step + "false")

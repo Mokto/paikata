@@ -15,6 +15,11 @@ RUN case "$TARGETARCH" in \
 
 FROM rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS rust
 
+FROM rust AS cpansa
+WORKDIR /db
+ADD --checksum=sha256:966bec9cff9b2161014a7e845874789966756e62301267a9a3f3750a97019f1b https://cpan.metacpan.org/authors/id/B/BR/BRIANDFOY/CPANSA-DB-20261214.001.tar.gz /cpansa.tar.gz
+RUN tar xzf /cpansa.tar.gz --strip-components=1 CPANSA-DB-20261214.001/cpan-security-advisory.json CPANSA-DB-20261214.001/LICENSE
+
 FROM rust AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
@@ -107,6 +112,7 @@ COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=psa /paikata-psa /usr/local/bin/
 COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
+COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /wip-sec /usr/local/bin/
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/wip-sec"]

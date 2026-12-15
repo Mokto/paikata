@@ -1,7 +1,31 @@
 use crate::{Finding, deps::Relationships};
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize, de};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+
+pub(crate) fn unique<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, T>, D::Error> {
+    struct Map<T>(std::marker::PhantomData<T>);
+    impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Map<T> {
+        type Value = BTreeMap<String, T>;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("unique package entries")
+        }
+
+        fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let mut entries = BTreeMap::new();
+            while let Some((key, value)) = map.next_entry()? {
+                if entries.len() >= 100_000 || entries.insert(key, value).is_some() {
+                    return Err(de::Error::custom("too many or duplicate package entries"));
+                }
+            }
+            Ok(entries)
+        }
+    }
+    deserializer.deserialize_map(Map(std::marker::PhantomData))
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -12,9 +36,11 @@ pub enum Kind {
     Unknown,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct Dependency {
     pub kind: Kind,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub declared: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub path: Vec<String>,
 }
@@ -237,7 +263,11 @@ pub fn apply(bom: &Value, findings: &mut [Finding]) {
                 cursor = parents[k];
             }
             path.reverse();
-            *out = Some(Dependency { kind, path });
+            *out = Some(Dependency {
+                kind,
+                path,
+                declared: out.as_ref().is_some_and(|d| d.declared),
+            });
         }
     }
 }

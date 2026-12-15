@@ -1,0 +1,324 @@
+"""Offline package-manager controls. Never run a fixture's package manager or project code."""
+
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+
+manifests = {
+    'yarn/yarn.lock': '''# yarn lockfile v1
+
+lodash@4.17.10:
+  version "4.17.10"
+  resolved "https://registry.yarnpkg.com/lodash/-/lodash-4.17.10.tgz"
+''',
+    'pnpm/pnpm-lock.yaml': """lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      lodash:
+        specifier: 4.17.10
+        version: 4.17.10
+packages:
+  lodash@4.17.10:
+    resolution: {integrity: sha512-AAAA}
+snapshots:
+  lodash@4.17.10: {}
+""",
+    'bun/bun.lock': '{"lockfileVersion":1,"workspaces":{"":{"dependencies":{"lodash":"4.17.10"}}},"packages":{"lodash":["lodash@4.17.10","",{},"sha512-AAAA"]}}',
+    'nuget/obj/project.assets.json': '{"version":3,"libraries":{"Newtonsoft.Json/12.0.1":{"type":"package"}},"targets":{"net6.0":{"Newtonsoft.Json/12.0.1":{"type":"package"}}}}',
+    'paket/paket.lock': 'NUGET\n  remote: https://api.nuget.org/v3/index.json\n    Newtonsoft.Json (12.0.1)\n',
+    'gradle/gradle/libs.versions.toml': '[versions]\nlog4j="2.14.1"\n[libraries]\nlogging={module="org.apache.logging.log4j:log4j-core",version.ref="log4j"}\n',
+    'go/vendor/modules.txt': '# github.com/golang-jwt/jwt/v4 v4.0.0\n## explicit; go 1.17\ngithub.com/golang-jwt/jwt/v4\n',
+    'php/vendor/composer/installed.json': '{"packages":[{"name":"symfony/http-foundation","version":"4.4.0","version_normalized":"4.4.0.0"}]}',
+    'groovy/build.gradle': "dependencies {\n    api 'org.apache.logging.log4j:log4j-core:2.14.1'\n}\n",
+    'kotlin/build.gradle.kts': 'dependencies {\n    implementation("org.apache.logging.log4j:log4j-core:2.14.1")\n}\n',
+    'poetry-pin/pyproject.toml': '[tool.poetry.dependencies]\npython="^3.11"\nrequests="2.21.0"\n',
+    'python2/Pipfile': '[packages]\nrequests="==2.21.0"\n',
+    'ruby/Gemfile': "source 'https://rubygems.org'\ngem 'rack', '2.0.5'\n",
+    'rust/Cargo.toml': '[package]\nname="app"\nversion="0.1.0"\n[dependencies]\nnostr="=0.44.6"\n',
+    'php2/composer.json': '{"require":{"symfony/http-foundation":"4.4.0"}}',
+    'java/pom.xml': '<project><modelVersion>4.0.0</modelVersion><groupId>app</groupId><artifactId>app</artifactId><version>1.0</version><dependencies><dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId><version>2.14.1</version></dependency></dependencies></project>',
+    'deno/deno.lock': '{"version":"4","npm":{"lodash@4.17.10":{"integrity":"sha512-AAAA"}}}',
+    'pnptest/.pnp.data.json': '{"packageRegistryData":[["lodash",[["npm:4.17.10",{"packageLocation":"./lodash/"}]]]]}',
+    'peers/package.json': '{"peerDependencies":{"lodash":"4.17.10"}}',
+    'deno-pin/deno.json': '{"imports":{"utils":"npm:lodash@4.17.10"}}',
+    'build/pyproject.toml': '[build-system]\nrequires=["requests==2.21.0"]\n',
+    'node/package.json': '{"dependencies":{"lodash":"4.17.10"}}',
+    'pypin/pyproject.toml': '[project]\ndependencies=["requests==2.21.0"]\n',
+    'dotnet/packages.lock.json': '{"version":1,"dependencies":{"net6.0":{"Newtonsoft.Json":{"type":"Direct","requested":"[12.0.1, )","resolved":"12.0.1"}}}}',
+    'npm/npm-shrinkwrap.json': '{"name":"fixture","lockfileVersion":3,"packages":{"":{"dependencies":{"lodash":"4.17.10"}},"node_modules/lodash":{"version":"4.17.10"}}}',
+    'yarn2/yarn.lock': '''__metadata:
+  version: 8
+
+"lodash@npm:4.17.10":
+  version: 4.17.10
+  resolution: "lodash@npm:4.17.10"
+  languageName: node
+  linkType: hard
+''',
+    'pipenv/Pipfile.lock': '{"_meta":{"pipfile-spec":6},"default":{"requests":{"version":"==2.21.0"}},"develop":{}}',
+    'pylock/pylock.toml': 'lock-version = "1.0"\ncreated-by = "demo"\n[[packages]]\nname = "requests"\nversion = "2.21.0"\n',
+    'uv/uv.lock': 'version = 1\nrevision = 1\n[[package]]\nname = "requests"\nversion = "2.21.0"\nsource = { registry = "https://pypi.org/simple" }\n',
+    'poetry/poetry.lock': '[[package]]\nname = "requests"\nversion = "2.21.0"\n[metadata]\nlock-version="2.0"\n',
+    'pdm/pdm.lock': '[metadata]\nlock_version = "4.5.0"\n[[package]]\nname = "requests"\nversion = "2.21.0"\n',
+    'gradle2/gradle.lockfile': 'org.apache.logging.log4j:log4j-core:2.14.1=compileClasspath\n',
+    'cs/Project.csproj': '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="12.0.1"/></ItemGroup></Project>',
+    'central/Directory.Packages.props': '<Project><PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="12.0.1"/></ItemGroup></Project>',
+    'js/missing/package.json': '{"dependencies":{"left":"npm:lodash@4.17.10","@types/node":"18.0.0"}}',
+}
+
+
+def write(files):
+    for name, body in files.items():
+        path = repo / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(body)
+
+
+def scan(out, *args, failed=()):
+    result = subprocess.run(["wip-sec", *args, "--offline", "--target", "acme/demo", "--out", out],
+                            capture_output=True, check=True, timeout=90)
+    folder = Path(out)
+    assert b"PRIVATE_SENTINEL" not in result.stderr + result.stdout + b"".join(p.read_bytes() for p in folder.iterdir())
+    report = json.loads((folder / "findings.json").read_bytes())
+    sarif, = json.loads((folder / "findings.sarif").read_bytes())["runs"]
+    assert report["failed_scopes"] == sarif["properties"]["failed_scopes"] == [
+        scope + ":acme/demo" for scope in failed], report["diagnostics"]
+    assert report["diagnostics"] == sarif["properties"]["diagnostics"]
+    for row, item in zip(report["findings"], sarif["results"], strict=True):
+        assert item["properties"].get("dependency") == row.get("dependency")
+    return report
+
+
+def dependencies(report):
+    rows = {}
+    for row in report["findings"]:
+        if row["scope"] != "deps:acme/demo":
+            continue
+        row = dict(row)
+        row.pop("reachability", None)
+        if "upgrade" in row:
+            row["upgrade"] = dict(row["upgrade"])
+            row["upgrade"].pop("manifest_compatibility", None)
+        assert row["fingerprint"] not in rows
+        rows[row["fingerprint"]] = row
+    return rows
+
+
+def commit(folder):
+    for args in (["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                                "commit", "-qm", "dependencies"]):
+        subprocess.run(["git", *args], cwd=folder, check=True)
+
+
+def inventory(out):
+    bom = json.loads((Path(out) / "sbom.cdx.json").read_bytes())
+    return {c["purl"] for c in bom["components"] if "purl" in c}
+
+
+with tempfile.TemporaryDirectory() as work:
+    os.chdir(work)
+    repo = Path("repo")
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    write({"node/package.json": manifests["node/package.json"]})
+    commit(repo)
+    single = dependencies(scan("single", "scan", repo))
+    assert sum("GHSA-29mw-wpgm-hmr9" in f["ids"] for f in single.values()) == 1
+    assert all(f["file"] == "node/package.json" and f["dependency"]["declared"] for f in single.values())
+    assert dependencies(scan("single-recheck", "sbom", "single/sbom.cdx.json")) == single
+    write({"npm/package-lock.json": manifests["npm/npm-shrinkwrap.json"]})
+    commit(repo)
+    same = dependencies(scan("both", "scan", repo))
+    assert {k: v for k, v in same.items() if v["file"] == "node/package.json"} == single
+    assert same == dependencies(scan("both-check", "sbom", "both/sbom.cdx.json"))
+    (repo / "npm/package-lock.json").unlink()
+    write({"only/pdm.lock": manifests["pdm/pdm.lock"],
+           "only/Project.csproj": manifests["cs/Project.csproj"],
+           "only/npm-shrinkwrap.json": manifests["npm/npm-shrinkwrap.json"]})
+    commit(repo)
+    isolated = dependencies(scan("supplement", "scan", repo))
+    assert {"pkg:pypi/requests@2.21.0", "pkg:nuget/newtonsoft.json@12.0.1", "pkg:npm/lodash@4.17.10"} <= inventory("supplement")
+    assert dependencies(scan("supplement-check", "sbom", "supplement/sbom.cdx.json")) == isolated
+    assert {k: v for k, v in isolated.items() if v["file"] == "node/package.json"} == single
+    for path in (repo / "only").iterdir():
+        path.unlink()
+
+    write({"node/package.json": '{"dependencies":{"lodash":"4.17.21"}}'})
+    commit(repo)
+    fixed = dependencies(scan("fixed", "scan", repo))
+    assert "pkg:npm/lodash@4.17.21" in inventory("fixed")
+    assert not any("GHSA-29mw-wpgm-hmr9" in f["ids"] for f in fixed.values())
+
+    write({"node/package.json": '{"dependencies":{"lodash":"^4.17.10"}}'})
+    commit(repo)
+    unresolved = scan("range", "scan", repo, failed=("malware", "deps"))
+    assert not dependencies(unresolved)
+    assert {d["code"] for d in unresolved["diagnostics"]} == {"unresolved_dependency"}
+    assert inventory("range") == {"pkg:npm/lodash"}
+    assert not dependencies(scan("range-check", "sbom", "range/sbom.cdx.json", failed=("deps",)))
+    write(manifests)
+    write({"deno/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
+           "empty/package-lock.json": '{"lockfileVersion":3,"packages":{"":{"name":"fixture"}}}',
+           "config/setup.cfg": "[tool:pytest]\naddopts=-q\n",
+           "pnpm/package.json": '{"dependencies":{"lodash":"^4.0.0"}}',
+           "pipenv/Pipfile": '[packages]\nrequests="*"\n',
+           "gradle2/build.gradle.kts": 'dependencies { implementation("org.apache.logging.log4j:log4j-core:2.+") }'})
+    commit(repo)
+    local = scan("local", "scan", repo)
+    rows = dependencies(local)
+    assert set(manifests) == {row["file"] for row in rows.values()}, set(manifests) ^ {r["file"] for r in rows.values()}
+    controls = {
+        "lodash": "GHSA-29mw-wpgm-hmr9",
+        "requests": "PYSEC-2023-74",
+        "nostr": "RUSTSEC-2026-0225",
+        "github.com/golang-jwt/jwt/v4": "GO-2024-3250",
+        "rack": "GHSA-22f2-v57c-j9cx",
+        "symfony/http-foundation": "GHSA-3rg7-wf37-54rm",
+        "newtonsoft.json": "GHSA-5crp-9r3c-p9vr",
+        "org.apache.logging.log4j:log4j-core": "GHSA-3pxv-7cmr-fjr4",
+    }
+    for path in manifests:
+        hits = [f for f in rows.values() if f["file"] == path]
+        assert len({f["issue_id"] for f in hits}) == len(hits), path
+        assert sum(controls.get(f["package"].lower()) in f["ids"] for f in hits) == 1, path
+    scan("inventory", "sbom", repo)
+    assert inventory("local") == inventory("inventory")
+    assert "pkg:npm/%40types/node@18.0.0" in inventory("local")
+    for mode in ("local", "inventory"):
+        checked = scan("check-" + mode, "sbom", mode + "/sbom.cdx.json")
+        assert not any("reachability" in f for f in checked["findings"])
+        assert dependencies(checked) == rows
+    print(f"Package managers: {len(manifests)} distinct inputs retained across source and inventory checks")
+
+    write({
+        "perl/cpanfile": "requires 'Try::Tiny';\n",
+        "perl/cpanfile.snapshot": "# carton snapshot format: version 1.0\nDISTRIBUTIONS\n"
+                                  "  Try-Tiny-0.31\n    pathname: E/ET/ETHER/Try-Tiny-0.31.tar.gz\n"
+                                  "    provides:\n      Try::Tiny 0.31\n"
+                                  "  HTTP-Tiny-0.082\n    pathname: D/DA/DAGOLDEN/HTTP-Tiny-0.082.tar.gz\n",
+        "vcpkg_installed/vcpkg/status": "Package: openssl\nVersion: 1.1.1#2\nArchitecture: x64-linux\n"
+                                        "Status: install ok installed\n",
+        "fish_plugins": "jorgebucaran/fisher@4.4.5\n",
+        "ranges/package.json": '{"dependencies":{"lodash":"^4.17.10","secret":"file:PRIVATE_SENTINEL"}}',
+        "dynamic/Cargo.toml": '[dependencies]\nnostr="0.44.6"\n',
+        "dynamic/Gemfile": "gem 'rack', '~> 2.0'\n",
+        "dynamic/build.gradle": "dependencies { implementation files('PRIVATE_SENTINEL') }",
+        "broken/composer.json": "{",
+        "duplicate/package.json": '{"dependencies":{"lodash":"4.17.10","lodash":"99.0.0"}}',
+        "duplicate/deno.lock": '{"version":"4","npm":{},"npm":{"lodash@4.17.10":{}}}',
+        "wildcard/composer.json": '{"require":{"symfony/http-foundation":"4.x"}}',
+        "sum/go.sum": "example.invalid/mod v1.2.3 h1:AAAA\n",
+        "cpp/vcpkg.json": '{"dependencies":["fmt",{"name":"boost","version>=":"1.83.0"}]}',
+        "broken/Gemfile.lock": "not a lockfile",
+        "orphan/package-lock.json": '{"lockfileVersion":3,"packages":{"":{"dependencies":{"lodash":"4.17.10"}}}}',
+        "dynamic/setup.py": 'raise RuntimeError("PRIVATE_SENTINEL")',
+        "dynamic/setup.cfg": "[options]\ninstall_requires = requests>=2\n",
+        "dynamic/Brewfile": 'brew "fixture"',
+        "dynamic/deno.json": '{"imports":{"module":"jsr:@fixture/name@1"}}',
+        "range-only/Pipfile": '[packages]\nrequests=">=2"\n',
+    })
+    commit(repo)
+    partial = ("malware", "deps")
+    mixed = scan("mixed", "scan", repo, failed=partial)
+    assert {d["code"] for d in mixed["diagnostics"]} == {"unresolved_dependency", "unsupported_input", "extraction_failed"}
+    combined = dependencies(mixed)
+    perl_hits = {k: v for k, v in combined.items() if v["tool"] == "cpansa"}
+    assert sum("CVE-2023-31486" in f["ids"] for f in perl_hits.values()) == 1
+    assert all(f["file"] == "perl/cpanfile.snapshot" and f["package"] == "HTTP-Tiny" for f in perl_hits.values())
+    assert combined == rows | perl_hits
+    assert "pkg:npm/lodash@99.0.0" not in inventory("mixed")
+    assert inventory("mixed") - inventory("local") == {
+        "pkg:npm/lodash", "pkg:vcpkg/fmt", "pkg:vcpkg/boost",
+        "pkg:cpan/Try-Tiny@0.31", "pkg:cpan/HTTP-Tiny@0.082", "pkg:github/jorgebucaran/fisher@4.4.5",
+        "pkg:vcpkg/openssl@1.1.1?port_version=2&triplet=x64-linux"}
+    scan("partial", "sbom", repo, failed=("sbom",))
+    for mode in ("mixed", "partial"):
+        checked = scan("check-" + mode, "sbom", mode + "/sbom.cdx.json", failed=("deps",))
+        assert dependencies(checked) == combined
+    rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    bundle = Path.cwd() / "source.bundle"
+    subprocess.run(["git", "bundle", "create", bundle, "HEAD"], cwd=repo, check=True)
+    hosted = scan("hosted", "run", "acme/demo", rev, "--bundle", bundle, failed=partial)
+    assert hosted["findings"] == mixed["findings"]
+    request = dict(id="source", repository="acme/demo", commit=rev)
+    worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", str(Path.cwd()), "--out", "jobs"],
+                            input=json.dumps(request) + "\n", text=True, capture_output=True, check=True, timeout=120)
+    assert json.loads(worker.stdout.splitlines()[-1])["status"] == "partial"
+    for filename in ["findings.json", "findings.sarif"]:
+        assert (Path("hosted") / filename).read_bytes() == (Path("jobs/source") / filename).read_bytes()
+    print("Package managers: mixed partial coverage, redaction, hosted and worker equivalence")
+
+    perl = Path("perl-only")
+    subprocess.run(["git", "init", "-q", "--template=", perl], check=True)
+    (perl / "cpanfile.snapshot").write_bytes((repo / "perl/cpanfile.snapshot").read_bytes())
+    commit(perl)
+    carton = scan("carton", "scan", perl, failed=("malware",))
+    assert {d["code"] for d in carton["diagnostics"]} == {"unsupported_input"}
+    assert inventory("carton") == {"pkg:cpan/Try-Tiny@0.31", "pkg:cpan/HTTP-Tiny@0.082"}
+    assert dependencies(carton) == dependencies(scan("carton-check", "sbom", "carton/sbom.cdx.json"))
+    assert [r["fixed_version"] for r in dependencies(carton).values() if "CVE-2023-31486" in r["ids"]] == ["0.083"]
+    snapshot = perl / "cpanfile.snapshot"
+    snapshot.write_text(snapshot.read_text().replace("0.082", "0.083"))
+    commit(perl)
+    fixed = dependencies(scan("perl-fixed", "scan", perl, failed=("malware",)))
+    assert not any("CVE-2023-31486" in f["ids"] for f in fixed.values())
+    assert any("CVE-2026-7010" in f["ids"] for f in fixed.values())
+    snapshot.write_text("invalid snapshot")
+    commit(perl)
+    bad = scan("broken-perl", "scan", perl, failed=partial)
+    assert {d["code"] for d in bad["diagnostics"]} == {"extraction_failed"}
+    print("CPANSA: affected, fixed, independent advisory, malformed and source-free controls")
+
+    def perl_case(name, files, failed=("malware",)):
+        for path in sorted(perl.rglob("*"), reverse=True):
+            if ".git" not in path.parts:
+                path.unlink() if path.is_file() else path.rmdir()
+        for path, body in files.items():
+            (perl / path).parent.mkdir(parents=True, exist_ok=True)
+            (perl / path).write_text(body)
+        commit(perl)
+        report = scan(name, "scan", perl, failed=failed)
+        recheck = scan(name + "-check", "sbom", name + "/sbom.cdx.json", failed=tuple(s for s in failed if s != "malware"))
+        assert dependencies(recheck) == dependencies(report)
+        return report
+
+    def hits(report, cve="CVE-2023-31486"):
+        return [(f["file"], f["package"], f["installed_version"], f["dependency"].get("declared", False))
+                for f in report["findings"] if f["tool"] == "cpansa" and cve in f["ids"]]
+
+    pinned = perl_case("cpanfile-pin", {"cpanfile": "requires 'perl', '5.010';\nrequires 'HTTP::Tiny', '== 0.082';\n"
+                                                    "requires 'Fixture::Unlisted', '1.0';\n"
+                                                    "on test => sub {\n    requires 'Test::More';\n};\n"})
+    assert {d["code"] for d in pinned["diagnostics"]} == {"unsupported_input"}
+    assert hits(pinned) == [("cpanfile", "HTTP-Tiny", "0.082", True)]
+    assert "pkg:cpan/HTTP-Tiny@0.082" in inventory("cpanfile-pin")
+    assert not hits(perl_case("cpanfile-fixed", {"cpanfile": "requires 'HTTP::Tiny', '== 0.083';\n"}))
+    ranged = perl_case("cpanfile-range", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n"}, failed=partial)
+    assert {d["code"] for d in ranged["diagnostics"]} == {"unsupported_input", "unresolved_dependency"}
+    assert not hits(ranged) and "pkg:cpan/HTTP-Tiny" in inventory("cpanfile-range")
+    nested = perl_case("cpanfile-module", {"cpanfile": "requires 'Plack::Loader::Delayed', '== 1.0030';\n"}, failed=partial)
+    assert {d["code"] for d in nested["diagnostics"]} == {"unsupported_input"}
+    assert not [f for f in nested["findings"] if f["tool"] == "cpansa"] and "pkg:cpan/Plack" in inventory("cpanfile-module")
+    dynamic = perl_case("cpanfile-git", {"cpanfile": "requires 'Fixture::Unlisted', git => 'PRIVATE_SENTINEL';\n"}, failed=partial)
+    assert {d["code"] for d in dynamic["diagnostics"]} == {"unsupported_input", "unresolved_dependency"}
+    meta = "local/lib/perl5/x86_64-linux/.meta/HTTP-Tiny-0.082/install.json"
+    installed = '{"name":"HTTP::Tiny","version":"0.082","dist":"HTTP-Tiny-0.082"}'
+    local = perl_case("carton-local", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n", meta: installed})
+    assert hits(local) == [(meta, "HTTP-Tiny", "0.082", False)]
+    locked = perl_case("carton-locked", {meta: installed, "cpanfile.snapshot": (repo / "perl/cpanfile.snapshot").read_text()
+                                         .replace("0.082", "0.083")})
+    assert not hits(locked) and hits(locked, "CVE-2026-7010") == [("cpanfile.snapshot", "HTTP-Tiny", "0.083", False)]
+    broken = perl_case("carton-broken", {meta: '{"dist":"PRIVATE_SENTINEL"}'}, failed=partial)
+    assert {d["code"] for d in broken["diagnostics"]} == {"extraction_failed"}
+    print("CPANSA: cpanfile pins, ranges, non-main modules, unparsed sources and installed Carton trees")
+
+    unsafe = Path("unsafe")
+    unsafe.mkdir()
+    (unsafe / "package.json").symlink_to("../repo/node/package.json")
+    (unsafe / "composer.json").write_bytes(b" " * (1024 * 1024 + 1))
+    limited = scan("limited", "sbom", unsafe, failed=("sbom",))
+    assert {d["code"] for d in limited["diagnostics"]} == {"resource_limit"}
+    assert not inventory("limited")

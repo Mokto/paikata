@@ -278,12 +278,115 @@ All four blocked upgrades were in Rollup:
 | lodash-es 4.17.21 | 4.18.1 | @chevrotain/cst-dts-gen 11.0.3, @chevrotain/gast 11.0.3, chevrotain 11.0.3 |
 | moment 2.30.1 | 2.31.0 | rollup-plugin-license 3.6.0 |
 
-## Replay all three parent holdouts
+### Development results: alias overrides and installed workspace metadata
 
-Use Python 3.10+ and Docker. Download the twelve checksummed files
+On the same third panel, coverage rose from 15/52 to 40/52. All 40
+answers matched npm: 36 accepted and four exact blocker sets, including
+all three parents of `lodash-es`. Rollup gained 25 answers and all four
+of its direct suggestions were in range. nyc was unchanged. Coverage
+on the 30 version changes absent from earlier panels rose from 2/30 to
+19/30. These are regression results, not a new held-out measurement.
+
+Of Rollup's nine remaining abstentions, six have incoming peer constraints,
+including the overridden `axios`. Two more (`follow-redirects` and
+`form-data`) have `axios` as a parent. The last, `picomatch` 2.3.1,
+shares its name with a different installation subject to a peer constraint.
+The first two panels stayed at 30/35 and 64/71.
+
+### Development results: peer constraints
+
+On the same fixtures, checking installed peers and accepting spaces
+between comparators and versions added 13 correct acceptance verdicts.
+Five were for `browserslist` with a `>= 4.21.0` peer range. Rollup's
+`picomatch` 2.3.1 no longer loses guidance because of a peer constraint
+on 4.0.2. Coverage on the third panel's 30 previously unseen changes
+rose from 19/30 to 26/30.
+
+| Regression panel | Before | After | Accepted | Blocked | Wrong sets | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| VS Code and Octokit | 30/35 | 31/35 | 27 | 4 | 0 | 4 |
+| Setup Node and Mocha | 64/71 | 68/71 | 58 | 10 | 0 | 3 |
+| Rollup and nyc | 40/52 | 48/52 | 44 | 4 | 0 | 4 |
+
+All 18 blocked suggestions retained their exact parent sets. None of the
+newly answered cases was blocked. The peer-specific blocking checks use
+synthetic fixtures, not additional held-out examples. Unsupported ranges
+such as Setup Node's prerelease peer constraints on `@babel/core` and
+Rollup's `^8` peer range on `postcss` still yield unknown.
+
+## Fourth parent-constraint holdout
+
+We froze [scanner #79](https://github.com/Mokto/paikata/commit/03ee95d18f8634cc9dbab8149cfc9c0b2c329907)
+and the successor below before opening the two projects reserved in
+[#76](https://github.com/Mokto/paikata/pull/76). Use both root manifest
+pairs from the last lockfile revisions before December 2025. Follow the
+[same protocol](#protocol) with the same snapshots and effective incoming
+ranges. Scan the pair together, separate from the earlier panels. Count
+overlap with all previous panels by package, installed version and proposed
+version, once per project. Report suggestions with incoming peer constraints
+separately as a subset, not extra observations.
+
+- [Cache](https://github.com/actions/cache/tree/5868a9c4a9ad6586e6f5d43cb1250d1ae7937d61) (MIT)
+- [Axios](https://github.com/axios/axios/tree/08b84b52d5835d0c7b81049c365c3d271ade8bff) (MIT)
+
+### First results (Linux arm64, scanner 03ee95d)
+
+| Project | Affected | Direct | Transitive withheld | Correct parent sets | Wrong sets | Unknown: would fit | Unknown: blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cache | 16 | 0 | 4 | 0 | 0 | 12 | 0 |
+| Axios | 97 | 9 | 34 | 50 | 0 | 3 | 1 |
+
+**Coverage was 50/66 (76%).** All 66 transitive suggestions had reference
+verdicts. All 50 answers matched npm: 40 accepted and ten exact blocker
+sets. The scanner abstained on one of the eleven blocked upgrades and
+made no incorrect claims. Keep the [first observations](parents4.json)
+separate from later regression results.
+
+- **Cache:** 508 installations. The root depends on `@actions/cache`
+  through `file:../packages/cache`, a link outside the pair. A link
+  prevents parent checks across the whole
+  [lockfile](https://github.com/Mokto/paikata/blob/03ee95d18f8634cc9dbab8149cfc9c0b2c329907/src/upgrade/npm.rs),
+  so all twelve suggestions were unknown. All twelve fit their parents.
+- **Axios:** 2,266 installations in a v2 lockfile. Its four abstentions use
+  ranges the scanner does not parse: `^1` for `node-forge`, `2 || 3 || 4 || 5`
+  for `semver` 5.7.1, `^3 || ^4` for `picomatch` 4.0.3, and `3.x` and
+  `2 >=2.2.1` alternatives for `semver` 7.3.8. Only the last was blocked,
+  by `@release-it/conventional-changelog` 5.1.1.
+- **Direct:** all seven Axios direct suggestions were `in_range` and the
+  other two were withheld. This judges the root declaration only. Express
+  4.21.1 pins `body-parser` 1.20.3, so the in-range `body-parser` 1.20.9
+  suggestion still requires an Express upgrade.
+- **Peers:** five transitive suggestions had incoming peer constraints.
+  Axios's `ajv` and `browserslist` were accepted. The `picomatch`
+  abstention is listed above; Cache's two fell under the link.
+- **Overlap:** 30 of 66 suggestions were version changes absent from all
+  earlier panels (4 Cache, 26 Axios). 23/30 received a correct verdict,
+  including 7 of the 8 previously unseen blocked changes. All seven
+  version changes shared by both projects were answered in Axios and
+  unknown in Cache.
+
+Review of the eleven blocked Axios upgrades:
+
+| Installed | Suggested | Parents that exclude the suggestion |
+| --- | --- | --- |
+| diff 5.0.0 | 5.2.2 | mocha 10.3.0 |
+| form-data 2.3.3 | 2.5.6 | request 2.88.2 |
+| js-yaml 4.1.0 | 4.3.2 | mocha 10.3.0 |
+| lodash 4.17.21 | 4.18.1 | release-it 15.11.0 |
+| minimatch 5.0.1 | 5.1.8 | mocha 10.3.0 |
+| path-to-regexp 0.1.10 | 0.1.13 | express 4.21.1 |
+| qs 6.13.0 | 6.16.1 | body-parser 1.20.3, express 4.21.1 |
+| qs 6.5.3 | 6.16.1 | request 2.88.2 |
+| semver 7.3.8 | 7.5.2 | @release-it/conventional-changelog 5.1.1 (unknown) |
+| semver 7.5.1 | 7.5.2 | release-it 15.11.0 |
+| ws 8.17.1 | 8.23.0 | engine.io 6.6.2, socket.io-adapter 2.5.5 |
+
+## Replay all four parent holdouts
+
+Use Python 3.10+ and Docker. Download the sixteen checksummed files
 into a new directory. The pinned Node image supplies npm's reference
-libraries, not a scanner dependency. The scorer checks all six graph hashes
-and all three original result tables without requiring the advisory snapshots.
+libraries, not a scanner dependency. The scorer checks all eight graph hashes
+and all four original result tables without requiring the advisory snapshots.
 
 ```sh
 PAIRS=$(mktemp -d)
@@ -314,9 +417,9 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 
 ## Unscored successor
 
-Reserve the last root lockfile revisions before December 2025 in these two
+Reserve the last root lockfile revisions before June 2026 in these two
 other repositories. Freeze another disjoint reserve before opening them.
 Do not fetch or score these pairs in the runner or during development.
 
-- [Cache](https://github.com/actions/cache/tree/5868a9c4a9ad6586e6f5d43cb1250d1ae7937d61)
-- [Axios](https://github.com/axios/axios/tree/08b84b52d5835d0c7b81049c365c3d271ade8bff)
+- [Marked](https://github.com/markedjs/marked/tree/763f72903f032bca64bb5c3c0633276aa924df70)
+- [Jasmine](https://github.com/jasmine/jasmine/tree/ae3292604d32a1fa2ac1a255bfc2d76a06c3cd79)

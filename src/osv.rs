@@ -1,4 +1,6 @@
+mod cpan;
 mod index;
+mod manifests;
 pub(crate) use index::forecast;
 
 use crate::{
@@ -184,7 +186,12 @@ pub type Matches = BTreeMap<Package, Vec<Alert>>;
 pub struct Scan {
     files: BTreeMap<Package, BTreeSet<String>>,
     unresolved_pypi: BTreeSet<String>,
-    registry_crates: BTreeSet<Package>,
+    supplemental: BTreeSet<Package>,
+    inventory_only: BTreeMap<String, Value>,
+    cpan: cpan::Packages,
+    cpan_modules: cpan::Modules,
+    perl: bool,
+    gaps: BTreeSet<Reason>,
     alerts: Matches,
     explicit: bool,
     problems: BTreeSet<Reason>,
@@ -369,7 +376,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             "--recursive",
             "--allow-no-lockfiles",
             "--x-plugins",
-            "julia/manifesttoml,ocaml/opam,erlang/rebarlock",
+            "julia/manifesttoml,ocaml/opam,erlang/rebarlock,dotnet/paketlock,dotnet/projectassetsjson,go/vendormodules,php/composerinstalled,javascript/yarnpnp",
             &ctx.input,
         ]);
     }
@@ -451,7 +458,10 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                         .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
                     && semver::Version::parse(&key.version).is_ok()
                 {
-                    scan.registry_crates.insert(key.clone());
+                    scan.supplemental.insert(key.clone());
+                }
+                if manifests::extra(path) {
+                    scan.supplemental.insert(key.clone());
                 }
                 scan.files
                     .entry(key.clone())
@@ -514,6 +524,7 @@ fn scan_source(ctx: &Context) -> Result<Scan> {
             let keys = inventory.files.keys().cloned().collect();
             let mut matched = packages(ctx, &keys)?;
             matched.files = inventory.files;
+            matched.supplemental = inventory.supplemental;
             return Ok(matched);
         }
         let view = index::select(&root, inventory.files.keys());
@@ -527,10 +538,12 @@ fn scan_source(ctx: &Context) -> Result<Scan> {
 }
 
 pub fn source(ctx: &Context) -> Scan {
-    scan_source(ctx).unwrap_or_else(|error| Scan {
+    let mut scan = scan_source(ctx).unwrap_or_else(|error| Scan {
         problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
-    })
+    });
+    manifests::collect(ctx, &mut scan);
+    scan
 }
 
 pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<BTreeMap<Package, Vec<Alert>>> {
@@ -567,6 +580,12 @@ fn catalog(
         else {
             continue;
         };
+        if kind == "cpan" {
+            if let Err(error) = cpan::read(ctx, c, &mut scan.cpan) {
+                problems.insert(Reason::classify(&error));
+            }
+            continue;
+        }
         let Some(version) = c["version"].as_str().filter(|s| !s.is_empty()) else {
             if c["type"] == "library" {
                 if path.contains('@') {
@@ -638,13 +657,23 @@ fn catalog(
         }
     }
     for p in list(&bom["metadata"], "properties")? {
+        if p["name"] == manifests::GAP {
+            problems.insert(match p["value"].as_str() {
+                Some("unresolved_dependency") => Reason::UnresolvedDependency,
+                Some("resource_limit") => Reason::ResourceLimit,
+                Some("extraction_failed") => Reason::ExtractionFailed,
+                _ => Reason::UnsupportedInput,
+            });
+        }
         if p["name"] == EXTRA {
             let (pkg, file): (Package, String) = serde_json::from_str(required(p, "value")?)?;
             let pkg = pkg.normalize();
             ensure!(pkg.valid(), "invalid package property");
             let file = ctx.file(&file).context("invalid package path")?;
-            if pkg.ecosystem == "crates.io" && files.get(&pkg).is_some_and(BTreeSet::is_empty) {
-                scan.registry_crates.insert(pkg.clone());
+            if (pkg.ecosystem == "crates.io" || manifests::extra(&file))
+                && files.get(&pkg).is_some_and(BTreeSet::is_empty)
+            {
+                scan.supplemental.insert(pkg.clone());
             }
             files.entry(pkg).or_default().insert(file);
         }
@@ -677,17 +706,46 @@ fn supplement(
             changed = true;
         }
     }
-    for pkg in &scan.registry_crates {
+    for pkg in &scan.supplemental {
         if files.contains_key(pkg) {
             continue;
         }
-        let purl = format!("pkg:cargo/{}@{}", pkg.name, pkg.version.replace('+', "%2B"));
+        let mut component = manifests::component(pkg)?;
+        if scan
+            .files
+            .get(pkg)
+            .is_some_and(|paths| !paths.is_empty() && paths.iter().all(|p| manifests::declared(p)))
+        {
+            component["properties"] = json!([{"name":"paikata:manifest:declared","value":"true"}]);
+        }
         bom["components"]
             .as_array_mut()
             .context("missing components")?
-            .push(json!({
-                "type":"library", "name":pkg.name, "version":pkg.version, "purl":purl
-            }));
+            .push(component);
+        changed = true;
+    }
+    for ((name, version), paths) in &scan.cpan {
+        bom["components"]
+            .as_array_mut()
+            .context("missing components")?
+            .push(cpan::component(name, version, paths));
+        changed = true;
+    }
+    for component in scan.inventory_only.values() {
+        bom["components"]
+            .as_array_mut()
+            .context("missing components")?
+            .push(component.clone());
+        changed = true;
+    }
+    for gap in &scan.gaps {
+        if bom["metadata"]["properties"].is_null() {
+            bom["metadata"]["properties"] = json!([]);
+        }
+        bom["metadata"]["properties"]
+            .as_array_mut()
+            .context("missing inventory properties")?
+            .push(json!({"name":manifests::GAP, "value":gap}));
         changed = true;
     }
     for (pkg, paths) in &scan.files {
@@ -709,7 +767,11 @@ fn supplement(
 }
 
 pub fn inventory(ctx: &Context, bom: &mut Value) -> Result<()> {
-    let mut scan = run(ctx, Input::Inventory, Ok(None))?;
+    let mut scan = run(ctx, Input::Inventory, Ok(None)).unwrap_or_else(|error| Scan {
+        problems: BTreeSet::from([Reason::classify(&error)]),
+        ..Default::default()
+    });
+    manifests::collect(ctx, &mut scan);
     let files = catalog(ctx, bom, &mut scan)?;
     supplement(bom, &scan, &files)?;
     if let Some(reason) = scan.problems.first() {
@@ -727,6 +789,9 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
     }
     if let Some(bom) = bom {
         if let Ok(files) = catalog(ctx, bom, &mut scan) {
+            if native {
+                scan.supplemental.retain(|pkg| !files.contains_key(pkg));
+            }
             if native
                 && supplement(bom, &scan, &files)
                     .and_then(|changed| {
@@ -893,6 +958,95 @@ fn coalesce(rows: &mut Vec<Finding>, start: usize, redundant: &BTreeSet<usize>) 
     rows.truncate(next);
 }
 
+fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
+    let components = scan
+        .supplemental
+        .iter()
+        .filter(|pkg| {
+            scan.files
+                .get(*pkg)
+                .is_some_and(|paths| paths.iter().any(|p| manifests::extra(p)))
+        })
+        .map(manifests::component)
+        .collect::<Result<Vec<_>>>()?;
+    if components.is_empty() {
+        return Ok(Vec::new());
+    }
+    let input = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+    tool::write_input(
+        &input,
+        &json!({"bomFormat":"CycloneDX","specVersion":"1.5","version":1,"components":components}),
+    )?;
+    crate::deps::recheck(
+        ctx,
+        input.path().to_str().context(Reason::UnsupportedInput)?,
+        "deps",
+    )
+}
+
+// Flat libraries get a language label or no target. If Trivy already has
+// the same release in a lockfile it emits only the lockfile occurrence.
+fn locate_supplemental(scan: &Scan, rows: &mut Vec<Finding>, start: usize) -> Result<()> {
+    let extra: BTreeMap<_, _> = scan
+        .files
+        .iter()
+        .filter_map(|(pkg, files)| {
+            let paths: Vec<_> = files.iter().filter(|p| manifests::extra(p)).collect();
+            (!paths.is_empty()).then_some((pkg, paths))
+        })
+        .collect();
+    if extra.is_empty() {
+        return Ok(());
+    }
+    let end = rows.len();
+    let mut seen = BTreeSet::new();
+    for i in start..end {
+        let row = &rows[i];
+        let (Some(eco), Some(name), Some(version)) =
+            (row.ecosystem, &row.package, &row.installed_version)
+        else {
+            continue;
+        };
+        let Some(pkg) = Package::new(eco, name, version) else {
+            continue;
+        };
+        let Some(paths) = extra.get(&pkg) else {
+            continue;
+        };
+        let flat = scan.supplemental.contains(&pkg)
+            && matches!(
+                row.file.as_deref(),
+                None | Some("Node.js" | "Ruby" | "Java" | "Python")
+            );
+        if !flat
+            && !row
+                .file
+                .as_ref()
+                .is_some_and(|p| scan.files[&pkg].contains(p) && !manifests::extra(p))
+        {
+            continue;
+        }
+        if !seen.insert((pkg, row.rule_id.clone())) {
+            continue;
+        }
+        let version = version.clone();
+        for (j, &path) in paths.iter().enumerate() {
+            let at = if flat && j == 0 {
+                i
+            } else {
+                ensure!(rows.len() - end < 32768, Reason::ResourceLimit);
+                rows.push(rows[i].clone());
+                rows.len() - 1
+            };
+            let mut found = std::mem::take(&mut rows[at]);
+            found.file = Some(path.clone());
+            found.dependency.get_or_insert_default().declared = manifests::declared(path);
+            rows[at] = found.identify(&version);
+        }
+    }
+    Ok(())
+}
+
 pub fn merge(
     ctx: &Context,
     report: &mut Report,
@@ -901,6 +1055,28 @@ pub fn merge(
     native: bool,
     scan: Scan,
 ) -> Matches {
+    if native {
+        match check_supplemental(ctx, &scan) {
+            Ok(rows) => report.findings.extend(rows),
+            Err(error) => {
+                report.fail(ctx.scope("deps"), Reason::classify(&error));
+                report.fail(ctx.scope("license"), Reason::classify(&error));
+            }
+        }
+    }
+    if kind == "deps"
+        && let Err(error) = locate_supplemental(&scan, &mut report.findings, start)
+    {
+        report.fail(ctx.scope("deps"), Reason::classify(&error));
+    }
+    if native && (scan.perl || !scan.cpan.is_empty()) {
+        report.fail(ctx.scope("malware"), Reason::UnsupportedInput);
+    }
+    if !scan.cpan.is_empty()
+        && let Err(e) = cpan::check(ctx, kind, &scan.cpan, &mut report.findings)
+    {
+        report.fail(ctx.scope(kind), Reason::classify(&e));
+    }
     if scan.sbom_failed {
         report.fail(ctx.scope("sbom"), Reason::InternalError);
     }
@@ -946,17 +1122,25 @@ pub fn merge(
                 Some(map) if file.is_none() => map.values().flatten().copied().collect(),
                 Some(map) => map.get(&file).cloned().unwrap_or_default(),
             };
-            // Trivy rechecks flat Cargo components without the lockfile stored in EXTRA.
-            let flat = if !native
+            // Preserve the OSV fingerprint when adding Trivy coverage to an OSV-only input.
+            let (existing, flat) = if file.as_deref().is_some_and(manifests::osv_only) {
+                (&[][..], Some(existing.as_slice()))
+            } else if !native
                 && kind == "deps"
-                && scan.registry_crates.contains(&pkg)
+                && scan.supplemental.contains(&pkg)
                 && file
                     .as_deref()
                     .is_some_and(|p| std::path::Path::new(p).ends_with("Cargo.lock"))
             {
-                index.get(&pkg).and_then(|by_file| by_file.get(&None))
+                (
+                    existing.as_slice(),
+                    index
+                        .get(&pkg)
+                        .and_then(|by_file| by_file.get(&None))
+                        .map(Vec::as_slice),
+                )
             } else {
-                None
+                (existing.as_slice(), None)
             };
             for alert in alerts {
                 let id = &alert.ids[0];
@@ -965,7 +1149,7 @@ pub fn merge(
                     continue;
                 }
                 let mut matched = false;
-                for &i in &existing {
+                for &i in existing {
                     let f = &mut rows[i];
                     if !malware && equivalent(f, alert) {
                         f.attribute(Attribution {
@@ -1002,7 +1186,10 @@ pub fn merge(
                 };
                 let mut finding = Finding {
                     scope: ctx.scope(if malware { "malware" } else { kind }),
-                    dependency: Some(Default::default()),
+                    dependency: Some(crate::dependency::Dependency {
+                        declared: file.as_deref().is_some_and(manifests::declared),
+                        ..Default::default()
+                    }),
                     tool: "osv-scanner".into(),
                     severity: if malware {
                         Severity::Critical
@@ -1148,7 +1335,7 @@ mod tests {
         let ctx = crate::fixture();
         let pkg = Package::new("cargo", "example", "1.0.0").unwrap();
         let mut scan = Scan::default();
-        scan.registry_crates.insert(pkg.clone());
+        scan.supplemental.insert(pkg.clone());
         scan.files
             .insert(pkg.clone(), BTreeSet::from(["Cargo.lock".into()]));
         scan.alerts.insert(

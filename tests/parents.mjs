@@ -13,6 +13,8 @@ const graphs = {
   mocha: '71ed72d624a3e8637945c14a0d22235482fe9ca1e1d9fb0dc02c0a7114abb632',
   rollup: '9751847b3c4be888a95d392d2079dd18295ccb59700015a44be3f89314e8be37',
   nyc: '2f015045b70e667ca63e7503f41af8f9d2134d8749472f9b947096ffee92f722',
+  cache: '4c0a7d5c6d4626532d530df0f693f5479f9251a27ddc73de8f5edc132d4364aa',
+  axios: 'b061792075419b802947523ccf1ec000c0b24c88ce2bcfcf102d9e518cc01f0b',
 };
 
 async function reference(pair) {
@@ -67,7 +69,7 @@ function score(cases) {
 
 const inputs = {};
 for (const pair of Object.keys(graphs)) inputs[pair] = await reference(pair);
-const original = score(['parents.json', 'parents2.json', 'parents3.json'].flatMap(file =>
+const original = score(['parents.json', 'parents2.json', 'parents3.json', 'parents4.json'].flatMap(file =>
   JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'))));
 assert.deepEqual(original, {
   octokit: { unscorable: 2, unknown_accepted: 22, direct: 5, withheld: 13, unknown_blocked: 4 },
@@ -76,6 +78,8 @@ assert.deepEqual(original, {
   mocha: { unknown_accepted: 48, unknown_blocked: 10, direct: 8, withheld: 24 },
   rollup: { unknown_accepted: 30, unknown_blocked: 4, direct: 4, withheld: 15 },
   nyc: { accepted: 15, unknown_accepted: 3, direct: 2, withheld: 10 },
+  cache: { unknown_accepted: 12, withheld: 4 },
+  axios: { direct: 9, accepted: 40, withheld: 34, blocked: 10, unknown_accepted: 3, unknown_blocked: 1 },
 });
 
 const qs = { name: 'qs', installed: '6.11.0', upgrade: { version: '6.16.1' } };

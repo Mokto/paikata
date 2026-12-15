@@ -69,7 +69,7 @@ pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
         path,
     ]);
     let mut rows: Vec<Row> = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
-    take_findings(ctx, &mut rows, kind)
+    take_findings(ctx, &mut rows, kind, true)
 }
 
 pub struct Source {
@@ -113,6 +113,7 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
             ctx,
             report.results.as_deref_mut().unwrap_or_default(),
             "deps",
+            false,
         )?);
     }
     Ok(Source {
@@ -186,24 +187,25 @@ struct Vulnerability {
 #[cfg(test)]
 pub fn parse(ctx: &Context, report: TrivyReport, kind: &str) -> Result<Vec<Finding>> {
     ensure!(report.schema_version == 2, "unsupported Trivy report");
-    take_findings(ctx, &mut report.results.unwrap_or_default(), kind)
+    take_findings(
+        ctx,
+        &mut report.results.unwrap_or_default(),
+        kind,
+        kind == "image",
+    )
 }
 
-fn take_findings(ctx: &Context, rows: &mut [Row], kind: &str) -> Result<Vec<Finding>> {
+fn take_findings(
+    ctx: &Context,
+    rows: &mut [Row],
+    kind: &str,
+    inventory: bool,
+) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
     for row in rows {
         let target = row.target.as_str();
         // Trivy leaves the target empty for some third-party SBOMs without manifest paths.
-        ensure!(
-            !target.is_empty()
-                || matches!(
-                    ctx.cli.command,
-                    crate::Mode::Sbom { .. }
-                        | crate::Mode::Image { .. }
-                        | crate::Mode::Deployed { .. }
-                ),
-            "missing target"
-        );
+        ensure!(!target.is_empty() || inventory, "missing target");
         let file = ctx.file(target);
         for vuln in row.vulnerabilities.take().unwrap_or_default() {
             let id = vuln.id;
@@ -314,7 +316,7 @@ fn trivy_projection_preserves_paths_aliases_and_validation() {
             "lodash", "/data/repo/nested/package.json", "4.17.10", "4.17.12", null, "CRITICAL"]]
     }]))
     .unwrap();
-    let projected = take_findings(&crate::fixture(), &mut compact, "deps").unwrap();
+    let projected = take_findings(&crate::fixture(), &mut compact, "deps", false).unwrap();
     assert_eq!(
         serde_json::to_value(&projected[0]).unwrap(),
         serde_json::to_value(&rows[0]).unwrap()

@@ -721,6 +721,7 @@ target, so keep target identifiers non-sensitive.
 | `missing_advisory_data` | Required feed or offline database unavailable |
 | `offline_lookup_disabled` | Offline operation prevents a required lifecycle lookup |
 | `unresolved_python_version` | A Python package has no resolved version to check |
+| `unresolved_dependency` | A declaration needs a supported lockfile or an exact registry pin |
 | `unsupported_input` | Unsupported format, package coordinate or checkout |
 | `extraction_failed` | Input or tool output could not be fully read or parsed |
 | `timeout` | Analysis deadline exceeded |
@@ -898,18 +899,22 @@ Additional advisories use `tool: "osv-scanner"` in `deps` or `image`. OSV group
 scores use CVSS severity bands; missing severity remains unknown. MAL-
 findings stay in the source-only `malware` scope.
 
-The [ecosystem test](tests/ecosystems.py) checks these examples end to end:
+The [ecosystem](tests/ecosystems.py) and [package manager](tests/managers.py)
+tests check these inputs end to end. Each row describes tested formats,
+not every file a package manager can generate.
 
 | Ecosystem | Language or platform | Tested input |
 | --- | --- | --- |
-| npm | JavaScript, TypeScript | package-lock.json |
-| crates.io | Rust | Cargo.lock |
-| Go | Go | go.mod |
-| PyPI | Python | requirements.txt |
-| Maven | JVM (Java, Kotlin, Scala) | gradle.lockfile |
-| NuGet | .NET (C#, F#, VB) | packages.config |
-| Packagist | PHP | composer.lock |
-| RubyGems | Ruby | Gemfile.lock |
+| npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock`, `deno.json` npm imports, `package.json` pins |
+| crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
+| Go | Go | `go.mod`, `vendor/modules.txt` |
+| PyPI | Python | `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, `Pipfile` and `pyproject.toml` pins |
+| Maven | JVM (Java, Kotlin, Scala) | `pom.xml`, `gradle.lockfile`, `libs.versions.toml`, literal Gradle declarations |
+| NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
+| Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
+| RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
+| CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, installed `lib/perl5/*/.meta/*/install.json`, `cpanfile` `==` pins, CycloneDX `pkg:cpan/name@version` |
+| ConanCenter | C/C++ | `conan.lock` (Trivy; OSV requires a separate snapshot) |
 | Hex | Elixir, Erlang | mix.lock |
 | Pub | Dart, Flutter | pubspec.lock |
 | Hackage | Haskell | cabal.project.freeze |
@@ -925,6 +930,83 @@ online or infer dependencies from imports. Unrecognized files may yield no
 packages. A recognized Conan package needs a ConanCenter snapshot, which
 was unavailable from OSV during testing. The C/C++ Conan fixture verifies
 that Trivy matches survive and coverage is marked incomplete.
+
+#### Declarations, inventories and coverage gaps
+
+`scan`, `run`, `worker` and directory `sbom` read additional manifests
+[without executing them](src/osv/manifests.rs). A companion lockfile or
+installed inventory with extracted packages takes precedence in the same
+directory. Explicit Cargo workspace members can share the root lockfile.
+This does not validate lockfile freshness or resolve workspace globs.
+
+Without a lockfile, exact pins can still produce findings. For example,
+`"lodash": "4.17.10"` is checked, but `"^4.17.10"` is not evidence that
+4.17.10 was installed. JSON and SARIF mark these declaration-only findings
+with `dependency.declared: true`. For these rows `installed_version` is the
+**declared pin**, not an observed installation. A successful declaration
+check does not cover unlisted transitive packages. Supplemental CycloneDX
+libraries backed only by declarations have `paikata:manifest:declared=true`.
+
+The fallback reads npm runtime, development, optional and peer declarations
+(including literal npm aliases), Composer requirements, Cargo dependencies,
+Python `==` pins (including build requirements) and literal Poetry versions. Gradle support includes catalog
+versions and a standalone `dependencies` block with one literal coordinate
+per line in Groovy or Kotlin. A catalog entry does not prove use. Gemfiles
+must use simple quoted `gem` declarations and an optional public source.
+Build scripts are never run. Unlocked `setup.py`, dependency-bearing
+`setup.cfg`, unparsed `deno.jsonc`, `Brewfile` and binary `bun.lockb` are
+coverage gaps. A standalone `go.sum` is not a dependency selection. A Go
+workspace is checked through its modules, not by resolving `go.work`.
+
+Perl distribution releases are checked against the pinned [CPAN Security
+Advisory database](#checks-and-third-party-software), not OSV. Findings use
+`tool: "cpansa"` and include the advisory ID and upstream aliases. Decimal
+versions use Perl's fractional groups (`1.2` is `v1.200.0`, not `v1.2.0`).
+A single inclusive fix boundary can populate `fixed_version`; it is not
+a verified upgrade. Unsupported bounds and missing or corrupt advisory
+snapshots leave `deps` incomplete.
+CPANSA does not provide malware coverage: `malware` stays incomplete on
+source scans with CPAN packages or `cpanfile` requirements.
+
+A `cpanfile.snapshot` takes precedence over an installed Carton or
+`local::lib` tree (`<root>/<dir>/lib/perl5/<arch>/.meta/<dist>/install.json`), which in turn
+takes precedence over `cpanfile`, `Build.PL` and `Makefile.PL` in `<root>`.
+The `cpanfile` reader is static and accepts only literal
+`requires`-family statements, `on <phase> => sub { ... }` and `feature`
+blocks. An `== version` pin on a distribution's main module (as
+CPANSA's `module2dist` and `main_module` record it) is matched as that
+distribution release and marked `dependency.declared`. A range on an affected
+distribution leaves `deps` incomplete with `unresolved_dependency`. A pin
+on another module of an affected distribution leaves it incomplete with
+`unsupported_input`, because module and distribution versions can differ.
+Modules that CPANSA does not map to any affected distribution have no
+possible advisory and appear in the SBOM by name only, without a purl.
+`module2dist` covers modules in current releases; a module dropped from an
+affected distribution's latest release is treated as unaffected. `perl`
+itself is skipped. Conditionals, `git`/`dist`/`mirror` sources, `do` files
+and anything else unparsed leave `deps` incomplete. `Build.PL` and
+`Makefile.PL` remain coverage gaps. None of these files are executed.
+
+These additional inputs provide **inventory only**, not vulnerability clearance:
+
+| Manager | Evidence | Limitation |
+| --- | --- | --- |
+| C/C++ vcpkg | `vcpkg/status` installed core ports, triplets and port versions | `vcpkg.json` dependency names alone have no resolved version. |
+| Fish shell / Fisher | `fish_plugins` GitHub references with literal SemVer tags | No branch resolution or inference from shell commands. |
+
+There is no matching advisory feed for these inputs in this scanner. Missing
+versions, unsupported formats recognized by the fallback and parse failures
+keep independent matches and mark `deps` and `malware` incomplete on source
+scans. Directory inventories mark `sbom` incomplete. Keep the
+`paikata:manifest:incomplete` metadata properties: a source-free recheck
+uses them to keep `deps` incomplete. Common npm ranges can retain a
+versionless library. No range is converted to a minimum installed release.
+
+The extra reader skips `.git`, `node_modules` and `.venv`, never follows
+links, and limits discovery to 500,000 entries and 8,192 candidate files.
+It reads at most 32 MiB, 1 MiB per declaration or installed metadata file, or 8 MiB per Deno lock,
+Carton snapshot or vcpkg status file, and accepts at most 16,384 package
+entries. These limits are separate from Trivy and OSV-Scanner's readers.
 
 Trivy still checks OS packages in images and standalone image SBOMs.
 For Debian coordinates extracted from SBOMs **inside a source tree**, warm
@@ -1080,7 +1162,7 @@ overly nested, symlinked or oversized candidate source file leaves
 
 An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a
 **candidate for the affected package**. The count is the number of distinct
-reported advisory IDs for the installed version. The planner considers
+advisories for the installed version, using the same alias identity as `issue_id`. The planner considers
 eligible versions across the package ecosystems above; the same ecosystem,
 package and installed version share a check across manifests. Paths and advice remain specific to each finding.
 SARIF result properties mirror JSON. Guidance doesn't affect fingerprints,
@@ -1121,6 +1203,7 @@ installation at `node_modules/<name>`. The range must accept the installed versi
 Paikata checks `dependencies`, `devDependencies` and `optionalDependencies`.
 It supports `*`, stable three-part versions with an optional `=`, `^`, `~`,
 `<`, `<=`, `>` or `>=` prefix, space-separated comparisons and `||` alternatives.
+A space can separate the operator and version, as in `>= 4.21.0`.
 The result is per lockfile and doesn't change candidate selection or detection.
 
 For transitive npm candidates, `manifest_compatibility` stays `unknown`:
@@ -1144,24 +1227,33 @@ Paikata checks other versions nested under parents separately. The root
 installation must be unambiguous and satisfy the declaration. Direct and
 nested copies of the same version remain unknown.
 
-An aliased or bundled installation makes the
-result unknown for that package and version and for candidates it directly
-constrains, not for unrelated packages. Both the alias and the underlying
-package name count. Links, workspaces, ambiguous or unsupported
-constraints (including peer constraints on the target),
-paths deeper than 32 packages or longer than 2,048 bytes, and more than
-eight distinct blockers can leave the result unknown. The list is sorted
-and deduplicated; it never includes raw dependency declarations.
+Installed packages' `peerDependencies` also constrain upgrades, including
+optional peers. A peer must resolve alongside the declaring package or
+higher in the tree. A private copy underneath that package cannot satisfy
+the peer. Missing or misplaced peers leave the result unknown for that
+name. Paikata doesn't infer compatibility from root peer declarations.
 
-A root `package.json` override no longer prevents checks of unrelated
-packages. Paikata treats every package named in a selector as potentially
-overridden, even in a nested rule or a version-specific selector. It
-leaves compatibility unknown for those names and omits the parent verdict
-when an immediate parent is among them. It does not simulate npm's override
-resolution. Selectors and replacements must use the supported range syntax
-above. Unsupported replacements (including aliases and `$dependency`
-references), duplicate keys or nesting beyond 16 levels leave compatibility
-unknown for the manifest. The findings and upgrade candidates remain.
+An alias, a bundled installation or workspace metadata on an installed
+package leaves the result unknown for that package and version and for
+candidates it directly constrains, not for unrelated packages. Both the
+alias and the underlying package name count. Links and root workspaces
+still prevent parent checks across the lockfile. Ambiguous or unsupported
+constraints, paths deeper than 32 packages or longer than 2,048 bytes,
+and more than eight distinct blockers can leave the result unknown. The
+list is sorted and deduplicated; it never includes raw dependency declarations.
+
+For root `package.json` overrides, Paikata treats every package named
+in a selector as potentially overridden, even in nested rules and
+version-specific selectors. For `npm:name@range` replacements, this also
+includes the replacement package. Paikata leaves compatibility unknown
+for those names and omits the parent verdict when an immediate parent
+is among them. It does not simulate npm's override resolution.
+
+Override ranges use the syntax above. An alias replacement can also
+specify a major version, as in `npm:@scope/fork@1`. Unsupported replacements
+(including tags and `$dependency` references), duplicate keys or nesting
+beyond 16 levels leave compatibility unknown for the manifest. The
+findings and upgrade candidates remain.
 
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability
@@ -1182,6 +1274,14 @@ loopback fixture with external networking disabled.
 Opengrep uses the official standalone release. If the release URL fails, the build
 requests the same asset by GitHub release asset ID. Both paths verify the
 same architecture-specific SHA-256 before making it executable.
+The image contains the unmodified JSON and Artistic License 2.0 from
+[CPANSA-DB 20261214.001](https://github.com/briandfoy/cpan-security-advisory/releases/tag/release-20261214.001)
+under `/usr/share/cpansa/`. No Perl code from the archive runs. For a local
+binary, install the same `cpan-security-advisory.json` there. To refresh,
+update the archive SHA-256 in `Dockerfile` and the JSON digest in
+[`src/osv/cpan.rs`](src/osv/cpan.rs) together, then rerun the package
+manager controls. Scanning never downloads this database.
+
 The image builds Gitleaks from its pinned Go module with the upstream native
 RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
 collects matches directly from the upstream trie and uses Go's original
