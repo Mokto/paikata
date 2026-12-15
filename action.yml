@@ -1,4 +1,4 @@
-name: wip-sec
+name: paikata
 description: Scan the current checkout and write JSON, SARIF and CycloneDX reports
 inputs:
   fail-on:
@@ -23,7 +23,7 @@ runs:
         ENRICH: ${{ inputs.enrich }}
       run: |
         image=$(docker build --quiet "$GITHUB_ACTION_PATH")
-        directory=$(mktemp -d "$RUNNER_TEMP/wip-sec.XXXXXXXX")
+        directory=$(mktemp -d "$RUNNER_TEMP/paikata.XXXXXXXX")
         echo "directory=$directory" >> "$GITHUB_OUTPUT"
         args=(scan /workspace --target "$GITHUB_REPOSITORY" --out /reports)
         if [[ -n "$FAIL_ON" ]]; then args+=(--fail-on "$FAIL_ON"); fi

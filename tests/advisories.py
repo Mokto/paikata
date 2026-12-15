@@ -92,7 +92,7 @@ def check_usage(repo):
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "RustSec fixtures"], cwd=repo, check=True)
     out = repo.parent / "calls"
-    subprocess.run(["wip-sec", "scan", repo, "--offline", "--out", out], check=True)
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True)
     report = json.loads((out / "findings.json").read_text())
     assert not report["failed_scopes"], report["failed_scopes"]
     for row in report["findings"]:
@@ -113,7 +113,7 @@ with tempfile.TemporaryDirectory() as working:
         'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
         for name, version in sorted(coordinates))
     (repo / "Cargo.lock").write_text(lock)
-    subprocess.run(["wip-sec", "sbom", repo, "--offline", "--out", root / "inventory"], check=True)
+    subprocess.run(["paikata", "sbom", repo, "--offline", "--out", root / "inventory"], check=True)
     if json.loads((root / "inventory/findings.json").read_text())["failed_scopes"]:
         sys.exit("Incomplete benchmark inventory")
     inventory = root / "inventory/sbom.cdx.json"
@@ -121,10 +121,10 @@ with tempfile.TemporaryDirectory() as working:
     if not coordinates <= {(c["name"], c.get("version")) for c in components}:
         sys.exit("Missing Cargo package in inventory")
     start = time.monotonic()
-    subprocess.run(["wip-sec", "sbom", inventory, "--offline", "--out", root / "out"], check=True)
+    subprocess.run(["paikata", "sbom", inventory, "--offline", "--out", root / "out"], check=True)
     elapsed = time.monotonic() - start
     report = json.loads((root / "out/findings.json").read_text())
-    subprocess.run(["wip-sec", "sbom", inventory, "--offline", "--out", root / "partial"],
+    subprocess.run(["paikata", "sbom", inventory, "--offline", "--out", root / "partial"],
                    env={**os.environ, "OSV_SCANNER_BIN": str(root / "missing")}, check=True)
     partial = json.loads((root / "partial/findings.json").read_text())
     def trivy_fingerprints(data):

@@ -118,7 +118,7 @@ def check_boundaries(root):
              for version in (affected, fixed)]
     path.write_text(json.dumps(inventory(pairs)))
     out = root / "pairs"
-    subprocess.run(["wip-sec", "sbom", path, "--target", "pairs", "--out", out, *sys.argv[1:]], check=True)
+    subprocess.run(["paikata", "sbom", path, "--target", "pairs", "--out", out, *sys.argv[1:]], check=True)
     report = json.loads((out / "findings.json").read_bytes())
     assert not report["failed_scopes"], report["failed_scopes"]
     for kind, name, affected, _, rule in boundaries:
@@ -153,7 +153,7 @@ def check_cargo_supplements(root):
     commit(repo)
     for mode in ("scan", "sbom"):
         out = root / f"cargo-{mode}"
-        subprocess.run(["wip-sec", mode, repo, "--offline", "--target", "cargo", "--out", out], check=True)
+        subprocess.run(["paikata", mode, repo, "--offline", "--target", "cargo", "--out", out], check=True)
         report = json.loads((out / "findings.json").read_bytes())
         assert not report["failed_scopes"]
         path = out / "sbom.cdx.json"
@@ -169,7 +169,7 @@ def check_cargo_supplements(root):
     for missing in (False, True):
         env = {**os.environ, "OSV_SCANNER_BIN": str(root / "absent")} if missing else os.environ
         out = root / "cargo-recheck"
-        subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "cargo", "--out", out],
+        subprocess.run(["paikata", "sbom", path, "--offline", "--target", "cargo", "--out", out],
                        check=True, env=env)
         report = json.loads((out / "findings.json").read_bytes())
         if missing:
@@ -181,7 +181,7 @@ def check_cargo_supplements(root):
 
 
 def run(command, path, out, **env):
-    subprocess.run(["wip-sec", command, path, "--target", "languages", "--out", out, *sys.argv[1:]],
+    subprocess.run(["paikata", command, path, "--target", "languages", "--out", out, *sys.argv[1:]],
                    env={**os.environ, **env}, check=True)
     report = json.loads((out / "findings.json").read_text())
     assert not report["failed_scopes"], report["failed_scopes"]
@@ -244,7 +244,7 @@ with tempfile.TemporaryDirectory() as working:
     requirements.write_text("demo_unpinned\nDemo.Unpinned # PRIVATE_SENTINEL\nFlask==2.2.2\n")
     for source, scope in [(python, "sbom"), (root / "sbom/sbom.cdx.json", "deps")]:
         out = root / scope
-        subprocess.run(["wip-sec", "sbom", source, "--offline", "--target", "python", "--out", out], check=True)
+        subprocess.run(["paikata", "sbom", source, "--offline", "--target", "python", "--out", out], check=True)
         report = json.loads((out / "findings.json").read_bytes())
         sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
         assert report["failed_scopes"] == sarif["properties"]["failed_scopes"] == [scope + ":python"]
@@ -259,7 +259,7 @@ with tempfile.TemporaryDirectory() as working:
         assert all(b"PRIVATE_SENTINEL" not in p.read_bytes() for p in out.iterdir())
 
     missing = root / "missing"
-    subprocess.run(["wip-sec", "sbom", path, "--offline", "--target", "missing", "--out", missing],
+    subprocess.run(["paikata", "sbom", path, "--offline", "--target", "missing", "--out", missing],
                    check=True, env={**os.environ, "TRIVY_CACHE_DIR": str(root / "empty-trivy")})
     partial = json.loads((missing / "findings.json").read_text())
     assert {"deps:missing", "license:missing"} <= {
@@ -281,7 +281,7 @@ with tempfile.TemporaryDirectory() as working:
     (subset / "paikata-v1").touch()
 
     def coverage(mode, source, out, feeds, reason=None):
-        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "debian", "--out", out],
+        subprocess.run(["paikata", mode, source, "--offline", "--target", "debian", "--out", out],
                        check=True, env={**os.environ, cache: str(feeds)})
         report = json.loads((out / "findings.json").read_bytes())
         sarif, = json.loads((out / "findings.sarif").read_bytes())["runs"]
@@ -311,7 +311,7 @@ with tempfile.TemporaryDirectory() as working:
     conan.mkdir()
     (conan / "conan.lock").write_text('{"version":"0.5","requires":["openssl/1.1.1"]}')
     for mode, source in [("scan", conan), ("sbom", root / "scan/sbom.cdx.json")]:
-        subprocess.run(["wip-sec", mode, source, "--offline", "--target", "cpp", "--out", root / mode],
+        subprocess.run(["paikata", mode, source, "--offline", "--target", "cpp", "--out", root / mode],
                        check=True, env=env)
         partial = json.loads((root / mode / "findings.json").read_text())
         assert "deps:cpp" in partial["failed_scopes"]

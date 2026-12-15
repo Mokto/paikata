@@ -70,7 +70,7 @@ same limits as above. Only one ran jobs at a time. Alternated blocks of ten
 tiny jobs (one job for the bigger inputs), reversing which worker went first
 each round. Synchronization was outside the timed region. The comparison is
 against the **previous native schedule**, not the upstream binary. Runs 1
-and 2 used the pinned scanner image below with only `wip-sec` replaced for
+and 2 used the pinned scanner image below with only `paikata` replaced for
 the candidate. The final comparison rebuilt both schedules on `662f1f8`
 with the updated infrastructure helper, keeping the other inputs fixed.
 

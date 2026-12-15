@@ -6,7 +6,7 @@
   "packages": {
     ".": {
       "release-type": "rust",
-      "package-name": "wip-sec"
+      "package-name": "paikata"
     }
   }
 }

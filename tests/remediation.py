@@ -122,7 +122,7 @@ def prepare(repo, cache):
 
 
 def scan(mode, path, out, failed=()):
-    subprocess.run(["wip-sec", mode, path, "--offline", "--target", "sample", "--out", out],
+    subprocess.run(["paikata", mode, path, "--offline", "--target", "sample", "--out", out],
                    check=True, timeout=180, capture_output=True)
     report = json.loads((out / "findings.json").read_bytes())
     assert sorted(report["failed_scopes"]) == sorted(failed), report["failed_scopes"]

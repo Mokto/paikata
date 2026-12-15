@@ -82,7 +82,7 @@ def measure(mode, root, requests):
     begin = time.monotonic()
     if mode == "warm":
         worker = subprocess.Popen(
-            ["wip-sec", "worker", args.owner, "--bundles", root / "bundles", "--out", output,
+            ["paikata", "worker", args.owner, "--bundles", root / "bundles", "--out", output,
              "--max-jobs", str(len(requests)), "--metrics"], env=env,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, stderr=subprocess.DEVNULL)
     try:
@@ -108,7 +108,7 @@ def measure(mode, root, requests):
                     command = ["run", req["repository"], req["commit"], "--bundle",
                                root / "bundles" / (req["id"] + ".bundle")]
                 result = subprocess.run(
-                    ["wip-sec", *command, "--offline", "--out", folder, "--metrics"],
+                    ["paikata", *command, "--offline", "--out", folder, "--metrics"],
                     env=env, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
                 if result.returncode:
                     raise RuntimeError(f"one-shot job {i} failed")

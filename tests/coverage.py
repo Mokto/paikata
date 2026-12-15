@@ -413,7 +413,7 @@ subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@exam
 def scan(name, *args):
     out = root / name
     start = time.monotonic()
-    subprocess.run(["wip-sec", *args, "--target", "acme/policy", "--offline", "--out", out], check=True)
+    subprocess.run(["paikata", *args, "--target", "acme/policy", "--offline", "--out", out], check=True)
     elapsed = time.monotonic() - start
     report = json.loads((out / "findings.json").read_text())
     assert not report["failed_scopes"], report["failed_scopes"]
@@ -457,7 +457,7 @@ assert local == hosted, "static policy findings differ between scan and run"
 
 if "--worker" in sys.argv:
     request = dict(id="source", repository="acme/policy", commit=revision)
-    result = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
+    result = subprocess.run(["paikata", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
                             input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
     assert list(map(json.loads, result.stdout.splitlines())) == [
         {"ready": True}, {"id": "source", "status": "complete"}]
@@ -468,7 +468,7 @@ if "--worker" in sys.argv:
 (tree / "bad.yaml").write_text("apiVersion: v1\nkind: Pod\nspec: [SENTINEL\n")
 (tree / "bad.tf").write_text('resource "google_storage_bucket" "SENTINEL" {\n')
 out = root / "partial"
-result = subprocess.run(["wip-sec", "scan", tree, "--offline", "--out", out], capture_output=True, check=True)
+result = subprocess.run(["paikata", "scan", tree, "--offline", "--out", out], capture_output=True, check=True)
 report = json.loads((out / "findings.json").read_bytes())
 assert "iac:repo" in report["failed_scopes"]
 assert any(f["rule_id"] == "KSV-0001" for f in report["findings"])
@@ -512,7 +512,7 @@ def compare_rules(languages, failed=False, jobs=1):
         (root / "args").unlink(missing_ok=True)
         env = ({"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected"
                else {"OPENGREP_BIN": str(probe), "OCAMLRUNPARAM": ""})
-        subprocess.run(["wip-sec", "scan", tiny, "--offline", "--out", root / mode], check=True,
+        subprocess.run(["paikata", "scan", tiny, "--offline", "--out", root / mode], check=True,
                        env={**os.environ, **env, "PAIKATA_WORKER_CPUS": "3", "FULL": str(int(mode == "full"))})
         if mode == "selected":
             if languages:

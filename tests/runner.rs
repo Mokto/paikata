@@ -51,7 +51,7 @@ echo '{"results":[],"errors":[]}'
     );
     let out = root.path().join("out");
     let run = |args: &[&str]| {
-        let mut cmd = Command::new(env!("CARGO_BIN_EXE_wip-sec"));
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
         cmd.env_clear()
             .env("TMPDIR", &tmp)
             .env("PATH", "/usr/bin:/bin")
@@ -157,7 +157,7 @@ fn rejects_urls_revisions_and_offline_fetches() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("out");
-        let result = Command::new(env!("CARGO_BIN_EXE_wip-sec"))
+        let result = Command::new(env!("CARGO_BIN_EXE_paikata"))
             .args(args)
             .arg("--out")
             .arg(&out)

@@ -9,7 +9,7 @@
 
 ## Repository boundary
 
-- This is the public, MIT-licensed analysis engine. The product is Paikata; the Cargo package and executable are `wip-sec`. Check the repository and branch before editing. The private platform is a separate project.
+- This is the public, MIT-licensed analysis engine. The product, Cargo package and executable are all `paikata`. Check the repository and branch before editing. The private platform is a separate project.
 - Keep reusable detection, evidence, remediation, local reports and isolated scanner execution here. Leave installation authorization, credential issuance, scheduling, persistence, cross-scan reconciliation, ignore policies, billing and dashboards to the platform. Hosted scanning must not require a customer CI workflow.
 - Keep analysis and coordination in Rust. Invoke third-party scanners as separate executables. Use the existing Go helpers for upstream libraries that need them. Check [third-party software](README.md#checks-and-third-party-software) before adding a tool, rule set or data source; retain licences and attribution.
 - Write original policies. Do not copy proprietary implementations, configuration or curated rule lists. Do not use `semgrep/semgrep-rules`, TruffleHog or CodeQL. <!-- not-in-code: semgrep/semgrep-rules, TruffleHog, CodeQL -->

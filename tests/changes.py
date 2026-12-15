@@ -50,7 +50,7 @@ with tempfile.TemporaryDirectory() as work:
 
     def run(name, sha, *args, **env):
         dest = root / name
-        subprocess.run(['wip-sec', 'run', 'acme/repo', sha, '--offline', '--bundle', bundle,
+        subprocess.run(['paikata', 'run', 'acme/repo', sha, '--offline', '--bundle', bundle,
                         '--out', dest, *args], check=True, env={**os.environ, **env})
         return json.loads((dest / 'findings.json').read_bytes())
 
@@ -73,7 +73,7 @@ with tempfile.TemporaryDirectory() as work:
         assert any(r.get('file') == 'old.rs' and r['scope'] == 'sast:acme/repo' for r in full['findings'])
 
     request = dict(id='pr', repository='acme/repo', commit=head, diff_base=base)
-    replies = subprocess.check_output(['wip-sec', 'worker', 'acme', '--bundles', bundles, '--metrics',
+    replies = subprocess.check_output(['paikata', 'worker', 'acme', '--bundles', bundles, '--metrics',
                                        '--out', root / 'reports'], input=json.dumps(request) + '\n', text=True)
     assert list(map(json.loads, replies.splitlines())) == [{'ready': True}, {'id': 'pr', 'status': 'changes'}]
     assert json.loads((root / 'reports/pr/findings.json').read_bytes()) == result

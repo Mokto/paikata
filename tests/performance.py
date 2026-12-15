@@ -23,7 +23,7 @@ if min(args.repeat, args.manifests) < 1:
 
 def measure(command, path):
     expected = None
-    for binary in filter(None, [args.baseline, "wip-sec"]):
+    for binary in filter(None, [args.baseline, "paikata"]):
         times = []
         rss = []
         out = root / Path(binary).name / command

@@ -11,7 +11,7 @@ fn agent_settings_are_data_not_commands_or_report_contents() {
     }
     let scan = || {
         let out = root.join("out");
-        let output = Command::new(env!("CARGO_BIN_EXE_wip-sec"))
+        let output = Command::new(env!("CARGO_BIN_EXE_paikata"))
             .env_clear()
             .env("PATH", root)
             .current_dir(root)

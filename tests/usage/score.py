@@ -92,7 +92,7 @@ def scan(language, suite, files):
         subprocess.run(["git", "add", "."], cwd=repo, check=True)
         subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                         "-c", "commit.gpgsign=false", "commit", "-qm", "usage benchmark"], cwd=repo, check=True)
-        result = subprocess.run(["wip-sec", "scan", repo, "--offline", "--target", "usage", "--out", out])
+        result = subprocess.run(["paikata", "scan", repo, "--offline", "--target", "usage", "--out", out])
         if result.returncode or not (out / "findings.json").is_file():
             return {}, ["scan_failed"]
         report = json.loads((out / "findings.json").read_bytes())

@@ -9,7 +9,7 @@ from pathlib import Path
 
 
 def run(*args, code=0, failed=None, **env):
-    result = subprocess.run(["wip-sec", *args, "--offline", "--target", "fixture", "--metrics",
+    result = subprocess.run(["paikata", *args, "--offline", "--target", "fixture", "--metrics",
                              "--out", "out"], capture_output=True, env={**os.environ, **env})
     assert result.returncode == code, (args[0], result.returncode)
     report = Path("out/findings.json").read_bytes()

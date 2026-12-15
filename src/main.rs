@@ -37,7 +37,7 @@ use std::{
 struct Cli {
     #[command(subcommand)]
     command: Mode,
-    #[arg(long, global = true, default_value = "wip-sec-results")]
+    #[arg(long, global = true, default_value = "paikata-results")]
     out: PathBuf,
     /// Stable project, image or cluster identifier for scopes and rechecks.
     #[arg(long, global = true)]
@@ -310,7 +310,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
 #[cfg(test)]
 fn fixture() -> Context<'static> {
     Context {
-        cli: Box::leak(Box::new(Cli::parse_from(["wip-sec", "scan", "/data/repo"]))),
+        cli: Box::leak(Box::new(Cli::parse_from(["paikata", "scan", "/data/repo"]))),
         input: "/data/repo".into(),
         target: "repo".into(),
     }

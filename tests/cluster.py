@@ -12,7 +12,7 @@ from pathlib import Path
 def scan(name, *args):
     out = root / name
     start = time.monotonic()
-    subprocess.run(["wip-sec", *args, "--offline", "--out", out], check=True)
+    subprocess.run(["paikata", *args, "--offline", "--out", out], check=True)
     report = json.loads((out / "findings.json").read_text())
     print(f"{name}: {len(report['findings'])} findings in {time.monotonic() - start:.2f}s")
     return report

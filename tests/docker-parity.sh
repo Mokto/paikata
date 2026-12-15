@@ -22,14 +22,14 @@ commit=$(git -C checkout rev-parse HEAD)
 git -C checkout bundle create ../source.bundle HEAD
 
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
-wip-sec scan checkout --target fixture --out local
-wip-sec sbom checkout --offline --target fixture --out inventory
+paikata scan checkout --target fixture --out local
+paikata sbom checkout --offline --target fixture --out inventory
 rm -rf checkout
 python3 /tests/ecosystems.py --warm
 python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
-wip-sec run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
+paikata run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
 python3 /tests/bundles.py acme --repo demo "$commit" "$PWD/source.bundle" --repeat 2
 rm source.bundle
 python3 /tests/bundles.py acme --sbom demo "$PWD/hosted/sbom.cdx.json" --repeat 2
@@ -37,15 +37,15 @@ printf '%s\n' '#!/bin/sh' 'set -eu' \
     'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
     'exec osv-scanner "$@"' > check-subset
 chmod +x check-subset
-OSV_SCANNER_BIN="$PWD/check-subset" wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
+OSV_SCANNER_BIN="$PWD/check-subset" paikata sbom hosted/sbom.cdx.json --target fixture --offline --out recheck
 mkdir -p stale/osv-scalibr/npm
 touch stale/osv-scalibr/paikata-v1
 ln -s "$PWD/offline/osv-scalibr/npm/all.zip" stale/osv-scalibr/npm/all.zip
 printf 'stale' > stale/osv-scalibr/npm/all.idx
-OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/stale" wip-sec sbom hosted/sbom.cdx.json --target fixture --offline --out fallback
+OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/stale" paikata sbom hosted/sbom.cdx.json --target fixture --offline --out fallback
 cmp recheck/findings.json fallback/findings.json
 cmp recheck/findings.sarif fallback/findings.sarif
-wip-sec sbom inventory/sbom.cdx.json --target fixture --offline --out standalone
+paikata sbom inventory/sbom.cdx.json --target fixture --offline --out standalone
 
 python3 - <<'PY'
 import json
@@ -161,7 +161,7 @@ with tempfile.TemporaryDirectory() as root:
     Path(root, "index.html").write_text("<html><body>Fixture</body></html>")
     with HTTPServer(("127.0.0.1", 0), partial(SimpleHTTPRequestHandler, directory=root)) as site:
         Thread(target=site.serve_forever, daemon=True).start()
-        subprocess.run(["wip-sec", "web", f"http://127.0.0.1:{site.server_port}", "--out", "/tmp/web"],
+        subprocess.run(["paikata", "web", f"http://127.0.0.1:{site.server_port}", "--out", "/tmp/web"],
                        check=True, timeout=120)
         report = json.loads(Path("/tmp/web/findings.json").read_bytes())
         assert not report["failed_scopes"]

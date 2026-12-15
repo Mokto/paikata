@@ -13,7 +13,7 @@ def recovered(data):
 
 
 def scan(out, *args, **env):
-    subprocess.run(["wip-sec", "scan", repo, "--offline", "--target", "acme/demo", "--out", out, *args],
+    subprocess.run(["paikata", "scan", repo, "--offline", "--target", "acme/demo", "--out", out, *args],
                    env={**os.environ, **env}, check=True)
     return json.loads((out / "findings.json").read_text())
 
@@ -297,17 +297,17 @@ exec opengrep "$@"
 
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
     subprocess.run(["git", "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)
-    subprocess.run(["wip-sec", "run", "acme/demo", sha, "--bundle", root / "demo.bundle",
+    subprocess.run(["paikata", "run", "acme/demo", sha, "--bundle", root / "demo.bundle",
                     "--offline", "--out", root / "hosted"], check=True)
     request = dict(id="demo", repository="acme/demo", commit=sha)
-    worker = subprocess.run(["wip-sec", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
+    worker = subprocess.run(["paikata", "worker", "acme", "--bundles", root, "--out", root / "jobs"],
                             input=json.dumps(request) + "\n", text=True, capture_output=True, check=True)
     assert json.loads(worker.stdout.splitlines()[1]) == {"id": "demo", "status": "complete"}
     for folder in (root / "hosted", root / "jobs/demo"):
         assert (folder / "findings.sarif").read_bytes() == (out / "findings.sarif").read_bytes()
         assert json.loads((folder / "findings.json").read_bytes())["findings"] == report["findings"]
 
-    subprocess.run(["wip-sec", "sbom", out / "sbom.cdx.json", "--offline", "--target", "acme/demo",
+    subprocess.run(["paikata", "sbom", out / "sbom.cdx.json", "--offline", "--target", "acme/demo",
                     "--out", root / "recheck"], check=True)
     recheck = json.loads((root / "recheck/findings.json").read_text())
     assert not recheck["failed_scopes"] and recheck["findings"]
