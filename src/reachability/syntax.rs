@@ -38,7 +38,7 @@ fn literal(s: &str) -> Option<&str> {
         .then_some(value)
 }
 
-pub(crate) fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
+fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
     let declaration = n.parent()?;
     if declaration.parent()?.kind() != "program"
         || !matches!(declaration.child(0)?.kind(), "const" | "var")
@@ -507,7 +507,7 @@ impl<'a> File<'a> {
     }
 }
 
-pub(crate) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
         "go" => tree_sitter_go::LANGUAGE,

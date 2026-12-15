@@ -15,18 +15,6 @@ RUN case "$TARGETARCH" in \
 
 FROM rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS rust
 
-FROM rust AS typescript
-WORKDIR /parser
-ADD --checksum=sha256:54a55c75eabfabddacb6109f2d134b38cac2e5a9959eae04e5cdd1e89db11eab https://codeload.github.com/opengrep/semgrep-typescript/tar.gz/cfac2d1dcf98346639e91191721f2a9fc25484ec sources/typescript.tar.gz
-ADD --checksum=sha256:042eb8996a3b3d8a097534c1cddca2273c80a1e77a8523a9caa6d8aeee306bff https://codeload.github.com/opengrep/semgrep-tsx/tar.gz/a4d56c6ef31d5ee4b96a49dc19ffb03042befe6f sources/tsx.tar.gz
-ADD --checksum=sha256:20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331 https://raw.githubusercontent.com/opengrep/opengrep/v2.1.0/LICENSE sources/LICENSE
-ADD --checksum=sha256:5f9cf9fb6acb1972b35ae29119ce563bb60ec097656bc4b69b9bac2d04c7a147 https://raw.githubusercontent.com/tree-sitter/tree-sitter/v0.22.6/LICENSE sources/tree-sitter.LICENSE
-COPY typescript/ ./
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
-    for lang in typescript tsx; do mkdir "$lang" && tar -xzf "sources/$lang.tar.gz" --strip-components=1 -C "$lang" || exit 1; done && \
-    chmod 644 sources/* && \
-    cargo test --locked --release && cargo build --locked --release
-
 FROM rust AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
@@ -115,8 +103,6 @@ COPY --from=gitleaks /gitleaks /usr/local/bin/
 COPY --from=gitleaks /gitleaks.LICENSE /usr/share/doc/gitleaks/copyright
 COPY --from=gitleaks /usr/share/doc/libre2-dev/copyright /usr/share/doc/libre2/copyright
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
-COPY --from=typescript /parser/target/release/paikata-typescript /usr/local/bin/
-COPY --from=typescript /parser/sources/ /usr/share/doc/paikata-typescript/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=psa /paikata-psa /usr/local/bin/

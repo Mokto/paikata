@@ -6,7 +6,7 @@ docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/src/reachability/rustsec.json:/src/reachability/rustsec.json:ro" \
     -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
-    -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" \
+    -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 cd "$(mktemp -d)"
 python3 /tests/changes.py
@@ -135,6 +135,9 @@ with open("usage.json") as src:
         print("usage", language, {k: v for k, v in metrics.items() if k not in ("controls", "upstream")})
 PY
 python3 /tests/coverage.py --worker
+python3 /tests/sast.py --worker
+python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
+python3 -c 'import json; print("sast held-out", json.load(open("heldout.json"))["scores"])'
 python3 /tests/worker.py
 python3 /tests/evidence.py
 python3 /tests/reachability.py
