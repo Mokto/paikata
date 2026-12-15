@@ -186,8 +186,8 @@ it with tree-sitter-perl in Rust. Policies are in
 [src/sast/perl.json](../src/sast/perl.json), which `tests/sast.py` also
 reads; findings use `tool: paikata`. It scans `.pl`, `.pm`, `.cgi`, `.psgi`
 and `.fcgi` files and extensionless executables with a Perl shebang, skips
-links and the directories Opengrep ignores plus `t/`, `xt/`, `blib/` and
-`local/`, and reads at most 1,000,000 bytes per file. Request data (CGI
+links and the directories in Opengrep's built-in ignore list plus `t/`,
+`xt/`, `blib/` and `local/`, and reads at most 1,000,000 bytes per file. Request data (CGI
 `param`, Mojolicious and Dancer parameters, Plack request bodies, request
 `%ENV` keys) is followed through assignments, `foreach`, interpolation,
 heredocs and expressions within a file and within each subroutine plus the

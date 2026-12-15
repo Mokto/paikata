@@ -14,18 +14,32 @@ use tree_sitter::{Node, ParseOptions, Parser};
 
 const POLICIES: &str = include_str!("perl.json");
 const EXTENSIONS: &[&str] = &["pl", "pm", "cgi", "psgi", "fcgi"];
-// Opengrep's default ignores plus Perl's test, build and local library directories.
+// Opengrep 2.1's built-in ignores plus Perl's test, build and local library directories.
 const SKIPPED: &[&str] = &[
     ".git",
-    "node_modules",
+    ".svn",
+    ".hg",
+    "_darcs",
+    "CVS",
+    "build",
     "vendor",
+    "dist",
+    ".env",
+    ".tox",
+    "node_modules",
+    ".npm",
+    ".yarn",
+    ".venv",
+    "_opam",
+    "_build",
+    "_cargo",
     "test",
     "tests",
+    "testsuite",
     "t",
     "xt",
     "blib",
     "local",
-    "_build",
 ];
 const MAX_ENTRIES: usize = 500_000;
 const MAX_FILES: usize = 10_000;
