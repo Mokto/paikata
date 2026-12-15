@@ -28,7 +28,7 @@ Parser availability is not language support.
 | Java | Tested | Spring MVC (`@RequestParam`, `@PathVariable`, `@RequestBody` and other binding annotations), JAX-RS parameters, Servlet API, JDBC, JdbcTemplate, JPA/Hibernate, RestTemplate, WebClient, Spring Security, auth0 java-jwt, jjwt, Jackson, SnakeYAML, XStream, JAXP parser factories, Apache HttpClient, Netty, Android WebView | Cross-file flow (helper classes returning request data), validation guards, LDAP and XPath injection, `java.util.Random` secrets, algorithms read from configuration, Thymeleaf/JSP unescaped output, Spring Boot properties files |
 | Kotlin | Tested | Spring MVC and Spring Security (including the Kotlin DSL), JAX-RS and Micronaut parameters, Servlet API, Ktor server routes, Ktor client and kotlinx.html, JDBC, JdbcTemplate, JPA, Exposed `exec`, R2DBC `DatabaseClient`, RestTemplate, WebClient, OkHttp, Jackson, SnakeYAML, XStream, JAXP, Android WebView | Cross-file flow, validation guards, property-style Spring CORS configuration, Ktor CORS and sessions, `kotlin.random.Random` secrets, Android intents and content providers, files using syntax the Kotlin parser rejects (such as `AbstractHttpConfigurer<*, *>::disable`) |
 | Go | Tested | net/http (including `PathValue`), gorilla/mux, chi, httprouter, Gin, Echo, Fiber, database/sql, sqlx, GORM, pgx, os/exec, html/template and text/template, archive/zip and archive/tar, crypto/md5, sha1, des and rc4, math/rand, golang-jwt, rs/cors, gorilla/sessions, crypto/tls | Cross-file and global-variable flow, calls in `defer` statements, field-sensitive flow through struct constructors, validation guards other than archive prefix checks, log injection, SSH host key callbacks, TLS cipher suites, decompression bombs, integer conversion overflow, gRPC handlers |
-| Ruby | Partial | Net::HTTP, Rails `force_ssl` | ActiveRecord injection, `system` and backticks, `YAML.load` and `Marshal.load`, `html_safe`, open redirect, CSRF protection |
+| Ruby | Tested | Rails (controller `params`, cookies and request headers, ActiveRecord including legacy `find(:all, :conditions => ...)` options, `render`, `redirect_to`, `send_file`, strong parameters, `protect_from_forgery`, environment and session store configuration), Sinatra, Rack, Open3, Kernel, IO, File and Pathname, ERB, Haml, Slim, Tilt, Psych/YAML, Marshal, Oj, CSV, Nokogiri, LibXML, OpenSSL, Digest, ruby-jwt, rack-cors, Net::HTTP, open-uri, Faraday, HTTParty, RestClient, Excon, Typhoeus, pg, mysql2, sqlite3, Sequel | Cross-file and inter-method flow (instance variables set in `before_action`, helpers returning `params`), model attributes as sources, view templates (ERB, Haml), validation guards other than `include?` allowlists, `link_to` href XSS, symbol creation, unscoped finds, Rails version advisories |
 | C#, .NET | Partial | ASP.NET Core cookies and JWT bearer metadata | ADO.NET injection, `Process.Start`, `BinaryFormatter`, XML resolvers, certificate callbacks, weak crypto |
 | Rust | Partial | reqwest | `unsafe` misuse, `Command` with shell, SQL string building in sqlx and diesel raw queries |
 | C, C++ | Parser only | — | Not in the language selection; unbounded copies, format strings, `system`, `rand` |
@@ -41,32 +41,32 @@ Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
 | Category | CWE | JS/TS | Python | PHP | Java, Kotlin | Go | Ruby | C# | Rust | Perl |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | — | — | — | Taint |
-| Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | — | — | — | Taint |
-| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | — | — | — | Interpolated or concatenated DBI SQL |
+| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | Taint | — | — | Taint |
+| Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | Taint, `load`/`require`, unsafe reflection | — | — | Taint |
+| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | Taint, interpolated or concatenated SQL (ActiveRecord, pg, mysql2, sqlite3, Sequel) | — | — | Interpolated or concatenated DBI SQL |
 | NoSQL injection | 943 | Taint | — | — | — | — | — | — | — | — |
-| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | — | — | — | Taint |
-| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | — | — | — | — |
-| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | — | — | — | Taint |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | — | — | — | Taint |
-| ReDoS from input | 1333 | Taint | — | — | — | — | — | — | — | — |
-| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | — | — | — | Storable |
-| XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | — | — | — | XML::LibXML |
+| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | Taint | — | — | Taint |
+| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | Taint | — | — | — |
+| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | Taint | — | — | Taint |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | Taint, `html_safe`/`raw` on interpolated strings | — | — | Taint |
+| ReDoS from input | 1333 | Taint | — | — | — | — | Taint | — | — | — |
+| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | YAML, Marshal, Oj, CSV | — | — | Storable |
+| XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | Nokogiri, LibXML | — | — | XML::LibXML |
 | TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers | Yes | Yes | — | Yes | Yes |
 | Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | — | — | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | — | — | — | Hashes |
-| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | — | — | — | Yes |
-| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | — | — | — | — |
-| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | — | — | — | Mojolicious |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | — | Yes | — | Yes |
-| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | CORS | — | — | — | — |
-| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | Gin | — | — | — | — |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers | — | — | Hashes |
+| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | Yes | — | — | Yes |
+| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | Yes | — | — | — |
+| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | JWT, Rails secrets | — | — | Mojolicious |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | Yes | Yes | — | Yes |
+| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | CORS | CORS | — | — | — |
+| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | Gin | Rails, Sinatra | — | — | — |
 | HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — |
-| Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | — | — | — | — |
-| CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | — | — | — | — |
+| Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | Rails `permit!` (915) | — | — | — |
+| CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | Rails | — | — | — |
 | Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — |
 | Missing timeouts | 400 | — | Requests, HTTPX | — | — | HTTP server read timeouts | — | — | — | — |
-| Server-side template injection | 1336 | — | Taint | — | — | Taint | — | — | — | Mojolicious `inline` |
+| Server-side template injection | 1336 | — | Taint | — | — | Taint | Taint | — | — | Mojolicious `inline` |
 | SSH host key verification | 295 | — | paramiko | — | — | — | — | — | — | — |
 | Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` |
 | World-writable file permissions | 732 | — | — | — | — | `os.Chmod` | — | — | — | — |
@@ -112,6 +112,20 @@ constant propagation and taint tracking. Paikata uses it as follows:
   `String.format`; Kotlin also treats string templates (including raw
   strings) that interpolate into SQL text as a source, so a numeric value in
   such a template is a known false positive.
+- **Ruby**: taint rules run without `taint_intrafile`, which timed out on
+  ordinary Rails files, so values are followed within a method but not
+  through helper methods or instance variables set in filters. ActiveRecord
+  string arguments, legacy finder options and connection queries that
+  interpolate or concatenate a non-constant value into SQL text are built
+  SQL; IDs, counts, numeric conversions, table names and `sanitize`/`quote`
+  results are not. A shell running a command string built the same way is
+  reported without request data. A noise check on lobsters, rubygems.org,
+  mastodon, danbooru and discourse (12,780 Ruby files outside `spec/` and
+  `test/`) gave 13, 21, 17, 60 and 402 findings. Most of Discourse's are
+  built SQL (231, for example `where("#{fk} in (?)", ...)` with a column
+  name from code) and SHA-1 cache keys (82, `INFO`); 14 are shell commands
+  built in scripts and boot code. Discourse also had 13 rule timeouts on
+  large RSpec files (see below).
 - **Multi-language rules**: patterns that parse as both Java and Kotlin use
   the `java, kotlin` language group, so `.kt` and `.kts` files select them.
   Kotlin syntax (constructors without `new`, property access, trailing
@@ -147,7 +161,7 @@ validation or framework route discovery for other languages.
 
 - A parse error in a file that could match a selected rule marks `sast`
   incomplete; valid findings elsewhere are kept. Fixtures under
-  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go and Perl.
+  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go, Ruby and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.
 - Opengrep's Python parser silently recovers from some syntax errors (for
@@ -165,6 +179,10 @@ validation or framework route discovery for other languages.
 - Opengrep's Go taint analysis does not follow calls in `defer` statements
   or values stored in package-level variables, so `defer db.Exec(query)` is
   missed.
+- Opengrep stops a rule on a file after 5 seconds. Ruby taint rules can
+  exceed that on very large RSpec files (8,000 to 12,000 lines of nested
+  blocks in Discourse); the timeout marks `sast` incomplete and matches from
+  other rules and files are kept.
 - Opengrep can report one taint match once per identical trace; Paikata keeps
   one finding per rule and location.
 - C, C++ and shell files are not analysed and not reported.
@@ -423,21 +441,114 @@ statements, package-level variables, shadowed variables, methods that shadow
 `strconv`, custom `Format` methods, base-36 `FormatInt`, a zero timeout
 assigned after construction and two servers built in one struct literal.
 
+### Ruby: Brakeman test applications
+
+Brakeman's test applications (MIT up to revision `e91b901b`, the parent of its
+2019 licence change; later revisions are not openly licensed) come with tests
+that assert, or rule out, a warning type and message at a file and line.
+`sast_heldout.py` keeps the assertions in Ruby files whose warning type matches
+a Paikata policy, ignoring view templates and Rails version advisories. A
+finding matches the nearest such warning within two lines; "unlabelled" counts
+findings near no labelled warning. Brakeman also follows model attributes,
+instance variables set in filters and data passed to views, which Paikata does
+not treat as sources, so this corpus measures agreement rather than ground
+truth. The Ruby policies were written before these files were read.
+
+First run:
+
+| Family | Policy | TP | FN | FP | TN | Unlabelled |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| sql | `ruby-sql-injection` | 35 | 48 | 13 | 20 | 8 |
+| command | `ruby-command-injection` | 22 | 14 | 0 | 11 | 0 |
+| eval | `ruby-code-injection` | 7 | 1 | 0 | 1 | 0 |
+| reflection | `ruby-unsafe-reflection` | 11 | 2 | 1 | 4 | 1 |
+| deserialization | `ruby-unsafe-deserialization` | 5 | 6 | 0 | 0 | 0 |
+| file | `ruby-path-traversal` | 9 | 11 | 5 | 3 | 4 |
+| redirect | `ruby-open-redirect` | 7 | 5 | 10 | 16 | 3 |
+| xss | `ruby-reflected-xss`, `ruby-template-injection`, `ruby-unsafe-html-safe` | 4 | 3 | 0 | 0 | 8 |
+| regex | `ruby-regex-injection` | 0 | 3 | 0 | 0 | 0 |
+| mass-assignment | `rails-mass-assignment` | 5 | 0 | 1 | 0 | 0 |
+| csrf | `rails-csrf-disabled` | 2 | 0 | 0 | 0 | 0 |
+| cookie | `ruby-cookie-insecure` | 1 | 1 | 0 | 0 | 0 |
+| secret | `ruby-hardcoded-secret` | 4 | 2 | 1 | 0 | 0 |
+| weak-hash | `ruby-weak-hash` | 6 | 1 | 0 | 0 | 0 |
+| tls | `ruby-openssl-peer` | 2 | 0 | 0 | 0 | 0 |
+| debug | `rails-production-debug-errors` | 0 | 2 | 0 | 0 | 1 |
+
+General corrections followed, so the scores below are no longer independent
+for the affected policies:
+
+- Opengrep's `taint_intrafile` mode timed out on ordinary Rails files (more
+  than 60 seconds for a 1,094-line concern in danbooru), so Ruby taint rules
+  follow values within each method only.
+- Legacy finder options (`find(:all, :conditions => ...)`, `:order`,
+  `:select` and similar), any argument of `select`, `pluck`, `order` and
+  `group`, hash keys in `where`, and `select_values`-style connection methods
+  are SQL sinks; string arguments to ActiveRecord query methods count as built
+  SQL. Hash conditions, `permit`/`slice` results, `sanitize`, `quote_value` and
+  Arel predicates are not.
+- `include?` allowlist guards written as `if`/`unless` blocks or with `!`
+  clear a value.
+- Predicate methods (`valid?`), `params[:action]` and `params[:controller]`
+  are not request strings.
+- `render params[:action]`, `Tempfile` names, upload `tempfile`/`path`,
+  `YAML.parse_file` and `load`/`require` paths were corrected.
+- Redirects to model objects or to `params.merge(host: "...")` are safe, and
+  `redirect_to params.permit(...)` is reported only when it permits a host,
+  domain, subdomain, protocol or port.
+- A shell running a command string built from a non-constant value (single
+  string `system`, `exec`, `spawn`, `Open3` and backticks) is reported without
+  request data, as in Go; Shellwords escaping, including an escaped local, and
+  process IDs or `__FILE__` are not built values.
+- Regular expression literals interpolating request data are sinks.
+- `CSV.load`, `YAML.load_documents` and `Psych.load_stream` are
+  deserialization sinks.
+
+| Family | Policy | TP | FN | FP | TN | Unlabelled |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| sql | `ruby-sql-injection` | 70 | 13 | 9 | 24 | 7 |
+| command | `ruby-command-injection` | 33 | 3 | 8 | 3 | 2 |
+| eval | `ruby-code-injection` | 7 | 1 | 0 | 1 | 2 |
+| reflection | `ruby-unsafe-reflection` | 11 | 2 | 1 | 4 | 1 |
+| deserialization | `ruby-unsafe-deserialization` | 7 | 4 | 0 | 0 | 0 |
+| file | `ruby-path-traversal` | 10 | 10 | 1 | 7 | 3 |
+| redirect | `ruby-open-redirect` | 8 | 4 | 1 | 25 | 3 |
+| xss | `ruby-reflected-xss`, `ruby-template-injection`, `ruby-unsafe-html-safe` | 4 | 3 | 0 | 0 | 8 |
+| regex | `ruby-regex-injection` | 3 | 0 | 0 | 0 | 0 |
+| mass-assignment | `rails-mass-assignment` | 5 | 0 | 0 | 1 | 0 |
+| csrf | `rails-csrf-disabled` | 2 | 0 | 0 | 0 | 0 |
+| cookie | `ruby-cookie-insecure` | 1 | 1 | 0 | 0 | 0 |
+| secret | `ruby-hardcoded-secret` | 4 | 2 | 1 | 0 | 0 |
+| weak-hash | `ruby-weak-hash` | 6 | 1 | 0 | 0 | 0 |
+| tls | `ruby-openssl-peer` | 2 | 0 | 0 | 0 | 0 |
+| debug | `rails-production-debug-errors` | 0 | 2 | 0 | 0 | 1 |
+
+Most remaining disagreements are differences in intent. Brakeman warns on
+model attributes (`User.first.bad_stuff`) and on values set in other methods,
+reports `YAML.parse_documents`, which builds a node tree without creating
+objects, and accepts strings escaped into instance variables in a
+constructor. Real misses: SQL in `named_scope`/`scope` lambdas
+with arguments, `update_all` with a second string argument, `try(:where, ...)`
+and `send(:from, ...)`, multi-line heredoc SQL reported at a different line,
+model attributes in `send_file` and `File` calls, `Kernel.open(URI(...))`,
+`Module.qualified_const_get`, `constantize::CONST`,
+`OpenSSL::Digest::Digest.new('md5')`, `show_detailed_exceptions?` overrides
+and Rails 2 `session = { :secret => ... }` hashes. The scan is marked incomplete because a
+generator template in `rails2/lib/generators` is ERB, not Ruby.
+
 ## Roadmap
 
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
-   and backticks, `YAML.load`/`Marshal.load`, `html_safe`/`raw`,
-   `render inline:`, `redirect_to params`, disabled CSRF protection.
-2. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
+1. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
    `BinaryFormatter`, `XmlResolver`, `ServerCertificateValidationCallback`
    returning true, MD5/SHA-1/DES, `System.Random` secrets.
-3. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
+2. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
    non-literal format strings, `system`; `curl -k`, `wget
    --no-check-certificate`, `curl | sh`, `eval` of variables.
-4. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
+3. **Cross-cutting**: evaluate cross-file taint (and inter-method flow for
+   Ruby, where `taint_intrafile` is too slow), destructured request sources,
    template engine sinks, and surface files Opengrep skips (size limit,
    built-in ignores) as coverage notes. Evaluate a tree-sitter-kotlin
    fallback for files Opengrep's Kotlin parser rejects.
@@ -532,6 +643,16 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | python | sensitive-data | 1 | 2 | 1 | 0 | 0 |
 | python | session | 5 | 5 | 5 | 0 | 0 |
 | python | tls | 9 | 12 | 9 | 0 | 0 |
-| ruby | secure-configuration | 1 | 1 | 1 | 0 | 0 |
+| ruby | authentication | 1 | 2 | 1 | 0 | 0 |
+| ruby | browser-security | 1 | 2 | 3 | 0 | 0 |
+| ruby | cryptography | 3 | 7 | 5 | 0 | 0 |
+| ruby | deserialization | 2 | 6 | 6 | 0 | 0 |
+| ruby | file-handling | 1 | 8 | 7 | 0 | 0 |
+| ruby | injection | 6 | 49 | 46 | 0 | 0 |
+| ruby | input-validation | 3 | 9 | 12 | 0 | 0 |
+| ruby | output-encoding | 2 | 6 | 9 | 0 | 0 |
+| ruby | secrets | 1 | 2 | 2 | 0 | 0 |
+| ruby | secure-configuration | 3 | 3 | 3 | 0 | 0 |
+| ruby | session | 2 | 6 | 6 | 0 | 0 |
 | ruby | tls | 1 | 5 | 3 | 0 | 0 |
 | rust | tls | 2 | 2 | 2 | 0 | 0 |

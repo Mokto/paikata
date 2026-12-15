@@ -17,7 +17,15 @@ source of a module and removes it in impossible.php.
 Java: OWASP Benchmark 1.2 (GPL-2.0, downloaded for the test) labels each test case with a category and
 whether it is a real vulnerability.
 
-    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark archive ...] [--local]
+Go: gosec's rule samples (Apache-2.0, downloaded for the test) give each code sample the number of issues one
+gosec rule reports; samples with none are negatives.
+
+Ruby: Brakeman's test applications (MIT up to revision e91b901b, before its licence change; downloaded for the
+test) and the warnings its tests assert or rule out at a file and line. Only warnings in Ruby files whose intent
+matches a Paikata policy count; view templates and version advisories are out of scope. A finding matches the
+nearest warning within two lines. Brakeman follows data through models and views, so it is not ground truth either.
+
+    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark|--gosec|--brakeman archive ...] [--local]
 """
 
 import ast
@@ -90,6 +98,31 @@ GO = {
     "G404": {"go-math-rand-secret"},
     "G124": {"go-cookie-insecure"},
 }
+BRAKEMAN = ("e91b901b792e93b60bce6b02f63ba2b6ecbe5433",
+            "925595b9e4aeadadf0a4398366b8d19403a17bf0ad74022449a2e0705e42c361")
+RUBY = {
+    "sql": ({"SQL Injection"}, r"^Possible SQL injection", {"ruby-sql-injection"}),
+    "command": ({"Command Injection"}, r"", {"ruby-command-injection"}),
+    "eval": ({"Dangerous Eval"}, r"", {"ruby-code-injection"}),
+    "reflection": ({"Dangerous Send", "Remote Code Execution"}, r"^(User|Unsafe reflection)",
+                   {"ruby-unsafe-reflection"}),
+    "deserialization": ({"Remote Code Execution"}, r"^`(YAML|Marshal|CSV|JSON|Oj)\.\w+` called",
+                        {"ruby-unsafe-deserialization"}),
+    "file": ({"File Access", "Dynamic Render Path", "Remote Code Execution"},
+             r"(used in file name|^Render path|^Passing query parameters to `?render)", {"ruby-path-traversal"}),
+    "redirect": ({"Redirect"}, r"", {"ruby-open-redirect"}),
+    "xss": ({"Cross-Site Scripting"}, r"^(Unescaped|Unsafe)",
+            {"ruby-reflected-xss", "ruby-unsafe-html-safe", "ruby-template-injection"}),
+    "regex": ({"Denial of Service"}, r"^Parameter value used in regular", {"ruby-regex-injection"}),
+    "mass-assignment": ({"Mass Assignment"}, r"^Parameters should be whitelisted", {"rails-mass-assignment"}),
+    "csrf": ({"Cross-Site Request Forgery"}, r"^Use whitelist", {"rails-csrf-disabled"}),
+    "cookie": ({"Session Setting"}, r"^Session cookies? should be set", {"ruby-cookie-insecure"}),
+    "secret": ({"Session Setting"}, r"^Session secret", {"ruby-hardcoded-secret"}),
+    "weak-hash": ({"Weak Hash"}, r"^Weak hashing algorithm used:", {"ruby-weak-hash"}),
+    "tls": ({"SSL Verification Bypass"}, r"", {"ruby-openssl-peer"}),
+    "debug": ({"Information Disclosure"}, r"", {"rails-production-debug-errors"}),
+}
+ASSERTION = re.compile(r"assert_(no_)?warning\b(.*?)(?=\n\s*(?:end|assert_\w+)\b)", re.S)
 GO_STRING = re.compile(r'\s*(?:`([^`]*)`|"((?:[^"\\\n]|\\.)*)")\s*')
 GO_ERRORS = re.compile(r"\s*,\s*(?:Errors:\s*)?(\d+)\s*,")
 revision = "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23"  # v20.5.0
@@ -131,8 +164,83 @@ def main():
     php = dvwa(local)
     java = owasp_benchmark(local)
     go = gosec_samples(local)
-    print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java, "go": go},
-                     indent=1, sort_keys=True))
+    ruby = brakeman_apps(local)
+    print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java, "go": go,
+                      "ruby": ruby}, indent=1, sort_keys=True))
+
+
+def brakeman_apps(local):
+    """Brakeman's tests assert, or rule out, a warning type and message at a file and line of a test app."""
+    revision, digest = BRAKEMAN
+    data = download("--brakeman", f"https://codeload.github.com/presidentbeef/brakeman/tar.gz/{revision}", digest)
+    repo = Path(tempfile.mkdtemp()) / "brakeman"
+    tests, files = {}, defaultdict(list)
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for member in archive.getmembers():
+            parts = Path(member.name).parts[1:]
+            if not member.isfile() or len(parts) < 3 or parts[0] != "test":
+                continue
+            if parts[1] == "tests":
+                tests[parts[2]] = archive.extractfile(member).read().decode()
+            elif parts[1] == "apps" and member.name.endswith(".rb"):
+                rel = "/".join(parts[3:])
+                files[parts[2]].append(rel)
+                target = repo / parts[2] / rel
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(archive.extractfile(member).read())
+    labels = defaultdict(set)
+    for body in tests.values():
+        app = re.search(r'run_scan\(?\s*"([^"]+)"', body)
+        if not app or app[1] not in files:
+            continue
+        for match in ASSERTION.finditer(body):
+            block = match[2]
+            kind = re.search(r':warning_type\s*=>\s*"([^"]+)"', block)
+            line = re.search(r":line\s*=>\s*(\d+)", block)
+            message = re.search(r":message\s*=>\s*/((?:\\.|[^/\\])*)/", block)
+            path = re.search(r':relative_path\s*=>\s*"([^"]+)"', block)
+            pattern = re.search(r":file\s*=>\s*/((?:\\.|[^/\\])*)/", block)
+            if not (kind and line and message):
+                continue
+            text = re.sub(r"\\(.)", r"\1", message[1]).lstrip("^")
+            if path:
+                rel = path[1]
+            else:
+                candidates = [f for f in files[app[1]] if pattern and re.search(pattern[1], f)]
+                if len(candidates) != 1:
+                    continue
+                rel = candidates[0]
+            if not rel.endswith(".rb"):
+                continue
+            for family, (types, regex, _) in RUBY.items():
+                if kind[1] in types and re.search(regex, text):
+                    labels[family, f"{app[1]}/{rel}", int(line[1])].add(not match[1])
+    report = scan(repo, "brakeman", local)
+    found = defaultdict(set)
+    for f in report["findings"]:
+        if f["scope"] == "sast:brakeman":
+            found[f["file"], f["rule_id"]].add(f["line"])
+    cases = {key: real.pop() for key, real in labels.items() if len(real) == 1}
+    lines = defaultdict(list)
+    for family, rel, line in cases:
+        lines[family, rel].append(line)
+    scores, disagreements, hits = {family: Counter() for family in RUBY}, [], set()
+    for family, (_, _, rules) in RUBY.items():
+        reported = {(rel, n) for (rel, rule), found_lines in found.items() if rule in rules for n in found_lines}
+        for rel, n in reported:
+            near = [line for line in lines[family, rel] if abs(line - n) <= 2]
+            if near:
+                hits.add((family, rel, min(near, key=lambda line: (abs(line - n), line))))
+            else:
+                scores[family]["unlabelled"] += 1
+    for (family, rel, line), real in sorted(cases.items()):
+        hit = (family, rel, line) in hits
+        outcome = ("TP" if hit else "FN") if real else ("FP" if hit else "TN")
+        scores[family][outcome] += 1
+        if outcome.startswith("F"):
+            disagreements.append(f"{outcome} {family} {rel}:{line}")
+    return {"revision": revision, "scores": {k: dict(v) for k, v in scores.items()},
+            "disagreements": disagreements, "incomplete": "sast:brakeman" in report["failed_scopes"]}
 
 
 def gosec_samples(local):
