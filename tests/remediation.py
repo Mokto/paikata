@@ -47,7 +47,15 @@ third_holdout = {
             "42675aaf2d855bd763551fe6dac8f68f5b8bb405730708b6ae5d05416c61dbd4",
             "40f0e1fa84e63e3e45dc18b1bf612be745fb6ce2b11d2c4751925128ddfd74c1"),
 }
-holdouts = (first_holdout, second_holdout, third_holdout)
+fourth_holdout = {
+    "cache": ("actions/cache/5868a9c4a9ad6586e6f5d43cb1250d1ae7937d61",
+              "a080351ad7af241195c61e3c601d5aedcd572e193c8cdd1dee125fcadc76868c",
+              "7b9fb1de926d807597f65c1126bc85e73c91881e1e528531359f84cfaec481c0"),
+    "axios": ("axios/axios/08b84b52d5835d0c7b81049c365c3d271ade8bff",
+              "9fd0ac0720bf857a6807b44ab6b17a4a422cf3e7b03f506010926329a187fe3b",
+              "1ee0116e38ee0b10fe23bfd27848aaac988039e868ed1a425435e7b9a028e843"),
+}
+holdouts = (first_holdout, second_holdout, third_holdout, fourth_holdout)
 blockers = {
     "body-parser": ["express@4.19.2"],
     "on-headers": ["compression@1.7.4", "morgan@1.10.0"],
