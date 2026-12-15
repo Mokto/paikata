@@ -1134,8 +1134,15 @@ affect recommendations.
 ## Checks and third-party software
 
 Scanners run as separate executables. The Dockerfile pins the official
-multi-architecture images by digest and retains ZAP's Java runtime. Opengrep
-uses the official standalone release. If the release URL fails, the build
+multi-architecture images by digest. The [runtime image](tests/small-jobs.md#headless-scanner-image)
+uses Debian Bookworm slim with headless OpenJDK 17. It copies ZAP's launcher,
+libraries, data, licences and the latest version of each add-on **in the
+pinned image**. It does not ship a browser, desktop, Webswing or JDK.
+The `web` check uses the traditional spider and passive rules, not browser
+automation. [Docker parity](tests/docker-parity.sh) runs it against a
+loopback fixture with external networking disabled.
+
+Opengrep uses the official standalone release. If the release URL fails, the build
 requests the same asset by GitHub release asset ID. Both paths verify the
 same architecture-specific SHA-256 before making it executable.
 The separate TypeScript helper uses Opengrep 2.1.0's generated
@@ -1245,14 +1252,16 @@ For large `.ts` and `.tsx` files still going to Opengrep, a separate
 [Rust parser](typescript/src/main.rs) can rule out matches without building
 Opengrep's generic AST. It only handles files where `Function` triggers
 parsing and none of the five TLS rules pass Opengrep's prefilter. It
-requires a complete parse with the pinned dialect. Longer identifiers,
-comments, types and direct call arguments can account for the substring.
-Possible matches, constructor aliases, complex constructors, ambiguous
-syntax and parser failures stay with Opengrep. The helper emits no findings.
+requires a complete parse with the pinned dialect. Without a `new`
+expression, even an object property or string containing `Function`
+cannot match. With constructors present, every occurrence must be in a
+longer identifier, comment, type or direct call argument. Possible matches,
+constructor aliases, complex constructors, empty JSX expressions and parser
+failures stay with Opengrep. The helper emits no findings.
 
-The [large-file pass](tests/small-jobs.md#large-typescript-files) considers
-the 64 largest regular TypeScript files between 16 and 256 KiB. It reads
-at most 4 MiB, stops at 40 candidates including existing exclusions and
+The [large-file pass](tests/small-jobs.md#typescript-candidate-selection) considers
+the 192 largest regular TypeScript files between 8 and 256 KiB. It reads
+at most 6 MiB, stops at 64 candidates including existing exclusions and
 uses up to three CPUs for one second. A missing, failed or malformed batch
 adds no exclusions. Links still force full Trivy and the full Opengrep
 rule set; discovery never follows them and can still check independent

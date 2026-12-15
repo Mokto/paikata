@@ -672,3 +672,108 @@ end-to-end time. The separate helper cost 109 ms CPU, 85 ms wall and
 on Query. The first table includes that cost. These snapshots exercise
 large files containing `Function` in types, call arguments and longer
 identifiers. The results don't predict gains on other source mixes.
+
+## Headless scanner image
+
+Local Linux arm64 builds against `31dd08a`, same scanner and grammar
+versions. Docker's `image ls --tree` reports **4.49 → 2.02 GB** disk usage.
+The sum of gzip layer sizes in the arm64 OCI manifest from `docker image
+save` fell from 1,362 to 589 MB (33 → 16 layers). Neither is a measured
+pull time or the incremental download on a host with shared layers.
+
+Most of the saving comes from not inheriting the desktop ZAP image.
+`zap.sh -cmd -silent -notel -addonlist` reported the same 49 add-on IDs,
+versions and release statuses. The static loopback fixture produced four
+passive alerts with byte-identical JSON and SARIF in three pairs of runs.
+On a separate fixture serving empty HTML on secondary URLs, alert 10020-1
+varied on **both** builds. Three consecutive pairs matched on all four
+alerts, but the cause of the variation is unknown. No external site was
+scanned.
+
+The Go binaries still overlap. Comparing module path/version pairs from
+`go version -m`, the 160 MB Paikata Trivy helper shares 373 of 374
+dependencies with the 164 MB upstream CLI. The CLI stays unmodified;
+the helper carries the offline parser and Terraform patches. All 166
+dependencies of the 89 MB decoder also occur in the helper. Module counts
+don't measure duplicate bytes.
+
+A discarded build dispatched the decoder by executable name in the same
+binary, still as a fresh process. It saved another 115 MB of Docker disk
+usage but slowed a single-file Terraform decode. In two batches of 20
+invocations per build (3 CPUs, 3 GiB), median wall time went from 17 to
+27 ms, median process CPU from 16–18 to 29–31 ms and peak RSS from
+60 to 98 MiB. Keep the smaller, separate per-job decoder.
+
+## TypeScript candidate selection
+
+Compared both changes (headless image and parser) to `31dd08a` with
+the same single-commit Vue core and Query snapshots and synthetic
+controls as [above](#large-typescript-files). Same offline data, Linux
+arm64, 3 CPUs and 3 GiB per container. Alternated jobs, reversing the
+order each round. Other scanner jobs ran on this shared host during the
+first batch. Compare builds within each row, not against earlier runs.
+
+The helper checks the tree for constructors before classifying individual
+`Function` occurrences. Tracking depth as the cursor moves avoids walking
+the parent stack at every node. The pass now reaches 8 KiB files and skips
+known ignored directories. We stopped at 64 candidates: trying 128 down
+to 4 KiB reduced Query's parsed script count further, but the larger
+helper batch and longer exclusion list cost more wall time in a short trial.
+
+Before → after, job medians in ms except p95 (sample maximum), separate
+worker startup and whole-cgroup peak MiB including file cache. Cold means
+one-shot with the same snapshots, not a cold pull.
+
+| Input | Mode | Jobs/build | Wall | p95 | CPU | SAST | IaC | Startup | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 100 native | warm | 10 | 89 → 88 | 121 → 122 | 197 → 196 | 2 → 2 | 0 → 0 | 504 → 444 | 175 → 190 |
+| 100 native | cold | 10 | 98 → 100 | 108 → 116 | 213 → 227 | 2 → 2 | 0 → 0 | — | 80 → 89 |
+| 250 mixed | warm | 10 | 197 → 216 | 538 → 236 | 461 → 482 | 179 → 195 | 1 → 1 | 288 → 290 | 506 → 395 |
+| 250 mixed | cold | 10 | 193 → 198 | 218 → 207 | 473 → 447 | 173 → 177 | 1 → 1 | — | 103 → 105 |
+| 500 mixed | warm | 10 | 375 → 359 | 570 → 464 | 608 → 596 | 343 → 332 | 1 → 1 | 397 → 410 | 292 → 280 |
+| 500 mixed | cold | 10 | 314 → 320 | 398 → 424 | 441 → 451 | 288 → 292 | 1 → 1 | — | 182 → 177 |
+| Python | warm | 10 | 157 → 158 | 216 → 177 | 375 → 368 | 147 → 148 | 0 → 0 | 459 → 382 | 217 → 194 |
+| Python | cold | 10 | 203 → 197 | 222 → 231 | 446 → 450 | 191 → 184 | 0 → 0 | — | 101 → 101 |
+| Vue core | warm | 10 | 1860 → 1738 | 3484 → 2306 | 4426 → 4118 | 1671 → 1568 | 281 → 245 | 523 → 346 | 714 → 967 |
+| Vue core | cold | 10 | 2072 → 1916 | 2522 → 2391 | 5037 → 4814 | 1894 → 1739 | 1100 → 1122 | — | 402 → 483 |
+| Query | warm | 10 | 3172 → 2526 | 3944 → 3489 | 7609 → 5886 | 2429 → 1928 | 1083 → 888 | 593 → 607 | 697 → 923 |
+| Query | cold | 10 | 2167 → 2262 | 2759 → 4677 | 5277 → 5494 | 1725 → 1778 | 1304 → 1457 | — | 717 → 706 |
+| Vue core | repeat warm | 10 | 1143 → 1110 | 1727 → 1256 | 2739 → 2548 | 1033 → 994 | 127 → 147 | 287 → 291 | 613 → 643 |
+| Query | repeat warm | 10 | 2401 → 2385 | 2846 → 4683 | 5699 → 5755 | 1854 → 1873 | 779 → 865 | 258 → 252 | 660 → 905 |
+| 250 mixed | third warm | 10 | 189 → 193 | 227 → 211 | 452 → 437 | 167 → 171 | 1 → 1 | 327 → 340 | 230 → 389 |
+| Vue core | third warm | 10 | 1940 → 1662 | 2140 → 2226 | 4544 → 3991 | 1759 → 1487 | 255 → 256 | 516 → 748 | 585 → 1035 |
+| Query | third warm | 10 | 4140 → 3913 | 6968 → 6324 | 9724 → 9324 | 3081 → 2908 | 1459 → 1501 | 687 → 812 | 894 → 966 |
+
+The second batch started with the other build. The third waited up to
+a minute per input for a quiet host, but other scanner containers were
+still running. Vue's warm median fell by 122, 33 and 278 ms. Query's fell
+by 646, 16 and 227 ms; in the second batch CPU rose 56 ms and p95 rose
+1,837 ms. Query's cold median rose 95 ms. The 250-script control also
+regressed 19 and 4 ms warm. Neither the
+subsecond Vue nor the 1.5 s Query target was met. These samples do not
+establish a general speedup.
+
+Peak memory includes file cache. For example, on the Query repeat sampled
+file cache rose from 157 to 398 MiB while sampled anonymous memory rose
+from 481 to 484 MiB. The samples need not coincide with each other or
+the cgroup peak.
+
+### Parser profile
+
+In separate one-shot runs we compared the actual JS/TS paths with positive
+Opengrep `parse_time` as above. Every removed path was excluded by the
+helper; there were no newly parsed scripts. Query dropped one previously
+excluded file under `tests/` that Opengrep already ignored. Medians of
+10 profiles per input and build:
+
+| Input | Helper files | Excluded | Scripts Opengrep parsed | Opengrep parse ms | Opengrep CPU ms | Opengrep wall ms | Opengrep max RSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vue core | 30 → 64 | 19 → 47 | 112 → 84 | 2694 → 2098 | 2290 → 1828 | 1378 → 1197 | 305 → 327 |
+| Query | 38 → 64 | 34 → 59 | 152 → 126 | 1560 → 1001 | 1963 → 1693 | 1793 → 1801 | 252 → 244 |
+
+Summed parallel parse time fell 22% on Vue and 36% on Query. The latter
+didn't reduce Opengrep wall time. The separate helper used 157 → 172 ms
+CPU, 145 → 131 ms wall and 14 → 16 MiB peak RSS on Vue. On Query it used
+367 → 319 ms CPU, 347 → 245 ms wall and 24 → 28 MiB peak RSS. All 340
+timed jobs and 40 profiles completed with byte-identical JSON and SARIF
+across builds per input.

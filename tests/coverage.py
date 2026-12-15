@@ -637,7 +637,10 @@ def large_ts(path, source, size=16384):
 
 large_ts("view.tsx", "export const View = () => <div>{makeFunction()}</div>;")
 large_ts("index.ts", "const f: Function = makeFunction(); check(Function); new Map<string, number>();")
-large_ts("short.ts", "makeFunction();", 16383)
+large_ts("short.ts", "makeFunction();", 8191)
+large_ts("options.ts", "const options = { type: Function, name: 'Function' };", 8192)
+(tiny / "tests").mkdir()
+large_ts("tests/ignored.ts", "makeFunction();")
 large_ts("big.ts", "makeFunction();", 256 * 1024 + 1)
 large_ts("meta[0].ts", "makeFunction();")
 large_ts("alias.ts", "import { Function as Build } from 'lib'; new Build(body);")
@@ -645,7 +648,7 @@ large_ts("factory.ts", "new (makeFunction())(body);")
 large_ts("client.ts", "https.get(url, {rejectUnauthorized:false});")
 (tiny / "nested").mkdir()
 large_ts("nested/index.ts", "new\nFunction(first); new /* comment */ Function(second);")
-checked = ["/index.ts", "/view.tsx"]
+checked = ["/index.ts", "/view.tsx", "/options.ts"]
 assert compare_rules({"javascript"}, excluded=checked, jobs=3) == nested_rules
 (tiny / "link.ts").symlink_to("index.ts")
 (tiny / "missing.ts").symlink_to("absent.ts")
@@ -659,6 +662,8 @@ new  Function(after);""")
 assert compare_rules(all_languages, excluded=checked, jobs=3) == nested_rules
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "overloads.ts" and f["rule_id"] == "js-dynamic-function"] == [7]
+large_ts("bad.tsx", "const view = <div role={/* empty */}/>;")
+assert compare_rules(all_languages, excluded=checked, failed=True, jobs=3) == nested_rules
 large_ts("bad.tsx", "const x = <div>;")
 assert compare_rules(all_languages, excluded=checked, failed=True, jobs=3) == nested_rules
 parser = root / "paikata-typescript"
@@ -670,7 +675,7 @@ parser.unlink()
 assert compare_rules(all_languages, jobs=3) == nested_rules
 
 tiny = fixture_repo("typescript-limits")
-for count, size, limit in [(41, 16384, 40), (17, 256 * 1024, 16)]:
+for count, size, limit in [(65, 8192, 64), (25, 256 * 1024, 24)]:
     for i in range(count):
         large_ts(f"case{i:02}.ts", "makeFunction();", size)
     assert not compare_rules({"javascript"}, excluded=[f"/case{i:02}.ts" for i in range(count - limit, count)], jobs=3)

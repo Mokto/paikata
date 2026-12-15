@@ -93,7 +93,20 @@ COPY psa/go.mod psa/go.sum psa/main.go ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-psa .
 
-FROM zap AS fast
+FROM zap AS headless
+WORKDIR /zap
+RUN mkdir -p /tmp/zap/plugin && \
+    cp -R CHANGELOG.md README db lang lib license xml zap.sh zap-*.jar /tmp/zap/ && \
+    cd plugin && printf '%s\n' *.zap | sort -Vr | awk -F- '!seen[$1]++' | xargs cp -t /tmp/zap/plugin/
+
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS fast
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates curl git openssl openjdk-17-jre-headless python3-yaml && \
+    rm -rf /var/lib/apt/lists/* && \
+    groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
+ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"
+COPY --from=headless /tmp/zap/ /zap/
+USER zap
 LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"
 COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/
