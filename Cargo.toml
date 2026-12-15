@@ -28,3 +28,5 @@ time = { version = "0.3", features = ["parsing", "macros"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.8"
+
+# PR scan test
