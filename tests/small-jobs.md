@@ -119,6 +119,15 @@ stable scope order and absence of either synthetic value in both formats.
 - Medium: [Vue core](https://github.com/vuejs/core/tree/c38f697f17840716c2ce6cdaba26ed7853b1c1e3),
   705 files. Large: [TanStack Query](https://github.com/TanStack/query/tree/750e7b3168be8a943eac41f1ebe44e19b860567f),
   5,627 files. These are single-commit snapshots, not full upstream histories.
+- Large JavaScript from December 2026: [Outline](https://github.com/outline/outline/tree/805537b0610d5d10468382ea049a84df7fc718b6),
+  2,865 files, recommitted as orphan commit `df653dd0652436c779bafd91d8c646eb160b8f46`
+  (tree `dbc27000348a730e44ccaff3d3cc9b601edb357e`, author and committer
+  `snapshot <snapshot@example.invalid>` at `2026-12-15T00:00:00Z`, message
+  `outline/outline@805537b0610d5d10468382ea049a84df7fc718b6`). Query no
+  longer benchmarks: since #81 its unlocked `examples/vue/2.6-basic` and
+  `2.7-basic` leave `deps` and `malware` incomplete, and `tests/bundles.py`
+  rejects partial runs. A bundle made from a shallow clone is not a substitute:
+  its history scope is incomplete.
 - Scanner: `ghcr.io/mokto/paikata@sha256:9d97b69476d36e8585461ade7732a8d708b143d2a76d9b6546e56f34831ed3bc`.
   The upstream control mounted `/usr/bin/gitleaks` from
   `ghcr.io/gitleaks/gitleaks@sha256:cdbb7c955abce02001a9f6c9f602fb195b7fadc1e812065883f695d1eeaba854`
