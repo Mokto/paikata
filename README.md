@@ -874,6 +874,9 @@ whole tree to Trivy.
 
 When Trivy runs, `paikata-trivy` reviews YAML, JSON, `.tf`, `.tofu` and
 `.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
+A larger YAML or JSON file is still searched for `apiVersion` and `kind`
+within the total budget. Without both it can't be a Kubernetes manifest and
+is skipped, as smaller files are; with both it stays unread and a gap.
 This second pass is skipped when there are no such files or the Terraform
 decoder already reviewed all of them without issues. In mixed trees it uses
 the same Kubernetes review on YAML and JSON. JSON still goes to Trivy for

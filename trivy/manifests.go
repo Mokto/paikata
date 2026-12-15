@@ -54,11 +54,23 @@ func manifests(dir string, load func() (*rego.Scanner, error)) bool {
 		if remaining < 0 {
 			return fs.ErrInvalid
 		}
+		terraform := ext == ".tf" || ext == ".tofu" || ext == ".tfvars" || strings.HasSuffix(path, ".tf.json") || strings.HasSuffix(path, ".tofu.json") || strings.HasSuffix(path, ".tfvars.json")
+		if err == nil && len(data) > 16<<20 && !terraform {
+			// kubernetes() skips files without both markers, so an oversized one is not a gap.
+			found, read, err := markers(data, f, remaining)
+			remaining -= read
+			if remaining < 0 {
+				return fs.ErrInvalid
+			}
+			if err == nil && !found {
+				return nil
+			}
+		}
 		if err != nil || len(data) > 16<<20 {
 			r.Incomplete = true
 			return nil
 		}
-		if ext == ".tf" || ext == ".tofu" || ext == ".tfvars" || strings.HasSuffix(path, ".tf.json") || strings.HasSuffix(path, ".tofu.json") || strings.HasSuffix(path, ".tfvars.json") {
+		if terraform {
 			r.terraform(path, data)
 		} else {
 			r.kubernetes(path, data)
@@ -70,6 +82,42 @@ func manifests(dir string, load func() (*rego.Scanner, error)) bool {
 	})
 	r.Incomplete = r.Incomplete || err != nil
 	return json.NewEncoder(os.Stdout).Encode(r) == nil
+}
+
+// markers reports whether a file contains both "apiVersion" and "kind", reading the rest of it
+// after head in bounded chunks, and how many more bytes it read.
+func markers(head []byte, rest io.Reader, limit int) (bool, int, error) {
+	words := [][]byte{[]byte("apiVersion"), []byte("kind")}
+	seen := make([]bool, len(words))
+	read := 0
+	window := head
+	buf := make([]byte, 1<<20)
+	for {
+		all := true
+		for i, word := range words {
+			seen[i] = seen[i] || bytes.Contains(window, word)
+			all = all && seen[i]
+		}
+		if all {
+			return true, read, nil
+		}
+		keep := window[max(0, len(window)-len("apiVersion")+1):]
+		n, err := rest.Read(buf)
+		read += n
+		if read > limit {
+			return true, read, fs.ErrInvalid
+		}
+		window = append(append([]byte{}, keep...), buf[:n]...)
+		if err == io.EOF {
+			for i, word := range words {
+				seen[i] = seen[i] || bytes.Contains(window, word)
+			}
+			return seen[0] && seen[1], read, nil
+		}
+		if err != nil {
+			return true, read, err
+		}
+	}
 }
 
 func (r *review) terraform(path string, data []byte) {

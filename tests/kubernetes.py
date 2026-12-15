@@ -348,6 +348,15 @@ with tempfile.TemporaryDirectory() as working:
     assert (root / "calls").read_text().splitlines() == ["manifests"]
     report = json.loads((root / "out/findings.json").read_bytes())
     assert any(issue["code"] == "invalid_kubernetes_syntax" for issue in report["configuration_issues"])
+    # An oversized YAML file is a review gap only if it could be a Kubernetes manifest.
+    metadata.write_text("{}")
+    cassette = repo / "cassette.yml"
+    cassette.write_text("interactions:\n- body: " + "x" * (17 << 20) + "\n")
+    compare_iac(root, repo, mixed=True)
+    with cassette.open("a") as f:
+        f.write("- note: apiVersion and kind\n")
+    compare_iac(root, repo, mixed=True, partial=rows)
+    cassette.unlink()
 
 
 for group in ("fail", "pass"):
