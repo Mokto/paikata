@@ -5,6 +5,7 @@ image=${1:-$(docker build -q .)}
 docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/src/reachability/rustsec.json:/src/reachability/rustsec.json:ro" \
+    -v "$PWD/src/sast/perl.json:/src/sast/perl.json:ro" \
     -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'

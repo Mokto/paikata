@@ -620,9 +620,9 @@ colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
-`tool` identifies the policy family, not a process log. For example, every
-[source policy](#static-policy-coverage) match keeps `tool: opengrep`, so its
-issue ID stays stable when a rule's implementation changes.
+`tool` identifies the policy family, not a process log. Matches of
+[rules.yaml](rules.yaml) keep `tool: opengrep` and native Perl policies use
+`tool: paikata`, so an issue ID stays stable when a rule's implementation changes.
 
 #### Occurrences and issues
 
@@ -1322,7 +1322,8 @@ External tools and data retain their own licences.
 ### Static policy coverage
 
 `scan`, `run` and `worker` apply [rules.yaml](rules.yaml) under the `sast`
-scope, including the `terraform-*` rules.
+scope, including the `terraform-*` rules, and the native
+[Perl policies](docs/sast-coverage.md#engine-assessment).
 Trivy checks infrastructure separately under `iac`.
 
 The infrastructure discovery walk also selects whole language groups from
@@ -1362,6 +1363,7 @@ unless Opengrep confirms it scanned each affected file without errors.
 | Python | Request data flowing into shell commands, `eval`/`exec`, SQL (including formatted SQL reaching DB-API, Django `raw`/`RawSQL`/`extra`, SQLAlchemy `text` and pandas), file paths, outgoing requests, redirects, template compilation and HTML responses (Flask, Django, FastAPI, AWS Lambda); `mark_safe`/`Markup` and disabled Jinja2 autoescaping; pickle-family, PyYAML, PyTorch and NumPy deserialization; lxml and SAX external entities; weak hashes, password hashing, obsolete ciphers and `random` secrets; unverified and literal-key JWTs; literal Flask and Django secret keys; Flask debug mode; CORS any origin with credentials; paramiko host key auto-accept; `tempfile.mktemp`; secrets in logs; Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
 | JavaScript and TypeScript | Request data flowing into shell commands, code evaluation, SQL, MongoDB filters, file paths, outgoing requests, redirects, HTML responses and regular expressions (Express, Koa, Fastify, hapi, NestJS, Next.js route handlers and AWS Lambda events); browser DOM XSS, React `dangerouslySetInnerHTML` and Angular sanitizer bypasses; weak hashes, password hashing, obsolete ciphers and `Math.random` secrets; JWT `none`, ignored expiry and literal keys; literal session secrets and insecure cookie flags; CORS origin reflection with credentials, disabled Helmet protections, `postMessage` to any origin and insecure Electron windows; unverified TLS options in any client, `node-serialize` and XXE parsing; secrets in logs and in browser-exposed environment variables; dynamic function construction and HTTPS agent TLS minimums |
 | Go, Rust, Ruby and PHP | TLS peer and hostname verification settings, Go TLS minimums, Rails production HTTPS |
+| Perl (native Rust, tree-sitter-perl) | Request data flowing into shell commands, backticks and two-argument or piped `open`, string `eval`, `require` and Mojolicious inline templates, file paths, redirects and printed or rendered responses (CGI, Mojolicious, Dancer, Plack); DBI SQL built by interpolation or concatenation; disabled TLS verification in LWP, IO::Socket::SSL, HTTP::Tiny and Mojo::UserAgent; Storable thaw; XML::LibXML entity expansion; MD5/SHA-1 and fast password hashes; `rand` secrets; `mktemp`/`tmpnam`; literal Mojolicious secrets; insecure cookie flags |
 | C# and Java | .NET cookie transport and HTTP-only settings, HTTPS metadata, Android WebView debugging and mixed content |
 | Dockerfile | Tagged or qualified base images without a SHA-256 digest, HTTP downloads and HTTPS `ADD` without a checksum |
 | npm | `*` and `latest` in dependencies and devDependencies, HTTP(S) downloads without an integrity field in package-lock and npm-shrinkwrap JSON |

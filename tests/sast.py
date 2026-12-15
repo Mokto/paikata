@@ -24,13 +24,15 @@ import yaml
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "sast"
 RULES = Path("/rules.yaml") if Path("/rules.yaml").exists() else HERE.parent / "rules.yaml"
+NATIVE = Path("/src/sast/perl.json") if Path("/src/sast/perl.json").exists() else HERE.parent / "src/sast/perl.json"
 LEVELS = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
 NON_SOURCE = {"yaml", "json", "dockerfile", "terraform"}
 ANNOTATION = re.compile(r"(?:#|//|/\*|<!--|--|;)\s*(ruleid|ok|todoruleid|todook):\s*([\w\-, ]+)")
 
 
 def rules():
-    found = yaml.safe_load(RULES.read_text())["rules"]
+    found = yaml.safe_load(RULES.read_text())["rules"] + json.loads(NATIVE.read_text())["rules"]
+    assert len(found) == len({r["id"] for r in found}), "duplicate rule ids"
     return {r["id"]: r for r in found}
 
 

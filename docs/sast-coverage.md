@@ -23,7 +23,7 @@ Parser availability is not language support.
 | --- | --- | --- | --- |
 | JavaScript, TypeScript, Node.js | Tested | Express, Koa, Fastify, hapi, NestJS, Next.js route handlers, AWS Lambda, React, Angular, Electron, jsonwebtoken, express-session, cors, helmet, Prisma, Knex, TypeORM, Sequelize, MongoDB/Mongoose, pg, mysql2 | Cross-file flow, destructured request parameters, template engines (EJS, Pug, Handlebars unescaped output), prototype pollution, Vue `v-html`, GraphQL, CSRF and authorization middleware, mass assignment |
 | Python | Tested | Flask, Django, FastAPI/Starlette, AWS Lambda, DB-API, SQLAlchemy, pandas, Jinja2, Mako, markupsafe, PyJWT, python-jose, PyYAML, pickle/dill/joblib, PyTorch, NumPy, lxml, pycryptodome, cryptography, paramiko, Requests, HTTPX, urllib3, ssl, pyOpenSSL, flask-cors, django-cors-headers | Cross-file flow, Django URL parameters as sources, guard-based validation, ORM `extra` with plain variables, Jinja2 environments that omit `autoescape`, `tarfile` extraction, `tempfile` permissions, Django `@csrf_exempt` |
-| Perl | Unsupported | — | No Opengrep parser. Needs a native Rust analyser (tree-sitter-perl) |
+| Perl | Tested (native) | CGI, Mojolicious, Dancer, Plack, DBI, LWP, IO::Socket::SSL, Mojo::UserAgent, XML::LibXML, Storable, Digest::MD5/SHA, File::Temp, CGI::Cookie | Cross-file and inter-subroutine flow, Catalyst and DBIx::Class specifics, `s///e`, string `eval` through aliases, template engines (Template Toolkit, Mason), taint mode (`-T`) awareness |
 | PHP | Partial | cURL | SQL, command, code and file inclusion injection, `unserialize`, XSS, Laravel and Symfony configuration, weak crypto |
 | Java | Partial | Android WebView | Spring MVC and Security, JDBC and JPA injection, deserialization, XXE, crypto, cookies, CORS |
 | Kotlin | Parser only | — | Not in the language selection; no policies |
@@ -41,32 +41,32 @@ Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
 | Category | CWE | JS/TS | Python | PHP | Java | Go | Ruby | C# | Rust | Perl |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OS command injection | 78 | Taint | Taint | — | — | — | — | — | — | — |
-| Code injection | 94, 95 | Taint, `new Function` | Taint | — | — | — | — | — | — | — |
-| SQL injection | 89 | Taint | Taint, formatted SQL | — | — | — | — | — | — | — |
+| OS command injection | 78 | Taint | Taint | — | — | — | — | — | — | Taint |
+| Code injection | 94, 95 | Taint, `new Function` | Taint | — | — | — | — | — | — | Taint |
+| SQL injection | 89 | Taint | Taint, formatted SQL | — | — | — | — | — | — | Interpolated or concatenated DBI SQL |
 | NoSQL injection | 943 | Taint | — | — | — | — | — | — | — | — |
-| Path traversal | 22 | Taint | Taint | — | — | — | — | — | — | — |
+| Path traversal | 22 | Taint | Taint | — | — | — | — | — | — | Taint |
 | SSRF | 918 | Taint | Taint | — | — | — | — | — | — | — |
-| Open redirect | 601 | Taint | Taint | — | — | — | — | — | — | — |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | — | — | — | — | — | — | — |
+| Open redirect | 601 | Taint | Taint | — | — | — | — | — | — | Taint |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | — | — | — | — | — | — | Taint |
 | ReDoS from input | 1333 | Taint | — | — | — | — | — | — | — | — |
-| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | — | — | — | — | — | — | — |
-| XXE | 611 | libxmljs | lxml, SAX | — | — | — | — | — | — | — |
-| TLS verification | 295, 297 | Yes | Yes | Yes | — | Yes | Yes | — | Yes | — |
+| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | — | — | — | — | — | — | Storable |
+| XXE | 611 | libxmljs | lxml, SAX | — | — | — | — | — | — | XML::LibXML |
+| TLS verification | 295, 297 | Yes | Yes | Yes | — | Yes | Yes | — | Yes | Yes |
 | Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | — | — | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | — | — | — | — | — | — | — |
-| Insecure randomness | 338 | Yes | Yes | — | — | — | — | — | — | — |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | — | — | — | — | — | — | Hashes |
+| Insecure randomness | 338 | Yes | Yes | — | — | — | — | — | — | Yes |
 | JWT verification | 347, 613 | Yes | Yes | — | — | — | — | — | — | — |
-| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | — | — | — | — | — | — |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | — | — | — | — | Yes | — | — |
+| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | — | — | — | — | — | Mojolicious |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | — | — | — | — | Yes | — | Yes |
 | CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Mixed content | — | — | — | — | — |
 | Debug or development mode | 489 | Electron | Django, Flask | — | WebView | — | — | — | — | — |
 | HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — |
 | Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — |
 | Missing timeouts | 400 | — | Requests, HTTPX |
-| Server-side template injection | 1336 | — | Taint |
-| SSH host key verification | 295 | — | paramiko |
-| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | — |
+| Server-side template injection | 1336 | — | Taint | — | — | — | — | — | — | Mojolicious `inline` |
+| SSH host key verification | 295 | — | paramiko | — | — | — | — | — | — | — |
+| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` | — | — | — | — | — | — | — |
 
 Hard-coded credentials in general are a `secrets` scope concern (Gitleaks),
 not `sast`.
@@ -98,14 +98,29 @@ constant propagation and taint tracking. Paikata uses it as follows:
   would reduce false negatives where routes and data access live in separate
   modules. Measure its cost and determinism before enabling it.
 
-Native Rust analysis is needed where Opengrep has no parser (Perl) and could
-add guard-aware validation or framework route discovery later.
+Perl has no Opengrep parser, so [src/sast/perl.rs](../src/sast/perl.rs) parses
+it with tree-sitter-perl in Rust. Policies are in
+[src/sast/perl.json](../src/sast/perl.json), which `tests/sast.py` also
+reads; findings use `tool: paikata`. It scans `.pl`, `.pm`, `.cgi`, `.psgi`
+and `.fcgi` files and extensionless executables with a Perl shebang, skips
+links and the directories Opengrep ignores plus `t/`, `xt/`, `blib/` and
+`local/`, and reads at most 1,000,000 bytes per file. Request data (CGI
+`param`, Mojolicious and Dancer parameters, Plack request bodies, request
+`%ENV` keys) is followed through assignments, `foreach`, interpolation,
+heredocs and expressions within a file and within each subroutine plus the
+file scope. Regex matches untaint (Perl's capture idiom), as do `int`,
+`quotemeta`, `basename`, `encode_entities`, `escapeHTML`, `uri_escape` and
+DBI `quote`. DBI SQL built by interpolation or concatenation is reported
+even without request data. A parse error, an oversized file or a walk over
+500,000 entries or 10,000 Perl files marks `sast` incomplete; matches in a
+partly parsed file are kept. Native analysis could later add guard-aware
+validation or framework route discovery for other languages.
 
 ## Input handling and completeness
 
 - A parse error in a file that could match a selected rule marks `sast`
   incomplete; valid findings elsewhere are kept. Fixtures under
-  `tests/sast/malformed` check JavaScript, TypeScript and Python.
+  `tests/sast/malformed` check JavaScript, TypeScript, Python and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.
 - Opengrep's Python parser silently recovers from some syntax errors (for
@@ -113,7 +128,8 @@ add guard-aware validation or framework route discovery later.
   produce findings and are not reported as incomplete.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
-- Perl, Kotlin, C, C++ and shell files are not analysed and not reported.
+- Kotlin, C, C++ and shell files are not analysed and not reported.
+- Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
 ## Held-out evaluation
 
@@ -206,39 +222,38 @@ Remaining disagreements are by design:
   paramiko clients. Paikata matches the method name.
 - Ruff flags a bare reference to `pickle.load`.
 
+### Perl
+
+No labelled, licence-compatible Perl vulnerability corpus has been found
+yet, so the Perl policies are measured only by the development fixtures.
+
 ## Roadmap
 
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **Perl in Rust**: tree-sitter-perl based analyser for `system`/`exec`/
-   backticks and two-argument `open` with interpolated data, string `eval`,
-   DBI `do`/`prepare` with interpolation, CGI parameters, `IO::Socket::SSL` and
-   LWP verification switches, `Storable::thaw` and `YAML::Load` on input,
-   `Digest::MD5` passwords and `rand` tokens. Must report parse failures as
-   incomplete and run identically in `scan`, `run` and `worker`.
-2. **PHP**: `$_GET`/`$_POST`/`$_REQUEST` taint into `mysqli_query`, PDO
+1. **PHP**: `$_GET`/`$_POST`/`$_REQUEST` taint into `mysqli_query`, PDO
    `query`, `system`/`exec`/`shell_exec`/backticks, `eval`, `include`/`require`,
    `unserialize`, `echo`, `file_get_contents`; Laravel `DB::raw`/`whereRaw`
    and `APP_DEBUG`; `md5` passwords.
-3. **Java and Kotlin**: add `kt`/`kts` to the language selection; Spring MVC
+2. **Java and Kotlin**: add `kt`/`kts` to the language selection; Spring MVC
    request sources into JDBC `Statement`, `JdbcTemplate`, JPA `createQuery`,
    `Runtime.exec`, `ProcessBuilder`; `ObjectInputStream`; XML parser
    factories; DES/ECB/MD5; `java.util.Random` secrets; Spring Security
    `csrf().disable()` and permissive CORS.
-4. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
+3. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
    `text/template` for HTML, `math/rand` secrets, `http.Server` without
    timeouts, Gin release mode.
-5. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
+4. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
    and backticks, `YAML.load`/`Marshal.load`, `html_safe`/`raw`,
    `render inline:`, `redirect_to params`, disabled CSRF protection.
-6. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
+5. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
    `BinaryFormatter`, `XmlResolver`, `ServerCertificateValidationCallback`
    returning true, MD5/SHA-1/DES, `System.Random` secrets.
-7. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
+6. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
    non-literal format strings, `system`; `curl -k`, `wget
    --no-check-certificate`, `curl | sh`, `eval` of variables.
-8. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
+7. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
    template engine sinks, and surface files Opengrep skips (size limit,
    built-in ignores) as coverage notes.
 
@@ -269,6 +284,15 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | javascript/typescript | sensitive-data | 2 | 5 | 4 | 0 | 0 |
 | javascript/typescript | session | 1 | 2 | 1 | 0 | 0 |
 | javascript/typescript | tls | 6 | 9 | 8 | 0 | 0 |
+| perl | cryptography | 3 | 5 | 3 | 0 | 0 |
+| perl | deserialization | 2 | 2 | 2 | 0 | 0 |
+| perl | file-handling | 2 | 3 | 3 | 0 | 0 |
+| perl | injection | 3 | 12 | 8 | 0 | 0 |
+| perl | input-validation | 1 | 2 | 2 | 0 | 0 |
+| perl | output-encoding | 1 | 2 | 5 | 0 | 0 |
+| perl | secrets | 1 | 1 | 1 | 0 | 0 |
+| perl | session | 1 | 1 | 1 | 0 | 0 |
+| perl | tls | 1 | 5 | 2 | 0 | 0 |
 | php | tls | 2 | 3 | 2 | 0 | 0 |
 | python | authentication | 1 | 1 | 1 | 0 | 0 |
 | python | browser-security | 2 | 3 | 4 | 0 | 0 |
