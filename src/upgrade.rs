@@ -45,7 +45,9 @@ pub fn ecosystem(kind: &str) -> Option<&'static str> {
 pub(crate) struct Release {
     pub(crate) eco: &'static str,
     pub(crate) name: String,
-    version: [u64; 3],
+    version: [u64; 4],
+    suffix: &'static str,
+    text: String,
 }
 
 impl Release {
@@ -67,37 +69,66 @@ impl Release {
         } else {
             version
         };
+        // Maven treats these qualifiers as the release itself; the artifact name keeps them.
+        let suffix = match eco {
+            "maven" => [".Final", ".RELEASE"]
+                .into_iter()
+                .find(|s| raw.ends_with(s))
+                .unwrap_or(""),
+            _ => "",
+        };
+        // PEP 440, RubyGems and Maven pad missing release parts with zeros.
+        let parts = match eco {
+            "pypi" | "gem" | "maven" => 1..=4,
+            _ => 3..=3,
+        };
         Some(Self {
             eco,
             name: name.into(),
-            version: Self::parse_version(raw)?,
+            version: Self::parts(&raw[..raw.len() - suffix.len()], parts)?,
+            suffix,
+            text: raw.into(),
         })
     }
 
-    fn parse_version(raw: &str) -> Option<[u64; 3]> {
-        let mut parts = raw.split('.');
-        let mut version = [0; 3];
-        for part in &mut version {
-            let s = parts.next()?;
-            if !s.bytes().all(|b| b.is_ascii_digit()) || (s.starts_with('0') && s.len() > 1) {
+    fn parts(raw: &str, count: std::ops::RangeInclusive<usize>) -> Option<[u64; 4]> {
+        let mut version = [0; 4];
+        let mut given = 0;
+        for s in raw.split('.') {
+            if given == *count.end()
+                || s.is_empty()
+                || !s.bytes().all(|b| b.is_ascii_digit())
+                || (s.starts_with('0') && s.len() > 1)
+            {
                 return None;
             }
-            *part = s.parse().ok()?;
+            version[given] = s.parse().ok()?;
+            given += 1;
         }
-        parts.next().is_none().then_some(version)
+        count.contains(&given).then_some(version)
+    }
+
+    fn parse_version(raw: &str) -> Option<[u64; 3]> {
+        let [major, minor, patch, _] = Self::parts(raw, 3..=3)?;
+        Some([major, minor, patch])
     }
 
     fn number(&self) -> String {
-        let [major, minor, patch] = self.version;
-        format!("{major}.{minor}.{patch}")
+        self.text.clone()
     }
 
     fn candidates(&self, fixes: &str) -> impl Iterator<Item = Self> {
         fixes.split(',').filter_map(|s| {
-            let raw = s.trim().strip_prefix(">=").unwrap_or(s).trim();
+            let s = s.trim();
+            let raw = s
+                .strip_prefix(">=")
+                .or_else(|| s.strip_prefix("~>").filter(|_| self.eco == "gem"))
+                .unwrap_or(s)
+                .trim();
             let next = Self::new(self.eco, &self.name, raw)?;
-            let [major, minor, _] = self.version;
+            let [major, minor, ..] = self.version;
             (next.version > self.version
+                && next.suffix == self.suffix
                 && major == next.version[0]
                 && (major != 0 || (minor != 0 && minor == next.version[1])))
                 .then_some(next)
@@ -483,6 +514,22 @@ mod tests {
                 vec!["5.4.46", "5.4.50"],
             ),
             ("npm", "0.0.1", "0.0.2", vec![]),
+            ("npm", "1.2.3", "1.2.3.1, 1.2.4.Final", vec![]),
+            ("pypi", "4.2", "4.2.1, 4.2.01, 4.2.1rc1, 5.0", vec!["4.2.1"]),
+            ("pypi", "5.3", "5.3.1, 5.4", vec!["5.3.1", "5.4"]),
+            (
+                "gem",
+                "7.0.4",
+                ">= 7.0.4.1, ~> 7.0.8, >= 7.0.4.2.1, 7.0.5.beta1, ~> 8.0.1",
+                vec!["7.0.4.1", "7.0.8"],
+            ),
+            (
+                "maven",
+                "4.1.86.Final",
+                "4.1.108.Final, 4.1.90, 4.1.91.RELEASE, 4.2.0.Final, 4.1.92.Final.1",
+                vec!["4.1.108.Final", "4.2.0.Final"],
+            ),
+            ("maven", "1.70", "1.74, 2.0", vec!["1.74"]),
             (
                 "npm",
                 "1.2.3",
@@ -499,6 +546,7 @@ mod tests {
             );
         }
         assert!(Release::new("npm", "https://invalid", "1.2.3").is_none());
+        assert!(Release::new("maven", "example", "30.1-jre").is_none());
         assert_eq!(ecosystem("debian"), None);
     }
 
