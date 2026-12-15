@@ -941,3 +941,37 @@ selector lost decorator matches, which [anchors.ts](sast/javascript/anchors.ts)
 now covers. It fails if the decorator anchor stops allowing comments or
 the secret or `Function` anchor starts at its word instead of `\A`. Tiny service and web jobs moved within noise.
 
+### Java, Kotlin and Python
+
+`python-legacy-tls-default`, `java-open-redirect`, `kotlin-path-traversal`
+and `kotlin-open-redirect` had no prefilter, so every Python, Java and
+Kotlin file was parsed; the Java and Kotlin taint policies also dropped
+their source side because Spring and JAX-RS parameter annotations are
+matched by metavariable regex. Anchors on the protocol constants and the
+annotation names reduced the files that pass some policy's prefilter, by
+the same evaluation, on pinned snapshots (tarballs, no history):
+
+| Snapshot | Language | Files | Before | After |
+| --- | --- | ---: | ---: | ---: |
+| android/nowinandroid@2982e63c | Kotlin | 350 | 350 | 56 |
+| halo-dev/halo@5d7a825c | Java | 1,498 | 1,498 | 460 |
+| netbox-community/netbox@006e26d5 | Python | 1,310 | 1,310 | 841 |
+
+The `sast` stage of `paikata scan` (two CPUs, 3 GiB, offline, shared host
+with load average 5–8; medians of two interleaved pairs of three scans,
+then one scan each) took 1.6–2.2 → 1.0–1.25 s on NowInAndroid and
+8.3–10.0 → 7.5–8.4 s on Halo, where TypeScript dominates. NetBox stayed at
+7.1–7.7 s with both: Python parsing is cheap next to matching. Findings and fingerprints were identical on all three,
+on the repository fixtures, on edge files with qualified and commented
+annotations, and in every held-out suite of `tests/sast_heldout.py`
+(byte-identical output). Opengrep reported fewer parse errors on
+NowInAndroid (8 → 6) and Halo (11 → 10), all in files that no policy could
+match; both scans stay incomplete on the remaining errors.
+
+C#, PHP and Ruby still parse every file. Their unfiltered policies
+(`csharp-hardcoded-secret`, `csharp-cors-any-origin-credentials`,
+`php-tls-verification-disabled`) match string contents, which constant
+folding can assemble from pieces, and `ruby-command-injection` matches
+backtick commands and built strings. Anchors on Python's FastAPI and Lambda
+sources would skip 14 more of NetBox's 1,310 files, so they were left out.
+

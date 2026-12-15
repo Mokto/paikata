@@ -1547,8 +1547,12 @@ every match must contain. It ignores metavariable regexes on objects,
 arguments and decorators, and it drops a taint rule's source side if any
 source lacks such a literal. Policies where that left every file parsed
 carry a whole-file anchor: a `pattern-regex` ending in `.*` that requires
-the words their metavariable regexes accept. Each match lies inside the
-anchor's range, so the anchor removes no findings. It starts at the first
+the identifiers their metavariable regexes accept. Never anchor on string
+contents: Opengrep folds constants, so `"Pass" + "word=x"` matches a
+`password` string pattern. Each match lies inside the
+anchor's range, so the anchor removes no findings. A file that no rule
+can match is no longer parsed, so its parse errors no longer mark `sast`
+incomplete. It starts at the first
 word, or at `\A` where a match can begin before the word. Keep anchors in
 step with the metavariable regexes, and place them outside a block whose
 positive pattern is a bare `$X`. See the [measurements](tests/small-jobs.md#opengrep-prefilter-anchors).
