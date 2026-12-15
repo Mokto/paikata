@@ -500,7 +500,30 @@ impl<'a> File<'a> {
             }
             _ => {}
         }
-        for child in n.named_children(&mut n.walk()) {
+        // Long unions and operator chains, such as generated string literal types, nest one level
+        // per operand. Walk the left-nested spine iteratively so they don't hit the depth limit.
+        let mut operands = Vec::new();
+        let mut spine = n;
+        loop {
+            let children: Vec<_> = spine.named_children(&mut spine.walk()).collect();
+            match children.split_first() {
+                Some((first, rest))
+                    if first.kind() == n.kind()
+                        && matches!(
+                            n.kind(),
+                            "union_type" | "intersection_type" | "binary_expression"
+                        ) =>
+                {
+                    operands.extend(rest.iter().rev().copied());
+                    spine = *first;
+                }
+                _ => {
+                    operands.extend(children.into_iter().rev());
+                    break;
+                }
+            }
+        }
+        for child in operands.into_iter().rev() {
             self.visit(child, src, depth + 1)?;
         }
         Ok(())
@@ -865,9 +888,63 @@ fn type_queries(src: &str) -> Option<String> {
     changed.then(|| String::from_utf8(out).ok()).flatten()
 }
 
+// tree-sitter-typescript 0.23 rejects variance annotations on type parameters
+// (`<in out T>`, TypeScript 4.7). They have no runtime effect, so blank the keywords.
+fn variance(src: &str) -> Option<String> {
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut changed = false;
+    let word = |at: usize| {
+        let len = bytes[at..]
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$'))
+            .count();
+        &src[at..at + len]
+    };
+    let mut at = 0;
+    while at < bytes.len() {
+        let w = if bytes[at].is_ascii() { word(at) } else { "" };
+        if w.is_empty() {
+            at += 1;
+            continue;
+        }
+        let before = src[..at].trim_end();
+        let opens = before.ends_with(['<', ','])
+            || before
+                .strip_suffix("const")
+                .is_some_and(|b| b.trim_end().ends_with(['<', ',']));
+        if opens && matches!(w, "in" | "out") {
+            let mut end = at + w.len();
+            if w == "in" {
+                let gap = bytes[end..]
+                    .iter()
+                    .take_while(|b| b.is_ascii_whitespace())
+                    .count();
+                if gap > 0 && word(end + gap) == "out" {
+                    end += gap + 3;
+                }
+            }
+            let gap = bytes[end..]
+                .iter()
+                .take_while(|b| b.is_ascii_whitespace())
+                .count();
+            let name = word(end + gap);
+            if gap > 0 && !name.is_empty() && !name.as_bytes()[0].is_ascii_digit() {
+                out[at..end].fill(b' ');
+                changed = true;
+            }
+            at = end;
+            continue;
+        }
+        at += w.len();
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
 fn type_only(src: &str) -> Option<String> {
     let exports = type_exports(src);
-    type_queries(exports.as_deref().unwrap_or(src)).or(exports)
+    let queries = type_queries(exports.as_deref().unwrap_or(src)).or(exports);
+    variance(queries.as_deref().unwrap_or(src)).or(queries)
 }
 
 pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
@@ -1189,6 +1266,42 @@ mod tests {
         ] {
             assert!(calls("go", &format!("{src}{body}")).is_empty(), "{body}");
         }
+    }
+
+    #[test]
+    fn typescript_variance_annotations() {
+        let src = "import { render } from 'lib'\n\
+                   export interface Box<in out T = undefined> { v: T }\n\
+                   type F<\n  const in out A extends string = '',\n  out B,\n  in C\n> = (a: A) => B\n\
+                   const é = 1, out = 2, x = [é, out]\n\
+                   for (const k in out) render(k)\n";
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(raw(src, "ts", deadline).unwrap().root_node().has_error());
+        let blank = variance(src).unwrap();
+        assert_eq!(blank.len(), src.len());
+        assert_eq!(blank.matches(" in ").count(), 1, "{blank}");
+        assert!(blank.contains("[é, out]"), "{blank}");
+        assert_eq!(calls("ts", src), [("lib", "render")]);
+        assert!(parse(&src.replace("{ v: T }", "{ v: T "), "ts", deadline).is_err());
+    }
+
+    #[test]
+    fn long_unions_and_operator_chains() {
+        let union = (0..400)
+            .map(|i| format!("\"v{i}\""))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        let concat = (0..400)
+            .map(|i| format!("'{i}'"))
+            .collect::<Vec<_>>()
+            .join(" + ");
+        let src = format!(
+            "import {{ render }} from 'lib'\ntype T = {union}\nconst s = {concat} + render(1)\n"
+        );
+        assert_eq!(calls("ts", &src), [("lib", "render")]);
+        let nested = format!("{}1{}", "(".repeat(300), ")".repeat(300));
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(parse(&format!("const s = {nested}\n"), "ts", deadline).is_err());
     }
 
     #[test]

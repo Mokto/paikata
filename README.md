@@ -1324,7 +1324,9 @@ overly nested, symlinked or oversized candidate source file leaves
 `reachability:<target>` incomplete without discarding other findings, and
 is named in `configuration_issues` without a line. A Go `new(...)` whose
 argument is an expression rather than a type (Go 1.26) is parsed as an
-ordinary call. An
+ordinary call. TypeScript variance annotations (`<in out T>`) are blanked
+before parsing, and long unions or operator chains, such as generated
+string literal types, don't count toward the nesting limit. An
 oversized Python, JavaScript, TypeScript or Go file that never mentions
 `import` (or `require` for JavaScript and TypeScript), such as a generated
 data table, can't reference a package and is skipped. Limits:
