@@ -240,7 +240,7 @@ exec opengrep "$@"
                 if is_nested:
                     assert row["dependency"]["kind"] == "direct"
                     expected[row["file"]] = "in_range"
-                assert "blocking_parents" not in row["upgrade"]
+                assert row["upgrade"].get("blocking_parents") == ([] if row["file"] in expected else None)
             assert row["upgrade"]["manifest_compatibility"] == expected.get(row["file"], "unknown")
         evidence = row["reachability"]
         assert evidence == props[row["fingerprint"]]["reachability"]

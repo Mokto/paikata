@@ -1408,6 +1408,14 @@ reports can include `upgrade.blocking_parents` in JSON and SARIF:
 - An absent field means unknown or not applicable. Image scans and
   source-free SBOM rechecks omit both compatibility fields.
 
+Direct npm candidates with an `in_range` or `manifest_change_required`
+verdict also get `blocking_parents`: installed packages that use the same
+root installation and exclude the candidate. The project's own
+declaration is never listed. `in_range` alone doesn't mean the candidate
+replaces every copy: with `["express@4.21.1"]`, which pins `body-parser`
+1.20.3, npm would install 1.20.9 at the root and keep 1.20.3 nested under
+Express. Upgrade the listed packages too.
+
 Paikata follows npm's nearest `node_modules` installation for each regular
 or optional dependency in a v2/v3 lockfile, including scoped names and hoisted
 packages. Every matching installation needs a parent and every relevant
@@ -1481,6 +1489,7 @@ RubyGems candidates get both fields from `Gemfile.lock` alone, which records
 the Gemfile's requirements under `DEPENDENCIES` and every locked gem's own
 requirements. Paikata doesn't evaluate the Gemfile, which is Ruby code. A
 direct gem needs a `DEPENDENCIES` requirement that accepts the locked version.
+A direct gem with a verdict, like a transitive gem, gets `blocking_parents`.
 For a transitive gem, `blocking_parents` lists locked gems, including those
 from git and path sources, whose requirement excludes the candidate; every
 requirement must accept the locked version. Requirements support `=`, `!=`,
@@ -1494,9 +1503,9 @@ adjacent `pyproject.toml`, or from `uv.lock` alone, which records the
 requirements of the project and its workspace members. Poetry reads
 `[project]` dependencies, optional dependencies and dependency groups, and
 `[tool.poetry]` dependency tables including groups; every declaration of the
-package must accept the locked version. Transitive `poetry.lock` candidates
-also get `blocking_parents` from each locked package's requirements; `uv.lock`
-doesn't record them, so uv transitive candidates have none. Constraints
+package must accept the locked version. Direct and transitive `poetry.lock`
+candidates also get `blocking_parents` from each locked package's requirements; `uv.lock`
+doesn't record them, so uv candidates have none. Constraints
 support PEP 440 operators including `~=` and `.*` wildcards, and Poetry's `^`,
 `~` and `||`. Environment markers are ignored, so a constraint for another
 platform still counts. Prereleases, epochs, local versions, `===`, git, path,

@@ -245,6 +245,17 @@ impl Finding {
                 (None, None) => "Check which direct dependencies pull in this package and update their constraints.".into(),
             },
             Some(dep) if dep.kind == Kind::Direct => match self.upgrade.as_ref().and_then(|u| u.manifest_compatibility) {
+                Some(compatibility @ (crate::upgrade::Compatibility::InRange | crate::upgrade::Compatibility::ManifestChangeRequired))
+                    if blockers.is_some_and(|parents| !parents.is_empty()) =>
+                {
+                    let parents = blockers.unwrap_or_default().join(", ");
+                    let declared = if compatibility == crate::upgrade::Compatibility::InRange {
+                        "The declared range accepts this candidate"
+                    } else {
+                        "Change the declared range to allow this candidate"
+                    };
+                    format!("{declared}, but {parents} also use this installation and exclude it, so the lockfile would keep the current version for them. Upgrade them too, then refresh the lockfile.")
+                }
                 Some(crate::upgrade::Compatibility::InRange) =>
                     "The declared range accepts this candidate. Refresh the lockfile.".into(),
                 Some(crate::upgrade::Compatibility::ManifestChangeRequired) =>

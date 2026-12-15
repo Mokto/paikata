@@ -161,6 +161,11 @@ fn check_lock(path: &Path, rows: super::LockRows, remaining: &mut u64) {
                     Some(false) => Compatibility::ManifestChangeRequired,
                     None => Compatibility::Unknown,
                 });
+                upgrade.blocking_parents = if lock.parents.contains_key(name) {
+                    blockers(&lock, name, &from, &to)
+                } else {
+                    Some(vec![])
+                };
             }
             (Kind::Transitive, None) => {
                 upgrade.blocking_parents = blockers(&lock, name, &from, &to)
@@ -291,13 +296,20 @@ BUNDLED WITH
                 ]
             ),
             [
-                (Some(InRange), None),
-                (Some(ManifestChangeRequired), None),
+                (Some(InRange), names(&[])),
+                (Some(ManifestChangeRequired), names(&[])),
                 (None, names(&[])),
                 (None, names(&["actionpack@8.0.2"])),
-                (Some(InRange), None),
+                (Some(InRange), names(&[])),
                 (None, None),
             ]
+        );
+        assert_eq!(
+            checked(
+                &LOCK.replace("  pinned\n", "  pinned\n  rack (~> 2.2)\n"),
+                &[(Kind::Direct, "rack", "2.2.4", "2.2.5")]
+            ),
+            [(Some(InRange), names(&["pinned@1.0.0"]))]
         );
         assert_eq!(
             checked(LOCK, &[(Kind::Transitive, "rack", "2.2.4", "2.2.26")]),

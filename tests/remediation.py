@@ -209,14 +209,18 @@ def observe(root, failed=()):
             comparable["upgrade"] = dict(row["upgrade"])
             parents = comparable["upgrade"].pop("blocking_parents", None)
             compatibility = comparable["upgrade"].pop("manifest_compatibility")
-            if parents is not None:
-                assert row["dependency"]["kind"] == "transitive" and compatibility == "unknown"
+            kind = row["dependency"]["kind"]
+            if parents is not None and kind == "transitive":
+                assert compatibility == "unknown"
                 if parents:
                     assert "Blocked by " + ", ".join(parents) in row["remediation"]
                 else:
                     assert row["remediation"].startswith("All locked parent ranges accept")
                 assert saved["remediation"].startswith(("Update ", "Check which direct dependencies"))
-            elif compatibility != "unknown":
+            elif parents is not None or compatibility != "unknown":
+                assert kind == "direct"
+                if parents and compatibility != "unknown":
+                    assert f"but {', '.join(parents)} also use this installation" in row["remediation"]
                 assert saved["remediation"].startswith("Check the declared range")
             if parents is not None or compatibility != "unknown":
                 assert comparable["remediation"].split(" Candidate: ", 1)[1] == saved["remediation"].split(" Candidate: ", 1)[1]
@@ -274,14 +278,14 @@ def score(root, cache):
             expected = "manifest_change_required" if edit else "in_range"
         assert upgrade["manifest_compatibility"] == expected, f"{pair}: review compatibility"
         fits = reviewed.get((*group, target))
-        if section == "transitive":
-            parents = upgrade.get("blocking_parents")
-            if fits is not None:
-                assert parents == ([] if fits == "yes" else blockers[name]), f"{pair}: review blocking parents"
-            counts[section]["unknown" if parents is None else "blocked" if parents else "accepted"] += 1
-        else:
-            assert "blocking_parents" not in upgrade
+        parents = upgrade.get("blocking_parents")
+        if section == "synthetic":
+            assert parents == (None if expected == "unknown" else []), f"{pair}: review blocking parents"
+        elif fits is not None:
+            assert parents == ([] if fits == "yes" else blockers[name]), f"{pair}: review blocking parents"
+        if section != "transitive":
             counts[section][expected] += 1
+        counts[section]["unknown" if parents is None else "blocked" if parents else "accepted"] += 1
         if section != "synthetic":
             counts[section][{None: "unreviewed", "yes": "fits_parents", "no": "blocked_by_parent"}[fits]] += 1
     for pair in ["library", "getting-started", *controls]:

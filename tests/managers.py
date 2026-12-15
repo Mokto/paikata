@@ -604,8 +604,8 @@ with tempfile.TemporaryDirectory() as work:
                              f["upgrade"].get("blocking_parents"), f["remediation"].split(".")[0])
               for f in report["findings"] if f["scope"] == "deps:acme/demo" and "upgrade" in f}
     assert advice == {
-        "actionpack": ("direct", "in_range", None, "The declared range accepts this candidate"),
-        "rails-html-sanitizer": ("direct", "manifest_change_required", None, "Change the declared range to allow this candidate and refresh the lockfile"),
+        "actionpack": ("direct", "in_range", [], "The declared range accepts this candidate"),
+        "rails-html-sanitizer": ("direct", "manifest_change_required", [], "Change the declared range to allow this candidate and refresh the lockfile"),
         "rack": ("transitive", "unknown", ["pinned@1.0.0"], "Blocked by pinned@1"),
     }, advice
     def py_package(name, version, deps=""):
@@ -619,8 +619,10 @@ with tempfile.TemporaryDirectory() as work:
           + "".join(f'\n[[package]]\nname = "{n}"\nversion = "{v}"\nsource = {{ registry = "https://pypi.org/simple" }}\n{d}'
                     for n, v, d in [("requests", "2.31.0", 'dependencies = [{ name = "idna" }, { name = "urllib3" }]\n'),
                                     ("urllib3", "2.0.6", ""), ("idna", "3.4", ""), ("jinja2", "3.1.2", "")]))
-    direct = {"requests": ("direct", "in_range", None, "The declared range accepts this candidate"),
-              "jinja2": ("direct", "manifest_change_required", None, "Change the declared range to allow this candidate and refresh the lockfile")}
+    def direct(parents):
+        return {"requests": ("direct", "in_range", parents, "The declared range accepts this candidate"),
+                "jinja2": ("direct", "manifest_change_required", parents,
+                           "Change the declared range to allow this candidate and refresh the lockfile")}
     for name, files, transitive in [
         ("poetry", {"pyproject.toml": pyproject, "poetry.lock": poetry},
          {"urllib3": ("transitive", "unknown", [], "All locked parent ranges accept this candidate"),
@@ -633,7 +635,7 @@ with tempfile.TemporaryDirectory() as work:
         advice = {f["package"].lower(): (f["dependency"]["kind"], f["upgrade"].get("manifest_compatibility"),
                                          f["upgrade"].get("blocking_parents"), f["remediation"].split(".")[0])
                   for f in report["findings"] if f["scope"] == "deps:acme/demo" and "upgrade" in f}
-        assert advice == direct | transitive, (name, advice)
+        assert advice == direct([] if name == "poetry" else None) | transitive, (name, advice)
     npm_member = json.dumps({"name": "a", "version": "1.0.0", "dependencies": {"lodash": "^4.17.0"}})
     npm_lock = json.dumps({"name": "root", "lockfileVersion": 3, "packages": {
         "": {"name": "root", "workspaces": ["packages/*", "tools/cli/"]},

@@ -476,6 +476,22 @@ named as blockers. Wildcards, build metadata and `v` prefixes stay unknown.
 All 408 rows across the five panels were unchanged: Marked's `marked`
 18.0.0 remains unknown because of the tarball alias, which is correct.
 
+### Development results: parents of direct installations
+
+Direct npm suggestions with a manifest verdict now also list installed
+packages that use the root copy and exclude the candidate. The project's
+own declaration stays in `manifest_compatibility`. Paikata `HEAD` was
+compared with and without the change on the same pairs, image build and
+snapshots. Across the 408 rows, the only difference was 21 direct
+suggestions that gained `blocking_parents`; no other field changed. The
+reference scores those rows as `direct_*` with non-root edges only, and
+all 21 agreed with npm. Twenty were `[]`. Axios's in-range `body-parser`
+1.20.9 now names `express@4.21.1`, which pins 1.20.3, so refreshing the
+lockfile alone would keep a vulnerable copy nested under Express. Eleven
+direct rows without a parent verdict remain `direct`: withheld
+suggestions and the abstentions above. These are development results on
+seen panels, not a held-out measurement.
+
 ## Replay all five parent holdouts
 
 Use Python 3.10+ and Docker. Download the twenty checksummed files

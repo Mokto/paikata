@@ -283,6 +283,8 @@ fn recorded_findings_survive_job_boundaries() {
             if row["scope"] == "deps:fixture" {
                 assert_eq!(row["upgrade"]["manifest_compatibility"], status);
                 assert!(row["remediation"].as_str().unwrap().contains(guidance));
+                let upgrade = row["upgrade"].as_object_mut().unwrap();
+                assert_eq!(upgrade.remove("blocking_parents"), Some(json!([])));
                 row["upgrade"]["manifest_compatibility"] = json!("unknown");
                 row["remediation"] = original["remediation"].clone();
             }

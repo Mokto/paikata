@@ -371,6 +371,13 @@ fn check_lock(path: &Path, rows: LockRows, remaining: &mut u64) {
                     } else {
                         Compatibility::ManifestChangeRequired
                     });
+                    if !uv {
+                        upgrade.blocking_parents = if lock.parents.contains_key(&name) {
+                            blockers(&lock, &name, &from, &to)
+                        } else {
+                            Some(vec![])
+                        };
+                    }
                 }
             }
             (Kind::Transitive, None) if !uv => {
@@ -569,13 +576,13 @@ black = {version = "~23.1", extras = ["d"]}
                 ]
             ),
             [
-                (Some(InRange), None),
-                (Some(ManifestChangeRequired), None),
-                (Some(InRange), None),
-                (Some(ManifestChangeRequired), None),
-                (Some(InRange), None),
-                (Some(InRange), None),
-                (Some(InRange), None),
+                (Some(InRange), names(&[])),
+                (Some(ManifestChangeRequired), names(&[])),
+                (Some(InRange), names(&[])),
+                (Some(ManifestChangeRequired), names(&[])),
+                (Some(InRange), names(&[])),
+                (Some(InRange), names(&[])),
+                (Some(InRange), names(&[])),
                 (None, None),
                 (None, names(&[])),
                 (None, names(&[])),
@@ -584,6 +591,15 @@ black = {version = "~23.1", extras = ["d"]}
                 (None, names(&["forked@0.1.0"])),
             ]
         );
+        let direct = PYPROJECT.replace("flask = \"^2.2\"", "flask = \"^2.2\"\nwerkzeug = \"^2.2\"");
+        assert_eq!(
+            checked(
+                &[("pyproject.toml", &direct), ("poetry.lock", lock.as_str())],
+                "poetry.lock",
+                &[(Kind::Direct, "werkzeug", "2.2.3", "2.3.8")]
+            ),
+            [(Some(InRange), names(&["flask@2.2.5"]))]
+        );
         // Every alternative of a multi-constraint declaration counts.
         assert_eq!(
             checked(
@@ -591,7 +607,7 @@ black = {version = "~23.1", extras = ["d"]}
                 "poetry.lock",
                 &[(Kind::Direct, "pinned", "1.0.0", "1.1.0")]
             ),
-            [(Some(ManifestChangeRequired), None)]
+            [(Some(ManifestChangeRequired), names(&[]))]
         );
         for (from, to) in [
             ("urllib3 = \">=1.21.1,<3\"", "urllib3 = \">=2.1\""),

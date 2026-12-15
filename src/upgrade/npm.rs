@@ -318,6 +318,7 @@ impl Lock {
         &'a self,
         manifest: &Package,
         mut upgrades: BTreeMap<(&'a str, &'a str), Vec<&mut Upgrade>>,
+        direct: &BTreeSet<(&str, &str)>,
     ) -> Option<()> {
         let root = self.packages.get("")?;
         if root.in_bundle == Some(true)
@@ -385,7 +386,9 @@ impl Lock {
                         .root_declaration(name)
                         .and_then(|range| self.root_version(name, range))
                     {
-                        upgrades.remove(&(name, release));
+                        if !direct.contains(&(name.as_str(), release)) {
+                            upgrades.remove(&(name, release));
+                        }
                     } else {
                         wanted.remove(name.as_str());
                     }
@@ -443,7 +446,12 @@ impl Lock {
             let candidate = version(target)?;
             let mut blocked = BTreeSet::new();
             for path in installs.get(&(name, installed))? {
-                for &(parent, entry) in incoming.get(path)? {
+                let parents = match incoming.get(path) {
+                    Some(parents) => parents.as_slice(),
+                    None if direct.contains(&(name, installed)) => &[],
+                    None => return None,
+                };
+                for &(parent, entry) in parents {
                     if entry.ambiguous_installation(parent) || manifest.overridden(parent) {
                         return None;
                     }
@@ -522,13 +530,11 @@ fn check_directory(
             nested_or_aliased.insert((name, v.as_str()));
         }
     }
-    let mut transitive = BTreeMap::<_, Vec<_>>::new();
+    let mut parents = BTreeMap::<_, Vec<_>>::new();
+    let mut direct = BTreeSet::new();
     for (kind, name, installed, upgrade) in rows {
         if kind == Kind::Transitive {
-            transitive
-                .entry((name, installed))
-                .or_default()
-                .push(upgrade);
+            parents.entry((name, installed)).or_default().push(upgrade);
             continue;
         }
         let Some(range) = manifest.root_declaration(name) else {
@@ -548,9 +554,11 @@ fn check_directory(
                 None => Compatibility::Unknown,
             },
         );
+        direct.insert((name, installed));
+        parents.entry((name, installed)).or_default().push(upgrade);
     }
-    if !transitive.is_empty() {
-        lock.check_parents(&manifest, transitive)?;
+    if !parents.is_empty() {
+        lock.check_parents(&manifest, parents, &direct)?;
     }
     Some(())
 }
@@ -716,6 +724,7 @@ mod tests {
         lock.check_parents(
             &manifest,
             BTreeMap::from([(("@test/leaf", "1.2.3"), vec![&mut upgrade])]),
+            &BTreeSet::new(),
         );
         upgrade.blocking_parents
     }
@@ -1045,13 +1054,88 @@ mod tests {
         }
         check_manifests(&ctx, &mut rows);
         for (row, status) in rows.iter().zip(expected) {
-            assert!(row.upgrade.as_ref().unwrap().blocking_parents.is_none());
+            let parents = &row.upgrade.as_ref().unwrap().blocking_parents;
+            assert_eq!(
+                parents.as_deref(),
+                (status != Unknown).then_some(&[][..]),
+                "{:?}",
+                row.file
+            );
             assert_eq!(
                 row.upgrade.as_ref().unwrap().manifest_compatibility,
                 Some(status),
                 "{:?}",
                 row.file
             );
+        }
+    }
+
+    #[test]
+    fn direct_installations_report_parents_that_share_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut ctx = crate::fixture();
+        ctx.input = tmp.path().to_str().unwrap().into();
+        let root = json!({"dependencies":{"body-parser":"^1.20.3","express":"4.21.1"}});
+        let base = json!({
+            "":root,
+            "node_modules/body-parser":{"version":"1.20.3"},
+            "node_modules/express":{"version":"4.21.1","dependencies":{"body-parser":"1.20.3"}},
+        });
+        let mut nested = base.clone();
+        nested["node_modules/express/node_modules/body-parser"] = json!({"version":"1.20.3"});
+        let mut accepting = base.clone();
+        accepting["node_modules/express"]["dependencies"]["body-parser"] = json!("^1.20.3");
+        let mut invalid = base.clone();
+        invalid["node_modules/express"]["dependencies"]["body-parser"] = json!("1.20.2");
+        let cases = [
+            ("blocked", base, Some(vec!["express@4.21.1".to_owned()])),
+            ("accepting", accepting, Some(vec![])),
+            ("nested", nested, None),
+            ("invalid", invalid, None),
+        ];
+        let mut rows = Vec::new();
+        for (case, packages, _) in &cases {
+            let dir = tmp.path().join(case);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join("package.json"), root.to_string()).unwrap();
+            fs::write(
+                dir.join("package-lock.json"),
+                json!({"lockfileVersion":3,"packages":packages}).to_string(),
+            )
+            .unwrap();
+            rows.push(Finding {
+                file: Some(format!("{case}/package-lock.json")),
+                ecosystem: Some("npm"),
+                package: Some("body-parser".into()),
+                installed_version: Some("1.20.3".into()),
+                dependency: Some(Dependency {
+                    kind: Kind::Direct,
+                    path: vec![],
+                    declared: false,
+                }),
+                upgrade: Some(Upgrade {
+                    version: "1.20.9".into(),
+                    advisories: 1,
+                    manifest_compatibility: None,
+                    blocking_parents: None,
+                }),
+                ..Default::default()
+            });
+        }
+        check_manifests(&ctx, &mut rows);
+        for (row, (case, _, parents)) in rows.iter().zip(cases) {
+            let upgrade = row.upgrade.as_ref().unwrap();
+            let compatibility = if case == "nested" {
+                Compatibility::Unknown
+            } else {
+                Compatibility::InRange
+            };
+            assert_eq!(
+                upgrade.manifest_compatibility,
+                Some(compatibility),
+                "{case}"
+            );
+            assert_eq!(upgrade.blocking_parents, parents, "{case}");
         }
     }
 }

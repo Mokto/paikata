@@ -41,8 +41,14 @@ function byPath(a, b) {
 
 function verdict(nodes, { name, installed, upgrade }) {
   const matches = nodes.filter(n => n.name === name && n.version === installed);
-  const edges = matches.flatMap(n => n.edges);
-  if (edges.some(e => e.parent === null)) return 'direct';
+  const direct = matches.some(n => n.edges.some(e => e.parent === null));
+  if (direct && upgrade?.blocking_parents === undefined) return 'direct';
+  const result = parentVerdict(matches, installed, upgrade);
+  return direct ? `direct_${result}` : result;
+}
+
+function parentVerdict(matches, installed, upgrade) {
+  const edges = matches.flatMap(n => n.edges).filter(e => e.parent !== null);
   if (!matches.length || matches.some(n => n.alias || !n.edges.length)) return 'unscorable';
   if (!upgrade) return 'withheld';
   if (edges.some(e => e.alias || !e.valid || !semver.satisfies(installed, e.spec))) return 'unscorable';
