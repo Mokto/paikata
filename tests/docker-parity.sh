@@ -115,6 +115,7 @@ assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
 FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
+python3 /tests/managers.py
 python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }

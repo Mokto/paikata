@@ -13,7 +13,7 @@ use std::{
 
 pub struct Usage;
 
-#[derive(Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Level {
     #[default]
@@ -23,7 +23,7 @@ enum Level {
     AffectedCall,
 }
 
-#[derive(Default, Serialize)]
+#[derive(Clone, Default, Serialize)]
 pub struct Evidence {
     #[serde(skip)]
     pub(crate) symbols: Symbols,
