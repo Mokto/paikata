@@ -854,36 +854,39 @@ fn type_exports(src: &str) -> Option<String> {
 }
 
 // tree-sitter-typescript 0.23 rejects `typeof import("m")` as the first type argument of a
-// call (`importOriginal<typeof import("m")>()` in Vitest mocks). A type query has no runtime
-// effect, so replace it with an identifier of the same length, keeping every offset.
+// call (`importOriginal<typeof import("m")>()` in Vitest mocks) and an `import("m").T` type
+// after `as` in TSX. A type has no runtime effect, so replace the import with an identifier of
+// the same length, keeping every offset.
 fn type_queries(src: &str) -> Option<String> {
     let mut out = src.as_bytes().to_vec();
     let mut changed = false;
+    let keyword = |before: &str, word: &str| {
+        before.strip_suffix(word).is_some_and(|b| {
+            !b.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$' | '.'))
+        })
+    };
+    for (at, _) in src.match_indices("import") {
+        let before = src[..at].trim_end();
+        if before.len() == at || !(keyword(before, "as") || keyword(before, "satisfies")) {
+            continue;
+        }
+        if let Some(len) = import_call(&src[at..])
+            && src[at + len..].starts_with('.')
+        {
+            out[at..at + len].fill(b'_');
+            changed = true;
+        }
+    }
     for (at, _) in src.match_indices("typeof") {
         let rest = &src[at + 6..];
         if !src[..at].trim_end().ends_with('<') || !rest.starts_with([' ', '\t']) {
             continue;
         }
-        let Some(module) = rest.trim_start_matches([' ', '\t']).strip_prefix("import") else {
-            continue;
-        };
-        let Some(module) = module.trim_start_matches([' ', '\t']).strip_prefix('(') else {
-            continue;
-        };
-        let Some(quote) = module.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
-            continue;
-        };
-        let Some(len) = module[1..].find([quote, '\n', '\\']) else {
-            continue;
-        };
-        let Some(tail) = module[1 + len..]
-            .strip_prefix(quote)
-            .and_then(|t| t.strip_prefix(')'))
-        else {
-            continue;
-        };
-        out[at..src.len() - tail.len()].fill(b'_');
-        changed = true;
+        let start = src.len() - rest.trim_start_matches([' ', '\t']).len();
+        if let Some(len) = import_call(&src[start..]) {
+            out[at..start + len].fill(b'_');
+            changed = true;
+        }
     }
     changed.then(|| String::from_utf8(out).ok()).flatten()
 }
@@ -955,6 +958,18 @@ fn variance(src: &str) -> Option<String> {
     changed.then(|| String::from_utf8(out).ok()).flatten()
 }
 
+/// The length of a leading `import("m")` with a single string literal argument.
+fn import_call(src: &str) -> Option<usize> {
+    let module = src
+        .strip_prefix("import")?
+        .trim_start_matches([' ', '\t'])
+        .strip_prefix('(')?;
+    let quote = module.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    let len = module[1..].find([quote, '\n', '\\'])?;
+    let tail = module[1 + len..].strip_prefix(quote)?.strip_prefix(')')?;
+    Some(src.len() - tail.len())
+}
+
 fn type_only(src: &str) -> Option<String> {
     let exports = type_exports(src);
     let queries = type_queries(exports.as_deref().unwrap_or(src)).or(exports);
@@ -968,14 +983,21 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
         "go" => tree(&go_new(src, deadline)?, ext, deadline),
         _ => tree(src, ext, deadline),
     };
-    let tree = match tree(src, ext, deadline) {
+    // Tree-sitter lexers read a NUL byte, which can only appear inside a string or comment, as
+    // the end of input.
+    let text = if src.contains('\0') {
+        std::borrow::Cow::Owned(src.replace('\0', " "))
+    } else {
+        std::borrow::Cow::Borrowed(src)
+    };
+    let tree = match tree(&text, ext, deadline) {
         Err(_)
             if matches!(ext, "ts" | "tsx" | "cts" | "mts")
-                && let Some(blank) = type_only(src) =>
+                && let Some(blank) = type_only(&text) =>
         {
             tree(&blank, ext, deadline).or_else(|_| repair(&blank))?
         }
-        Err(_) => repair(src)?,
+        Err(_) => repair(&text)?,
         Ok(tree) => tree,
     };
     let mut file = File::default();
@@ -1316,6 +1338,19 @@ mod tests {
         let nested = format!("{}1{}", "(".repeat(300), ")".repeat(300));
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
         assert!(parse(&format!("const s = {nested}\n"), "ts", deadline).is_err());
+    }
+
+    #[test]
+    fn nul_bytes_and_import_types_after_as() {
+        let src = "import { render } from 'lib'\nconst k = `${a}\0${b}`\n\
+                   const el = <A m={x as unknown as import('@t/x').M[]} />\n\
+                   const y = z satisfies import(\"m\").T\nrender(k)\n";
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        assert!(raw(src, "tsx", deadline).unwrap().root_node().has_error());
+        assert_eq!(calls("tsx", src), [("lib", "render")]);
+        let lazy = "const m = await import('./m')\nconst n = cast as import('./n').N\n";
+        assert_eq!(type_queries(lazy).unwrap().matches("import(").count(), 1);
+        assert!(parse(&src.replace("/>", ">"), "tsx", deadline).is_err());
     }
 
     #[test]
