@@ -22,7 +22,7 @@ ADD --checksum=sha256:042eb8996a3b3d8a097534c1cddca2273c80a1e77a8523a9caa6d8aeee
 ADD --checksum=sha256:20c17d8b8c48a600800dfd14f95d5cb9ff47066a9641ddeab48dc54aec96e331 https://raw.githubusercontent.com/opengrep/opengrep/v2.1.0/LICENSE sources/LICENSE
 ADD --checksum=sha256:5f9cf9fb6acb1972b35ae29119ce563bb60ec097656bc4b69b9bac2d04c7a147 https://raw.githubusercontent.com/tree-sitter/tree-sitter/v0.22.6/LICENSE sources/tree-sitter.LICENSE
 COPY typescript/ ./
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,id=typescript-registry,target=/usr/local/cargo/registry,sharing=locked \
     for lang in typescript tsx; do mkdir "$lang" && tar -xzf "sources/$lang.tar.gz" --strip-components=1 -C "$lang" || exit 1; done && \
     chmod 644 sources/* && \
     cargo test --locked --release && cargo build --locked --release
@@ -31,7 +31,7 @@ FROM rust AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
 COPY src ./src
-RUN --mount=type=cache,target=/usr/local/cargo/registry --mount=type=cache,target=/build/target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/build/target \
     touch src/main.rs && cargo build --locked --release && cp target/release/wip-sec /wip-sec
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
