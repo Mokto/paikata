@@ -42,7 +42,9 @@ rules:
     metadata:
       cwe: CWE-95
       category: injection
-    pattern: new Function(...)
+    patterns:
+      - pattern: new Function(...)
+      - pattern-regex: '(?s)\A.*?\b(?:Function)\b.*'
   - id: go-disabled-tls-check
     languages: [go]
     severity: WARNING
@@ -977,46 +979,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: parseInt(...)
@@ -1099,46 +1104,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: parseInt(...)
@@ -1196,46 +1204,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: parseInt(...)
@@ -1289,46 +1300,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: parseInt(...)
@@ -1372,46 +1386,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: path.basename(...)
@@ -1468,46 +1485,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: parseInt(...)
@@ -1549,46 +1569,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -1612,46 +1635,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: escape(...)
@@ -1781,46 +1807,49 @@ rules:
       taint_intrafile: true
     pattern-sources:
       - patterns:
+          - pattern-regex: '(?s)(?:\b(?:req|request|ctx|context|event|evt)\b|@(?:[\s(]|/\*.*?\*/|//[^\n]*)*(?:Body|Query|Param|Params|Headers|Req|Request)\b).*'
           - pattern-either:
-              - pattern: $REQ.query
-              - pattern: $REQ.body
-              - pattern: $REQ.params
-              - pattern: $REQ.headers
-              - pattern: $REQ.cookies
-              - pattern: $REQ.signedCookies
-              - pattern: $REQ.url
-              - pattern: $REQ.originalUrl
-              - pattern: $REQ.path
-              - pattern: $REQ.payload
-              - pattern: $REQ.nextUrl
-              - pattern: $REQ.get(...)
-              - pattern: $REQ.header(...)
-              - pattern: $REQ.param(...)
-              - pattern: $REQ.json()
-              - pattern: $REQ.text()
-              - pattern: $REQ.formData()
-          - metavariable-regex:
-              metavariable: $REQ
-              regex: ^(req|request|ctx|ctx\.request|context\.request)$
-      - patterns:
-          - pattern-either:
-              - pattern: $EVENT.queryStringParameters
-              - pattern: $EVENT.multiValueQueryStringParameters
-              - pattern: $EVENT.pathParameters
-              - pattern: $EVENT.body
-          - metavariable-regex:
-              metavariable: $EVENT
-              regex: ^(event|evt)$
-      - patterns:
-          - pattern-either:
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P, ...) { ... }
-              - pattern-inside: |
-                  function $F(..., @$D(...) $P: $T, ...) { ... }
-          - metavariable-regex:
-              metavariable: $D
-              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
-          - pattern: $P
+              - patterns:
+                  - pattern-either:
+                      - pattern: $REQ.query
+                      - pattern: $REQ.body
+                      - pattern: $REQ.params
+                      - pattern: $REQ.headers
+                      - pattern: $REQ.cookies
+                      - pattern: $REQ.signedCookies
+                      - pattern: $REQ.url
+                      - pattern: $REQ.originalUrl
+                      - pattern: $REQ.path
+                      - pattern: $REQ.payload
+                      - pattern: $REQ.nextUrl
+                      - pattern: $REQ.get(...)
+                      - pattern: $REQ.header(...)
+                      - pattern: $REQ.param(...)
+                      - pattern: $REQ.json()
+                      - pattern: $REQ.text()
+                      - pattern: $REQ.formData()
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(req|request|ctx|ctx\.request|context\.request)$
+              - patterns:
+                  - pattern-either:
+                      - pattern: $EVENT.queryStringParameters
+                      - pattern: $EVENT.multiValueQueryStringParameters
+                      - pattern: $EVENT.pathParameters
+                      - pattern: $EVENT.body
+                  - metavariable-regex:
+                      metavariable: $EVENT
+                      regex: ^(event|evt)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P, ...) { ... }
+                      - pattern-inside: |
+                          function $F(..., @$D(...) $P: $T, ...) { ... }
+                  - metavariable-regex:
+                      metavariable: $D
+                      regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+                  - pattern: $P
     pattern-sanitizers:
       - pattern-either:
           - pattern: escapeRegExp(...)
@@ -2089,9 +2118,11 @@ rules:
       - metavariable-regex:
           metavariable: $LOGGER
           regex: (?i)^(console|(this\.)?(log|logger|winston|pino|bunyan))$
+      - pattern-regex: '(?is)\b(?:console|log|logger|winston|pino|bunyan)\b.*'
       - metavariable-regex:
           metavariable: $SECRET
           regex: (?i)^(\w+\.)*(password|passwd|pwd|secret|client_?secret|api_?key|access_?token|refresh_?token|auth_?token|id_?token|token|private_?key|authorization|credentials?)$
+      - pattern-regex: '(?is)\A.*?\b(?:password|passwd|pwd|secret|client_?secret|api_?key|access_?token|refresh_?token|auth_?token|id_?token|token|private_?key|authorization|credentials?)\b.*'
   - id: frontend-env-secret
     languages: [javascript, typescript]
     severity: WARNING

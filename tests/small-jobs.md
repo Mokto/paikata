@@ -905,3 +905,39 @@ The helper used 167 → 212 ms CPU, 127 → 201 ms wall and 17 → 21 MiB
 peak RSS on Vue. On Query it used 329 → 317 ms CPU, 277 → 301 ms wall
 and 29 MiB peak RSS on both builds. The reduction in Query's summed
 parse time did not translate into a reliable end-to-end gain.
+
+## Opengrep prefilter anchors
+
+Adding 30 JavaScript and TypeScript policies (#78) raised Opengrep from
+1.0–1.3 to 7.0–9.7 s per warm job on the 8,192-file synthetic history
+root. Query's one-shot `sast` stage went from 3.7 s on 14 December to 13.7 s.
+The files weren't matched: `opengrep --core -prefilter_of_rules` showed
+that the nine request-taint policies kept only sink words such as `query`,
+`send` or `end`, so 1,864 of Query's 2,344 JavaScript and TypeScript files
+passed some policy's prefilter. Whole-file anchors on request sources,
+logged secrets and `Function` reduce that to 562 by the same evaluation.
+Splitting the taint policies into a second Opengrep run over files with
+request words was slower on Query (13.4 against 11.9 s): parsing and the
+other policies dominate once a file is read.
+
+Same pinned image and snapshots, two CPUs, 2–3 GiB, no network, on a
+shared host with load average 7–17. Opengrep CPU is the median of six
+interleaved runs of the JavaScript policies alone; jobs are warm
+`bundles.py` medians in ms with CPU seconds per job.
+
+| Input | Before | After |
+| --- | ---: | ---: |
+| Query, Opengrep CPU | 29.4 s | 23.1 s |
+| History root, Opengrep CPU | 11.6 s | 6.3 s |
+| History root, warm job (5 jobs, two pairs) | 8740 / 13126 ms, 15.1 / 20.5 CPU | 5468 / 7617 ms, 9.1 / 11.8 CPU |
+| Tiny web, warm job (20 jobs, four pairs) | 503 / 332 / 374 / 402 ms | 387 / 308 / 408 / 373 ms |
+| Juice Shop, `sast` stage (two scans) | 8.9 / 9.1 s | 7.5 / 7.8 s |
+
+Results were identical across the repository fixtures, the Query snapshot,
+Juice Shop (73 findings with fingerprints) and an edge file with escaped
+identifiers, comments inside decorators and after `new`, and files holding a
+single match. Anchors placed in the same block as a bare `pattern: $P`
+selector lost decorator matches, which [anchors.ts](sast/javascript/anchors.ts)
+now covers. It fails if the decorator anchor stops allowing comments or
+the secret or `Function` anchor starts at its word instead of `\A`. Tiny service and web jobs moved within noise.
+

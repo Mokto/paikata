@@ -1519,6 +1519,17 @@ without changing rules or parser selection. It is not a memory cap.
 Single-job scans and repairs keep the runtime defaults. An existing
 `OCAMLRUNPARAM` or `CAMLRUNPARAM` in the scanner environment takes precedence.
 
+Opengrep skips a file for a rule only when the file lacks a literal that
+every match must contain. It ignores metavariable regexes on objects,
+arguments and decorators, and it drops a taint rule's source side if any
+source lacks such a literal. Policies where that left every file parsed
+carry a whole-file anchor: a `pattern-regex` ending in `.*` that requires
+the words their metavariable regexes accept. Each match lies inside the
+anchor's range, so the anchor removes no findings. It starts at the first
+word, or at `\A` where a match can begin before the word. Keep anchors in
+step with the metavariable regexes, and place them outside a block whose
+positive pattern is a bare `$X`. See the [measurements](tests/small-jobs.md#opengrep-prefilter-anchors).
+
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
 `.ts` files (1 MiB each) using temporary copies. It replaces one indentation

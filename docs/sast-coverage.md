@@ -734,13 +734,13 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | javascript/typescript | browser-security | 3 | 4 | 4 | 0 | 0 |
 | javascript/typescript | cryptography | 4 | 10 | 5 | 0 | 0 |
 | javascript/typescript | deserialization | 2 | 2 | 2 | 0 | 0 |
-| javascript/typescript | file-handling | 1 | 4 | 4 | 0 | 0 |
-| javascript/typescript | injection | 6 | 27 | 28 | 0 | 1 |
+| javascript/typescript | file-handling | 1 | 6 | 4 | 0 | 0 |
+| javascript/typescript | injection | 6 | 28 | 28 | 0 | 1 |
 | javascript/typescript | input-validation | 2 | 3 | 4 | 0 | 0 |
 | javascript/typescript | output-encoding | 4 | 9 | 11 | 0 | 0 |
 | javascript/typescript | secrets | 2 | 3 | 2 | 0 | 0 |
 | javascript/typescript | secure-configuration | 1 | 1 | 1 | 0 | 0 |
-| javascript/typescript | sensitive-data | 2 | 5 | 4 | 0 | 0 |
+| javascript/typescript | sensitive-data | 2 | 6 | 4 | 0 | 0 |
 | javascript/typescript | session | 1 | 2 | 1 | 0 | 0 |
 | javascript/typescript | tls | 6 | 9 | 8 | 0 | 0 |
 | kotlin | authentication | 1 | 1 | 1 | 0 | 0 |
