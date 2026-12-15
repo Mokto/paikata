@@ -1197,9 +1197,8 @@ Trivy checks infrastructure separately under `iac`.
 
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
-checks run concurrently. Opengrep receives the original scan root, not a
-list of changed files. Extensionless executables, links, uncertain discovery
-and unrecognized rule layouts keep the full rule set.
+checks run concurrently. Extensionless executables, links, uncertain
+discovery and unrecognized rule layouts keep the full rule set.
 When upgrading Opengrep, check its filename and interpreter matching against
 `GROUPS` in [src/sast.rs](src/sast.rs).
 
@@ -1241,9 +1240,8 @@ matches and 100 ms. Files outside the budget, unsupported constructs
 Rust never keeps a partial file's matches.
 
 Only when Rust finishes every script can it omit the JS/TS rules. Otherwise
-Opengrep scans the original root, excluding up to 128 fully evaluated
-scripts by literal, root-anchored paths. Above 320 scripts the six-rule
-evaluator uses at most 16 exclusions to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
+Rust can still handle up to 128 scripts individually. Above 320 scripts the
+six-rule evaluator uses at most 16 exclusions to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
 Once fallback is certain in these larger groups, Rust reserves remaining
 exclusions for scripts that pass Opengrep's substring filter.
 Rust discards results for files it hands back.
@@ -1259,15 +1257,25 @@ longer identifier, comment, type or direct call argument. Possible matches,
 constructor aliases, complex constructors, empty JSX expressions and parser
 failures stay with Opengrep. The helper emits no findings.
 
-The [large-file pass](tests/small-jobs.md#typescript-candidate-selection) considers
-the 192 largest regular TypeScript files between 8 and 256 KiB. It reads
-at most 6 MiB, stops at 64 candidates including existing exclusions and
+The [TypeScript pass](tests/small-jobs.md#opengrep-target-selection) considers
+the 512 largest regular TypeScript files between 2 and 256 KiB. It reads
+at most 8 MiB, stops at 192 candidates including existing exclusions and
 uses up to three CPUs for one second. A missing, failed or malformed batch
 adds no exclusions. Links still force full Trivy and the full Opengrep
 rule set; discovery never follows them and can still check independent
 regular TypeScript files. Custom ignore files, Opengrep environment
 overrides, incomplete discovery or changed rules disable both native paths.
 Before changing the rule digest, compare both with [full Opengrep](tests/coverage.py).
+
+With at least 16 exclusions, Paikata can pass the remaining files directly
+to Opengrep instead of matching exclusion patterns during a second directory
+walk. The list covers **all** selected languages, not just TypeScript.
+`--project-root` and `--force-exclude` keep Opengrep's path, ignore and size
+filters active. The list requires at most 4,096 candidates before exclusions
+and 384 KiB of remaining path arguments. If the list is empty, over budget
+or cannot be verified, Opengrep scans the original root. This fallback keeps
+all native findings' exclusions but adds parser exclusions only up to a total
+of 64.
 
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight

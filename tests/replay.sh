@@ -60,13 +60,18 @@ case "${0##*/}:$1" in
         test "$GOMAXPROCS" = 2
         result=$1 ;;
     opengrep:scan)
-        if [ -f "$last/large.py" ]; then
-            test "$5" = 2
-            test "$OCAMLRUNPARAM" = "s=4000000"
-        elif [ ! -f "$last/package.json" ] && [ ! -d "$last/reports" ]; then
-            test "$5" = 1
-            test -z "${OCAMLRUNPARAM+x}"
-        fi
+        case " $* " in
+            *" --project-root "*" --force-exclude "*) test -f "$last" ;;
+            *" --project-root "*|*" --force-exclude "*) exit 2 ;;
+            *)
+                if [ -f "$last/large.py" ]; then
+                    test "$5" = 2
+                    test "$OCAMLRUNPARAM" = "s=4000000"
+                elif [ ! -f "$last/package.json" ] && [ ! -d "$last/reports" ]; then
+                    test "$5" = 1
+                    test -z "${OCAMLRUNPARAM+x}"
+                fi ;;
+        esac
         result=sast ;;
     osv-scanner:scan)
         if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
