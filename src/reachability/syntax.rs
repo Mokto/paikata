@@ -509,8 +509,34 @@ impl<'a> File<'a> {
 
 pub(super) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let tree = raw(src, ext, deadline)?;
-    ensure!(!tree.root_node().has_error());
+    ensure!(!tree.root_node().has_error() || typed_tags(tree.root_node()));
     Ok(tree)
+}
+
+// tree-sitter-typescript 0.23 reads a tagged template with object type arguments
+// (styled.div<{ a?: T }>`...`, common with styled-components) by inserting a missing `!`
+// after the type arguments. The rest of the tree is right, so accept that insertion alone.
+fn typed_tags(node: Node) -> bool {
+    if node.is_missing() {
+        let parent = node.parent();
+        return node.kind() == "!"
+            && parent.is_some_and(|p| {
+                p.kind() == "non_null_expression"
+                    && p.named_child(0)
+                        .is_some_and(|n| n.kind() == "instantiation_expression")
+            })
+            && parent.and_then(|p| p.parent()).is_some_and(|call| {
+                call.kind() == "call_expression"
+                    && call
+                        .child_by_field_name("arguments")
+                        .is_some_and(|a| a.kind() == "template_string")
+            });
+    }
+    !node.is_error()
+        && node
+            .children(&mut node.walk())
+            .filter(|c| c.has_error())
+            .all(typed_tags)
 }
 
 fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
@@ -740,6 +766,46 @@ fn type_exports(src: &str) -> Option<String> {
     changed.then_some(out)
 }
 
+// tree-sitter-typescript 0.23 rejects `typeof import("m")` as the first type argument of a
+// call (`importOriginal<typeof import("m")>()` in Vitest mocks). A type query has no runtime
+// effect, so replace it with an identifier of the same length, keeping every offset.
+fn type_queries(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    for (at, _) in src.match_indices("typeof") {
+        let rest = &src[at + 6..];
+        if !src[..at].trim_end().ends_with('<') || !rest.starts_with([' ', '\t']) {
+            continue;
+        }
+        let Some(module) = rest.trim_start_matches([' ', '\t']).strip_prefix("import") else {
+            continue;
+        };
+        let Some(module) = module.trim_start_matches([' ', '\t']).strip_prefix('(') else {
+            continue;
+        };
+        let Some(quote) = module.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            continue;
+        };
+        let Some(len) = module[1..].find([quote, '\n', '\\']) else {
+            continue;
+        };
+        let Some(tail) = module[1 + len..]
+            .strip_prefix(quote)
+            .and_then(|t| t.strip_prefix(')'))
+        else {
+            continue;
+        };
+        out[at..src.len() - tail.len()].fill(b'_');
+        changed = true;
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+fn type_only(src: &str) -> Option<String> {
+    let exports = type_exports(src);
+    type_queries(exports.as_deref().unwrap_or(src)).or(exports)
+}
+
 pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
     let repair = |src: &str| match ext {
         "ts" | "cts" | "mts" => Ok(overloads(src, deadline)?.1),
@@ -749,7 +815,7 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
     let tree = match tree(src, ext, deadline) {
         Err(_)
             if matches!(ext, "ts" | "tsx" | "cts" | "mts")
-                && let Some(blank) = type_exports(src) =>
+                && let Some(blank) = type_only(src) =>
         {
             tree(&blank, ext, deadline).or_else(|_| repair(&blank))?
         }
@@ -903,6 +969,34 @@ mod tests {
                 parse(&format!("{invalid}\nimport x from 'y';"), "ts", deadline).is_err(),
                 "{invalid}"
             );
+        }
+        let styled = "import { template } from 'lodash';\nconst A = styled.div<{\n  a?: string;\n}>`\n  b: ${(p) => template(p.a)};\n`;\n";
+        for ext in ["ts", "tsx"] {
+            assert!(raw(styled, ext, deadline).unwrap().root_node().has_error());
+            assert_eq!(calls(ext, styled), [("lodash", "template")], "{ext}");
+            for broken in ["const v = a!;\nbroken(", "const A = s<{ a: T }>x;\n"] {
+                assert!(parse(broken, ext, deadline).is_err(), "{broken}");
+            }
+        }
+        let mock = "import { template } from 'lodash';\nvi.mock('./a', async (original) => {\n  const m = await original<typeof import('./a')>();\n  const n = await original<\n    typeof import(\"./b\").default\n  >();\n  return { ...m, f: template(n) };\n});\nexport type * from 'lodash';\n";
+        for ext in ["ts", "tsx"] {
+            assert!(tree(mock, ext, deadline).is_err());
+            let usage = parse(mock, ext, deadline).unwrap();
+            assert_eq!(
+                usage
+                    .iter()
+                    .map(|u| (u.module, u.call, u.line))
+                    .collect::<Vec<_>>(),
+                [("lodash", None, 1), ("lodash", Some("template"), 7)],
+                "{ext}"
+            );
+            for broken in [
+                "const m = f<typeof import(x)>();\nbroken(",
+                "const m = f<typeof import('a)>();",
+                "const m = f<typeof import('a') >() broken;",
+            ] {
+                assert!(parse(broken, ext, deadline).is_err(), "{broken}");
+            }
         }
         let code = "const v = x&require('lodash').template(); <div class=\"a\" />;";
         assert!(parse(code, "jsx", deadline).is_ok());

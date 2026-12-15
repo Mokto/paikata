@@ -1296,8 +1296,12 @@ an `&` that starts no character reference (`href="/?a=1&b=2"`,
 those names capitalised and those `&` replaced, keeping every offset, and
 uses the result only if every edit lands in a JSX attribute name, a string
 or JSX text. The TypeScript parser predates `export type * from "m"`; these
-type-only re-exports are blanked, so they never count as usage. Otherwise
-the file stays a gap.
+type-only re-exports are blanked, so they never count as usage. It also
+rejects `typeof import("m")` as a call's first type argument
+(`importOriginal<typeof import("m")>()` in Vitest mocks), which is blanked
+the same way, and inserts a missing `!` into tagged templates with object
+type arguments (``styled.div<{ a?: T }>`...` ``); a tree whose only fault is
+that insertion is accepted. Otherwise the file stays a gap.
 
 ### Grouped package upgrades
 
