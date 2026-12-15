@@ -71,6 +71,34 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
         (base / "main.py").write_text("try:\n    from yaml import load as read\nexcept ImportError:\n"
                                       f"    from yaml import {alternate} as read\nread(data)\n")
 
+    web = repo / "web"
+    (web / "src").mkdir(parents=True)
+    (web / "composer.json").write_text(json.dumps({
+        "require": {"symfony/http-foundation": "4.4.0", "guzzlehttp/psr7": "1.6.0"},
+        "require-dev": {"twig/twig": "1.38.0"}}))
+    (web / "composer.lock").write_text(json.dumps({"packages": [
+        {"name": "symfony/http-foundation", "version": "v4.4.0",
+         "autoload": {"psr-4": {"Symfony\\Component\\HttpFoundation\\": ""}}},
+        {"name": "guzzlehttp/psr7", "version": "1.6.0",
+         "autoload": {"psr-4": {"GuzzleHttp\\Psr7\\": "src/"}, "files": ["src/functions_include.php"]}},
+    ], "packages-dev": [{"name": "twig/twig", "version": "v1.38.0",
+                         "autoload": {"psr-0": {"Twig_": "lib/"}, "psr-4": {"Twig\\": "src/"}}}]}))
+    (web / "src/Controller.php").write_text("""<?php
+namespace App;
+use Symfony\\Component\\HttpFoundation\\Request;
+use GuzzleHttp\\Psr7;
+final class Controller {
+    public function show(Psr7\\Uri $uri): string {
+        $request = Request::createFromGlobals();
+        return 'PRIVATE_SENTINEL new \\Twig_Environment()';
+    }
+}
+""")
+    for folder in ("vendor/twig", "legacy"):
+        (web / folder).mkdir(parents=True)
+        (web / folder / "boot.php").write_text("<?php\n$twig = new \\Twig_Environment();\n")
+    (web / "legacy/composer.json").write_text('{"name":"acme/legacy"}')
+
     nested = repo / "app/nested"
     nested.mkdir()
     lock = json.loads(Path("/fixtures/transitive/package-lock.json").read_bytes())
@@ -208,6 +236,15 @@ exec opengrep "$@"
         for advisory in row["ids"]:
             cases[row["file"], advisory] = evidence
     assert nested_versions == {"4.17.10", "4.17.21"}
+    php = {}
+    for row in report["findings"]:
+        if row.get("file") == "web/composer.lock":
+            php.setdefault(row["package"], []).append(row["reachability"])
+    assert set(php) == {"symfony/http-foundation", "guzzlehttp/psr7", "twig/twig"}, set(php)
+    assert all(e == dict(level="package_call", file="web/src/Controller.php", line=7)
+               for e in php["symfony/http-foundation"])
+    assert all(e == dict(level="imported", file="web/src/Controller.php", line=4) for e in php["guzzlehttp/psr7"])
+    assert all(e == {"level": "unknown"} for e in php["twig/twig"])
     go, js = "GO-2024-3250", "GHSA-35jh-r3h4-6jhm"
     assert cases["app/go.mod", go] == dict(level="affected_call", symbol="Parse", file="app/main.go", line=3)
     assert cases["app/go.mod", "GO-2025-3553"]["level"] == "package_call"
@@ -266,6 +303,7 @@ exec opengrep "$@"
     (repo / "app/incomplete.ts").write_text("const bad = ;\nnew Function(first);\n")
     (repo / "app/incomplete.py").write_text("def f(:\n    pass\n")
     (repo / "app/incomplete.rs").write_text("fn broken( {")
+    (repo / "web/src/incomplete.php").write_text("<?php\nnew Broken(;\n")
     (repo / "unused/external.ts").symlink_to(repo / "app/view.tsx")
     partial = scan(root / "partial")
     assert "reachability:acme/demo" in partial["failed_scopes"]
@@ -273,6 +311,8 @@ exec opengrep "$@"
     assert {d["code"] for d in partial["diagnostics"]} == {"extraction_failed"}
     assert recovered(partial) == [1, 7]
     assert any(r.get("reachability", {}).get("symbol") == "Parse" for r in partial["findings"])
+    assert any(r.get("file") == "web/composer.lock" and r["reachability"]["level"] == "package_call"
+               for r in partial["findings"])
     assert all(r["reachability"]["level"] == "unknown" for r in partial["findings"]
                if r.get("file") == "unused/package-lock.json" and "reachability" in r)
     print("Reachability: source/worker parity, advisory-specific calls, import-only, unknown and partial controls")

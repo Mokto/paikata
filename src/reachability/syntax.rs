@@ -507,11 +507,12 @@ impl<'a> File<'a> {
     }
 }
 
-fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub(super) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
         "go" => tree_sitter_go::LANGUAGE,
         "py" => tree_sitter_python::LANGUAGE,
+        "php" => tree_sitter_php::LANGUAGE_PHP,
         "rs" => tree_sitter_rust::LANGUAGE,
         "ts" | "cts" | "mts" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
         "tsx" => tree_sitter_typescript::LANGUAGE_TSX,

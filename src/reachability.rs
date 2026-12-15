@@ -1,3 +1,4 @@
+mod php;
 mod syntax;
 pub(crate) use syntax::overloads;
 
@@ -251,6 +252,69 @@ fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: syntax:
     }
 }
 
+/// A Composer PSR-4 or PSR-0 namespace prefix, lowercased without a trailing separator.
+struct Namespace {
+    prefix: String,
+    psr0: bool,
+    package: String,
+}
+
+fn autoload(lock: &serde_json::Value) -> Option<Vec<Namespace>> {
+    let mut out = Vec::new();
+    for section in ["packages", "packages-dev"] {
+        let Some(packages) = lock.get(section) else {
+            continue;
+        };
+        for package in packages.as_array()? {
+            let name = package["name"].as_str()?;
+            for (standard, psr0) in [("psr-4", false), ("psr-0", true)] {
+                let map = &package["autoload"][standard];
+                // PHP encodes an empty map as [].
+                if map.is_null() || map.as_array().is_some_and(Vec::is_empty) {
+                    continue;
+                }
+                for prefix in map.as_object()?.keys() {
+                    let prefix = prefix.trim_end_matches('\\').to_ascii_lowercase();
+                    if !prefix.is_empty() {
+                        out.push(Namespace {
+                            prefix,
+                            psr0,
+                            package: name.to_owned(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// The package with the longest prefix that owns a name; none when two packages share it.
+fn owner<'t>(table: &'t [Namespace], fqn: &str) -> Option<&'t str> {
+    let mut best: Option<&Namespace> = None;
+    let mut tied = false;
+    for entry in table {
+        let Some(rest) = fqn.strip_prefix(entry.prefix.as_str()) else {
+            continue;
+        };
+        if !(rest.is_empty()
+            || rest.starts_with('\\')
+            || entry.psr0 && (rest.starts_with('_') || entry.prefix.ends_with('_')))
+        {
+            continue;
+        }
+        match best {
+            Some(b) if b.prefix.len() > entry.prefix.len() => {}
+            Some(b) if b.prefix.len() == entry.prefix.len() => tied |= b.package != entry.package,
+            _ => {
+                best = Some(entry);
+                tied = false;
+            }
+        }
+    }
+    best.filter(|_| !tied).map(|b| b.package.as_str())
+}
+
 fn python_module(package: &str) -> String {
     match package.to_ascii_lowercase().as_str() {
         "pyyaml" => "yaml".into(),
@@ -293,7 +357,10 @@ impl Analysis for Usage {
         let scope = ctx.scope("deps");
         for (i, row) in rows.iter_mut().enumerate() {
             if row.scope != scope
-                || !matches!(row.ecosystem, Some("golang" | "npm" | "pypi" | "cargo"))
+                || !matches!(
+                    row.ecosystem,
+                    Some("golang" | "npm" | "pypi" | "cargo" | "composer")
+                )
             {
                 continue;
             }
@@ -326,14 +393,17 @@ impl Analysis for Usage {
         let mut remaining = 128 * 1024 * 1024;
         let mut complete = true;
         let mut problem = crate::Reason::ExtractionFailed;
+        let mut namespaces = BTreeMap::<PathBuf, Vec<Namespace>>::new();
         for (path, packages) in &mut manifests {
             ensure!(Instant::now() < deadline, crate::Reason::Timeout);
             let bytes;
-            let pins = if path.ends_with("requirements.txt") {
+            let composer = path.ends_with("composer.lock");
+            let pins = if path.ends_with("requirements.txt") || composer {
                 let file = root.join(path);
+                let limit = if composer { 8 } else { 1 } * 1024 * 1024;
                 let read = || -> Result<_> {
                     ensure!(file.starts_with(root) && file.canonicalize()? == file);
-                    evidence(&file, 1024 * 1024)
+                    evidence(&file, limit)
                 };
                 let Ok(input) = read() else {
                     complete = false;
@@ -346,12 +416,25 @@ impl Analysis for Usage {
                     crate::Reason::ResourceLimit
                 );
                 remaining -= bytes.len() as u64;
-                let Ok(src) = std::str::from_utf8(&bytes) else {
-                    complete = false;
-                    packages.clear();
-                    continue;
-                };
-                Some(pins(src))
+                if composer {
+                    let Some(table) = serde_json::from_slice(&bytes)
+                        .ok()
+                        .and_then(|lock| autoload(&lock))
+                    else {
+                        complete = false;
+                        packages.clear();
+                        continue;
+                    };
+                    namespaces.insert(path.clone(), table);
+                    None
+                } else {
+                    let Ok(src) = std::str::from_utf8(&bytes) else {
+                        complete = false;
+                        packages.clear();
+                        continue;
+                    };
+                    Some(pins(src))
+                }
             } else {
                 None
             };
@@ -372,9 +455,9 @@ impl Analysis for Usage {
             ensure!(complete, problem);
             return Ok(());
         }
-        let mut pending = vec![(PathBuf::new(), None, None, None, None)];
+        let mut pending = vec![(PathBuf::new(), None, None, None, None, None)];
         let mut entries_left = 250_000;
-        while let Some((dir, mut go, mut js, mut py, mut rust)) = pending.pop() {
+        while let Some((dir, mut go, mut js, mut py, mut rust, mut php)) = pending.pop() {
             ensure!(Instant::now() < deadline, crate::Reason::Timeout);
             let mut entries = fs::read_dir(root.join(&dir))?
                 .take(entries_left + 1)
@@ -427,6 +510,9 @@ impl Analysis for Usage {
                 py,
             );
             rust = select(&["Cargo.lock"], "Cargo.toml", rust);
+            let lock = dir.join("composer.lock");
+            php = select(&["composer.lock"], "composer.json", php.map(|(p, _)| p))
+                .and_then(|p| Some((p, namespaces.get(&lock).or(php.map(|(_, n)| n))?)));
             for entry in &entries {
                 let name = entry.file_name();
                 let kind = entry.file_type()?;
@@ -439,7 +525,7 @@ impl Analysis for Usage {
                                 py
                             };
                         let child_rust = if name == "target" { None } else { rust };
-                        pending.push((dir.join(name), go, js, child_py, child_rust));
+                        pending.push((dir.join(name), go, js, child_py, child_rust, php));
                     }
                     continue;
                 }
@@ -451,6 +537,7 @@ impl Analysis for Usage {
                     "go" => go,
                     "py" => py,
                     "rs" => rust,
+                    "php" => php.map(|(p, _)| p),
                     "js" | "jsx" | "ts" | "tsx" | "cjs" | "mjs" | "cts" | "mts" => js,
                     _ => None,
                 }) else {
@@ -474,6 +561,20 @@ impl Analysis for Usage {
                 remaining -= size;
                 let mut parsed = || -> Result<()> {
                     let bytes = evidence(&entry.path(), 1024 * 1024)?;
+                    if let Some((_, table)) = php.filter(|_| ext == "php") {
+                        for name in php::names(std::str::from_utf8(&bytes)?, deadline)? {
+                            if let Some(package) = owner(table, &name.fqn) {
+                                let usage = syntax::Usage {
+                                    module: package,
+                                    call: name.call.then_some(""),
+                                    line: name.line,
+                                    dot: false,
+                                };
+                                record(rows, packages, &file, usage);
+                            }
+                        }
+                        return Ok(());
+                    }
                     for usage in syntax::parse(std::str::from_utf8(&bytes)?, ext, deadline)? {
                         if ext == "py" {
                             let name = usage.module.split('.').next().unwrap();
@@ -529,6 +630,41 @@ mod tests {
         }
         assert!(resolve(blocks, "unknown", "0.9.0").is_empty());
         assert!(resolve(&[block.clone(), block], id, "0.9.0").is_empty());
+    }
+
+    #[test]
+    fn composer_namespaces_choose_one_owner() {
+        let lock = json!({
+            "packages": [
+                {"name": "symfony/symfony", "autoload": {"psr-4": {"Symfony\\Component\\": "src/"}}},
+                {"name": "symfony/mime", "autoload": {"psr-4": {"Symfony\\Component\\Mime\\": ""}, "psr-0": []}},
+                {"name": "fork/mime", "autoload": {"psr-4": {"Symfony\\Component\\Mime\\": ""}}},
+                {"name": "vendor/fallback", "autoload": {"psr-4": {"": "src/"}, "classmap": ["lib/"]}},
+                {"name": "pimple/pimple", "autoload": {"psr-0": {"Pimple": "src/"}}}
+            ],
+            "packages-dev": [{"name": "twig/twig", "autoload": {"psr-0": {"Twig_": "lib/"}}}]
+        });
+        let table = autoload(&lock).unwrap();
+        for (fqn, package) in [
+            ("symfony\\component\\yaml\\yaml", Some("symfony/symfony")),
+            ("symfony\\component", Some("symfony/symfony")),
+            ("symfony\\componentx\\a", None),
+            ("symfony\\component\\mime\\email", None),
+            ("twig_environment", Some("twig/twig")),
+            ("pimple", Some("pimple/pimple")),
+            ("pimple_container", Some("pimple/pimple")),
+            ("pimplex", None),
+            ("app\\kernel", None),
+        ] {
+            assert_eq!(owner(&table, fqn), package, "{fqn}");
+        }
+        for bad in [
+            json!({"packages": {}}),
+            json!({"packages": [{"autoload": {}}]}),
+            json!({"packages": [{"name": "a/b", "autoload": {"psr-4": "src"}}]}),
+        ] {
+            assert!(autoload(&bad).is_none(), "{bad}");
+        }
     }
 
     #[test]
