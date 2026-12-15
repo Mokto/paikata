@@ -155,9 +155,13 @@ func use(jwt client) { jwt.Parse() }
 // import { template } from "lodash";
 const s = 'require("lodash").template()';
 ''')
-    for folder in ("node_modules", "vendor", "child"):
+    big = "/* " + "x" * (1 << 20) + " */\n"
+    (repo / "unused/.pnp.cjs").write_text(big)
+    (repo / "unused/.yarn/releases").mkdir(parents=True)
+    (repo / "unused/.yarn/releases/yarn-4.1.0.cjs").write_text(big)
+    for folder in ("node_modules", "vendor", ".yarn", "child"):
         tree = repo / "unused" / folder
-        tree.mkdir()
+        tree.mkdir(exist_ok=True)
         (tree / "child.js").write_text('import _ from "lodash"; _.template();')
         if folder == "child":
             (tree / "package.json").write_text('{"name":"child"}')

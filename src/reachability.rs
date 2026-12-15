@@ -517,7 +517,11 @@ impl Analysis for Usage {
                 let name = entry.file_name();
                 let kind = entry.file_type()?;
                 if kind.is_dir() {
-                    if !matches!(name.to_str(), Some(".git" | "node_modules" | "vendor")) {
+                    // `.yarn` holds Yarn's own release, plugins and cache, not project code.
+                    if !matches!(
+                        name.to_str(),
+                        Some(".git" | "node_modules" | "vendor" | ".yarn")
+                    ) {
                         let child_py =
                             if matches!(name.to_str(), Some(".venv" | "venv" | "__pycache__")) {
                                 None
@@ -527,6 +531,10 @@ impl Analysis for Usage {
                         let child_rust = if name == "target" { None } else { rust };
                         pending.push((dir.join(name), go, js, child_py, child_rust, php));
                     }
+                    continue;
+                }
+                // Yarn generates the Plug'n'Play loader; it maps packages and imports none of them.
+                if matches!(name.to_str(), Some(".pnp.cjs" | ".pnp.loader.mjs")) {
                     continue;
                 }
                 let file = dir.join(name);

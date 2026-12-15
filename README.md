@@ -1247,7 +1247,9 @@ entry-point call graph, runtime observation or proof of exploitability.
 Evidence never changes severity, fingerprints, exit thresholds or whether a
 finding is reported. It isn't stored in CycloneDX or inferred on SBOM rechecks.
 
-The pass skips `.git`, `node_modules` and `vendor`. An unreadable, malformed,
+The pass skips `.git`, `node_modules`, `vendor` and `.yarn` (Yarn's own
+release, plugins and cache), and Yarn's generated `.pnp.cjs` and
+`.pnp.loader.mjs`. An unreadable, malformed,
 overly nested, symlinked or oversized candidate source file leaves
 `reachability:<target>` incomplete without discarding other findings. Limits:
 1 MiB per file, 128 MiB of source, 250,000 directory entries and at most
