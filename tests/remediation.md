@@ -278,6 +278,21 @@ All four blocked upgrades were in Rollup:
 | lodash-es 4.17.21 | 4.18.1 | @chevrotain/cst-dts-gen 11.0.3, @chevrotain/gast 11.0.3, chevrotain 11.0.3 |
 | moment 2.30.1 | 2.31.0 | rollup-plugin-license 3.6.0 |
 
+### Development results: alias overrides and installed workspace metadata
+
+On the same third panel, coverage rose from 15/52 to 40/52. All 40
+answers matched npm: 36 accepted and four exact blocker sets, including
+all three parents of `lodash-es`. Rollup gained 25 answers and all four
+of its direct suggestions were in range. nyc was unchanged. Coverage
+on the 30 version changes absent from earlier panels rose from 2/30 to
+19/30. These are regression results, not a new held-out measurement.
+
+Of Rollup's nine remaining abstentions, six have incoming peer constraints,
+including the overridden `axios`. Two more (`follow-redirects` and
+`form-data`) have `axios` as a parent. The last, `picomatch` 2.3.1,
+shares its name with a different installation subject to a peer constraint.
+The first two panels stayed at 30/35 and 64/71.
+
 ## Replay all three parent holdouts
 
 Use Python 3.10+ and Docker. Download the twelve checksummed files
