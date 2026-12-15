@@ -50,20 +50,13 @@ fn pip(file: &str) -> bool {
 fn unsupported(name: &str) -> bool {
     matches!(
         name,
-        "Cartfile.resolved"
-            | "shard.lock"
-            | "conda-lock.yml"
-            | "pixi.lock"
-            | "flake.lock"
-            | "MODULE.bazel.lock"
-            | "build.zig.zon"
-            | "gleam.toml"
+        "Cartfile.resolved" | "shard.lock" | "flake.lock" | "MODULE.bazel.lock" | "build.zig.zon"
     )
 }
 
 // Declarations that need a lockfile or build tool to select versions.
 fn unlocked(name: &str) -> bool {
-    matches!(name, "Podfile" | "DESCRIPTION")
+    matches!(name, "Podfile" | "DESCRIPTION" | "gleam.toml" | "pixi.toml")
         || name.ends_with(".gemspec")
         || name.ends_with(".nimble")
 }
@@ -92,6 +85,10 @@ fn declaration(file: &str) -> bool {
     )
 }
 
+fn conda_lock(name: &str) -> bool {
+    name == "conda-lock.yml" || name.ends_with(".conda-lock.yml")
+}
+
 fn local_root(file: &str) -> Option<&Path> {
     if filename(file) != "install.json" {
         return None;
@@ -111,7 +108,10 @@ pub(super) fn extra(file: &str) -> bool {
                 | ".pnp.data.json"
                 | ".pnp.cjs"
                 | "maven_install.json"
+                | "pixi.lock"
+                | "manifest.toml"
         )
+        || conda_lock(filename(file))
         || Path::new(file).ends_with("vendor/modules.txt")
         || Path::new(file).ends_with("composer/installed.json")
 }
@@ -190,7 +190,8 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "conanfile.py"
                 )
                 || (name == "status" && dir.ends_with("vcpkg"))
-                || name == "maven_install.json"
+                || matches!(name, "maven_install.json" | "pixi.lock" | "manifest.toml")
+                || conda_lock(name)
                 || unsupported(name)
                 || unlocked(name)
                 || pip(dir.join(name).to_str().unwrap_or_default())
@@ -265,6 +266,9 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             }
             "install.json" if local_root(file).is_some_and(&snapshot) => continue,
             "Podfile" if present(dir, "Podfile.lock") => continue,
+            "gleam.toml" if present(dir, "manifest.toml") => continue,
+            "manifest.toml" if !present(dir, "gleam.toml") => continue,
+            "pixi.toml" if present(dir, "pixi.lock") => continue,
             "build.sbt" => {
                 if fs::read_dir(root.join(dir).join("project")).is_ok_and(|entries| {
                     entries.take(1024).flatten().any(|e| {
@@ -310,7 +314,11 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             Reason::ResourceLimit
         );
         let path = root.join(file);
-        let limit = if matches!(filename(file), "deno.lock" | "cpanfile.snapshot" | "status") {
+        let limit = if matches!(
+            filename(file),
+            "deno.lock" | "cpanfile.snapshot" | "status" | "pixi.lock"
+        ) || conda_lock(filename(file))
+        {
             8 << 20
         } else {
             1 << 20
@@ -463,6 +471,39 @@ impl Manifest<'_> {
     fn read(&mut self, src: &str) -> Result<()> {
         match filename(self.file) {
             "cpanfile.snapshot" => return self.carton(src),
+            name if matches!(name, "pixi.lock" | "manifest.toml") || conda_lock(name) => {
+                use super::lockfiles;
+                let lock = if name == "manifest.toml" {
+                    let data: Value = toml::from_str(src).context(Reason::ExtractionFailed)?;
+                    lockfiles::gleam(&data)
+                } else {
+                    let data = lockfiles::yaml(src).context(Reason::ExtractionFailed)?;
+                    if name == "pixi.lock" {
+                        lockfiles::pixi(&data)
+                    } else {
+                        lockfiles::conda_lock(&data)
+                    }
+                };
+                let lock = lock.context(Reason::ExtractionFailed)?;
+                if !lock.complete {
+                    self.unresolved();
+                }
+                for (name, version) in lock.pypi {
+                    self.pin("pypi", &name, &version)?;
+                }
+                for (name, version) in lock.hex {
+                    self.pin("hex", &name, &version)?;
+                }
+                for (name, version) in lock.conda {
+                    if identifier(name.trim_start_matches('_')) && identifier(&version) {
+                        let purl = format!("pkg:conda/{}@{version}", name.to_ascii_lowercase());
+                        self.inventory(purl, &name, &version)?;
+                    } else {
+                        self.unresolved();
+                    }
+                }
+                return Ok(());
+            }
             "maven_install.json" => {
                 let data: Value = serde_json::from_str(src).context(Reason::ExtractionFailed)?;
                 for (name, version) in

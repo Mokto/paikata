@@ -908,14 +908,14 @@ not every file a package manager can generate.
 | npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock`, `deno.json` npm imports, `package.json` pins |
 | crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
 | Go | Go | `go.mod`, `vendor/modules.txt` |
-| PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt` and `requirements*.in`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, `Pipfile` and `pyproject.toml` pins |
+| PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt` and `requirements*.in`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, PyPI entries in `pixi.lock` and `conda-lock.yml`, `Pipfile` and `pyproject.toml` pins |
 | Maven | JVM (Java, Kotlin, Scala, Clojure) | `pom.xml`, `gradle.lockfile`, rules_jvm_external `maven_install.json`, `libs.versions.toml`, literal Gradle, sbt, `deps.edn` and Leiningen declarations |
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
 | RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
 | CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, installed `lib/perl5/*/.meta/*/install.json`, `cpanfile` `==` pins, CycloneDX `pkg:cpan/name@version` |
 | ConanCenter | C/C++ | `conan.lock` (Trivy; OSV requires a separate snapshot) |
-| Hex | Elixir, Erlang | mix.lock, rebar.lock |
+| Hex | Elixir, Erlang, Gleam | mix.lock, rebar.lock, Gleam manifest.toml |
 | Pub | Dart, Flutter | pubspec.lock |
 | Hackage | Haskell | cabal.project.freeze, stack.yaml.lock |
 | CRAN | R | renv.lock |
@@ -968,12 +968,30 @@ still counts.
 
 These inputs are recognized but not read, so they leave `deps` incomplete
 with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal
-`shard.lock`, `conda-lock.yml`, `pixi.lock`, Nix `flake.lock`,
-`MODULE.bazel.lock`, `build.zig.zon` and `gleam.toml`. These declarations
-need a lockfile or build tool, so they leave it incomplete with
-`unresolved_dependency`: a `Podfile` without `Podfile.lock`, `*.nimble`, a
-`*.gemspec` without `Gemfile.lock`, and an R package `DESCRIPTION` with
-`Depends`, `Imports` or `LinkingTo` but no `renv.lock`.
+`shard.lock`, Nix `flake.lock`, `MODULE.bazel.lock` and `build.zig.zon`.
+These declarations need a lockfile or build tool, so they leave it
+incomplete with `unresolved_dependency`: a `Podfile` without
+`Podfile.lock`, `gleam.toml` without `manifest.toml`, `pixi.toml` without
+`pixi.lock`, `*.nimble`, a `*.gemspec` without `Gemfile.lock`, and an R
+package `DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no
+`renv.lock`.
+
+`pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
+`*.conda-lock.yml` are read with a strict reader for generated YAML.
+Anchors, aliases, tags, block scalars and multi-line values give
+`extraction_failed`. A PyPI entry counts only when its HTTPS file URL names
+the same release, as wheels and source archives do. Git, direct archive and
+other URLs leave `deps` incomplete; local project paths and pixi
+`conda_source` builds from local paths are project code and are skipped.
+Conda packages have no advisory feed here, so they are listed as
+`pkg:conda/name@version` inventory and leave `deps` incomplete with
+`unsupported_input`. Conda virtual packages (`__glibc`, `__osx`) are host
+descriptions and are skipped. A conda-forge build of a Python library is
+not matched against PyPI advisories.
+
+A Gleam `manifest.toml` is read only next to `gleam.toml`. Hex packages
+are matched as Hex releases, `local` packages are project code, and `git`
+packages leave `deps` incomplete.
 
 rules_jvm_external `maven_install.json` (v1 `dependency_tree`, v2 artifact
 map and v4 rows) is read as resolved Maven artifacts. Clojure and Scala
