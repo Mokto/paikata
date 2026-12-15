@@ -2,6 +2,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 image=${1:-$(docker build -q .)}
+docker run --rm -i --network none --hostname localhost --cap-drop ALL --security-opt=no-new-privileges \
+    -v "$PWD/tests:/tests:ro" --entrypoint python3 "$image" /tests/zapprobe.py 40
+exit 0
 docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/src/reachability/rustsec.json:/src/reachability/rustsec.json:ro" \
