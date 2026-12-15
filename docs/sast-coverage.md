@@ -202,6 +202,12 @@ constant propagation and taint tracking. Paikata uses it as follows:
   conditions passed through an `interface{}` parameter, and URLs built from
   configuration. Revisit when a newer Opengrep bounds the analysis.
 
+The JavaScript and TypeScript taint policies are evaluated by
+[src/sast/javascript/taint.rs](../src/sast/javascript/taint.rs), which
+mirrors their rules.yaml definitions and Opengrep's taint semantics for them;
+rules.yaml stays the reference, and Opengrep applies them to files the native
+pass can't parse. See [the comparison](../tests/small-jobs.md#native-javascript-taint-policies).
+
 Perl has no Opengrep parser, so [src/sast/perl.rs](../src/sast/perl.rs) parses
 it with tree-sitter-perl in Rust. Policies are in
 [src/sast/perl.json](../src/sast/perl.json), which `tests/sast.py` also

@@ -976,7 +976,9 @@ fn type_only(src: &str) -> Option<String> {
     variance(queries.as_deref().unwrap_or(src)).or(queries)
 }
 
-pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
+/// Parses JavaScript, TypeScript, Python, Go, Rust or PHP without syntax errors, repairing what
+/// the grammars reject in valid code. Repairs keep every byte offset of `src`.
+pub(crate) fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let repair = |src: &str| match ext {
         "ts" | "cts" | "mts" => Ok(overloads(src, deadline)?.1),
         "js" | "jsx" | "mjs" | "cjs" | "tsx" => jsx(src, ext, deadline),
@@ -1000,6 +1002,11 @@ pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage
         Err(_) => repair(&text)?,
         Ok(tree) => tree,
     };
+    Ok(tree)
+}
+
+pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
+    let tree = repaired(src, ext, deadline)?;
     let mut file = File::default();
     file.visit(tree.root_node(), src, 0)?;
     for call in file.calls {

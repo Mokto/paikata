@@ -1623,6 +1623,15 @@ scope, including the `terraform-*` rules, and the native
 [Perl policies](docs/sast-coverage.md#engine-assessment).
 Trivy checks infrastructure separately under `iac`.
 
+The JavaScript and TypeScript taint policies of rules.yaml (`node-*`
+injection, SSRF, redirect and XSS, and `dom-xss`) run in Rust alongside
+Opengrep, with Opengrep's results: the same matches, fingerprints and
+`tool: opengrep`, at [less than half the job time on Outline](tests/small-jobs.md#native-javascript-taint-policies).
+Opengrep still applies them to files it scans that the native pass can't
+parse or finish, and to every file when a root ignore file is present.
+A change to one of these policies needs the same change in
+[the engine](src/sast/javascript/taint.rs); a test pins their text.
+
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Extensionless executables, links, uncertain
