@@ -45,7 +45,6 @@ docker() {
 gh() {
     case "$1" in
         attestation) [[ $3 == "oci://$IMAGE@$index" && $* == *"--source-digest $GITHUB_SHA"* && -z ${unsigned:-} ]] ;;
-        api) [[ $2 == "repos/$GITHUB_REPOSITORY/releases/latest" ]] && echo "${newest:-$GITHUB_REF_NAME}" ;;
         *) return 1 ;;
     esac
 }
@@ -65,7 +64,6 @@ unsigned=1 reject commit
 [[ ! -s $tmp/writes ]]
 bash scripts/publish.sh commit
 grep -Fq "$IMAGE:sha-$GITHUB_SHA $IMAGE@$index" "$tmp/writes"
-! grep -Fq "$IMAGE:latest" "$tmp/writes" || exit 1
 : > "$tmp/writes"
 bash scripts/publish.sh index
 SIGNED_DIGEST=$AMD64 reject commit
@@ -75,8 +73,6 @@ reject release
 [[ ! -s $tmp/writes ]]
 rm "$tmp/1.2.3"
 bash scripts/publish.sh commit
-newest=v1.2.4 bash scripts/publish.sh release
+bash scripts/publish.sh release
 grep -Fq "$IMAGE:v1.2.3 -t $IMAGE:1.2.3 $IMAGE@$index" "$tmp/writes"
 ! grep -Fq "$IMAGE:latest" "$tmp/writes" || exit 1
-bash scripts/publish.sh release
-grep -Fq "$IMAGE:latest $IMAGE@$index" "$tmp/writes"

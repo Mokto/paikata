@@ -59,8 +59,6 @@ case "$1" in
                 exit 1
             fi
         done
-        newest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
-        if [[ $newest == "$GITHUB_REF_NAME" ]]; then tags+=(-t "$IMAGE:latest"); fi
         if ((${#tags[@]})); then
             docker buildx imagetools create "${tags[@]}" "$IMAGE@$sha"
         fi
