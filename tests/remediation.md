@@ -453,8 +453,11 @@ regression results. The 364 earlier-panel rows were identical to the
   The reference accepts them because their ranges allow the candidate, but
   a lockfile refresh cannot change a bundled copy; only an npm upgrade can.
   The ninth is `marked` 18.0.0, nested under `@markedjs/testutils`, which
-  pins it exactly. The scanner names blockers only with stable versions, and
-  this parent is `18.0.0-1`.
+  pins it exactly. Two separate reasons kept it unknown: the parent's own
+  version `18.0.0-1` is a prerelease, and the same coordinate is also
+  installed as the `marked-repo` alias from a GitHub tarball, which a
+  lockfile refresh cannot change. (The first report named only the
+  prerelease.)
 - **Jasmine:** 315 installations, all 14 suggestions answered.
 - **Direct:** Marked's `esbuild` suggestion was `in_range`. Its exact
   `markdown-it` 14.2.0 pin was `manifest_change_required`. Jasmine's
@@ -465,6 +468,13 @@ regression results. The 364 earlier-panel rows were identical to the
 - **Overlap:** 27 of 31 distinct version changes were absent from all
   earlier panels. 19/27 received a correct verdict; the eight others are
   the bundled copies and the prerelease-parent blocker.
+
+### Development results: prerelease parents
+
+Parents with full prerelease versions such as `1.0.0-beta.1` can now be
+named as blockers. Wildcards, build metadata and `v` prefixes stay unknown.
+All 408 rows across the five panels were unchanged: Marked's `marked`
+18.0.0 remains unknown because of the tarball alias, which is correct.
 
 ## Replay all five parent holdouts
 

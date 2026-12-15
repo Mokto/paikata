@@ -449,7 +449,7 @@ impl Lock {
                     }
                     let range = entry.declaration(name)?;
                     let release = entry.version.as_deref()?;
-                    version(release)?;
+                    partial(release).filter(|&(_, given, _)| given == 3)?;
                     if !accepts(range, current)? {
                         return None;
                     }
@@ -774,6 +774,22 @@ mod tests {
             leaf:{"version":"1.2.3"}
         });
         assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        for (release, named) in [
+            ("1.0.0-1", true),
+            ("1.0.0-beta.1", true),
+            ("1.0.0-01", false),
+            ("1.0.0+build", false),
+            ("1.0.x", false),
+            ("v1.0.0", false),
+        ] {
+            let mut input = packages.clone();
+            input[a]["version"] = json!(release);
+            assert_eq!(
+                check(input),
+                named.then(|| vec![format!("@scope/a@{release}")]),
+                "{release}"
+            );
+        }
         for (overrides, known) in [
             (json!({"unrelated":"^7.33.0"}), true),
             (
