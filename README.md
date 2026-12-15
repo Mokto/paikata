@@ -1266,6 +1266,16 @@ overly nested, symlinked or oversized candidate source file leaves
 1 MiB per file, 128 MiB of source, 250,000 directory entries and at most
 600 seconds (or a shorter `--timeout`). `--metrics` records this stage separately.
 
+The JavaScript and TSX parsers reject two valid JSX shapes: an attribute
+named by a reserved word (`<div class="x">`, common in Preact and Solid) and
+an `&` that starts no character reference (`href="/?a=1&b=2"`,
+`Terms & Conditions`). Where the first parse failed, Paikata reparses with
+those names capitalised and those `&` replaced, keeping every offset, and
+uses the result only if every edit lands in a JSX attribute name, a string
+or JSX text. The TypeScript parser predates `export type * from "m"`; these
+type-only re-exports are blanked, so they never count as usage. Otherwise
+the file stays a gap.
+
 ### Grouped package upgrades
 
 An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a

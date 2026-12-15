@@ -129,6 +129,11 @@ func use() { Parse("PRIVATE_SENTINEL", nil) }
     (repo / "app/view.tsx").write_text('''import { template as render } from "lodash";
 export const view = () => <div>{render("PRIVATE_SENTINEL")}</div>;
 ''')
+    (repo / "app/preact.jsx").write_text('''export const Link = () => (
+  <a class="brand" href="/?utm_source=demo&utm_medium=referral">Home &amp; Terms & more</a>
+);
+''')
+    (repo / "app/types.ts").write_text('export type * from "lodash";\nexport type * as Types from "./overloads";\n')
     overloads = repo / "app/overloads.ts"
     source = """new Function(first)
 export interface Select {

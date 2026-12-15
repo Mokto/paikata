@@ -508,6 +508,12 @@ impl<'a> File<'a> {
 }
 
 pub(super) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+    let tree = raw(src, ext, deadline)?;
+    ensure!(!tree.root_node().has_error());
+    Ok(tree)
+}
+
+fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
         "go" => tree_sitter_go::LANGUAGE,
@@ -533,7 +539,6 @@ pub(super) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitte
             Some(ParseOptions::new().progress_callback(&mut cancel)),
         )
         .context("parse cancelled")?;
-    ensure!(!tree.root_node().has_error());
     Ok(tree)
 }
 
@@ -584,10 +589,172 @@ pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_si
     Ok((fixed, parsed))
 }
 
+const RESERVED: &[&str] = &[
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "if",
+    "import",
+    "in",
+    "instanceof",
+    "new",
+    "null",
+    "return",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "var",
+    "void",
+    "while",
+    "with",
+];
+
+// tree-sitter-javascript 0.25 rejects valid JSX attributes named by reserved words
+// (`<div class="x">`, upstream issue 392), and both JSX grammars reject an `&` that starts
+// no character reference (`href="/?a=1&b=2"`, `Terms & Conditions`). Where the first parse
+// failed, capitalise such attribute names and replace such `&` with `_`, keeping every
+// offset. Accept the result only if each edit lands in a JSX attribute name, string or text.
+fn jsx(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+    let mut bytes = src.as_bytes().to_vec();
+    let mut edits = Vec::new();
+    // Error recovery can misread text after a rejected attribute, so repeat on the new errors.
+    let parsed = loop {
+        let parsed = raw(std::str::from_utf8(&bytes)?, ext, deadline)?;
+        if !parsed.root_node().has_error() {
+            break parsed;
+        }
+        let failed = |at: usize| {
+            parsed
+                .root_node()
+                .descendant_for_byte_range(at, at + 1)
+                .is_some_and(|n| {
+                    std::iter::successors(Some(n), |n| n.parent()).any(|n| n.is_error())
+                })
+        };
+        let before = edits.len();
+        for at in 0..bytes.len() {
+            let rest = &bytes[at..];
+            if rest[0] == b'&' {
+                let run = rest[1..]
+                    .iter()
+                    .take_while(|c| c.is_ascii_alphanumeric() || **c == b'#')
+                    .count();
+                let reference = run > 0 && rest.get(run + 1) == Some(&b';');
+                let operator =
+                    matches!(rest.get(1), Some(b'&' | b'=')) || (at > 0 && bytes[at - 1] == b'&');
+                if !reference && !operator && failed(at) {
+                    edits.push((at, 1));
+                }
+            } else if at > 0
+                && bytes[at - 1].is_ascii_whitespace()
+                && let Some(word) = RESERVED
+                    .iter()
+                    .find(|w| rest.starts_with(w.as_bytes()) && rest.get(w.len()) == Some(&b'='))
+                && failed(at)
+            {
+                edits.push((at, word.len()));
+            }
+        }
+        ensure!(edits.len() > before && edits.len() <= 4096);
+        for &(at, _) in &edits[before..] {
+            bytes[at] = if bytes[at] == b'&' {
+                b'_'
+            } else {
+                bytes[at].to_ascii_uppercase()
+            };
+        }
+    };
+    ensure!(!edits.is_empty());
+    let root = parsed.root_node();
+    for (at, len) in edits {
+        let node = root
+            .descendant_for_byte_range(at, at + len)
+            .context("missing edit")?;
+        let attribute = node.kind() == "property_identifier"
+            && node.byte_range() == (at..at + len)
+            && node.parent().is_some_and(|p| p.kind() == "jsx_attribute");
+        let text = std::iter::successors(Some(node), |n| n.parent())
+            .take(3)
+            .any(|n| matches!(n.kind(), "jsx_text" | "string" | "template_string"));
+        ensure!(attribute || text);
+    }
+    Ok(parsed)
+}
+
+// tree-sitter-typescript 0.23 predates `export type * from "m"` (TypeScript 5.0). A type-only
+// re-export has no runtime effect, so blank each such statement line, keeping every offset.
+fn type_exports(src: &str) -> Option<String> {
+    let mut out = String::with_capacity(src.len());
+    let mut changed = false;
+    for line in src.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\r', '\n']);
+        let statement = body
+            .trim()
+            .strip_prefix("export type *")
+            .map(|rest| {
+                let rest = rest.trim_start();
+                rest.strip_prefix("as ")
+                    .and_then(|r| {
+                        let r = r.trim_start();
+                        let name = r
+                            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '$'))
+                            .unwrap_or(r.len());
+                        (name > 0).then(|| &r[name..])
+                    })
+                    .unwrap_or(rest)
+            })
+            .and_then(|rest| rest.trim_start().strip_prefix("from"))
+            .map(|rest| rest.trim().trim_end_matches(';').trim_end())
+            .and_then(|m| {
+                let quote = m.chars().next()?;
+                let m = m.strip_prefix(['\'', '"'])?.strip_suffix(quote)?;
+                Some(m)
+            })
+            .is_some_and(|m| !m.is_empty() && !m.contains(['\'', '"']));
+        if statement {
+            out.extend(std::iter::repeat_n(' ', body.len()));
+            out.push_str(&line[body.len()..]);
+            changed = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    changed.then_some(out)
+}
+
 pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
+    let repair = |src: &str| match ext {
+        "ts" | "cts" | "mts" => Ok(overloads(src, deadline)?.1),
+        "js" | "jsx" | "mjs" | "cjs" | "tsx" => jsx(src, ext, deadline),
+        _ => tree(src, ext, deadline),
+    };
     let tree = match tree(src, ext, deadline) {
-        Err(_) if ext == "ts" => overloads(src, deadline)?.1,
-        result => result?,
+        Err(_)
+            if matches!(ext, "ts" | "tsx" | "cts" | "mts")
+                && let Some(blank) = type_exports(src) =>
+        {
+            tree(&blank, ext, deadline).or_else(|_| repair(&blank))?
+        }
+        Err(_) => repair(src)?,
+        Ok(tree) => tree,
     };
     let mut file = File::default();
     file.visit(tree.root_node(), src, 0)?;
@@ -704,6 +871,49 @@ mod tests {
         assert!(tree(documented, "ts", deadline).is_err());
         let (fixed, _) = overloads(documented, deadline).unwrap();
         assert_eq!(fixed, documented.replace("   */\n  <", "   */\n ;<"));
+    }
+
+    #[test]
+    fn jsx_reserved_attributes_and_bare_ampersands_are_repaired_only_inside_jsx() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let view = "import { template } from 'lodash';\nexport const v = () => <div class=\"a\"><label for=\"x\" />\n<a href=\"/?a=1&b=2\">x&y &amp; z</a></div>;\ntemplate(v);\n";
+        for ext in ["jsx", "js", "tsx"] {
+            if ext != "tsx" {
+                assert!(tree(view, ext, deadline).is_err());
+            }
+            assert_eq!(calls(ext, view), [("lodash", "template")], "{ext}");
+        }
+        let mixed = "import { template } from 'lodash';\nconst u = `/?page=${p}&type_of=${t} <b class=\"x\">`;\nexport const v = <p class=\"a\">Terms & Conditions {a && b}</p>;\ntemplate(u);\n";
+        for ext in ["jsx", "tsx"] {
+            assert_eq!(calls(ext, mixed), [("lodash", "template")], "{ext}");
+        }
+        let types = "export type * from 'lodash';\r\nexport type * as T from \"./types\";\nimport { template } from 'lodash';\ntemplate(v);\n";
+        assert!(tree(types, "ts", deadline).is_err());
+        let usage = parse(types, "ts", deadline).unwrap();
+        assert_eq!(
+            usage.iter().map(|u| (u.module, u.line)).collect::<Vec<_>>(),
+            [("lodash", 3), ("lodash", 4)]
+        );
+        for invalid in [
+            "export type * from lodash;",
+            "export type * from './x' broken;",
+            "export type * as from './x';",
+        ] {
+            assert!(
+                parse(&format!("{invalid}\nimport x from 'y';"), "ts", deadline).is_err(),
+                "{invalid}"
+            );
+        }
+        let code = "const v = x&require('lodash').template(); <div class=\"a\" />;";
+        assert!(parse(code, "jsx", deadline).is_ok());
+        for broken in [
+            "const v = <div class=\"a\">{a &b c}</div>;",
+            "const v = x\nclass=1; <div class=\"a\" />;",
+            "const v = <div class=\"a\">;",
+            "const v = <div>&b c</div>; broken(",
+        ] {
+            assert!(parse(broken, "jsx", deadline).is_err(), "{broken}");
+        }
     }
 
     #[test]
