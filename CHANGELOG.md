@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.8.0](https://github.com/Mokto/paikata/compare/v0.7.0...v0.8.0) (2026-12-15)
+
+
+### Features
+
+* Bundler manifest compatibility and blocking parents from Gemfile.lock ([#112](https://github.com/Mokto/paikata/issues/112)) ([5b252d3](https://github.com/Mokto/paikata/commit/5b252d30bff72a2b0beb55ee71527741efbb1632))
+* Cargo manifest compatibility and virtual workspace dependency fixes ([#109](https://github.com/Mokto/paikata/issues/109)) ([43e5b9a](https://github.com/Mokto/paikata/commit/43e5b9a573b80cf3467e57dd4c800dec715397e1))
+* **deps:** name lockfiles OSV-Scanner could not extract ([530e9c0](https://github.com/Mokto/paikata/commit/530e9c0830ffc771296fe5f4a443c83da090fe9e))
+* detect command, format string, memory and TLS flaws in C, C++ and shell ([87cb0af](https://github.com/Mokto/paikata/commit/87cb0afa9dea1375c8e2334d578eca0aa6d863fc))
+* detect injection, deserialization and ASP.NET misconfiguration in C# ([#115](https://github.com/Mokto/paikata/issues/115)) ([e5a5c38](https://github.com/Mokto/paikata/commit/e5a5c38e72653aa6bec45697f90912d069160210))
+* detect injection, deserialization and Rails misconfiguration in Ruby ([#108](https://github.com/Mokto/paikata/issues/108)) ([98bf242](https://github.com/Mokto/paikata/commit/98bf2421875d0b088a3af6597379a8bf5b19edb5))
+* name lockfiles whose entries have no checkable version or coordinate ([0be9256](https://github.com/Mokto/paikata/commit/0be925691515ff91f4eb9b2ddf55e7037d407333))
+* name the dependency files behind an incomplete deps scope ([d5f0534](https://github.com/Mokto/paikata/commit/d5f05343dacefd682e56fe85ae58c415cc51de89))
+* name the source files behind an incomplete sast scope ([7138ce4](https://github.com/Mokto/paikata/commit/7138ce49e28e8788f13fb2d9f08c82899e021c51))
+* Poetry and uv manifest compatibility and Poetry blocking parents ([#114](https://github.com/Mokto/paikata/issues/114)) ([c4af4dc](https://github.com/Mokto/paikata/commit/c4af4dc386c19e9359ce5051d13cebc45ab4d8d9))
+
+
+### Bug Fixes
+
+* **deps:** inventory and match Yarn npm aliases as the installed package ([eac092a](https://github.com/Mokto/paikata/commit/eac092a4c559d3a321bde427a5774e00b6f0ca6b))
+* **deps:** report versionless registry packages as unresolved, not unsupported ([dff06d7](https://github.com/Mokto/paikata/commit/dff06d71077b9018d4eb293b2298c885e58a14bb))
+* **deps:** treat workspace references, Bundler path gems and vendor/cache as locked ([52bd37d](https://github.com/Mokto/paikata/commit/52bd37dae700e7d833a0c849f6fb1c059866fad0))
+* **history:** report history incomplete when commits or files in the scanned range are missing ([74968b5](https://github.com/Mokto/paikata/commit/74968b56ac06f8134b44ec5be447753cc685cffe))
+* **iac:** don't mark oversized non-Kubernetes YAML as a review gap ([f7a56a7](https://github.com/Mokto/paikata/commit/f7a56a748bed17d2a5c42c3cca09ba95d6ab2ac2))
+* **reachability:** accept typed styled-components templates and blank typeof import type arguments ([6d7bb62](https://github.com/Mokto/paikata/commit/6d7bb62b37d965e65c71a6d04c9f136ce82de1d1))
+* **reachability:** recover JSX reserved-word attributes, bare ampersands and type-only star re-exports ([42198c2](https://github.com/Mokto/paikata/commit/42198c2d9f5eb9f0d105708c8bc3dbf7772e4937))
+* **reachability:** skip Yarn's vendored release and Plug'n'Play loader ([305119a](https://github.com/Mokto/paikata/commit/305119a5cd19a709b1aa0c2b2e6fc5bf5ee7dfc0))
+* recover TypeScript generic call signatures separated by doc comments ([4deda7f](https://github.com/Mokto/paikata/commit/4deda7f57d58c8411b77101fc0ba67e9f8d04e8c))
+* resolve npm, Bun, pnpm and uv workspace members through the root lockfile ([ef0932f](https://github.com/Mokto/paikata/commit/ef0932f4fa598b0fa23397c3780a1fd58a079942))
+* **sast:** recover Dockerfiles with empty ARG defaults and ignore unmatchable YAML parse errors ([f79b756](https://github.com/Mokto/paikata/commit/f79b75664b7cb9bb6de98b379390445d2baf698d))
+* skip import-free oversized sources in reachability and lock Cargo path crates ([7d3d03e](https://github.com/Mokto/paikata/commit/7d3d03e391e76124144867f524662525c34fc78f))
+
+
+### Performance Improvements
+
+* **sast:** anchor Java and Kotlin request annotations and Python legacy TLS constants ([f743ded](https://github.com/Mokto/paikata/commit/f743ded58b63dec55b21487dde3faa1604dd249c))
+* **sast:** anchor request-taint, logging and Function policies so Opengrep skips files that cannot match ([8d20e84](https://github.com/Mokto/paikata/commit/8d20e849931b307da0a1924b53542c2632719441))
+
 ## [0.7.0](https://github.com/Mokto/paikata/compare/v0.6.0...v0.7.0) (2026-12-15)
 
 
