@@ -399,7 +399,8 @@ with tempfile.TemporaryDirectory() as work:
     path_lock = gemfile_lock.replace("GEM\n", "PATH\n  remote: gems/native\n  specs:\n    native (0.1.0)\n"
                                                 "      rack (>= 2)\n\nGEM\n", 1)
     gaps = {
-        "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon"],
+        "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon",
+                              "app.opam", "app.opam.locked"],
         "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble", "gleam.toml",
                                   "pixi.toml"],
     }

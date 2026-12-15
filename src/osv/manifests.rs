@@ -48,11 +48,13 @@ fn pip(file: &str) -> bool {
 }
 
 // Recognized dependency inputs without a reader or advisory feed in this scanner.
+// The pinned OSV matcher cannot order opam versions and aborts on them.
 fn unsupported(name: &str) -> bool {
     matches!(
         name,
         "Cartfile.resolved" | "shard.lock" | "flake.lock" | "MODULE.bazel.lock" | "build.zig.zon"
-    )
+    ) || name.ends_with(".opam")
+        || name.ends_with(".opam.locked")
 }
 
 // Declarations that need a lockfile or build tool to select versions.

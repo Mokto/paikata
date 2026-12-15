@@ -1021,11 +1021,16 @@ still counts.
 
 These inputs are recognized but not read, so they leave `deps` incomplete
 with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal
-`shard.lock`, Nix `flake.lock`, `MODULE.bazel.lock` and `build.zig.zon`.
+`shard.lock`, Nix `flake.lock`, `MODULE.bazel.lock`, `build.zig.zon`, and
+opam `*.opam` and `*.opam.locked` files, because the pinned OSV matcher
+cannot order opam versions outside an advisory's listed releases. For the
+same reason, an `.opam-switch/install` release newer than an advisory's
+fix can abort the OSV pass, which then leaves `deps` incomplete.
 These declarations need a lockfile or build tool, so they leave it
 incomplete with `unresolved_dependency`: a `Podfile` without
 `Podfile.lock`, `gleam.toml` without `manifest.toml`, `pixi.toml` without
-`pixi.lock`, `*.nimble`, a `*.gemspec` without `Gemfile.lock`, and an R
+`pixi.lock`, `*.nimble`, a `*.gemspec` without `Gemfile.lock` or
+`gems.locked`, and an R
 package `DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no
 `renv.lock`.
 
