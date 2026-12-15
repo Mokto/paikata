@@ -919,7 +919,7 @@ not every file a package manager can generate.
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
 | RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
-| CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, CycloneDX `pkg:cpan/name@version` |
+| CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, installed `lib/perl5/*/.meta/*/install.json`, `cpanfile` `==` pins, CycloneDX `pkg:cpan/name@version` |
 | ConanCenter | C/C++ | `conan.lock` (Trivy; OSV requires a separate snapshot) |
 | Hex | Elixir, Erlang | mix.lock |
 | Pub | Dart, Flutter | pubspec.lock |
@@ -972,8 +972,26 @@ A single inclusive fix boundary can populate `fixed_version`; it is not
 a verified upgrade. Unsupported bounds and missing or corrupt advisory
 snapshots leave `deps` incomplete.
 CPANSA does not provide malware coverage: `malware` stays incomplete on
-source scans with CPAN packages. A bare `cpanfile`, `Build.PL` or `Makefile.PL`
-cannot establish installed distribution versions. None are executed.
+source scans with CPAN packages or `cpanfile` requirements.
+
+A `cpanfile.snapshot` takes precedence over an installed Carton or
+`local::lib` tree (`<root>/<dir>/lib/perl5/<arch>/.meta/<dist>/install.json`), which in turn
+takes precedence over `cpanfile`, `Build.PL` and `Makefile.PL` in `<root>`.
+The `cpanfile` reader is static and accepts only literal
+`requires`-family statements, `on <phase> => sub { ... }` and `feature`
+blocks. An `== version` pin on a distribution's main module (as
+CPANSA's `module2dist` and `main_module` record it) is matched as that
+distribution release and marked `dependency.declared`. A range on an affected
+distribution leaves `deps` incomplete with `unresolved_dependency`. A pin
+on another module of an affected distribution leaves it incomplete with
+`unsupported_input`, because module and distribution versions can differ.
+Modules that CPANSA does not map to any affected distribution have no
+possible advisory and appear in the SBOM by name only, without a purl.
+`module2dist` covers modules in current releases; a module dropped from an
+affected distribution's latest release is treated as unaffected. `perl`
+itself is skipped. Conditionals, `git`/`dist`/`mirror` sources, `do` files
+and anything else unparsed leave `deps` incomplete. `Build.PL` and
+`Makefile.PL` remain coverage gaps. None of these files are executed.
 
 These additional inputs provide **inventory only**, not vulnerability clearance:
 
@@ -992,7 +1010,7 @@ versionless library. No range is converted to a minimum installed release.
 
 The extra reader skips `.git`, `node_modules` and `.venv`, never follows
 links, and limits discovery to 500,000 entries and 8,192 candidate files.
-It reads at most 32 MiB, 1 MiB per declaration or 8 MiB per Deno lock,
+It reads at most 32 MiB, 1 MiB per declaration or installed metadata file, or 8 MiB per Deno lock,
 Carton snapshot or vcpkg status file, and accepts at most 16,384 package
 entries. These limits are separate from Trivy and OSV-Scanner's readers.
 

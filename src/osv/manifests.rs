@@ -39,7 +39,15 @@ fn declaration(file: &str) -> bool {
             | "build.gradle"
             | "build.gradle.kts"
             | "deno.json"
+            | "cpanfile"
     )
+}
+
+fn local_root(file: &str) -> Option<&Path> {
+    if filename(file) != "install.json" {
+        return None;
+    }
+    Path::new(file.split_once("/lib/perl5/")?.0).parent()
 }
 
 pub(super) fn extra(file: &str) -> bool {
@@ -74,6 +82,7 @@ pub(super) fn collect(ctx: &Context, scan: &mut Scan) {
     if let Err(e) = discover(ctx, scan) {
         scan.gaps.insert(Reason::classify(&e));
     }
+    super::cpan::resolve(scan);
     scan.problems.extend(&scan.gaps);
 }
 
@@ -126,6 +135,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "conanfile.py"
                 )
                 || (name == "status" && dir.ends_with("vcpkg"))
+                || (name == "install.json" && dir.parent().is_some_and(|p| p.ends_with(".meta")))
             {
                 if !ty.is_file() {
                     scan.gaps.insert(Reason::UnsupportedInput);
@@ -145,6 +155,8 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
         }
     }
     let extracted: BTreeSet<_> = scan.files.values().flatten().map(Path::new).collect();
+    let installed: BTreeSet<_> = files.iter().filter_map(|f| local_root(f)).collect();
+    let snapshot = |dir: &Path| files.contains(dir.join("cpanfile.snapshot").to_str().unwrap());
     let mut remaining = 32 * 1024 * 1024;
     let mut packages = 0;
     let mut selected = Vec::new();
@@ -182,10 +194,11 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             "build.gradle" | "build.gradle.kts" => &["gradle.lockfile"],
             "conanfile.txt" | "conanfile.py" => &["conan.lock"],
             "cpanfile" | "Makefile.PL" | "Build.PL"
-                if files.contains(dir.join("cpanfile.snapshot").to_str().unwrap()) =>
+                if snapshot(dir) || installed.contains(&dir) =>
             {
                 continue;
             }
+            "install.json" if local_root(file).is_some_and(&snapshot) => continue,
             "vcpkg.json"
                 if files.contains(dir.join("vcpkg_installed/vcpkg/status").to_str().unwrap()) =>
             {
@@ -275,7 +288,7 @@ struct Manifest<'a> {
     packages: &'a mut usize,
 }
 
-fn quoted(s: &str) -> Option<&str> {
+pub(super) fn quoted(s: &str) -> Option<&str> {
     s.strip_prefix('\'')
         .and_then(|v| v.strip_suffix('\''))
         .or_else(|| s.strip_prefix('"')?.strip_suffix('"'))
@@ -364,6 +377,28 @@ impl Manifest<'_> {
     fn read(&mut self, src: &str) -> Result<()> {
         match filename(self.file) {
             "cpanfile.snapshot" => return self.carton(src),
+            "install.json" => {
+                let data: Value = serde_json::from_str(src).context(Reason::ExtractionFailed)?;
+                let dist = data["dist"].as_str().context(Reason::ExtractionFailed)?;
+                ensure!(self.release(dist)?, Reason::ExtractionFailed);
+                return Ok(());
+            }
+            "cpanfile" => {
+                let (requirements, complete) = super::cpan::cpanfile(src);
+                if !complete {
+                    self.unresolved();
+                }
+                for (module, version) in requirements {
+                    self.reserve()?;
+                    self.scan.perl = true;
+                    self.scan
+                        .cpan_modules
+                        .entry((module, version))
+                        .or_default()
+                        .insert(self.file.into());
+                }
+                return Ok(());
+            }
             "status" => return self.vcpkg(src),
             "fish_plugins" => return self.fisher(src),
             "Gemfile" => return self.gemfile(src),
@@ -394,7 +429,7 @@ impl Manifest<'_> {
                 }
                 return Ok(());
             }
-            "setup.py" | "Brewfile" | "deno.jsonc" | "cpanfile" | "Makefile.PL" | "Build.PL"
+            "setup.py" | "Brewfile" | "deno.jsonc" | "Makefile.PL" | "Build.PL"
             | "conanfile.txt" | "conanfile.py" | "go.sum" | "paket.dependencies" | "bun.lockb" => {
                 return Err(Reason::UnresolvedDependency.into());
             }
@@ -805,19 +840,12 @@ impl Manifest<'_> {
             if line.is_empty() || line.starts_with("    ") {
                 continue;
             }
-            if let Some((name, version)) = line.strip_prefix("  ").and_then(|s| s.rsplit_once('-'))
-                && identifier(name)
-                && identifier(version)
-                && version
-                    .trim_start_matches('v')
-                    .starts_with(|c: char| c.is_ascii_digit())
+            if line
+                .strip_prefix("  ")
+                .map(|s| self.release(s))
+                .transpose()?
+                == Some(true)
             {
-                self.reserve()?;
-                self.scan
-                    .cpan
-                    .entry((name.into(), version.into()))
-                    .or_default()
-                    .insert(self.file.into());
                 seen = true;
             } else {
                 self.unresolved();
@@ -825,6 +853,26 @@ impl Manifest<'_> {
         }
         ensure!(seen, Reason::ExtractionFailed);
         Ok(())
+    }
+
+    fn release(&mut self, dist: &str) -> Result<bool> {
+        let Some((name, version)) = dist.rsplit_once('-').filter(|(name, version)| {
+            identifier(name)
+                && identifier(version)
+                && version
+                    .trim_start_matches('v')
+                    .starts_with(|c: char| c.is_ascii_digit())
+        }) else {
+            return Ok(false);
+        };
+        self.reserve()?;
+        self.scan.perl = true;
+        self.scan
+            .cpan
+            .entry((name.into(), version.into()))
+            .or_default()
+            .insert(self.file.into());
+        Ok(true)
     }
 
     fn vcpkg(&mut self, src: &str) -> Result<()> {
