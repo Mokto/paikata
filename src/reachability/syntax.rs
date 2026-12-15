@@ -908,7 +908,19 @@ fn variance(src: &str) -> Option<String> {
             at += 1;
             continue;
         }
-        let before = src[..at].trim_end();
+        let mut before = src[..at].trim_end();
+        loop {
+            let line = before.rfind('\n').map_or(0, |i| i + 1);
+            if let Some(comment) = before[line..].find("//") {
+                before = before[..line + comment].trim_end();
+            } else if before.ends_with("*/")
+                && let Some(open) = before.rfind("/*")
+            {
+                before = before[..open].trim_end();
+            } else {
+                break;
+            }
+        }
         let opens = before.ends_with(['<', ','])
             || before
                 .strip_suffix("const")
@@ -1272,7 +1284,7 @@ mod tests {
     fn typescript_variance_annotations() {
         let src = "import { render } from 'lib'\n\
                    export interface Box<in out T = undefined> { v: T }\n\
-                   type F<\n  const in out A extends string = '',\n  out B,\n  in C\n> = (a: A) => B\n\
+                   type F<\n  const in out A extends string = '', // a\n  // ? scoped\n  out B, /* c */ in C\n> = (a: A) => B\n\
                    const é = 1, out = 2, x = [é, out]\n\
                    for (const k in out) render(k)\n";
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
