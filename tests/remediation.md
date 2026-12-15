@@ -196,6 +196,22 @@ Review of all ten blocked Mocha upgrades:
 | ws 8.2.3 | 8.23.0 | puppeteer-core 13.1.3 |
 | ws 8.5.0 | 8.23.0 | puppeteer-core 13.7.0 |
 
+### Development results: isolated override selectors
+
+On the frozen second panel, parent verdicts rose from 11/71 to 60/71.
+All 60 agreed with npm: 52 accepted and eight blocked. Setup Node was
+unchanged. Mocha gained 41 accepted and eight blocked verdicts. The
+five direct Mocha suggestions also fit their declared ranges; those
+are not part of the transitive score.
+
+Mocha's nine remaining unknowns include the blocked `diff` 4.0.2 and
+`minimatch` 3.0.8 upgrades. The root declares different versions of
+`diff`, `js-yaml` and `minimatch`, and the scanner excludes those names
+from transitive checks. One `minimatch` copy also has an overridden
+parent. Peer constraints and a partial-major range account for the
+other unknowns. These are development results on the same fixtures, not
+another held-out measurement.
+
 ## Replay both parent holdouts
 
 Use Python 3.10+ and Docker. Download the eight checksummed files

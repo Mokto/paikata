@@ -1103,7 +1103,8 @@ For npm candidates, `scan`, `run` and `worker` also report
 - `manifest_change_required`: the range excludes the candidate. Change the
   declaration before refreshing the lockfile.
 - `unknown`: the evidence is missing, ambiguous or unsupported. This includes
-  transitive paths, shared workspaces, aliases, overrides and prerelease ranges.
+  transitive paths, shared workspaces, aliases, overrides affecting the
+  package and prerelease ranges.
 
 This static check requires a direct dependency with the same declaration in
 `package.json` and the adjacent v2/v3 `package-lock.json` root, and one matching
@@ -1132,11 +1133,21 @@ range must accept the installed version. The root dependency maps must
 match the adjacent manifest. An aliased or bundled installation makes the
 result unknown for that package and version and for candidates it directly
 constrains, not for unrelated packages. Both the alias and the underlying
-package name count. Links, workspaces, overrides, ambiguous or unsupported
+package name count. Links, workspaces, ambiguous or unsupported
 constraints (including peer constraints on the target),
 paths deeper than 32 packages or longer than 2,048 bytes, and more than
 eight distinct blockers can leave the result unknown. The list is sorted
 and deduplicated; it never includes raw dependency declarations.
+
+A root `package.json` override no longer prevents checks of unrelated
+packages. Paikata treats every package named in a selector as potentially
+overridden, even in a nested rule or a version-specific selector. It
+leaves compatibility unknown for those names and omits the parent verdict
+when an immediate parent is among them. It does not simulate npm's override
+resolution. Selectors and replacements must use the supported range syntax
+above. Unsupported replacements (including aliases and `$dependency`
+references), duplicate keys or nesting beyond 16 levels leave compatibility
+unknown for the manifest. The findings and upgrade candidates remain.
 
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability
