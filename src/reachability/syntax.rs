@@ -909,6 +909,11 @@ fn variance(src: &str) -> Option<String> {
             continue;
         }
         let mut before = src[..at].trim_end();
+        if let Some(rest) = before.strip_suffix("const")
+            && !rest.ends_with(|c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$'))
+        {
+            before = rest.trim_end();
+        }
         loop {
             let line = before.rfind('\n').map_or(0, |i| i + 1);
             if let Some(comment) = before[line..].find("//") {
@@ -921,10 +926,7 @@ fn variance(src: &str) -> Option<String> {
                 break;
             }
         }
-        let opens = before.ends_with(['<', ','])
-            || before
-                .strip_suffix("const")
-                .is_some_and(|b| b.trim_end().ends_with(['<', ',']));
+        let opens = before.ends_with(['<', ',']);
         if opens && matches!(w, "in" | "out") {
             let mut end = at + w.len();
             if w == "in" {
@@ -1284,7 +1286,7 @@ mod tests {
     fn typescript_variance_annotations() {
         let src = "import { render } from 'lib'\n\
                    export interface Box<in out T = undefined> { v: T }\n\
-                   type F<\n  const in out A extends string = '', // a\n  // ? scoped\n  out B, /* c */ in C\n> = (a: A) => B\n\
+                   type F<\n  const in out A extends string = '', // a\n  // ? scoped\n  const out B, /* c */ in C\n> = (a: A) => B\n\
                    const é = 1, out = 2, x = [é, out]\n\
                    for (const k in out) render(k)\n";
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
