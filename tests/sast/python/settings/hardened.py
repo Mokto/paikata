@@ -1,0 +1,12 @@
+# ok: django-production-debug
+DEBUG = False
+# ok: django-production-hsts
+SECURE_HSTS_SECONDS = 31536000
+# ok: django-production-redirect
+SECURE_SSL_REDIRECT = True
+# ok: django-session-cookie-secure
+SESSION_COOKIE_SECURE = True
+# ok: django-session-cookie-httponly
+SESSION_COOKIE_HTTPONLY = True
+# ok: django-csrf-cookie-secure
+CSRF_COOKIE_SECURE = True

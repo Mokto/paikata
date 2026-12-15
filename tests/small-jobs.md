@@ -235,6 +235,9 @@ including the incomplete nine-file control.
 
 ## Native JavaScript and TypeScript
 
+Historical: this evaluator and the TypeScript constructor helper were removed
+once the JavaScript policies outgrew the six rules they mirrored.
+
 Baseline `ae60116`, same offline interleaved setup (Linux arm64, 3 CPUs and
 3 GiB per container). The synthetic Git bundles have one commit each.
 Scripts alternate TypeScript and JavaScript under `src/`, cycling through

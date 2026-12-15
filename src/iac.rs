@@ -112,7 +112,7 @@ pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 continue;
             }
             if ty.is_symlink() {
-                // Keep full Trivy and Opengrep targeting, but finish collecting regular TS files.
+                // Keep full Trivy and Opengrep targeting.
                 if matches!(
                     entry.file_name().to_str(),
                     Some(".semgrepignore" | ".opengrepignore")

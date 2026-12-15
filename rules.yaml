@@ -27,6 +27,9 @@ rules:
     languages: [python]
     severity: WARNING
     message: Enable TLS certificate verification.
+    metadata:
+      cwe: CWE-295
+      category: tls
     patterns:
       - pattern: requests.$METHOD(..., verify=False, ...)
       - metavariable-regex:
@@ -36,11 +39,17 @@ rules:
     languages: [javascript, typescript]
     severity: WARNING
     message: Avoid compiling strings as functions.
+    metadata:
+      cwe: CWE-95
+      category: injection
     pattern: new Function(...)
   - id: go-disabled-tls-check
     languages: [go]
     severity: WARNING
     message: Enable TLS certificate verification.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
   - id: actions-mutable-ref
     languages: [yaml]
@@ -105,6 +114,9 @@ rules:
     languages: [python]
     severity: WARNING
     message: Use HTTPX certificate verification or supply a trusted SSL context.
+    metadata:
+      cwe: CWE-295
+      category: tls
     patterns:
       - pattern: httpx.$METHOD(..., verify=False, ...)
       - metavariable-regex:
@@ -114,6 +126,9 @@ rules:
     languages: [python]
     severity: INFO
     message: Set finite connect and read timeouts on Requests calls to bound waits for a response.
+    metadata:
+      cwe: CWE-400
+      category: resource-handling
     patterns:
       - pattern-either:
           - pattern: requests.$METHOD(..., timeout=None, ...)
@@ -128,6 +143,9 @@ rules:
     languages: [python]
     severity: INFO
     message: Keep HTTPX's default timeout or configure a finite limit instead of disabling it.
+    metadata:
+      cwe: CWE-400
+      category: resource-handling
     patterns:
       - pattern: httpx.$METHOD(..., timeout=None, ...)
       - metavariable-regex:
@@ -137,6 +155,9 @@ rules:
     languages: [python]
     severity: WARNING
     message: Use a modern SSLContext with TLS 1.2 or newer rather than pinning a legacy protocol.
+    metadata:
+      cwe: CWE-327
+      category: tls
     patterns:
       - pattern-either:
           - pattern: ssl.wrap_socket(..., ssl_version=$VERSION, ...)
@@ -148,6 +169,9 @@ rules:
     languages: [python]
     severity: WARNING
     message: Choose a current OpenSSL client or server method and enforce a TLS 1.2 or newer minimum.
+    metadata:
+      cwe: CWE-327
+      category: tls
     patterns:
       - pattern-either:
           - pattern: OpenSSL.SSL.Context(method=$METHOD)
@@ -159,6 +183,9 @@ rules:
     languages: [python]
     severity: INFO
     message: Replace the legacy protocol default with a modern SSL context or a TLS 1.2 or newer minimum.
+    metadata:
+      cwe: CWE-327
+      category: tls
     patterns:
       - pattern: |
           def $FUNC(..., $ARG=$VERSION, ...):
@@ -170,6 +197,9 @@ rules:
     languages: [python]
     severity: INFO
     message: Replace the legacy ssl.wrap_socket helper with SSLContext.wrap_socket and explicit TLS policy.
+    metadata:
+      cwe: CWE-327
+      category: tls
     patterns:
       - pattern: ssl.wrap_socket(...)
       - pattern-not: ssl.wrap_socket(..., ssl_version=$VERSION, ...)
@@ -179,6 +209,9 @@ rules:
     languages: [go]
     severity: WARNING
     message: Require TLS 1.2 or newer for this Go TLS configuration.
+    metadata:
+      cwe: CWE-327
+      category: tls
     pattern-either:
       - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS10, ...}'
       - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS11, ...}'
@@ -186,6 +219,9 @@ rules:
     languages: [javascript, typescript]
     severity: WARNING
     message: Set the HTTPS agent minimum protocol to TLSv1.2 or newer.
+    metadata:
+      cwe: CWE-327
+      category: tls
     pattern-either:
       - pattern: 'new https.Agent({..., minVersion: "TLSv1", ...})'
       - pattern: 'new https.Agent({..., minVersion: "TLSv1.1", ...})'
@@ -193,6 +229,9 @@ rules:
     languages: [javascript, typescript]
     severity: WARNING
     message: Keep server certificate verification enabled on HTTPS requests. Configure trusted CAs instead.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern-either:
       - pattern: 'https.request(..., {..., rejectUnauthorized: false, ...}, ...)'
       - pattern: 'https.get(..., {..., rejectUnauthorized: false, ...}, ...)'
@@ -200,6 +239,9 @@ rules:
     languages: [csharp]
     severity: WARNING
     message: Keep the authentication cookie HTTP-only unless client-side access is required.
+    metadata:
+      cwe: CWE-1004
+      category: session
     pattern: $OPTIONS.Cookie.HttpOnly = false;
   - id: django-production-redirect
     languages: [python]
@@ -207,6 +249,9 @@ rules:
       include: ["**/settings/production.py"]
     severity: INFO
     message: Enable Django HTTPS redirects in production or confirm a trusted proxy enforces them.
+    metadata:
+      cwe: CWE-319
+      category: secure-configuration
     pattern: SECURE_SSL_REDIRECT = False
   - id: django-production-hsts
     languages: [python]
@@ -214,16 +259,25 @@ rules:
       include: ["**/settings/production.py"]
     severity: INFO
     message: Confirm HTTPS support before enabling a positive HSTS lifetime in Django or at the edge.
+    metadata:
+      cwe: CWE-319
+      category: browser-security
     pattern: SECURE_HSTS_SECONDS = 0
   - id: python-unverified-context
     languages: [python]
     severity: WARNING
     message: Use ssl.create_default_context with the appropriate trust roots.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: ssl._create_unverified_context(...)
   - id: python-urllib3-tls
     languages: [python]
     severity: WARNING
     message: Require certificate verification for the urllib3 connection pool.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern-either:
       - pattern: urllib3.PoolManager(..., cert_reqs=ssl.CERT_NONE, ...)
       - pattern: urllib3.PoolManager(..., cert_reqs="CERT_NONE", ...)
@@ -233,6 +287,9 @@ rules:
       include: ["**/settings.py", "**/settings/production.py"]
     severity: WARNING
     message: Set SESSION_COOKIE_SECURE to True for HTTPS deployments.
+    metadata:
+      cwe: CWE-614
+      category: session
     pattern: SESSION_COOKIE_SECURE = False
   - id: django-session-cookie-httponly
     languages: [python]
@@ -240,6 +297,9 @@ rules:
       include: ["**/settings.py", "**/settings/production.py"]
     severity: WARNING
     message: Keep SESSION_COOKIE_HTTPONLY enabled for Django sessions.
+    metadata:
+      cwe: CWE-1004
+      category: session
     pattern: SESSION_COOKIE_HTTPONLY = False
   - id: django-csrf-cookie-secure
     languages: [python]
@@ -247,6 +307,9 @@ rules:
       include: ["**/settings.py", "**/settings/production.py"]
     severity: WARNING
     message: Set CSRF_COOKIE_SECURE to True for HTTPS deployments.
+    metadata:
+      cwe: CWE-614
+      category: session
     pattern: CSRF_COOKIE_SECURE = False
   - id: django-production-debug
     languages: [python]
@@ -254,46 +317,73 @@ rules:
       include: ["**/settings/production.py"]
     severity: WARNING
     message: Turn off Django debug mode in production settings.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
     pattern: DEBUG = True
   - id: flask-session-cookie-secure
     languages: [python]
     severity: WARNING
     message: Require HTTPS for the Flask session cookie in deployed applications.
+    metadata:
+      cwe: CWE-614
+      category: session
     pattern: $APP.config["SESSION_COOKIE_SECURE"] = False
   - id: flask-session-cookie-httponly
     languages: [python]
     severity: WARNING
     message: Keep the Flask session cookie HTTP-only.
+    metadata:
+      cwe: CWE-1004
+      category: session
     pattern: $APP.config["SESSION_COOKIE_HTTPONLY"] = False
   - id: node-global-tls
     languages: [javascript, typescript]
     severity: WARNING
     message: Keep certificate checks enabled process-wide and configure trusted CAs instead.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"
   - id: node-https-agent-tls
     languages: [javascript, typescript]
     severity: WARNING
     message: Keep certificate verification enabled on the HTTPS agent.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: 'new https.Agent({..., rejectUnauthorized: false, ...})'
   - id: node-tls-client
     languages: [javascript, typescript]
     severity: WARNING
     message: Verify the peer certificate on outgoing TLS connections.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: 'tls.connect(..., {..., rejectUnauthorized: false, ...}, ...)'
   - id: rust-reqwest-certificates
     languages: [rust]
     severity: WARNING
     message: Validate server certificates and add private CAs to the client trust store.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: $BUILDER.danger_accept_invalid_certs(true)
   - id: rust-reqwest-hostnames
     languages: [rust]
     severity: WARNING
     message: Require the server certificate to match the requested hostname.
+    metadata:
+      cwe: CWE-297
+      category: tls
     pattern: $BUILDER.danger_accept_invalid_hostnames(true)
   - id: ruby-openssl-peer
     languages: [ruby]
     severity: WARNING
     message: Verify the peer certificate with OpenSSL VERIFY_PEER.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern: $CLIENT.verify_mode = OpenSSL::SSL::VERIFY_NONE
   - id: rails-production-ssl
     languages: [ruby]
@@ -301,11 +391,17 @@ rules:
       include: ["**/config/environments/production.rb"]
     severity: WARNING
     message: Enforce HTTPS for production traffic in Rails or at a trusted proxy.
+    metadata:
+      cwe: CWE-319
+      category: secure-configuration
     pattern: config.force_ssl = false
   - id: php-curl-peer
     languages: [php]
     severity: WARNING
     message: Keep cURL peer certificate verification enabled.
+    metadata:
+      cwe: CWE-295
+      category: tls
     pattern-either:
       - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, false);
       - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYPEER, 0);
@@ -313,6 +409,9 @@ rules:
     languages: [php]
     severity: WARNING
     message: Set CURLOPT_SSL_VERIFYHOST to 2 for hostname verification.
+    metadata:
+      cwe: CWE-297
+      category: tls
     pattern-either:
       - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYHOST, 0);
       - pattern: curl_setopt($C, CURLOPT_SSL_VERIFYHOST, false);
@@ -320,21 +419,33 @@ rules:
     languages: [csharp]
     severity: WARNING
     message: Use CookieSecurePolicy.Always for HTTPS deployments.
+    metadata:
+      cwe: CWE-614
+      category: session
     pattern: $COOKIE.SecurePolicy = CookieSecurePolicy.None;
   - id: dotnet-https-metadata
     languages: [csharp]
     severity: WARNING
     message: Require HTTPS for authentication metadata outside local development.
+    metadata:
+      cwe: CWE-319
+      category: authentication
     pattern: $OPTIONS.RequireHttpsMetadata = false;
   - id: java-android-webview-debug
     languages: [java]
     severity: INFO
     message: Limit WebView debugging to debug builds.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
     pattern: android.webkit.WebView.setWebContentsDebuggingEnabled(true);
   - id: java-android-webview-mixed-content
     languages: [java]
     severity: WARNING
     message: Use MIXED_CONTENT_NEVER_ALLOW in Android WebView settings.
+    metadata:
+      cwe: CWE-319
+      category: browser-security
     pattern: $SETTINGS.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
   - id: terraform-aws-rds-final-snapshot
     languages: [terraform]
@@ -835,3 +946,1170 @@ rules:
           - ...
             cephfs: $OPTIONS
           - ...
+  - id: node-command-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data reaches a shell command. Pass a fixed program and an argument array to execFile or spawn without a shell, and validate values against an allowlist.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: Number.parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., $FN, ... } from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import * as $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  $M = require('$MOD');
+                  ...
+              - pattern-inside: |
+                  const { ..., $FN, ... } = require('$MOD');
+                  ...
+          - pattern-either:
+              - pattern: $FN($CMD, ...)
+              - pattern: $M.$FN($CMD, ...)
+          - metavariable-regex:
+              metavariable: $MOD
+              regex: ^(node:)?child_process$
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(exec|execSync|execFile|execFileSync|spawn|spawnSync)$
+          - focus-metavariable: $CMD
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., $FN, ... } from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import * as $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  $M = require('$MOD');
+                  ...
+              - pattern-inside: |
+                  const { ..., $FN, ... } = require('$MOD');
+                  ...
+          - pattern-either:
+              - pattern: '$FN($PROG, $ARGS, {..., shell: true, ...}, ...)'
+              - pattern: '$M.$FN($PROG, $ARGS, {..., shell: true, ...}, ...)'
+          - metavariable-regex:
+              metavariable: $MOD
+              regex: ^(node:)?child_process$
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(execFile|execFileSync|spawn|spawnSync)$
+          - focus-metavariable: $ARGS
+      - patterns:
+          - pattern-either:
+              - pattern: shell.exec($CMD, ...)
+              - pattern: execa.command($CMD, ...)
+              - pattern: execa.commandSync($CMD, ...)
+              - pattern: execaCommand($CMD, ...)
+              - pattern: execaCommandSync($CMD, ...)
+          - focus-metavariable: $CMD
+  - id: node-code-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is evaluated as code. Parse the data as JSON or map it to predefined operations instead of evaluating it.
+    metadata:
+      cwe: CWE-95
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: Number.parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE)
+              - pattern: new Function(..., $CODE)
+              - pattern: Function(..., $CODE)
+              - pattern: setTimeout($CODE, ...)
+              - pattern: setInterval($CODE, ...)
+          - focus-metavariable: $CODE
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., $FN, ... } from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import * as $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  $M = require('$MOD');
+                  ...
+              - pattern-inside: |
+                  const { ..., $FN, ... } = require('$MOD');
+                  ...
+          - pattern-either:
+              - pattern: $FN($CODE, ...)
+              - pattern: $M.$FN($CODE, ...)
+              - pattern: new $M.Script($CODE, ...)
+              - pattern: new Script($CODE, ...)
+          - metavariable-regex:
+              metavariable: $MOD
+              regex: ^(node:)?vm$
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(runInContext|runInNewContext|runInThisContext|compileFunction|Script)$
+          - focus-metavariable: $CODE
+  - id: node-sql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is built into SQL text. Pass values as bound parameters or use the query builder's parameterized form; never concatenate them into the statement.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: Number.parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.query($SQL, ...)
+              - pattern: $DB.execute($SQL, ...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(.*\.)?(\w*db|database|conn|connection|client|pool|sequelize|knex|manager|entityManager|dataSource|queryRunner|repository|repo|tx|trx|transaction|sql|mysql|pg|sqlite)$
+          - focus-metavariable: $SQL
+      - patterns:
+          - pattern-either:
+              - pattern: $DB.$queryRawUnsafe($SQL, ...)
+              - pattern: $DB.$executeRawUnsafe($SQL, ...)
+              - pattern: $DB.raw($SQL, ...)
+              - pattern: $DB.whereRaw($SQL, ...)
+              - pattern: $DB.orWhereRaw($SQL, ...)
+              - pattern: $DB.havingRaw($SQL, ...)
+              - pattern: $DB.orderByRaw($SQL, ...)
+              - pattern: $DB.joinRaw($SQL, ...)
+              - pattern: $DB.groupByRaw($SQL, ...)
+              - pattern: Sequelize.literal($SQL)
+              - pattern: sequelize.literal($SQL)
+          - focus-metavariable: $SQL
+      - patterns:
+          - pattern: $QB.$W($SQL, ...)
+          - metavariable-regex:
+              metavariable: $W
+              regex: ^(where|andWhere|orWhere|having|andHaving|orHaving|orderBy|addOrderBy|groupBy)$
+          - metavariable-pattern:
+              metavariable: $SQL
+              pattern-either:
+                - pattern: $A + $B
+                - pattern: '`...${$X}...`'
+          - focus-metavariable: $SQL
+  - id: node-nosql-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is used directly in a MongoDB query, so a client can send operators such as $ne or $where. Convert values to the expected primitive type or validate them with a schema first.
+    metadata:
+      cwe: CWE-943
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: String(...)
+          - pattern: Boolean(...)
+          - pattern: $X.toString()
+          - pattern: sanitize(...)
+          - pattern: mongoSanitize(...)
+          - pattern: $V.parse(...)
+          - pattern: $V.validate(...)
+          - pattern: $V.validateSync(...)
+          - pattern: new ObjectId(...)
+          - pattern: ObjectId(...)
+          - pattern: $T.ObjectId(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: typeof $X
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: $COLL.$FIND($FILTER, ...)
+          - pattern-not: '$COLL.$FIND({..., where: $W, ...}, ...)'
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^(find|findOne|findOneAndUpdate|findOneAndDelete|findOneAndReplace|findOneAndRemove|update|updateOne|updateMany|remove|deleteOne|deleteMany|replaceOne|countDocuments|count|distinct|exists)$
+          - metavariable-regex:
+              metavariable: $COLL
+              regex: ^(.*\.)?([A-Z]\w*|(?i:\w*(coll|collection|model|users?|accounts?|db)))$|^(.*\.)?db\.\w+$|^.*\.collection\(.*\)$
+          - focus-metavariable: $FILTER
+  - id: node-path-traversal
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data selects a file path. Resolve the path against a fixed base directory and reject results outside it, or map identifiers to known files; path.basename alone is enough only for single-level names.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: path.basename(...)
+          - pattern: basename(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import { ..., $FN, ... } from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  import * as $M from '$MOD';
+                  ...
+              - pattern-inside: |
+                  $M = require('$MOD');
+                  ...
+              - pattern-inside: |
+                  const { ..., $FN, ... } = require('$MOD');
+                  ...
+          - pattern-either:
+              - pattern: $FN($PATH, ...)
+              - pattern: $M.$FN($PATH, ...)
+          - metavariable-regex:
+              metavariable: $MOD
+              regex: ^(node:)?fs(/promises)?$|^fs-extra$
+          - metavariable-regex:
+              metavariable: $FN
+              regex: ^(readFile|readFileSync|writeFile|writeFileSync|appendFile|appendFileSync|createReadStream|createWriteStream|unlink|unlinkSync|rm|rmSync|rmdir|rmdirSync|readdir|readdirSync|open|openSync|copyFile|copyFileSync|rename|renameSync|mkdir|mkdirSync|stat|statSync|access|accessSync|outputFile|remove|copy|move|readJson|writeJson)$
+          - focus-metavariable: $PATH
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.sendFile($PATH)
+              - pattern: $RES.sendFile($PATH, $CB)
+              - pattern: $RES.download($PATH, ...)
+          - pattern-not: '$RES.sendFile($PATH, {..., root: $ROOT, ...}, ...)'
+          - metavariable-regex:
+              metavariable: $RES
+              regex: ^(res|response|reply)$
+          - focus-metavariable: $PATH
+  - id: node-ssrf
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Request data controls the destination of a server-side HTTP request. Allow only expected hosts and schemes, and block private, loopback and link-local addresses after DNS resolution.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: parseInt(...)
+          - pattern: parseFloat(...)
+          - pattern: Number(...)
+          - pattern: Number.parseInt(...)
+          - pattern: Number.parseFloat(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($URL, ...)
+              - pattern: axios($URL, ...)
+              - pattern: axios.$M($URL, ...)
+              - pattern: got($URL, ...)
+              - pattern: got.$M($URL, ...)
+              - pattern: needle.$M($URL, ...)
+              - pattern: superagent.$M($URL, ...)
+              - pattern: request($URL, ...)
+              - pattern: request.$M($URL, ...)
+              - pattern: http.get($URL, ...)
+              - pattern: http.request($URL, ...)
+              - pattern: https.get($URL, ...)
+              - pattern: https.request($URL, ...)
+              - pattern: undici.request($URL, ...)
+          - pattern-not: $F("$LIT" + $X, ...)
+          - pattern-not: $F(`$LIT${$X}...`, ...)
+          - pattern-not: $O.$F("$LIT" + $X, ...)
+          - pattern-not: $O.$F(`$LIT${$X}...`, ...)
+          - focus-metavariable: $URL
+  - id: node-open-redirect
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Request data controls a redirect target. Redirect only to relative paths or to an allowlist of hosts.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($URL)
+              - pattern: $RES.redirect($STATUS, $URL)
+              - pattern: redirect($URL, ...)
+              - pattern: NextResponse.redirect($URL, ...)
+              - pattern: Response.redirect($URL, ...)
+          - pattern-not: $RES.redirect("$LIT" + $X)
+          - pattern-not: $RES.redirect(`$LIT${$X}...`)
+          - focus-metavariable: $URL
+  - id: node-reflected-xss
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Request data is written into an HTML response without encoding. Render it through a template engine that escapes output, or encode it for the HTML context first.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escape(...)
+          - pattern: escapeHtml(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: encodeURI(...)
+          - pattern: he.encode(...)
+          - pattern: he.escape(...)
+          - pattern: validator.escape(...)
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: sanitizeHtml(...)
+          - pattern: xss(...)
+          - pattern: filterXSS(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+          - pattern: JSON.stringify(...)
+          - pattern: $FS.readFileSync(...)
+          - pattern: $FS.readFile(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.send($BODY)
+              - pattern: $RES.write($BODY, ...)
+              - pattern: $RES.end($BODY, ...)
+          - metavariable-regex:
+              metavariable: $RES
+              regex: ^(res|response)$
+          - pattern-not: $RES.send({...})
+          - pattern-not: $RES.send([...])
+          - focus-metavariable: $BODY
+  - id: dom-xss
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: URL or message data reaches an HTML or script sink in the browser. Use textContent or setAttribute for text, sanitize HTML with DOMPurify, and check message origins.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: location.hash
+          - pattern: location.search
+          - pattern: location.href
+          - pattern: window.location.hash
+          - pattern: window.location.search
+          - pattern: window.location.href
+          - pattern: document.location.hash
+          - pattern: document.location.search
+          - pattern: document.URL
+          - pattern: document.documentURI
+          - pattern: document.referrer
+          - pattern: window.name
+      - patterns:
+          - pattern-inside: |
+              $W.addEventListener("message", function ($E) { ... })
+          - pattern: $E.data
+      - patterns:
+          - pattern-inside: |
+              $W.addEventListener("message", ($E) => { ... })
+          - pattern: $E.data
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: DOMPurify.sanitize(...)
+          - pattern: sanitizeHtml(...)
+          - pattern: encodeURIComponent(...)
+          - pattern: escapeHtml(...)
+          - pattern: parseInt(...)
+          - pattern: Number(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $HTML
+              - pattern: $EL.outerHTML = $HTML
+              - pattern: document.write($HTML)
+              - pattern: document.writeln($HTML)
+              - pattern: $EL.insertAdjacentHTML($POS, $HTML)
+              - pattern: $J(...).html($HTML)
+              - pattern: $J(...).append($HTML)
+              - pattern: $J(...).prepend($HTML)
+              - pattern: eval($HTML)
+              - pattern: setTimeout($HTML, ...)
+              - pattern: new Function(..., $HTML)
+          - focus-metavariable: $HTML
+  - id: react-dangerous-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: dangerouslySetInnerHTML renders a non-literal value as HTML. Render it as text, or sanitize it with DOMPurify immediately before rendering.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    patterns:
+      - pattern-either:
+          - pattern: '<$EL dangerouslySetInnerHTML={{__html: $HTML}} />'
+          - pattern: '{..., dangerouslySetInnerHTML: {__html: $HTML}, ...}'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: "..."}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: $P.sanitize(...)}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: sanitize(...)}} />'
+      - pattern-not: '<$EL dangerouslySetInnerHTML={{__html: sanitizeHtml(...)}} />'
+      - pattern-not: '{..., dangerouslySetInnerHTML: {__html: "..."}, ...}'
+      - pattern-not: '{..., dangerouslySetInnerHTML: {__html: $P.sanitize(...)}, ...}'
+  - id: angular-trust-bypass
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Bypassing Angular's sanitizer with a non-literal value can introduce XSS. Bind the value normally so Angular sanitizes it, or sanitize it before marking it trusted.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    patterns:
+      - pattern: $S.$BYPASS($VALUE)
+      - metavariable-regex:
+          metavariable: $BYPASS
+          regex: ^bypassSecurityTrust(Html|Script|Style|Url|ResourceUrl)$
+      - pattern-not: $S.$BYPASS("...")
+      - pattern-not: $S.$BYPASS(`...`)
+      - pattern-not: $S.$BYPASS(DOMPurify.sanitize(...))
+  - id: node-regex-injection
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Request data is compiled as a regular expression, which allows catastrophic backtracking. Escape the value for literal matching or use a fixed pattern.
+    metadata:
+      cwe: CWE-1333
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.signedCookies
+              - pattern: $REQ.url
+              - pattern: $REQ.originalUrl
+              - pattern: $REQ.path
+              - pattern: $REQ.payload
+              - pattern: $REQ.nextUrl
+              - pattern: $REQ.get(...)
+              - pattern: $REQ.header(...)
+              - pattern: $REQ.param(...)
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request|ctx|ctx\.request|context\.request)$
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT.queryStringParameters
+              - pattern: $EVENT.multiValueQueryStringParameters
+              - pattern: $EVENT.pathParameters
+              - pattern: $EVENT.body
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P, ...) { ... }
+              - pattern-inside: |
+                  function $F(..., @$D(...) $P: $T, ...) { ... }
+          - metavariable-regex:
+              metavariable: $D
+              regex: ^(Body|Query|Param|Params|Headers|Req|Request)$
+          - pattern: $P
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: escapeRegExp(...)
+          - pattern: escapeStringRegexp(...)
+          - pattern: _.escapeRegExp(...)
+          - pattern: lodash.escapeRegExp(...)
+          - pattern: $S.replace(/[.*+?^${}()|[\]\\]/g, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new RegExp($RE, ...)
+              - pattern: RegExp($RE, ...)
+          - focus-metavariable: $RE
+  - id: node-unsafe-deserialization
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: This deserializer can execute functions embedded in the input. Use JSON.parse with schema validation instead.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              import { ..., $FN, ... } from '$MOD';
+              ...
+          - pattern-inside: |
+              import $M from '$MOD';
+              ...
+          - pattern-inside: |
+              import * as $M from '$MOD';
+              ...
+          - pattern-inside: |
+              $M = require('$MOD');
+              ...
+          - pattern-inside: |
+              const { ..., $FN, ... } = require('$MOD');
+              ...
+      - pattern-either:
+          - pattern: $FN(...)
+          - pattern: $M.$FN(...)
+      - metavariable-regex:
+          metavariable: $MOD
+          regex: ^(node-serialize|serialize-to-js|funcster|cryo)$
+      - metavariable-regex:
+          metavariable: $FN
+          regex: ^(unserialize|deserialize|parse|deepDeserialize)$
+  - id: node-xml-external-entities
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: XML parsing with entity substitution enabled allows external entity (XXE) attacks. Remove noent or set it to false.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    patterns:
+      - pattern-either:
+          - pattern: '$X.parseXml($DOC, {..., noent: true, ...})'
+          - pattern: '$X.parseXmlString($DOC, {..., noent: true, ...})'
+          - pattern: '$X.parseXmlAsync($DOC, {..., noent: true, ...})'
+          - pattern: 'new $X.SaxParser({..., noent: true, ...})'
+          - pattern: 'new $X.DOMParser({..., noent: true, ...})'
+  - id: node-weak-hash
+    languages: [javascript, typescript]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use SHA-256 or stronger for signatures, integrity and identifiers that must resist forgery.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: crypto.createHash("$ALG")
+          - pattern: crypto.createHmac("$ALG", ...)
+          - pattern: createHash("$ALG")
+          - pattern: createHmac("$ALG", ...)
+      - metavariable-regex:
+          metavariable: $ALG
+          regex: (?i)^(md2|md4|md5|sha1|sha-1|ripemd|ripemd160|rmd160)$
+  - id: node-password-fast-hash
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A fast general-purpose hash is applied to a password. Store passwords with a slow, salted algorithm such as argon2, scrypt or bcrypt.
+    metadata:
+      cwe: CWE-916
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: crypto.createHash($ALG).update($PW, ...)
+          - pattern: createHash($ALG).update($PW, ...)
+          - pattern: crypto.createHash($ALG).update(<... $PW ...>, ...)
+      - metavariable-regex:
+          metavariable: $PW
+          regex: (?i)^(.*[._])?(pass(word|wd|phrase)?|pwd)$
+  - id: node-weak-cipher
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: This cipher or mode is obsolete or leaks plaintext patterns. Use AES-256-GCM or ChaCha20-Poly1305 with a unique random IV and createCipheriv.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - pattern: crypto.createCipher(...)
+      - pattern: crypto.createDecipher(...)
+      - patterns:
+          - pattern-either:
+              - pattern: crypto.createCipheriv("$ALG", ...)
+              - pattern: crypto.createDecipheriv("$ALG", ...)
+              - pattern: createCipheriv("$ALG", ...)
+              - pattern: createDecipheriv("$ALG", ...)
+          - metavariable-regex:
+              metavariable: $ALG
+              regex: (?i)(^(des|des3|des-ede|des-ede3|rc2|rc4|bf|blowfish|cast|idea|seed)(-|$))|^.*-ecb$|^aes\d*$
+  - id: node-insecure-random
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Math.random is predictable and must not generate secrets, tokens or identifiers that grant access. Use crypto.randomBytes, crypto.randomUUID or crypto.getRandomValues.
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = <... Math.random() ...>
+          - pattern: '{..., $NAME: <... Math.random() ...>, ...}'
+          - pattern: |
+              function $NAME(...) { ... return <... Math.random() ...>; }
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(token|secret|passw|nonce|salt|otp|apikey|api_key|sessionid|session_id|csrf|reset|verif|invite|activation)
+  - id: jwt-none-algorithm
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Accepting or issuing unsigned JWTs ('none' algorithm) lets anyone forge tokens. Restrict algorithms to the signing algorithm you use.
+    metadata:
+      cwe: CWE-347
+      category: authentication
+    pattern-either:
+      - pattern: '$JWT.verify($T, $K, {..., algorithms: [..., "none", ...], ...}, ...)'
+      - pattern: '$JWT.sign($P, $K, {..., algorithm: "none", ...}, ...)'
+      - pattern: $JWT.verify($T, null, ...)
+      - pattern: $JWT.verify($T, undefined, ...)
+  - id: jwt-ignore-expiration
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Token expiry is ignored, so stolen tokens stay valid indefinitely. Remove ignoreExpiration and issue tokens with a short lifetime.
+    metadata:
+      cwe: CWE-613
+      category: authentication
+    pattern: '$JWT.verify($T, $K, {..., ignoreExpiration: true, ...}, ...)'
+  - id: jwt-hardcoded-secret
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The JWT signing or verification key is a literal in source code. Load it from a secret store or environment variable and rotate the exposed value.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    patterns:
+      - pattern-either:
+          - pattern: jwt.sign($P, "$KEY", ...)
+          - pattern: jwt.verify($T, "$KEY", ...)
+          - pattern: jsonwebtoken.sign($P, "$KEY", ...)
+          - pattern: jsonwebtoken.verify($T, "$KEY", ...)
+          - pattern: 'expressjwt({..., secret: "$KEY", ...})'
+          - pattern: 'jwt({..., secret: "$KEY", ...})'
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^.{1,}$
+  - id: express-session-hardcoded-secret
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: The session signing secret is a literal in source code, so anyone with the source can forge session cookies. Load it from a secret store or environment variable and rotate it.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    pattern-either:
+      - pattern: 'session({..., secret: "$KEY", ...})'
+      - pattern: 'session({..., secret: [..., "$KEY", ...], ...})'
+      - pattern: 'cookieSession({..., secret: "$KEY", ...})'
+      - pattern: 'cookieSession({..., keys: [..., "$KEY", ...], ...})'
+      - pattern: cookieParser("$KEY")
+  - id: node-cookie-insecure
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: This cookie explicitly disables the Secure or HttpOnly attribute. Keep session and authentication cookies Secure and HttpOnly, and set SameSite.
+    metadata:
+      cwe: CWE-614
+      category: session
+    pattern-either:
+      - pattern: '$RES.cookie($N, $V, {..., secure: false, ...})'
+      - pattern: '$RES.cookie($N, $V, {..., httpOnly: false, ...})'
+      - pattern: 'session({..., cookie: {..., secure: false, ...}, ...})'
+      - pattern: 'session({..., cookie: {..., httpOnly: false, ...}, ...})'
+      - pattern: 'cookieSession({..., secure: false, ...})'
+      - pattern: 'cookieSession({..., httpOnly: false, ...})'
+      - pattern: '$C.set($N, $V, {..., httpOnly: false, ...})'
+      - pattern: '$C.set($N, $V, {..., secure: false, ...})'
+  - id: express-cors-any-origin-credentials
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: CORS reflects any origin while allowing credentials, so any website can make authenticated requests and read the responses. Configure an explicit list of trusted origins.
+    metadata:
+      cwe: CWE-942
+      category: browser-security
+    pattern-either:
+      - pattern: 'cors({..., origin: true, ..., credentials: true, ...})'
+      - pattern: 'cors({..., credentials: true, ..., origin: true, ...})'
+      - pattern: '$APP.enableCors({..., origin: true, ..., credentials: true, ...})'
+      - pattern: '$APP.enableCors({..., credentials: true, ..., origin: true, ...})'
+      - pattern: |
+          $RES.setHeader("Access-Control-Allow-Origin", $REQ.headers.origin);
+          ...
+          $RES.setHeader("Access-Control-Allow-Credentials", "true");
+      - pattern: |
+          $RES.header("Access-Control-Allow-Origin", $REQ.headers.origin);
+          ...
+          $RES.header("Access-Control-Allow-Credentials", "true");
+      - pattern: |
+          $RES.set("Access-Control-Allow-Origin", $REQ.headers.origin);
+          ...
+          $RES.set("Access-Control-Allow-Credentials", "true");
+  - id: helmet-protection-disabled
+    languages: [javascript, typescript]
+    severity: INFO
+    message: A Helmet protection is turned off. Configure the header for your application instead of disabling it, for example a Content-Security-Policy with the sources you need.
+    metadata:
+      cwe: CWE-693
+      category: browser-security
+    patterns:
+      - pattern: 'helmet({..., $OPT: false, ...})'
+      - metavariable-regex:
+          metavariable: $OPT
+          regex: ^(contentSecurityPolicy|frameguard|xFrameOptions|hsts|strictTransportSecurity|noSniff|xContentTypeOptions)$
+  - id: node-tls-options-unverified
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: These TLS options turn off certificate or hostname verification. Keep verification on and configure the expected CA, for example with the ca option.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    patterns:
+      - pattern-either:
+          - pattern: '{..., rejectUnauthorized: false, ...}'
+          - pattern: '{..., strictSSL: false, ...}'
+          - pattern: '{..., tlsAllowInvalidCertificates: true, ...}'
+          - pattern: '{..., tlsAllowInvalidHostnames: true, ...}'
+          - pattern: '{..., tlsInsecure: true, ...}'
+          - pattern: '{..., sslValidate: false, ...}'
+          - pattern: '{..., checkServerIdentity: () => undefined, ...}'
+          - pattern: '{..., checkServerIdentity: () => {}, ...}'
+      - pattern-not-inside: new https.Agent(...)
+      - pattern-not-inside: https.request(...)
+      - pattern-not-inside: https.get(...)
+      - pattern-not-inside: tls.connect(...)
+  - id: node-sensitive-logging
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: A password, token or secret is written to a log. Remove it from the log call or log a redacted marker instead.
+    metadata:
+      cwe: CWE-532
+      category: sensitive-data
+    patterns:
+      - pattern-either:
+          - pattern: $LOGGER.$LOG(..., $SECRET, ...)
+          - pattern: $LOGGER.$LOG(..., `...${$SECRET}...`, ...)
+          - pattern: $LOGGER.$LOG(..., "$S" + $SECRET, ...)
+      - metavariable-regex:
+          metavariable: $LOG
+          regex: ^(log|info|warn|error|debug|trace|verbose|fatal)$
+      - metavariable-regex:
+          metavariable: $LOGGER
+          regex: (?i)^(console|(this\.)?(log|logger|winston|pino|bunyan))$
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: (?i)^(\w+\.)*(password|passwd|pwd|secret|client_?secret|api_?key|access_?token|refresh_?token|auth_?token|id_?token|token|private_?key|authorization|credentials?)$
+  - id: frontend-env-secret
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: Environment variables with this prefix are inlined into the browser bundle, so a secret here is public. Keep secrets in server-only variables and call the API from the server.
+    metadata:
+      cwe: CWE-200
+      category: sensitive-data
+    patterns:
+      - pattern-either:
+          - pattern: process.env.$VAR
+          - pattern: import.meta.env.$VAR
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: ^(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|PUBLIC)_\w*(SECRET|PRIVATE|PASSWORD|PASSWD|SERVICE_ROLE|SERVICE_KEY|ADMIN_KEY)\w*$
+  - id: postmessage-any-origin
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: postMessage with target origin '*' delivers the message to whatever page occupies the window. Pass the exact expected origin.
+    metadata:
+      cwe: CWE-345
+      category: browser-security
+    pattern-either:
+      - pattern: $W.postMessage($MSG, "*", ...)
+      - pattern: postMessage($MSG, "*", ...)
+      - pattern: '$W.postMessage($MSG, {..., targetOrigin: "*", ...})'
+  - id: electron-insecure-webpreferences
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: This Electron window weakens renderer isolation, so injected content could reach Node.js or bypass the same-origin policy. Keep nodeIntegration off and contextIsolation, sandbox and webSecurity on; expose APIs through a preload script.
+    metadata:
+      cwe: CWE-693
+      category: secure-configuration
+    pattern-either:
+      - pattern: '{..., webPreferences: {..., nodeIntegration: true, ...}, ...}'
+      - pattern: '{..., webPreferences: {..., nodeIntegrationInWorker: true, ...}, ...}'
+      - pattern: '{..., webPreferences: {..., nodeIntegrationInSubFrames: true, ...}, ...}'
+      - pattern: '{..., webPreferences: {..., contextIsolation: false, ...}, ...}'
+      - pattern: '{..., webPreferences: {..., webSecurity: false, ...}, ...}'
+      - pattern: '{..., webPreferences: {..., sandbox: false, ...}, ...}'
+      - pattern: '{..., webPreferences: {..., allowRunningInsecureContent: true, ...}, ...}'

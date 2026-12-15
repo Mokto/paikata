@@ -1,0 +1,12 @@
+# ruleid: django-production-debug
+DEBUG = True
+# ruleid: django-production-hsts
+SECURE_HSTS_SECONDS = 0
+# ruleid: django-production-redirect
+SECURE_SSL_REDIRECT = False
+# ruleid: django-session-cookie-secure
+SESSION_COOKIE_SECURE = False
+# ruleid: django-session-cookie-httponly
+SESSION_COOKIE_HTTPONLY = False
+# ruleid: django-csrf-cookie-secure
+CSRF_COOKIE_SECURE = False

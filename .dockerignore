@@ -7,11 +7,6 @@
 !osv.patch
 !src
 !src/**
-!typescript
-!typescript/Cargo.toml
-!typescript/Cargo.lock
-!typescript/build.rs
-!typescript/src/main.rs
 !psa
 !psa/go.mod
 !psa/go.sum

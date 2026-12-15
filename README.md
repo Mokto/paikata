@@ -378,13 +378,6 @@ second. Without the decoder, source scans fall back to Trivy.
 `PAIKATA_TRIVY_BIN` supplies the download-disabled `config` fallback;
 `TRIVY_BIN` supplies the other Trivy commands.
 
-The image includes `paikata-typescript`. To install it separately, copy
-[typescript/](typescript/) to a temporary directory, download and verify
-the two grammar archives from the Dockerfile's `typescript` stage, and
-extract each with `--strip-components=1` into `typescript/` and `tsx/`
-respectively inside that directory. Run `cargo install --locked --path .`
-there. Without the helper, Opengrep parses the same candidates itself.
-
 ```sh
 wip-sec scan . --target my-project --out reports --fail-on high
 wip-sec sbom . --out inventory
@@ -620,15 +613,16 @@ as coverage of unchanged files or skipped checks. A full fallback omits
 Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
-`dependency`, [`upgrade`](#grouped-package-upgrades), `ids` (advisories and aliases), `file`, one-based
+`dependency`, [`upgrade`](#grouped-package-upgrades), `ids` (advisories and aliases; the CWE for source
+policies), `file`, one-based
 `line`, `epss` (probability) and `kev` (boolean). Split scope on the first
 colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
-`tool` identifies the policy family, not a process log. For example, native
-JavaScript and TypeScript findings keep `tool: opengrep` so their issue IDs
-remain stable across [execution paths](#static-policy-coverage).
+`tool` identifies the policy family, not a process log. For example, every
+[source policy](#static-policy-coverage) match keeps `tool: opengrep`, so its
+issue ID stays stable when a rule's implementation changes.
 
 #### Occurrences and issues
 
@@ -1280,13 +1274,6 @@ loopback fixture with external networking disabled.
 Opengrep uses the official standalone release. If the release URL fails, the build
 requests the same asset by GitHub release asset ID. Both paths verify the
 same architecture-specific SHA-256 before making it executable.
-The separate TypeScript helper uses Opengrep 2.1.0's generated
-[TypeScript](https://github.com/opengrep/semgrep-typescript/tree/cfac2d1dcf98346639e91191721f2a9fc25484ec)
-and [TSX](https://github.com/opengrep/semgrep-tsx/tree/a4d56c6ef31d5ee4b96a49dc19ffb03042befe6f)
-grammars with [Tree-sitter 0.22.6](https://github.com/tree-sitter/tree-sitter/tree/v0.22.6).
-The image retains the grammar source archives and licences under
-`/usr/share/doc/paikata-typescript/`. Update all three pins with Opengrep.
-
 The image contains the unmodified JSON and Artistic License 2.0 from
 [CPANSA-DB 20261214.001](https://github.com/briandfoy/cpan-security-advisory/releases/tag/release-20261214.001)
 under `/usr/share/cpansa/`. No Perl code from the archive runs. For a local
@@ -1347,7 +1334,7 @@ When upgrading Opengrep, check its filename and interpreter matching against
 
 Paikata skips Opengrep when no candidates remain. It uses one job for one
 or two files, and for [small workloads](tests/small-jobs.md#adaptive-opengrep-parallelism)
-of up to 192 files and 64 KiB after subtracting scripts evaluated in Rust.
+of up to 192 files and 64 KiB.
 JavaScript, TypeScript, Ruby, C# and Java bytes count twice in this estimate.
 Larger or uncertain workloads use the CPU budget, capped at 16 jobs. These
 thresholds affect scheduling only, not the files or policies scanned.
@@ -1358,70 +1345,6 @@ This reduces [garbage collections during parsing](tests/small-jobs.md#opengrep-p
 without changing rules or parser selection. It is not a memory cap.
 Single-job scans and repairs keep the runtime defaults. An existing
 `OCAMLRUNPARAM` or `CAMLRUNPARAM` in the scanner environment takes precedence.
-
-[Rust](src/sast/javascript.rs) can evaluate all six JavaScript and TypeScript
-rules in a Git checkout. It checks the pinned rules' required substrings
-and uses Tree-sitter to examine calls, constructors
-and assignments, including in nested sources such as `packages/web/src/api`.
-For scripts containing those substrings, the six-rule evaluator declines
-known fallback cases before building a syntax tree. These include
-`import {` or `import{` (even inside a string), directories with dots or
-leading underscores and Opengrep's built-in exclusions such as `tests`
-and `vendor`.
-
-Supported forms include calls inside simple wrappers, arrays, ternaries,
-parameter defaults, callbacks, simple TypeScript annotations and
-`new Function` with or without parentheses. Imports of `https` and `tls`
-can use default, namespace or `const` + `require` under the original
-names, including the `node:` prefix.
-
-This evaluator retains the first 1,024 script paths in path order. Rust
-tries smaller files first, breaking ties by path. The native budget is
-256 KiB per script, 1 MiB total, 128
-matches and 100 ms. Files outside the budget, unsupported constructs
-(including aliases and indirect options) and parse errors go to Opengrep.
-Rust never keeps a partial file's matches.
-
-Only when Rust finishes every script can it omit the JS/TS rules. Otherwise
-Rust can still handle up to 128 scripts individually. Above 320 scripts the
-six-rule evaluator uses at most 16 exclusions to [bound exclusion costs](tests/small-jobs.md#bounded-native-script-selection).
-Once fallback is certain in these larger groups, Rust reserves remaining
-exclusions for scripts that pass Opengrep's substring filter.
-Rust discards results for files it hands back.
-
-For `.ts` and `.tsx` files still going to Opengrep, a separate
-[Rust parser](typescript/src/main.rs) handles the
-[dynamic constructor rule](tests/small-jobs.md#typescript-constructor-parsing)
-when `Function` triggers parsing but none of the five TLS rules pass
-Opengrep's prefilter. It requires a complete parse with the pinned dialect.
-Without a `new` expression even an object property or string containing
-`Function` cannot match. With constructors present, the helper reports
-direct `new Function(...)` calls only in supported expression contexts.
-It distinguishes longer names in string and template text from standalone
-`Function`. Ambiguous references, constructor aliases, complex constructors,
-empty JSX expressions and parser failures stay with Opengrep.
-
-The [TypeScript pass](tests/small-jobs.md#opengrep-target-selection) considers
-the 512 largest regular TypeScript files between 2 and 256 KiB. It reads
-at most 8 MiB, stops at 192 candidates including existing exclusions and
-uses up to three CPUs for one second. It returns at most 128 matches to
-the report, never a partial file. Rust checks the returned line numbers
-against the original source. A missing, failed or malformed batch adds
-no findings or exclusions. Links still force full Trivy and the full Opengrep
-rule set; discovery never follows them and can still check independent
-regular TypeScript files. Custom ignore files, Opengrep environment
-overrides, incomplete discovery or changed rules disable both native paths.
-Before changing the rule digest, compare both with [full Opengrep](tests/coverage.py).
-
-With at least 16 exclusions, Paikata can pass the remaining files directly
-to Opengrep instead of matching exclusion patterns during a second directory
-walk. The list covers **all** selected languages, not just TypeScript.
-`--project-root` and `--force-exclude` keep Opengrep's path, ignore and size
-filters active. The list requires at most 4,096 candidates before exclusions
-and 384 KiB of remaining path arguments. If the list is empty, over budget
-or cannot be verified, Opengrep scans the original root. This fallback keeps
-all native findings' exclusions but adds parser exclusions only up to a total
-of 64.
 
 For TypeScript interfaces with consecutive generic call signatures, Opengrep
 can miss an implicit semicolon. On a partial parse, Paikata retries up to eight
@@ -1437,7 +1360,7 @@ unless Opengrep confirms it scanned each affected file without errors.
 | --- | --- |
 | GitHub Actions | Event interpolation, write-all and workflow-wide contents write access, persisted checkout credentials, mutable action, reusable workflow and Docker action references |
 | Python | Requests and HTTPX verification and timeouts, urllib3 verification, legacy SSL protocols and defaults, Django and Flask cookie settings, Django production debug mode, HTTPS redirects and HSTS |
-| JavaScript and TypeScript | Dynamic function construction, Node.js certificate verification and HTTPS agent TLS minimums |
+| JavaScript and TypeScript | Request data flowing into shell commands, code evaluation, SQL, MongoDB filters, file paths, outgoing requests, redirects, HTML responses and regular expressions (Express, Koa, Fastify, hapi, NestJS, Next.js route handlers and AWS Lambda events); browser DOM XSS, React `dangerouslySetInnerHTML` and Angular sanitizer bypasses; weak hashes, password hashing, obsolete ciphers and `Math.random` secrets; JWT `none`, ignored expiry and literal keys; literal session secrets and insecure cookie flags; CORS origin reflection with credentials, disabled Helmet protections, `postMessage` to any origin and insecure Electron windows; unverified TLS options in any client, `node-serialize` and XXE parsing; secrets in logs and in browser-exposed environment variables; dynamic function construction and HTTPS agent TLS minimums |
 | Go, Rust, Ruby and PHP | TLS peer and hostname verification settings, Go TLS minimums, Rails production HTTPS |
 | C# and Java | .NET cookie transport and HTTP-only settings, HTTPS metadata, Android WebView debugging and mixed content |
 | Dockerfile | Tagged or qualified base images without a SHA-256 digest, HTTP downloads and HTTPS `ADD` without a checksum |
@@ -1451,8 +1374,18 @@ Pinning rules check syntax, not the contents of remote references, integrity
 values or registry signatures. Bare Docker stage names are ambiguous and
 aren't treated as tagged images. Use `verify` separately for signed artifacts.
 
-These are targeted patterns, not comprehensive language analysis. Most check
-explicit settings. The timeout rules distinguish Requests (no default timeout)
+These are targeted policies, not comprehensive language analysis. The
+[source coverage matrix](docs/sast-coverage.md) lists what each language
+covers, the measured fixture counts, known false negatives and positives,
+and the remaining gaps. Most non-taint policies check explicit settings.
+Injection policies use Opengrep taint mode with intra-file inter-procedural
+flow (`taint_intrafile`): sources are request objects named by convention
+(`req`, `request`, `ctx`, `event`) and framework parameter decorators. They
+don't follow data across files, through destructured request parameters or
+past validation guards on request fields. Every source policy has a CWE
+in `ids` and annotated fixtures in [tests/sast](tests/sast); run
+`python3 tests/sast.py --local` with `wip-sec` and `opengrep` on `PATH` for
+an exact rule, file and line comparison. The timeout rules distinguish Requests (no default timeout)
 from HTTPX (finite default) and don't assume an unpacked options dictionary
 omits the timeout. The AWS load balancer rules distinguish a missing deletion
 protection setting from explicit false and leave variable expressions alone.
@@ -1716,9 +1649,10 @@ produce a job summary. The audit uses no customer data.
 
 See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
 costs, scheduling trade-offs, [rule selection](tests/small-jobs.md#opengrep-language-selection),
-[Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs),
-[native JS/TS results](tests/small-jobs.md#native-javascript-and-typescript)
-and report parity checks.
+[Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs)
+and report parity checks. The native JavaScript and TypeScript evaluator
+measured there was removed when the JavaScript policies grew beyond its six
+rules; Opengrep evaluates every source policy.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
 with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
