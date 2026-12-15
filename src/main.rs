@@ -183,27 +183,64 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     report.configuration_issues.extend(analysis.issues());
 }
 
-fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
-    if let Mode::Run(job) = &ctx.cli.command
-        && let Some(base) = &job.diff_base
-        && let Ok((tree, changes)) = runner::changes(Path::new(&ctx.input), base, ctx.cli.timeout)
+const DEPENDENCIES: [&str; 6] = ["deps", "license", "malware", "sbom", "remediation", "eol"];
+
+fn discover(root: &str) -> (iac::Plan, sast::Sast) {
+    iac::discover(Path::new(root)).unwrap_or_else(|_| (iac::Plan::Trivy, sast::Sast::all()))
+}
+
+/// Selects the checks a pull request's changed paths can affect. Any unexpected diff takes the full scan.
+fn changes(ctx: &Context) -> Option<runner::Diff> {
+    let Mode::Run(job) = &ctx.cli.command else {
+        return None;
+    };
+    let base = job.diff_base.as_deref()?;
+    let mut diff = runner::changes(Path::new(&ctx.input), base, ctx.cli.timeout).ok()?;
+    let full = &mut diff.changes.full;
+    let ignore = |p: &str| p.ends_with(".semgrepignore") || p.ends_with(".opengrepignore");
+    if diff.custom_ignore || diff.paths.iter().any(|(p, _)| ignore(p)) {
+        full.push("sast");
+    }
+    let skip = |root: &Path| matches!(iac::discover(root), Ok((iac::Plan::Skip, _)));
+    if !skip(diff.tree.path()) || !skip(diff.removed.path()) {
+        full.push("iac");
+    }
+    if diff
+        .paths
+        .iter()
+        .any(|(p, _)| agent::CONFIGS.contains(&p.as_str()))
     {
-        let files = Context {
+        full.push("agent");
+    }
+    if diff
+        .paths
+        .iter()
+        .any(|(p, exec)| *exec || !deps::unrelated(p))
+    {
+        full.extend(DEPENDENCIES);
+    }
+    Some(diff)
+}
+
+fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
+    let diff = changes(ctx);
+    let tree = match &diff {
+        Some(diff) => Some(Context {
             cli: ctx.cli,
-            input: tree
+            input: diff
+                .tree
                 .path()
                 .to_str()
                 .context("expected UTF-8 path")?
                 .to_owned(),
             target: ctx.target.clone(),
-        };
-        let sast = iac::discover(tree.path()).map_or_else(|_| sast::Sast::all(), |(_, sast)| sast);
-        check(&secrets::Tree, &files, report);
-        check(&history::History(Some(&changes.merge_base)), ctx, report);
-        check(&sast, &files, report);
-        report.changes = Some(changes);
-        return Ok(None);
-    }
+        }),
+        None => None,
+    };
+    let runs = |kind| diff.as_ref().is_none_or(|d| d.changes.full.contains(&kind));
+    let files = tree.as_ref().unwrap_or(ctx);
+    let code_root = if runs("sast") { ctx } else { files };
+    let dependencies = runs("deps");
     let mut credentials = Report::new();
     let mut history = Report::new();
     let pending_tree = std::sync::Mutex::new(Some(&mut credentials));
@@ -211,7 +248,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         // Release the lock before scanning so the other thread can continue immediately.
         let next = pending_tree.lock().unwrap().take();
         if let Some(tree) = next {
-            check(&secrets::Tree, ctx, tree);
+            check(&secrets::Tree, files, tree);
         }
     };
     let mut code = Report::new();
@@ -220,33 +257,46 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
         let policies = scope.spawn(|| {
             let (plan, sast) = ctx.cli.timed("iac", || {
-                iac::discover(Path::new(&ctx.input))
-                    .unwrap_or_else(|_| (iac::Plan::Trivy, sast::Sast::all()))
+                let (plan, sast) = discover(&code_root.input);
+                if !runs("iac") {
+                    (iac::Plan::Skip, sast)
+                } else if std::ptr::eq(code_root, ctx) {
+                    (plan, sast)
+                } else {
+                    (discover(&ctx.input).0, sast)
+                }
             });
             std::thread::scope(|scope| {
-                scope.spawn(|| check(&sast, ctx, &mut code));
+                scope.spawn(|| check(&sast, code_root, &mut code));
                 if let Err(error) = ctx.cli.timed("iac", || iac::scan(ctx, &mut iac, plan)) {
                     eprintln!("infrastructure as code: incomplete");
                     iac.fail(ctx.scope("iac"), Reason::classify(&error));
                 }
             });
-            check(&agent::Agent, ctx, &mut code);
+            if runs("agent") {
+                check(&agent::Agent, ctx, &mut code);
+            }
         });
-        let packages = scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx)));
+        let packages =
+            dependencies.then(|| scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx))));
         let history_check = scope.spawn(|| {
-            check(&history::History(None), ctx, &mut history);
+            let base = diff.as_ref().map(|d| d.changes.merge_base.as_str());
+            check(&history::History(base), ctx, &mut history);
             check_tree();
         });
-        let inventory = ctx
-            .cli
-            .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
-            .inspect_err(|error| {
-                eprintln!("dependencies and licenses: incomplete");
-                for prefix in ["deps", "license"] {
-                    report.fail(ctx.scope(prefix), Reason::classify(error));
-                }
+        let inventory = dependencies
+            .then(|| {
+                ctx.cli
+                    .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
+                    .inspect_err(|error| {
+                        eprintln!("dependencies and licenses: incomplete");
+                        for prefix in ["deps", "license"] {
+                            report.fail(ctx.scope(prefix), Reason::classify(error));
+                        }
+                    })
+                    .ok()
             })
-            .ok();
+            .flatten();
         // Don't publish an inventory into a tree that other checks are still reading.
         let outside = matches!(ctx.cli.command, Mode::Run(_))
             || ctx
@@ -255,17 +305,24 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 .canonicalize()
                 .is_ok_and(|out| !out.starts_with(&ctx.input));
         let failures = report.failed_scopes.len();
-        let mut generate = || check(&sbom::Inventory(inventory.as_ref()), ctx, report);
+        let mut generate = || {
+            if dependencies {
+                check(&sbom::Inventory(inventory.as_ref()), ctx, report)
+            }
+        };
         if outside {
             generate();
         }
         check_tree();
-        let scan = packages.join().unwrap();
+        let scan = packages.map(|p| p.join().unwrap());
         if !outside {
             policies.join().unwrap();
             history_check.join().unwrap();
             generate();
         }
+        let Some(scan) = scan else {
+            return (failures, Ok(None));
+        };
         let bom = sbom::packages(ctx, report, 0, Some(scan));
         ctx.cli.timed("remediation", || {
             upgrade::check_manifests(ctx, &mut report.findings)
@@ -273,7 +330,6 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         check(&reachability::Usage, ctx, report);
         (failures, bom)
     });
-    // Alias resolution can remove Trivy duplicates; insert before the remaining OSV-only rows.
     let findings = report.findings.partition_point(|f| f.tool == "trivy");
     report.findings.splice(
         findings..findings,
@@ -314,6 +370,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         .into_iter()
         .flatten(),
     );
+    report.changes = diff.map(|d| d.changes);
     bom
 }
 
@@ -475,7 +532,11 @@ fn main() -> Result<ExitCode> {
             if let Some(dir) = checkout {
                 dir.close()?;
             }
-            if report.changes.is_none() {
+            if report
+                .changes
+                .as_ref()
+                .is_none_or(|c| c.full.contains(&"eol"))
+            {
                 sbom::lifecycle(&ctx, &mut report, bom);
             }
         }

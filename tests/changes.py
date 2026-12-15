@@ -43,8 +43,18 @@ with tempfile.TemporaryDirectory() as work:
     (repo / 'removed.txt').unlink()
     path.write_text(rust)
     head = commit()
-    (repo / 'Dockerfile').write_text('FROM scratch\nUSER 1000\n')
-    mixed = commit()
+    branches = {}
+    for name, change in [
+        ('docs', lambda: (repo / 'docs').mkdir() or (repo / 'docs/notes.md').write_text(secret + '\n')),
+        ('mixed', lambda: (repo / 'Dockerfile').write_text('FROM scratch\nUSER 1000\n')),
+        ('deleted', lambda: (repo / 'Dockerfile').unlink()),
+        ('manifest', lambda: (repo / 'package.json').write_text('{"name":"x","version":"1.0.0"}\n')),
+        ('link', lambda: (repo / 'link').symlink_to('old.rs')),
+        ('ignored', lambda: (repo / '.semgrepignore').write_text('generated/\n')),
+    ]:
+        git('checkout', '-qb', name, head)
+        change()
+        branches[name] = commit()
     bundle = bundles / 'pr.bundle'
     git('bundle', 'create', bundle, '--branches')
 
@@ -54,11 +64,13 @@ with tempfile.TemporaryDirectory() as work:
                         '--out', dest, *args], check=True, env={**os.environ, **env})
         return json.loads((dest / 'findings.json').read_bytes())
 
-    changes = {'base': base, 'merge_base': ancestor, 'files': 1}
+    def located(report):
+        return [(r['scope'].split(':')[0], r.get('file')) for r in report['findings']]
+
+    changes = {'base': base, 'merge_base': ancestor, 'files': 1, 'full': []}
     result = run('pr', head, '--diff-base', base)
     assert result['changes'] == changes and not result['failed_scopes'], result['failed_scopes']
-    assert [(r['scope'], r['file']) for r in result['findings']] == [
-        ('history:acme/repo', 'removed.txt'), ('sast:acme/repo', 'src/one file.rs')]
+    assert located(result) == [('history', 'removed.txt'), ('sast', 'src/one file.rs')]
     assert not (root / 'pr/sbom.cdx.json').exists()
     sarif = json.loads((root / 'pr/findings.sarif').read_bytes())
     assert sarif['runs'][0]['properties']['changes'] == changes
@@ -66,11 +78,32 @@ with tempfile.TemporaryDirectory() as work:
     partial = run('partial', head, '--diff-base', base, OPENGREP_BIN='/missing')
     assert partial['changes'] == changes and partial['failed_scopes'] == ['sast:acme/repo']
     assert partial['findings'] == result['findings'][:1]
-    for name, sha, args in [('full', head, []), ('mixed', mixed, ['--diff-base', base]),
+
+    # Each change runs its own checks: secrets and source policies on changed files, and only the
+    # whole-repository checks those paths can affect.
+    selected = {
+        'docs': (2, []),
+        'mixed': (2, ['iac']),
+        'deleted': (1, ['iac']),
+        'manifest': (2, ['deps', 'license', 'malware', 'sbom', 'remediation', 'eol']),
+    }
+    reports = {}
+    for name, (files, full) in selected.items():
+        report = reports[name] = run(name, branches[name], '--diff-base', base)
+        assert report['changes'] == {**changes, 'files': files, 'full': full}, (name, report['changes'])
+        assert ('sast', 'old.rs') not in located(report), name
+        assert all(s.split(':')[0] in full for s in report['failed_scopes']), report['failed_scopes']
+        assert 'deps' in full or not (root / name / 'sbom.cdx.json').exists(), name
+        assert secret not in (root / name / 'findings.json').read_text()
+    assert {('secrets', 'docs/notes.md'), ('history', 'docs/notes.md')} <= set(located(reports['docs']))
+    assert ('iac', 'Dockerfile') in located(reports['mixed'])
+    ignored = run('ignored', branches['ignored'], '--diff-base', base)
+    assert ignored['changes']['full'][0] == 'sast' and ('sast', 'old.rs') in located(ignored)
+    for name, sha, args in [('full', head, []), ('link', branches['link'], ['--diff-base', base]),
                             ('missing', head, ['--diff-base', 'a' * 40])]:
         full = run(name, sha, *args)
         assert 'changes' not in full
-        assert any(r.get('file') == 'old.rs' and r['scope'] == 'sast:acme/repo' for r in full['findings'])
+        assert ('sast', 'old.rs') in located(full)
 
     request = dict(id='pr', repository='acme/repo', commit=head, diff_base=base)
     replies = subprocess.check_output(['paikata', 'worker', 'acme', '--bundles', bundles, '--metrics',

@@ -75,6 +75,113 @@ pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
     take_findings(ctx, &mut rows, kind, true)
 }
 
+/// Paths that cannot change dependency, license, lifecycle or remediation results. Unknown names can.
+pub fn unrelated(path: &str) -> bool {
+    let name = path
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+    !path.split('/').any(|dir| {
+        matches!(
+            dir,
+            "node_modules"
+                | "vendor"
+                | "site-packages"
+                | "dist-packages"
+                | "bower_components"
+                | "conda-meta"
+                | "wp-includes"
+                | ".yarn"
+        ) || dir.ends_with(".dist-info")
+            || dir.ends_with(".egg-info")
+    }) && !name.starts_with(".pnp.")
+        && !matches!(
+            name.as_str(),
+            "setup.py" | "conanfile.py" | "gems.rb" | "package.swift"
+        )
+        && (name.starts_with("dockerfile")
+            || name.starts_with("containerfile")
+            || matches!(
+                ext,
+                "md" | "markdown"
+                    | "mdx"
+                    | "rst"
+                    | "adoc"
+                    | "rs"
+                    | "go"
+                    | "java"
+                    | "kt"
+                    | "cs"
+                    | "js"
+                    | "jsx"
+                    | "ts"
+                    | "tsx"
+                    | "mjs"
+                    | "cjs"
+                    | "mts"
+                    | "cts"
+                    | "py"
+                    | "pyi"
+                    | "rb"
+                    | "php"
+                    | "c"
+                    | "h"
+                    | "cc"
+                    | "cpp"
+                    | "hpp"
+                    | "swift"
+                    | "css"
+                    | "scss"
+                    | "less"
+                    | "html"
+                    | "htm"
+                    | "vue"
+                    | "svelte"
+                    | "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "gif"
+                    | "webp"
+                    | "svg"
+                    | "ico"
+                    | "dockerfile"
+                    | "containerfile"
+            ))
+}
+
+#[test]
+fn only_known_inert_paths_skip_dependency_checks() {
+    for path in [
+        "README.md",
+        "src/a b.ts",
+        "lib/x.rb",
+        "app/Dockerfile.prod",
+        "docs/x.svg",
+    ] {
+        assert!(unrelated(path), "{path}");
+    }
+    for path in [
+        "Cargo.toml",
+        "Cargo.lock",
+        "CHANGELOG",
+        "notes.txt",
+        "package.json",
+        ".nvmrc",
+        "setup.py",
+        "sub/gems.rb",
+        ".pnp.cjs",
+        "Package.swift",
+        "vendor/a/b.go",
+        "node_modules/x/index.js",
+        "lib/x-1.0.dist-info/x.py",
+        "build.gradle.kts",
+    ] {
+        assert!(!unrelated(path), "{path}");
+    }
+}
+
 pub struct Source {
     pub labels: Relationships,
     pub inventory: TrivyReport,
