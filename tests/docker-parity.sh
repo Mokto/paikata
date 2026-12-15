@@ -165,5 +165,6 @@ with tempfile.TemporaryDirectory() as root:
                        check=True, timeout=120)
         report = json.loads(Path("/tmp/web/findings.json").read_bytes())
         assert not report["failed_scopes"]
-        assert {"10038-1", "10020-1"} <= {row["rule_id"] for row in report["findings"]}
+        rules = sorted(row["rule_id"] for row in report["findings"])
+        assert rules == ["10020-1", "10021", "10036-2", "10038-1"], rules
 PY

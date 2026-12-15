@@ -62,6 +62,9 @@ impl Analysis for Passive {
                 "-notel",
                 "-config",
                 "callhome.tel.enabled=false",
+                // ZAP 2.17 drops passive alerts nondeterministically with concurrent scan threads.
+                "-config",
+                "pscans.threads=1",
                 "-dir",
             ])
             .arg(root.join("home"))
