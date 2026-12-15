@@ -65,6 +65,7 @@ fn unlocked(name: &str) -> bool {
         "Podfile" | "DESCRIPTION" | "gleam.toml" | "pixi.toml" | "ivy.xml"
     ) || name.ends_with(".gemspec")
         || name.ends_with(".nimble")
+        || name.ends_with(".cabal")
 }
 
 pub(super) fn declared(file: &str) -> bool {
@@ -299,6 +300,15 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             "gleam.toml" if present(dir, "manifest.toml") => continue,
             "manifest.toml" if !present(dir, "gleam.toml") => continue,
             "pixi.toml" if present(dir, "pixi.lock") => continue,
+            // A Cabal freeze pins every package of the project it sits in. A Stack lock only pins
+            // `extra-deps`, not the resolver snapshot, so it does not lock a package.
+            name if name.ends_with(".cabal")
+                && dir
+                    .ancestors()
+                    .any(|a| extracted.contains(a.join("cabal.project.freeze").as_path())) =>
+            {
+                continue;
+            }
             "build.sbt" => {
                 if fs::read_dir(root.join(dir).join("project")).is_ok_and(|entries| {
                     entries.take(1024).flatten().any(|e| {

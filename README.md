@@ -1076,7 +1076,9 @@ fix can abort the OSV pass, which then leaves `deps` incomplete.
 These declarations need a lockfile or build tool, so they leave it
 incomplete with `unresolved_dependency`: a `Podfile` without
 `Podfile.lock`, `gleam.toml` without `manifest.toml`, `pixi.toml` without
-`pixi.lock`, `*.nimble`, Apache Ivy `ivy.xml`, a `*.gemspec` without `Gemfile.lock` or
+`pixi.lock`, `*.nimble`, Apache Ivy `ivy.xml`, a Cabal `*.cabal` package
+without a `cabal.project.freeze` with constraints in its directory or above
+(a `stack.yaml.lock` pins only `extra-deps`, not the resolver snapshot), a `*.gemspec` without `Gemfile.lock` or
 `gems.locked`, and an R
 package `DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no
 `renv.lock`.

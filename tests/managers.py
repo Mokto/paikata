@@ -402,13 +402,26 @@ with tempfile.TemporaryDirectory() as work:
         "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon",
                               "app.opam", "app.opam.locked", "app-1.0-1.rockspec"],
         "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble", "gleam.toml",
-                                  "pixi.toml", "ivy.xml"],
+                                  "pixi.toml", "ivy.xml", "app.cabal"],
     }
     for code, names in gaps.items():
         for n, filename in enumerate(names):
             report = case(f"gap-{code}-{n}", {filename: "PRIVATE_SENTINEL\n"}, failed=partial)
             assert {d["code"] for d in report["diagnostics"]} == {code}, filename
             assert issues(report) == {(filename, ISSUES[code])}, (filename, issues(report))
+    cabal = "cabal-version: 2.4\nname: app\nversion: 0.1\nlibrary\n  build-depends: base, aeson >= 1.5\n"
+    freeze = "constraints: any.aeson ==1.5.0.0,\n             any.base ==4.14.0.0\n"
+    frozen = case("cabal-frozen", {"pkg/app.cabal": cabal, "cabal.project": "packages: pkg\n",
+                                   "cabal.project.freeze": freeze}, failed=())
+    assert not frozen["diagnostics"] and not issues(frozen)
+    assert any(f.get("package") == "aeson" for f in frozen["findings"])
+    for name, files in {"cabal-index-state-only": {"app.cabal": cabal, "cabal.project.freeze": "index-state: hackage.haskell.org 2026-01-01T00:00:00Z\n"},
+                        "cabal-stack-snapshot": {"app.cabal": cabal, "stack.yaml": "resolver: lts-22.0\n",
+                                                 "stack.yaml.lock": manifests["stack/stack.yaml.lock"]},
+                        "cabal-sibling-freeze": {"a/app.cabal": cabal, "b/cabal.project.freeze": freeze}}.items():
+        report = case(name, files, failed=partial)
+        gap = next(f for f in files if f.endswith(".cabal"))
+        assert (gap, "unlocked_dependencies") in issues(report), (name, issues(report))
     r_package = "Package: app\nVersion: 1.0\nImports: commonmark (>= 1.8)\n"
     assert {d["code"] for d in case("gap-description", {"DESCRIPTION": r_package}, failed=partial)["diagnostics"]} == {
         "unresolved_dependency"}
