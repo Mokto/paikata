@@ -192,6 +192,12 @@ validation or framework route discovery for other languages.
   rules read YAML, and each needs a `kind` key, so a rejected file without
   one doesn't mark `sast` incomplete. A rejected file with a `kind` key still
   does. A guard test fails if a YAML rule stops needing `kind`.
+- Opengrep's and tree-sitter's TypeScript parsers can miss the automatic
+  semicolon between generic call signatures in an interface, including ones
+  separated by doc comments (Vite's `importGlob.d.ts`). Paikata rescans a
+  temporary copy with one indentation character before each such signature
+  replaced by `;`, keeping every line and offset, and accepts it only if the
+  copy parses with each inserted `;` between call signatures.
 - Opengrep's Dockerfile parser rejects `ARG NAME=` with an empty default and
   skips the following instructions, including a later `FROM`. Paikata
   rescans a temporary copy with that `=` replaced by a space, which keeps

@@ -556,7 +556,8 @@ pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_si
             bytes[at] = b';';
             positions.push(at);
         }
-        if !line.trim().is_empty() {
+        // Doc comments often separate overloads; the code line before them decides.
+        if !line.trim().is_empty() && !trimmed.starts_with(['*', '/']) {
             previous = line.trim_end();
         }
         offset += line.len();
@@ -572,8 +573,8 @@ pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_si
         ensure!(
             sep.kind() == ";"
                 && sep.parent().is_some_and(|p| p.kind() == "interface_body")
-                && sep
-                    .prev_sibling()
+                && std::iter::successors(sep.prev_sibling(), |n| n.prev_sibling())
+                    .find(|n| n.kind() != "comment")
                     .is_some_and(|n| n.kind() == "call_signature")
                 && sep
                     .next_sibling()
@@ -699,6 +700,10 @@ mod tests {
         for invalid in ["const broken = {", "const s = `x\n  <T>`", "a\n  <b>()"] {
             assert!(overloads(&format!("{src}{invalid}"), deadline).is_err());
         }
+        let documented = "interface Glob {\n  /** first */\n  <T>(a: T): T\n  /**\n   * second\n   */\n  <\n    T,\n  >(a: T, b: T): T\n}\n";
+        assert!(tree(documented, "ts", deadline).is_err());
+        let (fixed, _) = overloads(documented, deadline).unwrap();
+        assert_eq!(fixed, documented.replace("   */\n  <", "   */\n ;<"));
     }
 
     #[test]

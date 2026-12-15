@@ -560,6 +560,21 @@ new  Function(after);
 assert compare_rules({"javascript"}) == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "overloads.ts"] == [7]
+(tiny / "documented.ts").write_text("""export interface Glob {
+  /** First overload. */
+  <T>(glob: string): T
+  /**
+   * Second overload.
+   */
+  <
+    T,
+  >(glob: string, eager: true): T
+}
+new Function(documented);
+""")
+assert compare_rules({"javascript"}) == {"js-dynamic-function"}
+assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
+        if f.get("file") == "documented.ts"] == [11]
 (tiny / "bad.tsx").write_text("const view = <div>{new Function(body)};\n")
 assert compare_rules({"javascript"}, failed=True) == {"js-dynamic-function"}
 
