@@ -73,7 +73,10 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
 
     nested = repo / "app/nested"
     nested.mkdir()
-    (nested / "package-lock.json").write_bytes(Path("/fixtures/transitive/package-lock.json").read_bytes())
+    lock = json.loads(Path("/fixtures/transitive/package-lock.json").read_bytes())
+    lock["packages"]["node_modules/@fixture/parent"]["dependencies"]["alias"] = "npm:fixture-lib@1.0.0"
+    lock["packages"]["node_modules/alias"] = {"name": "fixture-lib", "version": "1.0.0"}
+    (nested / "package-lock.json").write_text(json.dumps(lock))
     (nested / "package.json").write_text('{"dependencies":{"@fixture/parent":"1.0.0"}}')
     (nested / "index.js").write_text('const lib = require("lodash"); lib.template();')
     (repo / "app/main.go").write_text('''package app

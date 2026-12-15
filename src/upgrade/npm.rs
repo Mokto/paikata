@@ -104,6 +104,10 @@ struct Package {
 }
 
 impl Package {
+    fn bundled_or_aliased(&self, name: &str) -> bool {
+        self.in_bundle == Some(true) || self.name.as_deref().is_some_and(|actual| actual != name)
+    }
+
     fn declaration(&self, name: &str) -> Option<&str> {
         if self.workspaces.is_some()
             || self.overrides.is_some()
@@ -160,13 +164,14 @@ impl Lock {
         }
     }
 
-    fn check_parents(
-        &self,
+    fn check_parents<'a>(
+        &'a self,
         manifest: &Package,
-        upgrades: BTreeMap<(&str, &str), Vec<&mut Upgrade>>,
+        mut upgrades: BTreeMap<(&'a str, &'a str), Vec<&mut Upgrade>>,
     ) -> Option<()> {
         let root = self.packages.get("")?;
-        if manifest.workspaces.is_some()
+        if root.in_bundle == Some(true)
+            || manifest.workspaces.is_some()
             || manifest.overrides.is_some()
             || manifest.dependencies != root.dependencies
             || manifest.dev_dependencies != root.dev_dependencies
@@ -185,7 +190,6 @@ impl Lock {
             if path.len() > 2048
                 || path.matches("node_modules/").count() > 32
                 || entry.link == Some(true)
-                || entry.in_bundle == Some(true)
                 || entry.has_shrinkwrap == Some(true)
                 || entry.workspaces.is_some()
                 || entry.overrides.is_some()
@@ -211,19 +215,28 @@ impl Lock {
             }
             let relative = path.strip_prefix("node_modules/")?;
             let parent = relative.rsplit("/node_modules/").next()?;
+            let actual = entry.name.as_deref().unwrap_or(parent);
             if !npm_name(parent)
-                || entry.name.as_ref().is_some_and(|name| name != parent)
+                || !npm_name(actual)
                 || path
                     .rsplit_once("/node_modules/")
                     .is_some_and(|(base, _)| !self.packages.contains_key(base))
             {
                 return None;
             }
-            if wanted.contains(parent) {
-                installs
-                    .entry((parent, entry.version.as_deref()?))
-                    .or_default()
-                    .push(path.as_str());
+            if let Some(release) = entry.version.as_deref() {
+                if entry.bundled_or_aliased(parent) {
+                    upgrades.remove(&(parent, release));
+                    upgrades.remove(&(actual, release));
+                } else if wanted.contains(parent) {
+                    installs
+                        .entry((parent, release))
+                        .or_default()
+                        .push(path.as_str());
+                }
+            } else {
+                wanted.remove(parent);
+                wanted.remove(actual);
             }
             for name in entry
                 .dependencies
@@ -246,6 +259,9 @@ impl Lock {
             let mut blocked = BTreeSet::new();
             for path in installs.get(&(name, installed))? {
                 for &(parent, entry) in incoming.get(path)? {
+                    if entry.bundled_or_aliased(parent) {
+                        return None;
+                    }
                     let range = entry.declaration(name)?;
                     let release = entry.version.as_deref()?;
                     version(release)?;
@@ -476,9 +492,22 @@ mod tests {
         assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
         packages[&nested] = json!({"version":"1.2.4"});
         assert_eq!(check(packages.clone()), Some(vec![]));
+        for (field, value) in [("name", json!("other")), ("inBundle", json!(true))] {
+            let mut input = packages.clone();
+            input[a][field] = value;
+            assert_eq!(check(input.clone()), Some(vec![]));
+            input.as_object_mut().unwrap().remove(&nested);
+            assert_eq!(check(input), None);
+        }
         packages[&nested]["version"] = json!("1.2.3");
         assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        let alias = "node_modules/another";
+        packages[alias] = json!({"name":"@test/leaf","version":"1.2.4"});
+        packages["node_modules/unrelated"] = json!({"inBundle":true,"version":"1.2.3"});
+        assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
         for case in [
+            "aliased-copy",
+            "bundled-copy",
             "stale",
             "unsupported",
             "peer",
@@ -491,6 +520,8 @@ mod tests {
         ] {
             let mut input = packages.clone();
             match case {
+                "aliased-copy" => input[alias]["version"] = json!("1.2.3"),
+                "bundled-copy" => input[&nested]["inBundle"] = json!(true),
                 "stale" => input[b]["optionalDependencies"]["@test/leaf"] = json!("^2.0.0"),
                 "unsupported" => {
                     input[b]["optionalDependencies"]["@test/leaf"] = json!("file:PRIVATE_SENTINEL")

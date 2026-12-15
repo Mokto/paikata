@@ -1120,8 +1120,11 @@ Paikata follows npm's nearest `node_modules` installation for each regular
 or optional dependency in a v2/v3 lockfile, including scoped names and hoisted
 packages. Every matching installation needs a parent and every relevant
 range must accept the installed version. The root dependency maps must
-match the adjacent manifest. Links, aliases, workspaces, overrides, ambiguous
-or unsupported constraints (including peer constraints on the target),
+match the adjacent manifest. An aliased or bundled installation makes the
+result unknown for that package and version and for candidates it directly
+constrains, not for unrelated packages. Both the alias and the underlying
+package name count. Links, workspaces, overrides, ambiguous or unsupported
+constraints (including peer constraints on the target),
 paths deeper than 32 packages or longer than 2,048 bytes, and more than
 eight distinct blockers can leave the result unknown. The list is sorted
 and deduplicated; it never includes raw dependency declarations.
