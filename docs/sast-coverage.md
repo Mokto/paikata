@@ -29,7 +29,7 @@ Parser availability is not language support.
 | Kotlin | Tested | Spring MVC and Spring Security (including the Kotlin DSL), JAX-RS and Micronaut parameters, Servlet API, Ktor server routes, Ktor client and kotlinx.html, JDBC, JdbcTemplate, JPA, Exposed `exec`, R2DBC `DatabaseClient`, RestTemplate, WebClient, OkHttp, Jackson, SnakeYAML, XStream, JAXP, Android WebView | Cross-file flow, validation guards, property-style Spring CORS configuration, Ktor CORS and sessions, `kotlin.random.Random` secrets, Android intents and content providers, files using syntax the Kotlin parser rejects (such as `AbstractHttpConfigurer<*, *>::disable`) |
 | Go | Tested | net/http (including `PathValue`), gorilla/mux, chi, httprouter, Gin, Echo, Fiber, database/sql, sqlx, GORM, pgx, os/exec, html/template and text/template, archive/zip and archive/tar, crypto/md5, sha1, des and rc4, math/rand, golang-jwt, rs/cors, gorilla/sessions, crypto/tls | Cross-file and global-variable flow, calls in `defer` statements, field-sensitive flow through struct constructors, validation guards other than archive prefix checks, log injection, SSH host key callbacks, TLS cipher suites, decompression bombs, integer conversion overflow, gRPC handlers |
 | Ruby | Tested | Rails (controller `params`, cookies and request headers, ActiveRecord including legacy `find(:all, :conditions => ...)` options, `render`, `redirect_to`, `send_file`, strong parameters, `protect_from_forgery`, environment and session store configuration), Sinatra, Rack, Open3, Kernel, IO, File and Pathname, ERB, Haml, Slim, Tilt, Psych/YAML, Marshal, Oj, CSV, Nokogiri, LibXML, OpenSSL, Digest, ruby-jwt, rack-cors, Net::HTTP, open-uri, Faraday, HTTParty, RestClient, Excon, Typhoeus, pg, mysql2, sqlite3, Sequel | Cross-file and inter-method flow (instance variables set in `before_action`, helpers returning `params`), model attributes as sources, view templates (ERB, Haml), validation guards other than `include?` allowlists, `link_to` href XSS, symbol creation, unscoped finds, Rails version advisories |
-| C#, .NET | Tested | ASP.NET Core MVC, Web API and Razor Pages (action parameters, `[From*]` binding, minimal API handlers, `HttpRequest`), classic ASP.NET (`Request.QueryString`, `Params`, `Form`, `Response.Write`, `IHttpHandler`), SignalR hubs, ADO.NET (SqlClient, Npgsql, MySql, SQLite, Oracle, OleDb, Odbc), Entity Framework and EF Core raw SQL, Dapper, NHibernate, `Process`, `System.IO`, `HttpClient`, `WebClient`, `WebRequest`, RestSharp, DirectoryServices, XPath, `Regex`, Roslyn scripting, CodeDom, RazorEngine, RazorLight, MongoDB driver, BinaryFormatter and other formatters, Json.NET, `XmlReaderSettings`, `XmlDocument`, XSLT, `System.Security.Cryptography`, Microsoft.IdentityModel tokens, cookies, CORS, antiforgery, developer exception page | Cross-file and cross-method flow (helpers, fields, services), Razor views (`.cshtml`), WebForms controls (`Label.Text`), validation by `int.TryParse` or similar before using the original string, cookies created without `Secure` (only an explicit `false` is reported), version-dependent XML parser defaults |
+| C#, .NET | Tested | ASP.NET Core MVC, Web API and Razor Pages (action parameters, `[From*]` binding, minimal API handlers, `HttpRequest`), classic ASP.NET (`Request.QueryString`, `Params`, `Form`, `Response.Write`, `IHttpHandler`), SignalR hubs, ADO.NET (SqlClient, Npgsql, MySql, SQLite, Oracle, OleDb, Odbc), Entity Framework and EF Core raw SQL, Dapper, NHibernate, `Process`, `System.IO`, `HttpClient`, `WebClient`, `WebRequest`, RestSharp, DirectoryServices, XPath, `Regex`, Roslyn scripting, CodeDom, RazorEngine, RazorLight, MongoDB driver, BinaryFormatter and other formatters, Json.NET, `XmlReaderSettings`, `XmlDocument`, XSLT, `System.Security.Cryptography`, Microsoft.IdentityModel tokens, cookies, CORS, antiforgery, developer exception page | Cross-file flow, fields, services and expression-bodied helper methods, Razor views (`.cshtml`), WebForms controls (`Label.Text`), validation by `int.TryParse` or similar before using the original string, cookies created without `Secure` (only an explicit `false` is reported), version-dependent XML parser defaults |
 | Rust | Partial | reqwest | `unsafe` misuse, `Command` with shell, SQL string building in sqlx and diesel raw queries |
 | C, C++ | Tested | libc and POSIX (`system`, `popen`, `exec*` with `sh -c`, the printf family, `syslog`, `err`/`warn`, string copies, `scanf`, temporary names, `access`, `chmod`, `umask`, `rand`), C++ `std::` equivalents and `std::cin`, OpenSSL, libcurl, mbed TLS, Windows CryptoAPI and CNG, CommonCrypto | No taint tracking (all policies are structural), calls hidden behind macros (`#define SYSTEM system`), `v*printf` wrappers, buffer sizes and integer overflow, memory lifetime (use after free, double free), parse errors on macro-heavy code (see below) |
 | Shell | Tested | Bash and POSIX `sh` scripts (`.sh`, `.bash`, and extensionless executables with a shell shebang): curl, wget, git, npm, yarn, ssh, scp, rsync, `eval`, `chmod`, `mktemp` | Values from arguments or the environment are not tracked, `eval` of strings built in the same command, zsh/fish, shell in Dockerfile `RUN` and CI `run:` steps (GitHub Actions interpolation is covered separately), parse errors (see below) |
@@ -130,7 +130,15 @@ constant propagation and taint tracking. Paikata uses it as follows:
   name from code) and SHA-1 cache keys (82, `INFO`); 14 are shell commands
   built in scripts and boot code. Discourse also had 13 rule timeouts on
   large RSpec files (see below).
-- **C#**: request sources are public action parameters in classes deriving
+- **C#**: taint rules use `taint_intrafile`, so request data is followed
+  through private helpers and other methods of the same file. Opengrep does
+  not summarise expression-bodied members (`string Path(string id) => ...`),
+  so flows through them are missed. Enabling it cost up to 19% more time
+  in the noise check below and changed only jellyfin's findings: an image
+  path reached through an enum route parameter and table names from the
+  database model in a `DELETE` were added, and a subtitle path read from the
+  library database was no longer reported. Request sources are public
+  action parameters in classes deriving
   from a `Controller`, `ControllerBase`, `PageModel` or `Hub` type or marked
   `[ApiController]` (except numeric, `Guid`, date and `[FromServices]`
   parameters), string and `[From*]` parameters of minimal API handlers, and
@@ -177,9 +185,22 @@ constant propagation and taint tracking. Paikata uses it as follows:
   conversion and context-specific encoders are sanitizers. A `typeof` check
   clears a local variable, but not a request field path such as
   `req.body.id`.
-- **Not used yet**: Opengrep's cross-file taint (`--enable-interfile`), which
-  would reduce false negatives where routes and data access live in separate
-  modules. Measure its cost and determinism before enabling it.
+- **Not used**: Opengrep 2.1's cross-file taint (`--enable-interfile`).
+  It was measured on 20 projects (Ghost, WordPress, outline, koel,
+  phpMyAdmin, NetBox, Wagtail, spring-petclinic, mall, Halo, chi,
+  gin-gonic/examples, golang-gin-realworld-example-app, ktor-samples,
+  spring-petclinic-kotlin, eShop, nopCommerce, jellyfin, lobsters and
+  mastodon) with every taint rule set to `taint_interfile`. The cost was
+  unbounded: outline used 41 GB of resident memory (162 GB peak footprint)
+  and was killed after 15 minutes, WordPress did not finish in 30 minutes
+  (40 s without it), ktor-samples took 937 s instead of 10 s and jellyfin
+  used 18 GB. A rule that runs out of time in this mode loses all its
+  findings rather than falling back to single-file analysis. Two jellyfin
+  runs gave different findings. The 127 added findings were mostly false
+  positives, chiefly redirects validated by a guard in another file
+  (`safe_for_redirect`, `get_valid_next_url_from_request`), GORM struct
+  conditions passed through an `interface{}` parameter, and URLs built from
+  configuration. Revisit when a newer Opengrep bounds the analysis.
 
 Perl has no Opengrep parser, so [src/sast/perl.rs](../src/sast/perl.rs) parses
 it with tree-sitter-perl in Rust. Policies are in
@@ -692,37 +713,41 @@ General corrections followed:
   relative URLs starting with one `/` are not SSRF (`HttpClient` resolves
   them against its configured base address), and `DisableAntiforgery` on a
   GET endpoint is not reported.
+- Taint rules use `taint_intrafile`, so request data is followed through
+  methods of the same file (variants 21, 41 and 42). The only false
+  positives it added are 9 code-injection cases of the `int.Parse`
+  validation kind described below.
 
 | Family | Policy | TP | FN | FP | TN |
 | --- | --- | ---: | ---: | ---: | ---: |
-| code | `csharp-code-injection` | 54 | 166 | 54 | 166 |
-| code (request) | `csharp-code-injection` | 54 | 12 | 54 | 12 |
-| command | `csharp-command-injection` | 54 | 166 | 0 | 220 |
-| command (request) | `csharp-command-injection` | 54 | 12 | 0 | 66 |
+| code | `csharp-code-injection` | 63 | 157 | 63 | 157 |
+| code (request) | `csharp-code-injection` | 63 | 3 | 63 | 3 |
+| command | `csharp-command-injection` | 63 | 157 | 0 | 220 |
+| command (request) | `csharp-command-injection` | 63 | 3 | 0 | 66 |
 | cookie | `csharp-cookie-insecure` | 0 | 17 | 0 | 17 |
-| ldap | `csharp-ldap-injection` | 54 | 166 | 0 | 220 |
-| ldap (request) | `csharp-ldap-injection` | 54 | 12 | 0 | 66 |
-| path | `csharp-path-traversal` | 108 | 332 | 0 | 440 |
-| path (request) | `csharp-path-traversal` | 108 | 24 | 0 | 132 |
+| ldap | `csharp-ldap-injection` | 63 | 157 | 0 | 220 |
+| ldap (request) | `csharp-ldap-injection` | 63 | 3 | 0 | 66 |
+| path | `csharp-path-traversal` | 126 | 314 | 0 | 440 |
+| path (request) | `csharp-path-traversal` | 126 | 6 | 0 | 132 |
 | random | `csharp-insecure-random` | 0 | 17 | 0 | 17 |
-| redirect | `csharp-open-redirect` | 54 | 144 | 0 | 198 |
-| redirect (request) | `csharp-open-redirect` | 54 | 12 | 0 | 66 |
-| reflection | `csharp-unsafe-reflection` | 54 | 144 | 0 | 198 |
-| reflection (request) | `csharp-unsafe-reflection` | 54 | 12 | 0 | 66 |
+| redirect | `csharp-open-redirect` | 63 | 135 | 0 | 198 |
+| redirect (request) | `csharp-open-redirect` | 63 | 3 | 0 | 66 |
+| reflection | `csharp-unsafe-reflection` | 63 | 135 | 0 | 198 |
+| reflection (request) | `csharp-unsafe-reflection` | 63 | 3 | 0 | 66 |
 | secret | `csharp-hardcoded-secret` | 6 | 60 | 0 | 66 |
 | sql | `csharp-sql-injection` | 594 | 0 | 540 | 54 |
 | sql (request) | `csharp-sql-injection` | 198 | 0 | 180 | 18 |
 | weak-cipher | `csharp-weak-cipher` | 34 | 0 | 0 | 34 |
 | weak-hash | `csharp-weak-hash` | 34 | 0 | 0 | 34 |
-| xpath | `csharp-xpath-injection` | 54 | 166 | 0 | 220 |
-| xpath (request) | `csharp-xpath-injection` | 54 | 12 | 0 | 66 |
-| xss | `csharp-reflected-xss` | 162 | 630 | 0 | 792 |
-| xss (request) | `csharp-reflected-xss` | 108 | 90 | 0 | 198 |
+| xpath | `csharp-xpath-injection` | 63 | 157 | 0 | 220 |
+| xpath (request) | `csharp-xpath-injection` | 63 | 3 | 0 | 66 |
+| xss | `csharp-reflected-xss` | 189 | 603 | 0 | 792 |
+| xss (request) | `csharp-reflected-xss` | 126 | 72 | 0 | 198 |
 
-Most remaining misses follow from scope. Variants 21, 41, 42 and 45 pass the
-value through another method or a field, which accounts for every request
-case missed outside XSS; built SQL is reported wherever the value comes
-from, so SQL finds those too. CWE-81 sets
+Most remaining misses follow from scope. Variant 45 passes the value
+through a static field, which accounts for every request case missed
+outside XSS; built SQL is reported wherever the value comes from, so SQL
+finds those too. CWE-81 sets
 `HttpResponse.StatusDescription`, which Paikata does not treat as an HTML
 sink. Juliet counts every `System.Random` call and every cookie created
 without `Secure` as flawed, while Paikata reports randomness only in a
@@ -796,8 +821,12 @@ policies are checked by the fixtures and the noise check above.
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **Cross-cutting**: evaluate cross-file taint (and inter-method flow for
-   Ruby, where `taint_intrafile` is too slow), destructured request sources,
+1. **Cross-cutting**: inter-method flow for Ruby (with Opengrep 2.1,
+   `taint_intrafile` cost 1 to 47% more time on the five Ruby noise-check
+   projects but added 74 and removed 5 Discourse findings, mostly built SQL
+   in models, which need review first), guard-based validation as a
+   sanitizer (`if not url_has_allowed_host_and_scheme(url): return`),
+   destructured request sources,
    Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
    C network sources (`recv`, CGI variables) for taint policies,
    and template engine sinks. Evaluate a tree-sitter-kotlin
@@ -825,9 +854,9 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | csharp | browser-security | 1 | 1 | 2 | 0 | 0 |
 | csharp | cryptography | 4 | 9 | 7 | 0 | 0 |
 | csharp | deserialization | 2 | 4 | 5 | 0 | 0 |
-| csharp | file-handling | 1 | 5 | 5 | 0 | 0 |
-| csharp | injection | 10 | 30 | 33 | 0 | 1 |
-| csharp | input-validation | 3 | 8 | 8 | 0 | 0 |
+| csharp | file-handling | 1 | 6 | 6 | 1 | 0 |
+| csharp | injection | 10 | 31 | 34 | 0 | 1 |
+| csharp | input-validation | 3 | 9 | 8 | 0 | 0 |
 | csharp | output-encoding | 2 | 5 | 6 | 0 | 0 |
 | csharp | secrets | 1 | 3 | 3 | 0 | 0 |
 | csharp | secure-configuration | 1 | 2 | 2 | 0 | 0 |

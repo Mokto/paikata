@@ -156,4 +156,53 @@ public class UsersController : Controller
         var compiled = new Regex("^" + pattern + "$", RegexOptions.IgnoreCase);
         return Ok(matches);
     }
+
+    public IActionResult Archive(string name, string page)
+    {
+        Export(name);
+        Export(page.Length.ToString());
+        // ruleid: csharp-open-redirect
+        return Redirect(NextPage());
+    }
+
+    public IActionResult Report(string id)
+    {
+        // ruleid: csharp-path-traversal
+        return PhysicalFile(ReportPath(id), "application/pdf");
+    }
+
+    public IActionResult Summary(string id)
+    {
+        // ok: csharp-path-traversal
+        return PhysicalFile(NumberedReport(id), "application/pdf");
+    }
+
+    private void Export(string name)
+    {
+        // ruleid: csharp-command-injection
+        Process.Start("tar", "czf /backups/" + name + ".tgz /data");
+    }
+
+    private string NextPage()
+    {
+        return Request.Query["next"];
+    }
+
+    private static string ReportPath(string id)
+    {
+        return "/var/reports/" + id;
+    }
+
+    private static string NumberedReport(string id)
+    {
+        return "/var/reports/" + int.Parse(id) + ".pdf";
+    }
+
+    public IActionResult Thumbnail(string id)
+    {
+        // todoruleid: csharp-path-traversal
+        return PhysicalFile(ThumbnailPath(id), "image/png");
+    }
+
+    private static string ThumbnailPath(string id) => "/var/thumbs/" + id;
 }

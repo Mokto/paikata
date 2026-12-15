@@ -60,6 +60,9 @@ public class AdminController : BaseController
         var all = _catalog.SelectNodes("//product");
         // ok: csharp-xpath-injection
         var escapedNode = _catalog.SelectSingleNode("//product[@sku='" + System.Security.SecurityElement.Escape(sku) + "']");
+        var documents = _search.Find(sku).ScoreDocs;
+        // ok: csharp-xpath-injection
+        var hits = documents.Select(hit => hit.Doc).ToList();
         // ruleid: csharp-nosql-injection
         var filter = BsonDocument.Parse("{ customer: '" + user + "' }");
         // ruleid: csharp-nosql-injection

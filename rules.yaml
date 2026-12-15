@@ -8401,6 +8401,8 @@ rules:
       cwe: CWE-89
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -8690,6 +8692,8 @@ rules:
       cwe: CWE-78
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -8955,6 +8959,8 @@ rules:
       cwe: CWE-94
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -9125,6 +9131,8 @@ rules:
       cwe: CWE-470
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -9262,6 +9270,8 @@ rules:
       cwe: CWE-22
       category: file-handling
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -9485,6 +9495,8 @@ rules:
       cwe: CWE-918
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -9680,6 +9692,8 @@ rules:
       cwe: CWE-601
       category: input-validation
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -9881,6 +9895,8 @@ rules:
       cwe: CWE-79
       category: output-encoding
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -10083,6 +10099,8 @@ rules:
       cwe: CWE-90
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -10258,6 +10276,8 @@ rules:
       cwe: CWE-643
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -10423,6 +10443,8 @@ rules:
                       - pattern: $N.Evaluate($XPATH, ...)
                       - pattern: $N.Compile($XPATH)
                       - pattern: $N.Matches($XPATH)
+                  - pattern-not: $N.Select($P => $E)
+                  - pattern-not: $N.Select(($P) => $E)
                   - metavariable-regex:
                       metavariable: $N
                       regex: (?i)^(.*\.)?_?\w*(nav|navigator|xpath|doc|document|xml)\w*$
@@ -10435,6 +10457,8 @@ rules:
       cwe: CWE-1333
       category: input-validation
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -10609,6 +10633,8 @@ rules:
       cwe: CWE-1336
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
@@ -10736,6 +10762,8 @@ rules:
       cwe: CWE-943
       category: injection
     mode: taint
+    options:
+      taint_intrafile: true
     pattern-propagators:
       - pattern: $SB.Append($X)
         from: $X
