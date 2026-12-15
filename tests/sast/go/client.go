@@ -13,3 +13,12 @@ var legacy = tls.Config{MinVersion: tls.VersionTLS11}
 
 // ok: go-legacy-tls-minimum
 var modern = tls.Config{MinVersion: tls.VersionTLS12}
+
+func configure(conf *tls.Config) {
+	// ruleid: go-disabled-tls-check
+	conf.InsecureSkipVerify = true
+	// ruleid: go-legacy-tls-minimum
+	conf.MinVersion = tls.VersionTLS10
+	// ok: go-legacy-tls-minimum
+	conf.MinVersion = tls.VersionTLS13
+}

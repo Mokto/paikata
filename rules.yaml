@@ -50,7 +50,9 @@ rules:
     metadata:
       cwe: CWE-295
       category: tls
-    pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+    pattern-either:
+      - pattern: 'tls.Config{..., InsecureSkipVerify: true, ...}'
+      - pattern: $CONF.InsecureSkipVerify = true
   - id: actions-mutable-ref
     languages: [yaml]
     paths:
@@ -215,6 +217,8 @@ rules:
     pattern-either:
       - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS10, ...}'
       - pattern: 'tls.Config{..., MinVersion: tls.VersionTLS11, ...}'
+      - pattern: $CONF.MinVersion = tls.VersionTLS10
+      - pattern: $CONF.MinVersion = tls.VersionTLS11
   - id: node-https-legacy-minimum
     languages: [javascript, typescript]
     severity: WARNING
@@ -5033,3 +5037,1398 @@ rules:
       - pattern: mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
       - pattern: $SETTINGS.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
       - pattern: $SETTINGS.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)
+  - id: go-sql-injection
+    languages: [go]
+    severity: ERROR
+    message: SQL text is built from request data or string formatting. Pass values as query arguments with placeholders and choose identifiers such as sort columns from a fixed allowlist.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - label: REQUEST
+        pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - label: REQUEST
+        by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+      - label: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: fmt.Sprintf("$SQL", ..., $X, ...)
+              - pattern: '"$SQL" + $X'
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: (?is)^\s*(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|with\s|.*\b(where|order\s+by|and|or|values)\b)
+          - pattern-not: fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: '[]string{"...", ...}'
+                - pattern-not: strconv.Itoa(...)
+                - pattern-not: '"..." + strconv.Itoa(...)'
+                - pattern-not: strconv.FormatInt(...)
+                - pattern-not: '"..." + strconv.FormatInt(...)'
+                - pattern-not: strconv.FormatUint(...)
+                - pattern-not: '"..." + strconv.FormatUint(...)'
+                - pattern-not: strconv.FormatFloat(...)
+                - pattern-not: '"..." + strconv.FormatFloat(...)'
+                - pattern-not: strconv.FormatBool(...)
+                - pattern-not: '"..." + strconv.FormatBool(...)'
+                - pattern-not: string("...")
+                - pattern-not: '"..." + string("...")'
+                - pattern-not: pq.QuoteIdentifier(...)
+                - pattern-not: '"..." + pq.QuoteIdentifier(...)'
+                - pattern-not: pq.QuoteLiteral(...)
+                - pattern-not: '"..." + pq.QuoteLiteral(...)'
+                - pattern-not: fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)
+                - pattern-not: '"..." + fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)'
+      - label: BUILT
+        by-side-effect: true
+        patterns:
+          - pattern: $QUERY += $X
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: '[]string{"...", ...}'
+                - pattern-not: strconv.Itoa(...)
+                - pattern-not: '"..." + strconv.Itoa(...)'
+                - pattern-not: strconv.FormatInt(...)
+                - pattern-not: '"..." + strconv.FormatInt(...)'
+                - pattern-not: strconv.FormatUint(...)
+                - pattern-not: '"..." + strconv.FormatUint(...)'
+                - pattern-not: strconv.FormatFloat(...)
+                - pattern-not: '"..." + strconv.FormatFloat(...)'
+                - pattern-not: strconv.FormatBool(...)
+                - pattern-not: '"..." + strconv.FormatBool(...)'
+                - pattern-not: string("...")
+                - pattern-not: '"..." + string("...")'
+                - pattern-not: pq.QuoteIdentifier(...)
+                - pattern-not: '"..." + pq.QuoteIdentifier(...)'
+                - pattern-not: pq.QuoteLiteral(...)
+                - pattern-not: '"..." + pq.QuoteLiteral(...)'
+                - pattern-not: fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)
+                - pattern-not: '"..." + fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)'
+          - focus-metavariable: $QUERY
+    pattern-propagators:
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: $TO.WriteString($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+    pattern-sinks:
+      - requires: REQUEST or BUILT
+        patterns:
+          - pattern-either:
+              - pattern: $DB.Query($QUERY, ...)
+              - pattern: $DB.QueryRow($QUERY, ...)
+              - pattern: $DB.Exec($QUERY, ...)
+              - pattern: $DB.Prepare($QUERY)
+              - pattern: $DB.QueryContext($CTX, $QUERY, ...)
+              - pattern: $DB.QueryRowContext($CTX, $QUERY, ...)
+              - pattern: $DB.ExecContext($CTX, $QUERY, ...)
+              - pattern: $DB.PrepareContext($CTX, $QUERY)
+              - pattern: $DB.Queryx($QUERY, ...)
+              - pattern: $DB.QueryRowx($QUERY, ...)
+              - pattern: $DB.MustExec($QUERY, ...)
+              - pattern: $DB.NamedExec($QUERY, ...)
+              - pattern: $DB.NamedQuery($QUERY, ...)
+              - pattern: $DB.Select($DEST, $QUERY, ...)
+              - pattern: $DB.Get($DEST, $QUERY, ...)
+              - pattern: $DB.SelectContext($CTX, $DEST, $QUERY, ...)
+              - pattern: $DB.GetContext($CTX, $DEST, $QUERY, ...)
+              - pattern: $DB.Raw($QUERY, ...)
+              - pattern: $DB.Order($QUERY)
+              - pattern: $DB.Group($QUERY)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.Where($QUERY, ...)
+                      - pattern: $DB.Having($QUERY, ...)
+                      - pattern: $DB.Not($QUERY, ...)
+                      - pattern: $DB.Or($QUERY, ...)
+                  - pattern-not: $DB.$M(&$S, ...)
+                  - pattern-not: $DB.$M($T{...}, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $DB.Query($CTX, $QUERY, ...)
+                      - pattern: $DB.QueryRow($CTX, $QUERY, ...)
+                      - pattern: $DB.Exec($CTX, $QUERY, ...)
+                  - metavariable-regex:
+                      metavariable: $CTX
+                      regex: (?i)^(ctx|context\.\w+\(\)|.*\.Context\(\))$
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(.*\.)?(\w*(db|tx|conn|pool|database|sqlx|gorm|stmt|store|repo))(\.\w+\(.*\))*$
+          - focus-metavariable: $QUERY
+  - id: go-command-injection
+    languages: [go]
+    severity: ERROR
+    message: Request data reaches a process command, or a shell runs a command string built at run time. Run a fixed program with separate arguments, validate values against an allowlist, and avoid sh -c.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - label: REQUEST
+        pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - label: REQUEST
+        by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+      - label: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: fmt.Sprintf("...", ..., $X, ...)
+              - pattern: '"..." + $X'
+              - pattern: $X + "..."
+              - pattern: strings.Join($X, ...)
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: '[]string{"...", ...}'
+                - pattern-not: strconv.Itoa(...)
+                - pattern-not: '"..." + strconv.Itoa(...)'
+                - pattern-not: strconv.FormatInt(...)
+                - pattern-not: '"..." + strconv.FormatInt(...)'
+                - pattern-not: strconv.FormatUint(...)
+                - pattern-not: '"..." + strconv.FormatUint(...)'
+                - pattern-not: strconv.FormatFloat(...)
+                - pattern-not: '"..." + strconv.FormatFloat(...)'
+                - pattern-not: strconv.FormatBool(...)
+                - pattern-not: '"..." + strconv.FormatBool(...)'
+                - pattern-not: string("...")
+                - pattern-not: '"..." + string("...")'
+                - pattern-not: pq.QuoteIdentifier(...)
+                - pattern-not: '"..." + pq.QuoteIdentifier(...)'
+                - pattern-not: pq.QuoteLiteral(...)
+                - pattern-not: '"..." + pq.QuoteLiteral(...)'
+                - pattern-not: fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)
+                - pattern-not: '"..." + fmt.Sprintf("=~/^([^%]|%%|%[-+# 0-9.]*[dtfegxXbo])*$/", ...)'
+    pattern-propagators:
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: $TO.WriteString($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+    pattern-sinks:
+      - requires: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern: exec.Command(..., $CMD, ...)
+              - pattern: exec.CommandContext($CTX, ..., $CMD, ...)
+              - pattern: syscall.Exec(..., $CMD, ...)
+              - pattern: os.StartProcess(..., $CMD, ...)
+          - focus-metavariable: $CMD
+      - requires: REQUEST or BUILT
+        patterns:
+          - pattern-either:
+              - pattern: exec.Command("=~/^(/usr)?(/bin/)?(ba|z|da|k)?sh$/", "-c", $CMD, ...)
+              - pattern: exec.CommandContext($CTX, "=~/^(/usr)?(/bin/)?(ba|z|da|k)?sh$/", "-c", $CMD, ...)
+              - pattern: exec.Command("=~/(?i)^cmd(\.exe)?$/", "/C", $CMD, ...)
+          - focus-metavariable: $CMD
+  - id: go-path-traversal
+    languages: [go]
+    severity: ERROR
+    message: Request data selects a file path. Use os.OpenRoot or filepath.IsLocal, reduce names with filepath.Base, or join a path cleaned against a root (filepath.Join(base, filepath.Clean("/"+name))).
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+    pattern-propagators:
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: $TO.WriteString($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+      - pattern-either:
+          - pattern: filepath.Base(...)
+          - pattern: path.Base(...)
+          - pattern: filepath.Clean("/" + $X)
+          - pattern: path.Clean("/" + $X)
+          - pattern: filepath.Clean(string(os.PathSeparator) + $X)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Open($PATH)
+              - pattern: os.OpenFile($PATH, ...)
+              - pattern: os.ReadFile($PATH)
+              - pattern: os.WriteFile($PATH, ...)
+              - pattern: os.Create($PATH)
+              - pattern: os.Remove($PATH)
+              - pattern: os.RemoveAll($PATH)
+              - pattern: os.Mkdir($PATH, ...)
+              - pattern: os.MkdirAll($PATH, ...)
+              - pattern: os.ReadDir($PATH)
+              - pattern: os.Rename($PATH, ...)
+              - pattern: os.Rename($OLD, $PATH)
+              - pattern: ioutil.ReadFile($PATH)
+              - pattern: ioutil.WriteFile($PATH, ...)
+              - pattern: ioutil.ReadDir($PATH)
+              - pattern: http.ServeFile($W, $R, $PATH)
+              - pattern: '($C : *gin.Context).File($PATH)'
+              - pattern: '($C : *gin.Context).FileAttachment($PATH, ...)'
+              - pattern: '($C : echo.Context).File($PATH)'
+              - pattern: '($C : echo.Context).Attachment($PATH, ...)'
+              - pattern: '($C : *fiber.Ctx).SendFile($PATH, ...)'
+              - pattern: '($C : *fiber.Ctx).Download($PATH, ...)'
+          - focus-metavariable: $PATH
+  - id: go-archive-path-traversal
+    languages: [go]
+    severity: ERROR
+    message: An archive entry name is used as an extraction path without checking that it stays inside the destination (zip slip). Reject names that are not filepath.IsLocal, or check the joined path's prefix against the cleaned destination.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-inside: |
+              for $I, $F := range $ZIP.File { ... }
+          - pattern: $F.Name
+      - patterns:
+          - pattern-inside: |
+              $H, $ERR := $TAR.Next()
+              ...
+          - pattern-either:
+              - pattern: $H.Name
+              - pattern: $H.Linkname
+      - pattern: '($ZF : *zip.File).Name'
+      - pattern: '($TH : *tar.Header).Name'
+      - pattern: '($TH : *tar.Header).Linkname'
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: filepath.Base(...)
+          - pattern: path.Base(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: os.Create($PATH)
+              - pattern: os.OpenFile($PATH, ...)
+              - pattern: os.WriteFile($PATH, ...)
+              - pattern: os.Mkdir($PATH, ...)
+              - pattern: os.MkdirAll($PATH, ...)
+              - pattern: os.Symlink($TARGET, $PATH)
+              - pattern: os.Symlink($PATH, $LINK)
+              - pattern: os.Link($TARGET, $PATH)
+          - pattern-not-inside: |
+              if <... strings.HasPrefix(...) ...> { ... }
+              ...
+          - pattern-not-inside: |
+              if <... filepath.IsLocal(...) ...> { ... }
+              ...
+          - pattern-not-inside: |
+              if <... strings.Contains($N, "..") ...> { ... }
+              ...
+          - pattern-not-inside: |
+              if <... filepath.Rel(...) ...> { ... }
+              ...
+          - focus-metavariable: $PATH
+  - id: go-ssrf
+    languages: [go]
+    severity: WARNING
+    message: Request data controls the destination of a server-side request. Allow only expected hosts and schemes, and block private, loopback and link-local addresses after DNS resolution.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+    pattern-propagators:
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: $TO.WriteString($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+      - patterns:
+          - pattern-either:
+              - pattern: '"$LIT" + $X'
+              - pattern: fmt.Sprintf("$LIT", ...)
+          - metavariable-regex:
+              metavariable: $LIT
+              regex: ^https?://[^/%]+/
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Get($URL)
+              - pattern: http.Head($URL)
+              - pattern: http.Post($URL, ...)
+              - pattern: http.PostForm($URL, ...)
+              - pattern: http.NewRequest($M, $URL, ...)
+              - pattern: http.NewRequestWithContext($CTX, $M, $URL, ...)
+              - pattern: httputil.NewSingleHostReverseProxy($URL)
+              - pattern: net.Dial($N, $URL)
+              - pattern: net.DialTimeout($N, $URL, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CLIENT.Get($URL)
+                      - pattern: $CLIENT.Head($URL)
+                      - pattern: $CLIENT.Post($URL, ...)
+                      - pattern: $CLIENT.PostForm($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $CLIENT
+                      regex: (?i)^(.*\.)?\w*client$
+          - focus-metavariable: $URL
+  - id: go-open-redirect
+    languages: [go]
+    severity: WARNING
+    message: Request data controls a redirect target. Redirect only to relative paths that start with a single slash, or to allowlisted hosts.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+      - patterns:
+          - pattern-either:
+              - pattern: '"$LIT" + $X'
+              - pattern: fmt.Sprintf("$LIT", ...)
+          - metavariable-regex:
+              metavariable: $LIT
+              regex: ^(/[^/\\%]|https?://[^/%]+/)
+      - pattern-either:
+          - pattern: '"/" + strings.TrimLeft($X, "/")'
+          - pattern: '"/" + strings.Trim($X, "/")'
+          - pattern: path.Clean("/" + $X)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: http.Redirect($W, $R, $URL, ...)
+              - pattern: '($C : *gin.Context).Redirect($CODE, $URL)'
+              - pattern: '($C : echo.Context).Redirect($CODE, $URL)'
+              - pattern: '($C : *fiber.Ctx).Redirect($URL, ...)'
+              - pattern: $W.Header().Set("Location", $URL)
+          - focus-metavariable: $URL
+  - id: go-reflected-xss
+    languages: [go]
+    severity: ERROR
+    message: Request data is written into an HTTP response that is HTML or that Go will sniff as HTML. Render it with html/template, escape it with html.EscapeString, or set a non-HTML Content-Type.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+    pattern-propagators:
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: $TO.WriteString($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: strconv.Atoi(...)
+          - pattern: strconv.ParseInt(...)
+          - pattern: strconv.ParseUint(...)
+          - pattern: strconv.ParseFloat(...)
+          - pattern: strconv.ParseBool(...)
+          - pattern: uuid.Parse(...)
+          - pattern: uuid.MustParse(...)
+      - pattern-either:
+          - pattern: html.EscapeString(...)
+          - pattern: template.HTMLEscapeString(...)
+          - pattern: template.JSEscapeString(...)
+          - pattern: url.QueryEscape(...)
+          - pattern: url.PathEscape(...)
+          - pattern: json.Marshal(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '($W : http.ResponseWriter).Write($OUT)'
+              - pattern: 'io.WriteString(($W : http.ResponseWriter), $OUT)'
+              - pattern: 'fmt.Fprintf(($W : http.ResponseWriter), ..., $OUT, ...)'
+              - pattern: 'fmt.Fprint(($W : http.ResponseWriter), ..., $OUT, ...)'
+              - pattern: 'fmt.Fprintln(($W : http.ResponseWriter), ..., $OUT, ...)'
+              - pattern: '($C : *gin.Context).Writer.Write($OUT)'
+              - pattern: '($C : *gin.Context).Writer.WriteString($OUT)'
+          - pattern-inside: |
+              $W.Header().Set("Content-Type", "=~/(?i)text/html/")
+              ...
+          - focus-metavariable: $OUT
+      - patterns:
+          - pattern-either:
+              - pattern: '($W : http.ResponseWriter).Write($OUT)'
+              - pattern: 'io.WriteString(($W : http.ResponseWriter), $OUT)'
+              - pattern: 'fmt.Fprintf(($W : http.ResponseWriter), ..., $OUT, ...)'
+              - pattern: 'fmt.Fprint(($W : http.ResponseWriter), ..., $OUT, ...)'
+              - pattern: 'fmt.Fprintln(($W : http.ResponseWriter), ..., $OUT, ...)'
+              - pattern: '($C : *gin.Context).Writer.Write($OUT)'
+              - pattern: '($C : *gin.Context).Writer.WriteString($OUT)'
+          - pattern-not-inside: |
+              $W.Header().Set("Content-Type", $CT)
+              ...
+          - pattern-not: $W.Write([]byte(fmt.Sprintf("=~/^\s*[^<\s]/", ...)))
+          - pattern-not: $W.Write([]byte("=~/^\s*[^<\s]/" + $REST))
+          - pattern-not: fmt.Fprintf($W, "=~/^\s*[^<\s]/", ...)
+          - pattern-not: io.WriteString($W, "=~/^\s*[^<\s]/" + $REST)
+          - focus-metavariable: $OUT
+      - patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).Data($CODE, "=~/(?i)text/html/", $OUT)'
+              - pattern: '($C : echo.Context).HTML($CODE, $OUT)'
+              - pattern: '($C : echo.Context).HTMLBlob($CODE, $OUT)'
+              - pattern: template.HTML($OUT)
+              - pattern: template.HTMLAttr($OUT)
+              - pattern: template.JS($OUT)
+              - pattern: template.URL($OUT)
+              - pattern: template.CSS($OUT)
+              - pattern: template.Srcset($OUT)
+          - focus-metavariable: $OUT
+  - id: go-template-injection
+    languages: [go]
+    severity: ERROR
+    message: Request data is parsed as a Go template. Templates can call methods on the data passed to them and, for text/template, produce unescaped output. Parse only fixed templates and pass user input as data.
+    metadata:
+      cwe: CWE-1336
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: '($R : *http.Request).URL'
+          - pattern: '($R : *http.Request).Form'
+          - pattern: '($R : *http.Request).PostForm'
+          - pattern: '($R : *http.Request).MultipartForm'
+          - pattern: '($R : *http.Request).Header'
+          - pattern: '($R : *http.Request).Body'
+          - pattern: '($R : *http.Request).RequestURI'
+          - pattern: '($R : *http.Request).Host'
+          - pattern: '($R : *http.Request).Trailer'
+          - pattern: '($R : *http.Request).FormValue(...)'
+          - pattern: '($R : *http.Request).PostFormValue(...)'
+          - pattern: '($R : *http.Request).FormFile(...)'
+          - pattern: '($R : *http.Request).Cookie(...)'
+          - pattern: '($R : *http.Request).Cookies(...)'
+          - pattern: '($R : *http.Request).PathValue(...)'
+          - pattern: '($R : *http.Request).Referer(...)'
+          - pattern: '($R : *http.Request).UserAgent(...)'
+          - pattern: '($R : *http.Request).MultipartReader(...)'
+          - pattern: '($R : *http.Request).BasicAuth(...)'
+          - pattern: '($C : *gin.Context).Request'
+          - pattern: '($C : *gin.Context).Query(...)'
+          - pattern: '($C : *gin.Context).DefaultQuery(...)'
+          - pattern: '($C : *gin.Context).GetQuery(...)'
+          - pattern: '($C : *gin.Context).QueryArray(...)'
+          - pattern: '($C : *gin.Context).GetQueryArray(...)'
+          - pattern: '($C : *gin.Context).QueryMap(...)'
+          - pattern: '($C : *gin.Context).GetQueryMap(...)'
+          - pattern: '($C : *gin.Context).Param(...)'
+          - pattern: '($C : *gin.Context).PostForm(...)'
+          - pattern: '($C : *gin.Context).DefaultPostForm(...)'
+          - pattern: '($C : *gin.Context).GetPostForm(...)'
+          - pattern: '($C : *gin.Context).PostFormArray(...)'
+          - pattern: '($C : *gin.Context).GetPostFormArray(...)'
+          - pattern: '($C : *gin.Context).PostFormMap(...)'
+          - pattern: '($C : *gin.Context).GetPostFormMap(...)'
+          - pattern: '($C : *gin.Context).FormFile(...)'
+          - pattern: '($C : *gin.Context).MultipartForm(...)'
+          - pattern: '($C : *gin.Context).GetHeader(...)'
+          - pattern: '($C : *gin.Context).Cookie(...)'
+          - pattern: '($C : *gin.Context).GetRawData(...)'
+          - pattern: '($C : echo.Context).QueryParam(...)'
+          - pattern: '($C : echo.Context).QueryParams(...)'
+          - pattern: '($C : echo.Context).QueryString(...)'
+          - pattern: '($C : echo.Context).Param(...)'
+          - pattern: '($C : echo.Context).ParamValues(...)'
+          - pattern: '($C : echo.Context).FormValue(...)'
+          - pattern: '($C : echo.Context).FormParams(...)'
+          - pattern: '($C : echo.Context).FormFile(...)'
+          - pattern: '($C : echo.Context).MultipartForm(...)'
+          - pattern: '($C : echo.Context).Cookie(...)'
+          - pattern: '($C : echo.Context).Cookies(...)'
+          - pattern: '($C : echo.Context).Request(...)'
+          - pattern: '($C : *fiber.Ctx).Query(...)'
+          - pattern: '($C : *fiber.Ctx).Queries(...)'
+          - pattern: '($C : *fiber.Ctx).Params(...)'
+          - pattern: '($C : *fiber.Ctx).AllParams(...)'
+          - pattern: '($C : *fiber.Ctx).FormValue(...)'
+          - pattern: '($C : *fiber.Ctx).FormFile(...)'
+          - pattern: '($C : *fiber.Ctx).MultipartForm(...)'
+          - pattern: '($C : *fiber.Ctx).Get(...)'
+          - pattern: '($C : *fiber.Ctx).GetReqHeaders(...)'
+          - pattern: '($C : *fiber.Ctx).Cookies(...)'
+          - pattern: '($C : *fiber.Ctx).Body(...)'
+          - pattern: '($C : *fiber.Ctx).BodyRaw(...)'
+          - pattern: '($C : *fiber.Ctx).OriginalURL(...)'
+          - pattern: '($C : *fiber.Ctx).Hostname(...)'
+          - pattern: mux.Vars(...)
+          - pattern: chi.URLParam(...)
+          - pattern: chi.URLParamFromCtx(...)
+          - pattern: '($PS : httprouter.Params).ByName(...)'
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: '($C : *gin.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : echo.Context).$BIND(&$OUT, ...)'
+              - pattern: '($C : *fiber.Ctx).$BIND(&$OUT, ...)'
+          - metavariable-regex:
+              metavariable: $BIND
+              regex: ^(Bind|BindJSON|BindQuery|BindUri|BindHeader|BindXML|BindYAML|BindWith|ShouldBind|ShouldBindJSON|ShouldBindQuery|ShouldBindUri|ShouldBindHeader|ShouldBindXML|ShouldBindYAML|ShouldBindWith|ShouldBindBodyWith|BodyParser|QueryParser|ParamsParser|ReqHeaderParser)$
+          - focus-metavariable: $OUT
+    pattern-propagators:
+      - pattern: json.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.Unmarshal($FROM, &$TO)
+        from: $FROM
+        to: $TO
+      - pattern: json.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: xml.NewDecoder($FROM).Decode(&$TO)
+        from: $FROM
+        to: $TO
+      - pattern: $TO.WriteString($FROM)
+        from: $FROM
+        to: $TO
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: template.New(...).Parse($TPL)
+              - pattern: '($T : *template.Template).Parse($TPL)'
+          - focus-metavariable: $TPL
+  - id: go-text-template-html
+    languages: [go]
+    severity: WARNING
+    message: text/template does not escape output, so data rendered into an HTTP response can inject HTML and script. Use html/template for web pages.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    patterns:
+      - pattern-inside: |
+          import "text/template"
+          ...
+      - pattern-either:
+          - pattern: '$T.Execute(($W : http.ResponseWriter), ...)'
+          - pattern: '$T.ExecuteTemplate(($W : http.ResponseWriter), ...)'
+          - pattern: '$T.Execute(($C : *gin.Context).Writer, ...)'
+          - pattern: '$T.Execute(($C : echo.Context).Response(), ...)'
+          - pattern: '$T.Execute(($C : echo.Context).Response().Writer, ...)'
+  - id: go-math-rand-secret
+    languages: [go]
+    severity: WARNING
+    message: math/rand is predictable, so values used as tokens, passwords, keys or nonces can be guessed. Use crypto/rand (rand.Read, rand.Text or rand.Int with rand.Reader).
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              import "math/rand"
+              ...
+          - pattern-inside: |
+              import "math/rand/v2"
+              ...
+      - pattern: rand.$F(...)
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(Int|Intn|IntN|Int31|Int31n|Int32|Int32N|Int63|Int63n|Int64|Int64N|Uint32|Uint64|Uint64N|N|Read|Perm|Shuffle|Float64|Float32)$
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      func $FN(...) { ... }
+                  - pattern-inside: |
+                      func ($RECV) $FN(...) { ... }
+              - metavariable-regex:
+                  metavariable: $FN
+                  regex: (?i).*(token|secret|passw|nonce|salt|otp|session|csrf|api_?key|genkey|generatekey|randomstring|randstring|randstr).*
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: $V := <... rand.$F(...) ...>
+                  - pattern-inside: $V = <... rand.$F(...) ...>
+                  - pattern-inside: $V[$I] = <... rand.$F(...) ...>
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: (?i).*(token|secret|passw|nonce|salt|otp|session|csrf|api_?key).*
+  - id: go-http-server-timeouts
+    languages: [go]
+    severity: INFO
+    message: This HTTP server has no read timeouts, so slow clients can hold connections open indefinitely (Slowloris). Use an http.Server with ReadHeaderTimeout (and ReadTimeout or per-handler limits).
+    metadata:
+      cwe: CWE-400
+      category: secure-configuration
+    pattern-either:
+      - pattern: http.ListenAndServe(...)
+      - pattern: http.ListenAndServeTLS(...)
+      - pattern: http.Serve(...)
+      - pattern: http.ServeTLS(...)
+      - patterns:
+          - pattern: 'http.Server{..., ReadHeaderTimeout: 0, ...}'
+          - pattern-not: 'http.Server{..., ReadTimeout: $T, ...}'
+      - patterns:
+          - pattern: http.Server{...}
+          - pattern-not: 'http.Server{..., ReadHeaderTimeout: $T, ...}'
+          - pattern-not: 'http.Server{..., ReadTimeout: $T, ...}'
+          - pattern-not-inside: |
+              $S := &http.Server{...}
+              ...
+              $S.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              $S := http.Server{...}
+              ...
+              $S.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              $S = &http.Server{...}
+              ...
+              $S.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              var $S = http.Server{...}
+              ...
+              $S.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              var $S = &http.Server{...}
+              ...
+              $S.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              $V := &$TYPE{..., $FIELD: &http.Server{...}, ...}
+              ...
+              $V.$FIELD.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              $S = http.Server{...}
+              ...
+              $S.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              $V := $TYPE{..., $FIELD: http.Server{...}, ...}
+              ...
+              $V.$FIELD.ReadHeaderTimeout = $T
+          - pattern-not-inside: |
+              $S := &http.Server{...}
+              ...
+              $S.ReadTimeout = $T
+          - pattern-not-inside: |
+              $S := http.Server{...}
+              ...
+              $S.ReadTimeout = $T
+          - pattern-not-inside: |
+              $S = &http.Server{...}
+              ...
+              $S.ReadTimeout = $T
+          - pattern-not-inside: |
+              var $S = http.Server{...}
+              ...
+              $S.ReadTimeout = $T
+          - pattern-not-inside: |
+              var $S = &http.Server{...}
+              ...
+              $S.ReadTimeout = $T
+          - pattern-not-inside: |
+              $V := &$TYPE{..., $FIELD: &http.Server{...}, ...}
+              ...
+              $V.$FIELD.ReadTimeout = $T
+          - pattern-not-inside: |
+              $S = http.Server{...}
+              ...
+              $S.ReadTimeout = $T
+          - pattern-not-inside: |
+              $V := $TYPE{..., $FIELD: http.Server{...}, ...}
+              ...
+              $V.$FIELD.ReadTimeout = $T
+  - id: go-gin-debug-mode
+    languages: [go]
+    severity: INFO
+    message: Gin debug mode logs every route and request detail and is meant for development. Use gin.ReleaseMode in production builds.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
+    pattern-either:
+      - pattern: gin.SetMode(gin.DebugMode)
+      - pattern: gin.SetMode("debug")
+  - id: go-weak-hash
+    languages: [go]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use SHA-256 or stronger for signatures, integrity and identifiers that must resist forgery, and bcrypt, scrypt or Argon2 for passwords.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    pattern-either:
+      - pattern: md5.New()
+      - pattern: md5.Sum(...)
+      - pattern: sha1.New()
+      - pattern: sha1.Sum(...)
+  - id: go-weak-cipher
+    languages: [go]
+    severity: WARNING
+    message: DES, 3DES, RC4 and Blowfish are obsolete ciphers with small keys or blocks and known attacks. Use AES-GCM or ChaCha20-Poly1305.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - pattern: des.NewCipher(...)
+      - pattern: des.NewTripleDESCipher(...)
+      - pattern: rc4.NewCipher(...)
+      - pattern: blowfish.NewCipher(...)
+      - pattern: blowfish.NewSaltedCipher(...)
+  - id: go-jwt-none-algorithm
+    languages: [go]
+    severity: ERROR
+    message: Unsigned JWTs ('none' algorithm) can be forged by anyone. Sign and verify tokens with a real algorithm and key.
+    metadata:
+      cwe: CWE-347
+      category: authentication
+    pattern-either:
+      - pattern: jwt.SigningMethodNone
+      - pattern: jwt.UnsafeAllowNoneSignatureType
+  - id: go-hardcoded-jwt-secret
+    languages: [go]
+    severity: WARNING
+    message: The JWT signing key is a literal in source code. Load it from a secret store or configuration outside the repository and rotate the exposed value.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    pattern-either:
+      - pattern: $T.SignedString([]byte("..."))
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  var $K = []byte("...")
+                  ...
+              - pattern-inside: |
+                  $K := []byte("...")
+                  ...
+          - pattern-inside: |
+              func $F(...) { ... }
+          - pattern: $T.SignedString($K)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: jwt.Parse(...)
+              - pattern-inside: jwt.ParseWithClaims(...)
+          - pattern: return []byte("..."), nil
+  - id: go-cookie-insecure
+    languages: [go]
+    severity: WARNING
+    message: This cookie explicitly disables the Secure or HttpOnly attribute. Keep session and authentication cookies Secure and HttpOnly, and set SameSite.
+    metadata:
+      cwe: CWE-614
+      category: session
+    pattern-either:
+      - pattern: 'http.Cookie{..., Secure: false, ...}'
+      - pattern: 'http.Cookie{..., HttpOnly: false, ...}'
+      - pattern: 'sessions.Options{..., Secure: false, ...}'
+      - pattern: 'sessions.Options{..., HttpOnly: false, ...}'
+      - pattern: '($C : *gin.Context).SetCookie($N, $V, $AGE, $P, $D, false, $H)'
+      - pattern: '($C : *gin.Context).SetCookie($N, $V, $AGE, $P, $D, $S, false)'
+  - id: go-cors-any-origin-credentials
+    languages: [go]
+    severity: WARNING
+    message: CORS accepts any origin while allowing credentials, so any website can make authenticated requests and read the responses. List the trusted origins explicitly.
+    metadata:
+      cwe: CWE-942
+      category: browser-security
+    pattern-either:
+      - pattern: 'cors.Options{..., AllowedOrigins: []string{"*"}, ..., AllowCredentials: true, ...}'
+      - pattern: 'cors.Options{..., AllowCredentials: true, ..., AllowedOrigins: []string{"*"}, ...}'
+      - pattern: '$PKG.$CFG{..., AllowOriginFunc: func($O string) bool { return true }, ..., AllowCredentials: true, ...}'
+      - pattern: '$PKG.$CFG{..., AllowCredentials: true, ..., AllowOriginFunc: func($O string) bool { return true }, ...}'
+      - patterns:
+          - pattern: $W.Header().Set("Access-Control-Allow-Origin", $R.Header.Get("Origin"))
+          - pattern-either:
+              - pattern-inside: |
+                  $W.Header().Set("Access-Control-Allow-Credentials", "true")
+                  ...
+              - pattern-inside: |
+                  $W.Header().Set("Access-Control-Allow-Origin", $O)
+                  ...
+                  $W.Header().Set("Access-Control-Allow-Credentials", "true")
+  - id: go-world-writable-permissions
+    languages: [go]
+    severity: WARNING
+    message: This file mode lets every local user modify the file. Grant write access only to the owner (for example 0o644 or 0o600).
+    metadata:
+      cwe: CWE-732
+      category: file-handling
+    patterns:
+      - pattern-either:
+          - pattern: os.Chmod($P, $MODE)
+          - pattern: $F.Chmod($MODE)
+      - metavariable-regex:
+          metavariable: $MODE
+          regex: ^0[oO]?[0-7]?[0-7][0-7][2367]$

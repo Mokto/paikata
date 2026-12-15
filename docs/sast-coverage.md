@@ -27,7 +27,7 @@ Parser availability is not language support.
 | PHP | Tested | Plain PHP superglobals, Laravel (`Request`, `DB`, query builder, `Http`, `Storage`, redirects), Symfony `Request` and responses, mysqli, PDO, pgsql, cURL, OpenSSL, libxml | Cross-file flow (included files, output assembled elsewhere), backtick operator, validation guards, WordPress `$wpdb`, Twig/Blade raw output, `preg_replace` `/e`, CSRF middleware, session fixation |
 | Java | Tested | Spring MVC (`@RequestParam`, `@PathVariable`, `@RequestBody` and other binding annotations), JAX-RS parameters, Servlet API, JDBC, JdbcTemplate, JPA/Hibernate, RestTemplate, WebClient, Spring Security, auth0 java-jwt, jjwt, Jackson, SnakeYAML, XStream, JAXP parser factories, Apache HttpClient, Netty, Android WebView | Cross-file flow (helper classes returning request data), validation guards, LDAP and XPath injection, `java.util.Random` secrets, algorithms read from configuration, Thymeleaf/JSP unescaped output, Spring Boot properties files |
 | Kotlin | Tested | Spring MVC and Spring Security (including the Kotlin DSL), JAX-RS and Micronaut parameters, Servlet API, Ktor server routes, Ktor client and kotlinx.html, JDBC, JdbcTemplate, JPA, Exposed `exec`, R2DBC `DatabaseClient`, RestTemplate, WebClient, OkHttp, Jackson, SnakeYAML, XStream, JAXP, Android WebView | Cross-file flow, validation guards, property-style Spring CORS configuration, Ktor CORS and sessions, `kotlin.random.Random` secrets, Android intents and content providers, files using syntax the Kotlin parser rejects (such as `AbstractHttpConfigurer<*, *>::disable`) |
-| Go | Partial | crypto/tls | `database/sql` injection, `os/exec`, `text/template`, `math/rand`, HTTP server timeouts, Gin debug |
+| Go | Tested | net/http (including `PathValue`), gorilla/mux, chi, httprouter, Gin, Echo, Fiber, database/sql, sqlx, GORM, pgx, os/exec, html/template and text/template, archive/zip and archive/tar, crypto/md5, sha1, des and rc4, math/rand, golang-jwt, rs/cors, gorilla/sessions, crypto/tls | Cross-file and global-variable flow, calls in `defer` statements, field-sensitive flow through struct constructors, validation guards other than archive prefix checks, log injection, SSH host key callbacks, TLS cipher suites, decompression bombs, integer conversion overflow, gRPC handlers |
 | Ruby | Partial | Net::HTTP, Rails `force_ssl` | ActiveRecord injection, `system` and backticks, `YAML.load` and `Marshal.load`, `html_safe`, open redirect, CSRF protection |
 | C#, .NET | Partial | ASP.NET Core cookies and JWT bearer metadata | ADO.NET injection, `Process.Start`, `BinaryFormatter`, XML resolvers, certificate callbacks, weak crypto |
 | Rust | Partial | reqwest | `unsafe` misuse, `Command` with shell, SQL string building in sqlx and diesel raw queries |
@@ -41,34 +41,35 @@ Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
 | Category | CWE | JS/TS | Python | PHP | Java, Kotlin | Go | Ruby | C# | Rust | Perl |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OS command injection | 78 | Taint | Taint | Taint | Taint | — | — | — | — | Taint |
+| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | — | — | — | Taint |
 | Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | — | — | — | Taint |
-| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | — | — | — | — | Interpolated or concatenated DBI SQL |
+| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | — | — | — | Interpolated or concatenated DBI SQL |
 | NoSQL injection | 943 | Taint | — | — | — | — | — | — | — | — |
-| Path traversal | 22 | Taint | Taint | Taint | Taint | — | — | — | — | Taint |
-| SSRF | 918 | Taint | Taint | Taint | Taint | — | — | — | — | — |
-| Open redirect | 601 | Taint | Taint | Taint | Taint | — | — | — | — | Taint |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | — | — | — | — | Taint |
+| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | — | — | — | Taint |
+| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | — | — | — | — |
+| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | — | — | — | Taint |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | — | — | — | Taint |
 | ReDoS from input | 1333 | Taint | — | — | — | — | — | — | — | — |
 | Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | — | — | — | Storable |
 | XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | — | — | — | XML::LibXML |
 | TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers | Yes | Yes | — | Yes | Yes |
 | Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | — | — | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | — | — | — | — | Hashes |
-| Insecure randomness | 338 | Yes | Yes | Yes | — | — | — | — | — | Yes |
-| JWT verification | 347, 613 | Yes | Yes | — | `none` | — | — | — | — | — |
-| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | — | — | — | — | Mojolicious |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | — | — | Yes | — | Yes |
-| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | — | — | — | — | — |
-| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | — | — | — | — | — |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | — | — | — | Hashes |
+| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | — | — | — | Yes |
+| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | — | — | — | — |
+| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | — | — | — | Mojolicious |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | — | Yes | — | Yes |
+| CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | CORS | — | — | — | — |
+| Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | Gin | — | — | — | — |
 | HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — |
 | Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | — | — | — | — |
 | CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | — | — | — | — |
 | Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — |
-| Missing timeouts | 400 | — | Requests, HTTPX |
-| Server-side template injection | 1336 | — | Taint | — | — | — | — | — | — | Mojolicious `inline` |
+| Missing timeouts | 400 | — | Requests, HTTPX | — | — | HTTP server read timeouts | — | — | — | — |
+| Server-side template injection | 1336 | — | Taint | — | — | Taint | — | — | — | Mojolicious `inline` |
 | SSH host key verification | 295 | — | paramiko | — | — | — | — | — | — | — |
-| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` | — | — | — | — | — | — | — |
+| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` |
+| World-writable file permissions | 732 | — | — | — | — | `os.Chmod` | — | — | — | — |
 
 Hard-coded credentials in general are a `secrets` scope concern (Gitleaks),
 not `sast`.
@@ -93,6 +94,20 @@ constant propagation and taint tracking. Paikata uses it as follows:
   string formatting (`%`, `.format`, f-strings, `+`) as a source, so a query
   built in one function and executed in another is still reported; a
   validated integer interpolated into an f-string is a known false positive.
+  Go SQL policies do the same for `fmt.Sprintf`, concatenation and `+=`
+  onto a query, but not when every interpolated value is a constant, a
+  `strconv` number, a `pq` quoted identifier or an integer-only `Sprintf`.
+  A Go shell (`sh -c`, `cmd /C`) running a command string built the same
+  way is reported without request data.
+  Go response writes are XSS sinks when the handler sets an HTML
+  Content-Type, or sets none and the output can start with `<`: Go sniffs
+  the type from the first bytes, so output after a literal prefix such as
+  `"Hello "` is served as text. This was refined after a noise check on
+  go-chi/chi, gin-gonic/examples and golang-gin-realworld-example-app (169
+  files), which now give 3 open-redirect findings (two redirects built from
+  `RequestURI`, which can start with `//`, and one sanitized path with the
+  query appended), 10 server-timeout findings and one each for an insecure
+  Gin cookie, a literal JWT key and text/template rendering the Host header.
   Java and Kotlin SQL policies do the same for concatenation with SQL text and
   `String.format`; Kotlin also treats string templates (including raw
   strings) that interpolate into SQL text as a source, so a numeric value in
@@ -132,7 +147,7 @@ validation or framework route discovery for other languages.
 
 - A parse error in a file that could match a selected rule marks `sast`
   incomplete; valid findings elsewhere are kept. Fixtures under
-  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin and Perl.
+  `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.
 - Opengrep's Python parser silently recovers from some syntax errors (for
@@ -147,6 +162,11 @@ validation or framework route discovery for other languages.
   mark `sast` incomplete rather than clean; matches elsewhere in them are
   kept. In spring-petclinic-kotlin and ktor-samples this affected 5 of 247
   Kotlin files, both before and after the Kotlin policies were added.
+- Opengrep's Go taint analysis does not follow calls in `defer` statements
+  or values stored in package-level variables, so `defer db.Exec(query)` is
+  missed.
+- Opengrep can report one taint match once per identical trace; Paikata keeps
+  one finding per rule and location.
 - C, C++ and shell files are not analysed and not reported.
 - Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
@@ -324,24 +344,100 @@ corpus has been found yet (Android training apps label mostly
 platform-specific flaws), so the Kotlin policies are measured only by the
 development fixtures.
 
+### Go: gosec rule samples
+
+gosec's rule samples (Apache-2.0, pinned revision in `sast_heldout.py`) give
+each Go code sample the number of issues one gosec rule reports. A sample with
+issues is a positive for the mapped Paikata policies, one without a negative.
+The Go policies were written before these samples were read.
+
+First run:
+
+| gosec rule | Policy | TP | FN | FP | TN |
+| --- | --- | ---: | ---: | ---: | ---: |
+| G201 | `go-sql-injection` | 21 | 2 | 7 | 6 |
+| G202 | `go-sql-injection` | 25 | 17 | 8 | 13 |
+| G701 | `go-sql-injection` | 81 | 0 | 12 | 6 |
+| G702 | `go-command-injection` | 3 | 1 | 0 | 2 |
+| G703 | `go-path-traversal` | 7 | 3 | 0 | 5 |
+| G305 | `go-archive-path-traversal` | 2 | 5 | 0 | 1 |
+| G704 | `go-ssrf` | 2 | 2 | 0 | 4 |
+| G705 | `go-reflected-xss` | 3 | 0 | 0 | 7 |
+| G203 | `go-reflected-xss` | 0 | 4 | 0 | 3 |
+| G708 | `go-template-injection`, `go-text-template-html` | 3 | 0 | 1 | 2 |
+| G710 | `go-open-redirect` | 1 | 1 | 0 | 2 |
+| G112 | `go-http-server-timeouts` | 8 | 3 | 7 | 6 |
+| G114 | `go-http-server-timeouts` | 4 | 0 | 0 | 0 |
+| G401 | `go-weak-hash` | 2 | 0 | 0 | 0 |
+| G405 | `go-weak-cipher` | 2 | 0 | 0 | 0 |
+| G402 | `go-disabled-tls-check`, `go-legacy-tls-minimum` | 2 | 19 | 0 | 22 |
+| G404 | `go-math-rand-secret` | 0 | 14 | 0 | 3 |
+| G124 | `go-cookie-insecure` | 1 | 6 | 0 | 5 |
+
+Six general corrections followed, so the scores below are no longer
+independent for the affected policies:
+
+- Formatted or concatenated SQL and shell strings whose interpolated values
+  are all constants, `strconv` numbers, `pq` quoted identifiers or
+  integer-only `Sprintf` results are not treated as built text. This also
+  fixed a pattern that skipped a shell command whenever any argument was a
+  literal.
+- Appending to a query with `+=` builds SQL text.
+- `*zip.File` and `*tar.Header` parameters are archive entry sources.
+- `ReadHeaderTimeout: 0` counts as no timeout.
+- A read timeout assigned after the server is constructed (to the variable or
+  struct field holding it) counts as configured.
+- Assignments such as `conf.InsecureSkipVerify = true` and
+  `conf.MinVersion = tls.VersionTLS10` are TLS findings.
+
+| gosec rule | Policy | TP | FN | FP | TN |
+| --- | --- | ---: | ---: | ---: | ---: |
+| G201 | `go-sql-injection` | 21 | 2 | 1 | 12 |
+| G202 | `go-sql-injection` | 32 | 10 | 5 | 16 |
+| G701 | `go-sql-injection` | 80 | 1 | 12 | 6 |
+| G702 | `go-command-injection` | 3 | 1 | 0 | 2 |
+| G703 | `go-path-traversal` | 7 | 3 | 0 | 5 |
+| G305 | `go-archive-path-traversal` | 4 | 3 | 0 | 1 |
+| G704 | `go-ssrf` | 2 | 2 | 0 | 4 |
+| G705 | `go-reflected-xss` | 3 | 0 | 0 | 7 |
+| G203 | `go-reflected-xss` | 0 | 4 | 0 | 3 |
+| G708 | `go-template-injection`, `go-text-template-html` | 3 | 0 | 1 | 2 |
+| G710 | `go-open-redirect` | 1 | 1 | 0 | 2 |
+| G112 | `go-http-server-timeouts` | 7 | 4 | 2 | 11 |
+| G114 | `go-http-server-timeouts` | 4 | 0 | 0 | 0 |
+| G401 | `go-weak-hash` | 2 | 0 | 0 | 0 |
+| G405 | `go-weak-cipher` | 2 | 0 | 0 | 0 |
+| G402 | `go-disabled-tls-check`, `go-legacy-tls-minimum` | 6 | 15 | 1 | 21 |
+| G404 | `go-math-rand-secret` | 0 | 14 | 0 | 3 |
+| G124 | `go-cookie-insecure` | 1 | 6 | 0 | 5 |
+
+Most remaining disagreements are differences in intent. gosec treats
+command-line arguments and environment variables as untrusted (G702–G704,
+G202), flags every `math/rand` call (G404), missing cookie attributes
+(G124), any non-literal `template.HTML` (G203) and TLS cipher suites (G402),
+and honours its own `#nosec` comments (G112, G402). Many G701 negatives
+document flows gosec's taint engine does not follow, such as request data
+stored in maps, struct fields or globals; Paikata reports those because the
+data does reach SQL or the query is built text. Real misses: calls in `defer`
+statements, package-level variables, shadowed variables, methods that shadow
+`strconv`, custom `Format` methods, base-36 `FormatInt`, a zero timeout
+assigned after construction and two servers built in one struct literal.
+
 ## Roadmap
 
 Highest value first. Each step ships policies with fixtures, held-out
 measurement where a labelled corpus exists, and an update to this file.
 
-1. **Go**: `database/sql` with `fmt.Sprintf`, `exec.Command("sh", "-c", ...)`,
-   `text/template` for HTML, `math/rand` secrets, `http.Server` without
-   timeouts, Gin release mode.
-2. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
+1. **Ruby on Rails**: string interpolation in `where`/`find_by_sql`, `system`
    and backticks, `YAML.load`/`Marshal.load`, `html_safe`/`raw`,
    `render inline:`, `redirect_to params`, disabled CSRF protection.
-3. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
+2. **C# and .NET**: `SqlCommand` concatenation, `Process.Start`,
    `BinaryFormatter`, `XmlResolver`, `ServerCertificateValidationCallback`
    returning true, MD5/SHA-1/DES, `System.Random` secrets.
-4. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
+3. **C, C++ and shell**: add the language groups; `gets`/`strcpy`/`sprintf`,
    non-literal format strings, `system`; `curl -k`, `wget
    --no-check-certificate`, `curl | sh`, `eval` of variables.
-5. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
+4. **Cross-cutting**: evaluate cross-file taint, destructured request sources,
    template engine sinks, and surface files Opengrep skips (size limit,
    built-in ignores) as coverage notes. Evaluate a tree-sitter-kotlin
    fallback for files Opengrep's Kotlin parser rejects.
@@ -357,7 +453,17 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | csharp | authentication | 1 | 1 | 1 | 0 | 0 |
 | csharp | session | 2 | 2 | 2 | 0 | 0 |
-| go | tls | 2 | 2 | 2 | 0 | 0 |
+| go | authentication | 1 | 2 | 1 | 0 | 0 |
+| go | browser-security | 1 | 2 | 1 | 0 | 0 |
+| go | cryptography | 3 | 5 | 4 | 0 | 0 |
+| go | file-handling | 3 | 8 | 5 | 0 | 0 |
+| go | injection | 4 | 17 | 13 | 0 | 0 |
+| go | input-validation | 1 | 4 | 3 | 0 | 0 |
+| go | output-encoding | 2 | 6 | 7 | 0 | 0 |
+| go | secrets | 1 | 2 | 1 | 0 | 0 |
+| go | secure-configuration | 2 | 4 | 3 | 0 | 0 |
+| go | session | 1 | 2 | 2 | 0 | 0 |
+| go | tls | 2 | 4 | 3 | 0 | 0 |
 | java | browser-security | 1 | 1 | 1 | 0 | 0 |
 | java | deserialization | 2 | 2 | 2 | 0 | 0 |
 | java | file-handling | 1 | 2 | 2 | 0 | 0 |
