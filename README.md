@@ -1018,7 +1018,10 @@ its `name==version` lines (extras, environment markers, hashes and
 `-r`/`-c`/index options are allowed). Other lines, including ranges, editable
 installs and URLs, leave `deps` incomplete with `unresolved_dependency`.
 An environment marker is not evaluated, so a pin for another platform
-still counts.
+still counts. An unpinned project in another `*requirements*.txt`, such as
+`base_requirements.txt`, counts as resolved only when a `requirements.txt`
+in the same directory pins it; otherwise it leaves `deps` incomplete with
+`unresolved_python_version`.
 
 These inputs are recognized but not read, so they leave `deps` incomplete
 with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal

@@ -421,6 +421,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     } else if status == 127 {
         scan.problems.insert(Reason::InternalError);
     }
+    let mut versionless = Vec::new();
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
@@ -456,11 +457,8 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                     .split('-')
                     .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
             {
-                scan.unresolved_pypi.insert(key.name);
-                scan.problems.insert(Reason::UnresolvedPythonVersion);
                 if let Some(file) = &file {
-                    scan.gap_files
-                        .insert((file.clone(), Reason::UnresolvedPythonVersion));
+                    versionless.push((file.clone(), key.name));
                 }
                 continue;
             }
@@ -522,6 +520,14 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                     }
                 }
             }
+        }
+    }
+    for (file, name) in versionless {
+        if !frozen(&file, &name, &scan.files) {
+            scan.unresolved_pypi.insert(name);
+            scan.problems.insert(Reason::UnresolvedPythonVersion);
+            scan.gap_files
+                .insert((file, Reason::UnresolvedPythonVersion));
         }
     }
     if let Input::Packages(keys) = input
@@ -629,6 +635,7 @@ fn catalog(
     let mut files = BTreeMap::<Package, BTreeSet<String>>::new();
     let mut refs = BTreeMap::new();
     let mut flagged = BTreeMap::new();
+    let mut versionless_pypi = BTreeMap::new();
     let mut apps = Vec::new();
     for c in list(bom, "components")? {
         let key = c["bom-ref"].as_str();
@@ -653,14 +660,20 @@ fn catalog(
         }
         let Some(version) = c["version"].as_str().filter(|s| !s.is_empty()) else {
             if c["type"] == "library" {
-                let reason = if path.contains('@') {
-                    Some(Reason::ExtractionFailed)
-                } else {
-                    (kind == "pypi").then_some(Reason::UnresolvedPythonVersion)
-                };
-                if let Some(reason) = reason {
-                    problems.insert(reason);
-                    flagged.extend(key.map(|k| (k, reason)));
+                if path.contains('@') {
+                    problems.insert(Reason::ExtractionFailed);
+                    flagged.extend(key.map(|k| (k, Reason::ExtractionFailed)));
+                } else if kind == "pypi" {
+                    match key {
+                        Some(k) => {
+                            let name = path.split(['?', '#']).next().unwrap_or_default();
+                            versionless_pypi
+                                .insert(k, Package::new("pypi", name, "").map(|p| p.name));
+                        }
+                        None => {
+                            problems.insert(Reason::UnresolvedPythonVersion);
+                        }
+                    }
                 }
             }
             continue;
@@ -713,6 +726,7 @@ fn catalog(
         }
     }
     let mut named = BTreeSet::new();
+    let mut reached = BTreeMap::<&str, BTreeSet<String>>::new();
     for (app, file) in apps {
         let mut queue = vec![app];
         let mut seen = BTreeSet::new();
@@ -725,6 +739,9 @@ fn catalog(
             }
             if let Some(&reason) = flagged.get(k) {
                 named.insert((file.clone(), reason));
+            }
+            if versionless_pypi.contains_key(k) {
+                reached.entry(k).or_default().insert(file.clone());
             }
             if let Some(children) = edges.get(k) {
                 queue.extend(children.iter().filter_map(Value::as_str));
@@ -753,8 +770,41 @@ fn catalog(
             files.entry(pkg).or_default().insert(file);
         }
     }
+    for (k, name) in versionless_pypi {
+        let sources = reached.remove(k).unwrap_or_default();
+        if sources.is_empty()
+            || !sources
+                .iter()
+                .all(|f| name.as_ref().is_some_and(|n| frozen(f, n, &files)))
+        {
+            problems.insert(Reason::UnresolvedPythonVersion);
+            named.extend(
+                sources
+                    .into_iter()
+                    .map(|f| (f, Reason::UnresolvedPythonVersion)),
+            );
+        }
+    }
     scan.gap_files.extend(named);
     Ok(files)
+}
+
+/// Whether a versionless PyPI requirement in `file` is the input to a freeze: an unpinned
+/// `base_requirements.txt` beside a `requirements.txt` that pins the same project, like
+/// `requirements.in`.
+fn frozen(file: &str, name: &str, files: &BTreeMap<Package, BTreeSet<String>>) -> bool {
+    let (dir, base) = file.rsplit_once('/').unwrap_or(("", file));
+    let sibling = if dir.is_empty() {
+        "requirements.txt".to_owned()
+    } else {
+        format!("{dir}/requirements.txt")
+    };
+    base != "requirements.txt"
+        && base.contains("requirements")
+        && base.ends_with(".txt")
+        && files.iter().any(|(pkg, paths)| {
+            pkg.ecosystem == "PyPI" && pkg.name == name && paths.contains(&sibling)
+        })
 }
 
 fn supplement(

@@ -515,6 +515,21 @@ with tempfile.TemporaryDirectory() as work:
     assert "pkg:gem/rack@2.0.5" in inventory("gems-locked")
     report = case("gems-rb-unlocked", {"gems.rb": "gem 'rack', '~> 2.0'\n"}, failed=partial)
     assert issues(report) == {("gems.rb", "unlocked_dependencies")}, issues(report)
+    frozen = "requests==2.21.0\nDjango==6.1.4\npsycopg[c,pool]==3.3.9\n"
+    base = case("frozen-base-requirements", {"base_requirements.txt": "requests\nDjango==6.1.*\npsycopg[c,pool]\n",
+                                             "requirements.txt": frozen}, failed=())
+    assert not base["diagnostics"] and not issues(base)
+    assert {f["file"] for f in dependencies(base).values()} == {"requirements.txt"}
+    for name, files, unlocked in [
+        ("unfrozen-base-requirements", {"base_requirements.txt": "requests\nflask\n", "requirements.txt": frozen},
+         "base_requirements.txt"),
+        ("distant-base-requirements", {"deploy/base_requirements.txt": "requests\n", "requirements.txt": frozen},
+         "deploy/base_requirements.txt"),
+        ("unpinned-requirements", {"requirements.txt": "requests\n", "base_requirements.txt": "requests==2.21.0\n"},
+         "requirements.txt"),
+    ]:
+        report = case(name, files, failed=partial)
+        assert issues(report) == {(unlocked, "unlocked_dependencies")}, (name, issues(report))
     pods = case("podfile-lock", {"Podfile.lock": "PODS:\n  - AFNetworking (2.5.1)\n\nDEPENDENCIES:\n"
                                                  "  - AFNetworking (= 2.5.1)\n\nCOCOAPODS: 1.11.3\n"}, failed=("deps",))
     assert {d["code"] for d in pods["diagnostics"]} == {"unsupported_input"}
