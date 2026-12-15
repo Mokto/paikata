@@ -73,6 +73,7 @@ fn declaration(file: &str) -> bool {
             | "Cargo.toml"
             | "Pipfile"
             | "pyproject.toml"
+            | "setup.py"
             | "Gemfile"
             | "libs.versions.toml"
             | "build.gradle"
@@ -597,8 +598,18 @@ impl Manifest<'_> {
             name if unsupported(name) => return Err(Reason::UnsupportedInput.into()),
             name if unlocked(name) => return Err(Reason::UnresolvedDependency.into()),
             _ if pip(self.file) => return self.requirements(src),
-            "setup.py" | "Brewfile" | "deno.jsonc" | "Makefile.PL" | "Build.PL"
-            | "conanfile.txt" | "conanfile.py" | "go.sum" | "paket.dependencies" | "bun.lockb" => {
+            "setup.py" => {
+                let (requirements, complete) = super::setup_py::requirements(src);
+                if !complete {
+                    self.unresolved();
+                }
+                for line in requirements {
+                    self.requirement(&line)?;
+                }
+                return Ok(());
+            }
+            "Brewfile" | "deno.jsonc" | "Makefile.PL" | "Build.PL" | "conanfile.txt"
+            | "conanfile.py" | "go.sum" | "paket.dependencies" | "bun.lockb" => {
                 return Err(Reason::UnresolvedDependency.into());
             }
             _ => (),
@@ -871,10 +882,9 @@ impl Manifest<'_> {
         }
         for group in groups {
             for req in group.as_array().context(Reason::ExtractionFailed)? {
-                if let Some((name, version)) = req.as_str().and_then(|s| s.split_once("==")) {
-                    self.pin("pypi", name.trim(), version.trim())?;
-                } else {
-                    self.unresolved();
+                match req.as_str() {
+                    Some(req) if !req.trim_start().starts_with('-') => self.requirement(req)?,
+                    _ => self.unresolved(),
                 }
             }
         }
@@ -987,8 +997,14 @@ impl Manifest<'_> {
     }
 
     fn requirements(&mut self, src: &str) -> Result<()> {
-        let src = src.replace("\\\n", " ");
-        for line in src.lines() {
+        for line in src.replace("\\\n", " ").lines() {
+            self.requirement(line)?;
+        }
+        Ok(())
+    }
+
+    fn requirement(&mut self, line: &str) -> Result<()> {
+        {
             let line = line
                 .split_once(" #")
                 .map_or(line, |(l, _)| l)
@@ -996,7 +1012,7 @@ impl Manifest<'_> {
                 .map_or(line, |(l, _)| l)
                 .trim();
             if line.is_empty() || line.starts_with('#') {
-                continue;
+                return Ok(());
             }
             let option = line.split([' ', '=']).next().unwrap_or_default();
             if matches!(
@@ -1014,7 +1030,7 @@ impl Manifest<'_> {
                     | "--no-binary"
                     | "--pre"
             ) {
-                continue;
+                return Ok(());
             }
             let requirement = line.split_once(';').map_or(line, |(r, _)| r).trim();
             match requirement.split_once("==") {

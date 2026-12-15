@@ -949,13 +949,22 @@ libraries backed only by declarations have `paikata:manifest:declared=true`.
 
 The fallback reads npm runtime, development, optional and peer declarations
 (including literal npm aliases), Composer requirements, Cargo dependencies,
-Python `==` pins (including build requirements) and literal Poetry versions. Gradle support includes catalog
+Python `==` pins (including build requirements, extras and environment markers, which are not evaluated) and literal Poetry versions. Gradle support includes catalog
 versions and a standalone `dependencies` block with one literal coordinate
 per line in Groovy or Kotlin. A catalog entry does not prove use. Gemfiles
 must use simple quoted `gem` declarations and an optional public source.
-Build scripts are never run. Unlocked `setup.py`, dependency-bearing
-`setup.cfg`, unparsed `deno.jsonc`, `Brewfile` and binary `bun.lockb` are
-coverage gaps. A standalone `go.sum` is not a dependency selection. A Go
+Build scripts are never run. An unlocked `setup.py` is read from its syntax
+tree: `install_requires`, `setup_requires`, `tests_require` and
+`extras_require` of its single `setup()` call count when they are literal
+lists, tuples, strings or dicts, or a module-level name assigned once and
+used once. `setup(**options)` is followed to a module-level `dict(...)` or
+dict literal whose other uses only set unrelated literal keys. Requirement
+strings follow the `requirements.txt` rules, so ranges stay unresolved.
+Function calls, file reads, mutations, f-strings, escapes, several `setup()`
+calls or a syntax error leave `deps` incomplete. A file that mentions
+neither `setup` nor a dependency option, such as a stub that exits, adds
+nothing. Dependency-bearing `setup.cfg`, unparsed `deno.jsonc`, `Brewfile`
+and binary `bun.lockb` are coverage gaps. A standalone `go.sum` is not a dependency selection. A Go
 workspace is checked through its modules, not by resolving `go.work`.
 
 A pip requirements file inside a `requirements` directory, or a

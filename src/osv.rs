@@ -3,6 +3,7 @@ mod index;
 mod jvm;
 mod lockfiles;
 mod manifests;
+mod setup_py;
 pub(crate) use index::forecast;
 
 use crate::{
