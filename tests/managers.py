@@ -272,6 +272,49 @@ with tempfile.TemporaryDirectory() as work:
     assert {d["code"] for d in bad["diagnostics"]} == {"extraction_failed"}
     print("CPANSA: affected, fixed, independent advisory, malformed and source-free controls")
 
+    def perl_case(name, files, failed=("malware",)):
+        for path in sorted(perl.rglob("*"), reverse=True):
+            if ".git" not in path.parts:
+                path.unlink() if path.is_file() else path.rmdir()
+        for path, body in files.items():
+            (perl / path).parent.mkdir(parents=True, exist_ok=True)
+            (perl / path).write_text(body)
+        commit(perl)
+        report = scan(name, "scan", perl, failed=failed)
+        recheck = scan(name + "-check", "sbom", name + "/sbom.cdx.json", failed=tuple(s for s in failed if s != "malware"))
+        assert dependencies(recheck) == dependencies(report)
+        return report
+
+    def hits(report, cve="CVE-2023-31486"):
+        return [(f["file"], f["package"], f["installed_version"], f["dependency"].get("declared", False))
+                for f in report["findings"] if f["tool"] == "cpansa" and cve in f["ids"]]
+
+    pinned = perl_case("cpanfile-pin", {"cpanfile": "requires 'perl', '5.010';\nrequires 'HTTP::Tiny', '== 0.082';\n"
+                                                    "requires 'Fixture::Unlisted', '1.0';\n"
+                                                    "on test => sub {\n    requires 'Test::More';\n};\n"})
+    assert {d["code"] for d in pinned["diagnostics"]} == {"unsupported_input"}
+    assert hits(pinned) == [("cpanfile", "HTTP-Tiny", "0.082", True)]
+    assert "pkg:cpan/HTTP-Tiny@0.082" in inventory("cpanfile-pin")
+    assert not hits(perl_case("cpanfile-fixed", {"cpanfile": "requires 'HTTP::Tiny', '== 0.083';\n"}))
+    ranged = perl_case("cpanfile-range", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n"}, failed=partial)
+    assert {d["code"] for d in ranged["diagnostics"]} == {"unsupported_input", "unresolved_dependency"}
+    assert not hits(ranged) and "pkg:cpan/HTTP-Tiny" in inventory("cpanfile-range")
+    nested = perl_case("cpanfile-module", {"cpanfile": "requires 'Plack::Loader::Delayed', '== 1.0030';\n"}, failed=partial)
+    assert {d["code"] for d in nested["diagnostics"]} == {"unsupported_input"}
+    assert not [f for f in nested["findings"] if f["tool"] == "cpansa"] and "pkg:cpan/Plack" in inventory("cpanfile-module")
+    dynamic = perl_case("cpanfile-git", {"cpanfile": "requires 'Fixture::Unlisted', git => 'PRIVATE_SENTINEL';\n"}, failed=partial)
+    assert {d["code"] for d in dynamic["diagnostics"]} == {"unsupported_input", "unresolved_dependency"}
+    meta = "local/lib/perl5/x86_64-linux/.meta/HTTP-Tiny-0.082/install.json"
+    installed = '{"name":"HTTP::Tiny","version":"0.082","dist":"HTTP-Tiny-0.082"}'
+    local = perl_case("carton-local", {"cpanfile": "requires 'HTTP::Tiny', '0.08';\n", meta: installed})
+    assert hits(local) == [(meta, "HTTP-Tiny", "0.082", False)]
+    locked = perl_case("carton-locked", {meta: installed, "cpanfile.snapshot": (repo / "perl/cpanfile.snapshot").read_text()
+                                         .replace("0.082", "0.083")})
+    assert not hits(locked) and hits(locked, "CVE-2026-7010") == [("cpanfile.snapshot", "HTTP-Tiny", "0.083", False)]
+    broken = perl_case("carton-broken", {meta: '{"dist":"PRIVATE_SENTINEL"}'}, failed=partial)
+    assert {d["code"] for d in broken["diagnostics"]} == {"extraction_failed"}
+    print("CPANSA: cpanfile pins, ranges, non-main modules, unparsed sources and installed Carton trees")
+
     unsafe = Path("unsafe")
     unsafe.mkdir()
     (unsafe / "package.json").symlink_to("../repo/node/package.json")

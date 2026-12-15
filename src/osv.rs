@@ -189,6 +189,8 @@ pub struct Scan {
     supplemental: BTreeSet<Package>,
     inventory_only: BTreeMap<String, Value>,
     cpan: cpan::Packages,
+    cpan_modules: cpan::Modules,
+    perl: bool,
     gaps: BTreeSet<Reason>,
     alerts: Matches,
     explicit: bool,
@@ -1067,13 +1069,13 @@ pub fn merge(
     {
         report.fail(ctx.scope("deps"), Reason::classify(&error));
     }
-    if !scan.cpan.is_empty() {
-        if native {
-            report.fail(ctx.scope("malware"), Reason::UnsupportedInput);
-        }
-        if let Err(e) = cpan::check(ctx, kind, &scan.cpan, &mut report.findings) {
-            report.fail(ctx.scope(kind), Reason::classify(&e));
-        }
+    if native && (scan.perl || !scan.cpan.is_empty()) {
+        report.fail(ctx.scope("malware"), Reason::UnsupportedInput);
+    }
+    if !scan.cpan.is_empty()
+        && let Err(e) = cpan::check(ctx, kind, &scan.cpan, &mut report.findings)
+    {
+        report.fail(ctx.scope(kind), Reason::classify(&e));
     }
     if scan.sbom_failed {
         report.fail(ctx.scope("sbom"), Reason::InternalError);
