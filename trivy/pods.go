@@ -294,10 +294,11 @@ func decodeConfigs(dir string) bool {
 	}
 	var states []configuration
 	reviewed := false
+	fallback := map[string]int{}
 	if len(tf) == inputs && inputs > 0 {
 		if bodies := reviewTerraform(tf); bodies != nil {
 			reviewed = true
-			states = configurations(tf, bodies, &budget)
+			states = configurations(tf, bodies, &budget, fallback)
 		}
 	}
 	var metadata json.RawMessage
@@ -311,5 +312,5 @@ func decodeConfigs(dir string) bool {
 			}
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "reviewed_terraform": reviewed, "rules": metadata, "private": r.Private}) == nil
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "reviewed_terraform": reviewed, "terraform_fallback": fallback, "rules": metadata, "private": r.Private}) == nil
 }

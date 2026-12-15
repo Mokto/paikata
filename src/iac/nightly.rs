@@ -680,6 +680,73 @@ fn kubernetes_fallbacks() -> Result<()> {
     Ok(())
 }
 
+fn terraform_examples(report: &mut String) -> Result<(bool, bool)> {
+    let dir = PathBuf::from(env::var("TERRAFORM_EXAMPLES")?);
+    let mut matched = true;
+    let mut complete = true;
+    writeln!(
+        report,
+        "\n### Pinned public Terraform inputs\n\n| Snapshot | Native files | Fallback files by first reason |\n| --- | ---: | --- |"
+    )?;
+    for (name, total, expected) in [
+        ("aws", 105, 0),
+        ("azure", 30, 0),
+        ("gcp", 20, 0),
+        ("credentials", 48, 8),
+        ("dependencies", 4, 4),
+        ("expressions", 3, 3),
+    ] {
+        let root = fs::canonicalize(dir.join(name))?;
+        let mut ctx = crate::fixture();
+        ctx.input = root.to_str().unwrap().to_owned();
+        let Plan::Native {
+            paths,
+            mixed: false,
+            manifests,
+        } = plan(&root)?
+        else {
+            anyhow::bail!("unexpected public fixture plan: {name}")
+        };
+        ensure!(paths.len() == total && manifests == total);
+        let mut data = super::decode(&ctx, &paths)?;
+        let reasons = std::mem::take(&mut data.terraform_fallback);
+        let (_, handled, reviewed) = super::evaluate(&ctx, paths, data)?;
+        let count = handled.len();
+        ensure!(reviewed == total);
+        ensure!(
+            count + reasons.values().sum::<usize>() == total,
+            "unexpected Rust fallback: {name}"
+        );
+        let reasons = reasons
+            .into_iter()
+            .map(|(key, n)| format!("{key}: {n}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        writeln!(
+            report,
+            "| {name} | {count}/{total} | {} |",
+            if reasons.is_empty() { "none" } else { &reasons }
+        )?;
+        complete &= count == total;
+        if count < expected {
+            writeln!(
+                report,
+                "| {name} regression | expected at least {expected} | |"
+            )?;
+            matched = false;
+        }
+        let mut actual = crate::Report::new();
+        super::scan(&ctx, &mut actual, plan(&root)?)?;
+        let mut reference = crate::Report::new();
+        super::fallback(&ctx, &mut reference, &[], true)?;
+        if !identical(&actual, &reference)? {
+            writeln!(report, "| {name} drift | JSON or SARIF mismatch | |")?;
+            matched = false;
+        }
+    }
+    Ok((matched, complete))
+}
+
 fn terraform_inventory() -> Result<BTreeMap<String, Vec<String>>> {
     let mut rows = BTreeMap::new();
     for line in fs::read_to_string("tests/terraform.tsv")?.lines().skip(1) {
@@ -714,7 +781,7 @@ fn terraform_matrix_covers_rust_rules() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires trivy, trivy-latest, paikata-trivy and paikata-decode"]
+#[ignore = "requires TERRAFORM_EXAMPLES, trivy, trivy-latest, paikata-trivy and paikata-decode"]
 fn terraform_parity() -> Result<()> {
     let mut ctx = crate::fixture();
     let mut report = String::new();
@@ -841,6 +908,8 @@ fn terraform_parity() -> Result<()> {
             matched &= compare(&mut report, &title, compared, &super::parse(&ctx, &data)?)?;
         }
     }
+    let (parity, covered) = terraform_examples(&mut report)?;
+    matched &= parity;
     println!("{report}");
     if let Some(path) = env::var_os("TERRAFORM_REPORT") {
         let summary = format!(
@@ -856,7 +925,7 @@ fn terraform_parity() -> Result<()> {
         fs::write(
             path,
             serde_json::to_vec(
-                &serde_json::json!({"body":summary,"matched":matched,"complete":matched && gaps.is_empty()}),
+                &serde_json::json!({"body":summary,"matched":matched,"complete":matched && covered && gaps.is_empty()}),
             )?,
         )?;
     }

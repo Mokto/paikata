@@ -73,6 +73,7 @@ jobs:
         env:
           PAIKATA_TRIVY_BIN: ${{ runner.temp }}/paikata-trivy
           TERRAFORM_REPORT: ${{ runner.temp }}/terraform.json
+          TERRAFORM_EXAMPLES: ${{ runner.temp }}/terraform-examples
         run: |
           set -euo pipefail
           python3 tests/terraform.py

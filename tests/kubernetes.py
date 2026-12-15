@@ -217,9 +217,14 @@ with tempfile.TemporaryDirectory() as working:
     decoded = subprocess.run(["paikata-decode", repo / "fail"], input=b'["aws.tf","services.tf"]',
                              capture_output=True, check=True, timeout=5)
     assert b"SYNTHETIC-DEMO" not in decoded.stdout
-    iam = json.loads(decoded.stdout)["terraform"][0]["state"]["aws"]["iam"]
+    iam = json.loads(decoded.stdout)["terraform"][0]["states"][0]["aws"]["iam"]
     policy = json.loads(iam["policies"][0]["document"]["value"])
     assert policy["Statement"][2]["Resource"] == ["*"]
+    shared = Counter((r["file"].split("/")[-2], r["rule_id"]) for r in expressions
+                     if r["file"].startswith("expressions/shared/"))
+    assert shared == {("storage", "AWS-0037"): 1, ("network", "AWS-0107"): 2,
+                      ("first", "AWS-0026"): 1, ("first", "AWS-0027"): 1,
+                      ("second", "AWS-0026"): 1, ("second", "AWS-0027"): 1}, shared
     iteration = Counter(r["rule_id"] for r in expressions if r["file"].startswith("expressions/iteration/"))
     assert iteration == {"AWS-0026": 1, "AWS-0027": 2, "AWS-0037": 1, "AWS-0107": 1}, iteration
     assert any(r["file"] == "expressions/azure/main.tf" and r["rule_id"] == "AZU-0075" for r in expressions)
@@ -233,11 +238,28 @@ with tempfile.TemporaryDirectory() as working:
                              capture_output=True, check=True, timeout=5)
     assert json.loads(decoded.stdout)["terraform"] is None
     cycle.unlink()
+    fanout = repo / "fanout.tf"
+    fanout.write_text("".join(f'module "copy{i}" {{\n  source = "./expressions/shared/storage"\n'
+                              '  enabled = false\n}\n' for i in range(1500)))
+    decoded = subprocess.run(["paikata-decode", repo],
+                             input=b'["fanout.tf","expressions/shared/storage/main.tf"]',
+                             capture_output=True, check=True, timeout=5)
+    assert json.loads(decoded.stdout)["terraform_fallback"] == {"limit": 2}
+    fanout.unlink()
     native_files = {p for p in (repo / "expressions").rglob("*") if p.is_file()}
     unrelated = {p for p in native_files if "linked" not in p.parts}
+    outside_shared = {p for p in native_files if "shared" not in p.parts or "network" in p.parts}
     for name, body, expected in [
         ("extra.tf", 'resource "aws_api_gateway_stage" "example" { stage_name = basename(path.cwd) }', native_files),
         ("extra.tofu", 'resource "aws_efs_file_system" "other" { encrypted = var.unknown }', native_files),
+        ("extra.tf", 'output "absent" { value = aws_instance.missing.public_dns }', native_files),
+        ("extra.tf", 'resource "aws_security_group" "many" {\n  count = 33\n'
+                     '  dynamic "ingress" {\n    for_each = [22, 443]\n    content { from_port = ingress.value }\n  }\n}',
+                     native_files),
+        ("expressions/shared/storage/other.tf", 'output "unknown" { value = aws_efs_file_system.copies.arn }',
+         outside_shared),
+        ("expressions/shared/second/other.tf", 'resource "aws_security_group" "other" {\n'
+            '  egress { cidr_blocks = ["0.0.0.0/1", "128.0.0.0/1"] }\n}', outside_shared),
         ("extra.tf", 'module "remote" { source = "https://example.invalid/module.zip" }', native_files),
         ("extra.tfvars", "encrypted = var.unknown", native_files),
         ("extra.tf", 'module "missing" { source = "./absent" }', set()),

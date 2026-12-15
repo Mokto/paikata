@@ -23,4 +23,5 @@
 !trivy/terraform.go
 !trivy/roots.patch
 !trivy/iam.patch
+!trivy/objects.patch
 !trivy/manifests.go

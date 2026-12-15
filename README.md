@@ -781,22 +781,28 @@ a bucket name derives from the working directory.
 A Terraform configuration includes every file in a module directory and
 all directories connected by local module calls. When two roots use the
 same child, all three stay together. Unsupported resources, remote modules,
-repeated or cyclic calls, ignore directives, uncertain relationships or an
+cyclic calls, ignore directives, uncertain relationships or an
 unsupported expression send the **whole connected configuration** to Trivy.
 Independent configurations can still run natively. Missing or computed
 module sources, file-reading functions, override files, Terraform JSON,
 plans or incomplete discovery can prevent splitting the repository at all.
 
 The native path handles nested blocks, known variables and locals, typed
-collections of primitives, outputs, references, conditionals, negation,
-simple interpolation and selected pure functions such as `lookup`, `keys`,
-`values` and `toset`. Single-directory configurations can derive `count`,
-map or string-set `for_each` and simple `dynamic` blocks from literal defaults
-and locals based on those defaults. Expansion is bounded before evaluation
-to 64 instances per declaration. Local module calls require literal `./`
-or `../` sources inside the scan, one caller per child and at most four
-levels. Children are evaluated with their caller's inputs, not scanned as
-standalone roots. The limits are 128 directories and 250,000 normalized nodes.
+objects and collections, indexed references, conditionals, negation, simple
+interpolation and selected pure functions including `lookup`, `merge`,
+`zipmap` and `toset`. A root output can refer directly to a computed field
+on an existing, unexpanded resource. This exception does not apply to
+child outputs or policy inputs.
+
+Single-directory configurations can derive `count`, map or string-set
+`for_each` and simple `dynamic` blocks from literal defaults and locals
+based on those defaults. The product of resource copies and nested
+expansion is bounded before evaluation. Local calls require literal
+`./` or `../` sources inside the scan and at most four levels. Each call
+to a shared child counts against the expansion budget. Each root gets
+its own adapter state with its own inputs. If any root needs fallback,
+none of the connected files are excluded from Trivy. Limits include 64
+instances per declaration, 128 directories and 250,000 normalized nodes.
 
 The decoder accepts static declarations for AWS caller identity, region,
 partition, availability zones, AMIs and IAM policy documents, Google Storage
@@ -1418,7 +1424,11 @@ providers, mixed IaC, fallback and three public
 snapshots. All three required fallback. The [follow-up measurements](tests/terraform-performance.md#fallback-follow-up)
 also cover a public S3 backend example, local modules and the cost of
 configurations that still need Trivy. The [configuration benchmarks](tests/terraform-performance.md#independent-configurations)
-measure partial fallback and concurrent root evaluation.
+measure partial fallback and concurrent root evaluation. The
+[shared module measurements](tests/terraform-performance.md#shared-modules-and-root-outputs)
+separate native coverage gains from changes in Trivy fallback cost.
+Both paths use the same pinned HCL evaluator with a per-key object merge
+that avoids sorting attributes and copying an intermediate map.
 
 The matrix lists representative resources, inputs and joins, not a provider
 schema. `omitted` is the pinned verdict on the [defaults corpus](fixtures/terraform/defaults),
@@ -1454,6 +1464,13 @@ where an unsupported expression must go to Trivy and the independent
 OpenTofu root must run natively. The [Linux checks](tests/docker-parity.sh) also compare
 ordinary source, bundle and worker scans. Hosted JSON adds the verified
 `source` envelope; worker and bundle bytes must match including that envelope.
+
+The audit also checks [six pinned public inputs](tests/terraform.py).
+It verifies archive checksums, extracts only Terraform inputs and compares
+automatic and forced fallback JSON and SARIF. The report counts files by
+the first reason their configuration was rejected, not every unsupported
+construct. A drop below the recorded native file count fails the audit.
+Known fallback keeps the tracker open without failing parity.
 
 The default-branch workflow maintains a separate Terraform issue. It reopens
 and pins it on drift, missing controls, audit failure or remaining fallback
