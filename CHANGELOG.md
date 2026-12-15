@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.9.0](https://github.com/Mokto/paikata/compare/v0.8.0...v0.9.0) (2026-12-15)
+
+
+### Features
+
+* **remediation:** name installed packages that block direct npm, gem and Poetry upgrades ([88039a9](https://github.com/Mokto/paikata/commit/88039a9c786f0f8b591bcaa0cfcf6884e705997d))
+* select PR scan checks from the changed paths instead of falling back to a full scan ([#119](https://github.com/Mokto/paikata/issues/119)) ([ad1a881](https://github.com/Mokto/paikata/commit/ad1a881cc723326cbfb614ca38103872718c5591))
+
+
+### Bug Fixes
+
+* **ci:** move latest from the newest release tag instead of the main tip ([c7dbe7f](https://github.com/Mokto/paikata/commit/c7dbe7f6878578973da11e27a550f250699da41b))
+* **deps:** read Bundler gems.rb and gems.locked, and name lockfiles without an advisory source ([5c5b312](https://github.com/Mokto/paikata/commit/5c5b31232075f84b1d3ef16c9378f95ea2786652))
+* **deps:** read Deno lock entries with resolved peers and lock Deno workspace members ([0c106e5](https://github.com/Mokto/paikata/commit/0c106e5a39de982e3adf3d6d11f9021cdf84f6c1))
+* **deps:** report opam package files as unsupported instead of skipping them ([5a5a6dc](https://github.com/Mokto/paikata/commit/5a5a6dccd02fc2810bb7ad5190ca150770909c50))
+* **deps:** treat unpinned requirements frozen by a sibling requirements.txt as resolved ([e92469a](https://github.com/Mokto/paikata/commit/e92469a0eeb2c1eda5d16ae40f6c3885411555af))
+* **reachability:** parse Go new(expr) and name the source files behind an incomplete scope ([0f8aee9](https://github.com/Mokto/paikata/commit/0f8aee966bdc390c1012b0373ec097b702d9c264))
+
 ## [0.8.0](https://github.com/Mokto/paikata/compare/v0.7.0...v0.8.0) (2026-12-15)
 
 
