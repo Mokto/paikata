@@ -392,7 +392,9 @@ paikata web http://127.0.0.1:8081 --out web-results
 ```
 
 - `scan` runs all source checks, including git history and SBOM generation.
-  Use a full checkout. Missing or shallow history is incomplete, not clean.
+  Use a full checkout. Missing or shallow history, or a missing commit or
+  file in the scanned range (as in a bundle made from a shallow clone), is
+  incomplete, not clean.
 - `image` inventories the image once, then checks the inventory. Prefer
   `registry/repository@sha256:…` over mutable tags. Tags are accepted as given.
   `--archive` reads an image tar instead of contacting a registry.
