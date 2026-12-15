@@ -202,6 +202,7 @@ with tempfile.TemporaryDirectory() as work:
     unresolved = scan("range", "scan", repo, failed=("malware", "deps"))
     assert not dependencies(unresolved)
     assert {d["code"] for d in unresolved["diagnostics"]} == {"unresolved_dependency"}
+    assert issues(unresolved) == {("node/package.json", "unlocked_dependencies")}
     assert inventory("range") == {"pkg:npm/lodash"}
     assert not dependencies(scan("range-check", "sbom", "range/sbom.cdx.json", failed=("deps",)))
     (repo / "node/package.json").unlink()
@@ -214,6 +215,7 @@ with tempfile.TemporaryDirectory() as work:
     commit(repo)
     git = scan("git", "scan", repo, failed=("malware", "deps"))
     assert "unsupported_input" in {d["code"] for d in git["diagnostics"]}
+    assert issues(git) == {("git/package-lock.json", "unsupported_dependency_file")}
     git_check = scan("git-check", "sbom", "git/sbom.cdx.json", failed=("deps",))
     assert {d["code"] for d in git_check["diagnostics"]} == {"unsupported_input"}, (git_check["diagnostics"], inventory("git"), git["diagnostics"])
     for path in (repo / "git").iterdir():
@@ -408,6 +410,9 @@ with tempfile.TemporaryDirectory() as work:
     r_package = "Package: app\nVersion: 1.0\nImports: commonmark (>= 1.8)\n"
     assert {d["code"] for d in case("gap-description", {"DESCRIPTION": r_package}, failed=partial)["diagnostics"]} == {
         "unresolved_dependency"}
+    unpinned = case("unpinned-requirements", {"requirements.txt": "demo_unpinned\nflask==2.2.2\n"}, failed=partial)
+    assert {d["code"] for d in unpinned["diagnostics"]} == {"unresolved_python_version"}
+    assert issues(unpinned) == {("requirements.txt", "unlocked_dependencies")}
     ranged = case("gap-requirements-in", {"requirements.in": "requests>=2\n"}, failed=partial)
     assert {d["code"] for d in ranged["diagnostics"]} == {"unresolved_dependency"}
     conda = case("conda-inventory", {"env/linux.conda-lock.yml": manifests["condalock/conda-lock.yml"] + (

@@ -454,13 +454,17 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
             {
                 scan.unresolved_pypi.insert(key.name);
                 scan.problems.insert(Reason::UnresolvedPythonVersion);
+                if let Some(file) = &file {
+                    scan.gap_files
+                        .insert((file.clone(), Reason::UnresolvedPythonVersion));
+                }
                 continue;
             }
             if !key.valid() {
                 scan.problems.insert(Reason::UnsupportedInput);
                 // Trivy lists Git-sourced npm packages as registry purls; keep the gap for rechecks.
-                if file.is_some() {
-                    scan.gaps.insert(Reason::UnsupportedInput);
+                if let Some(file) = &file {
+                    scan.gap(file, Reason::UnsupportedInput);
                 }
                 continue;
             }

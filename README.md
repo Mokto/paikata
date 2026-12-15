@@ -705,9 +705,10 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `dependency_limit_reached` | A dependency file exceeded its size limit or the package count limit. |
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
-the files behind a `deps` scope gap found by Paikata's own manifest readers;
-gaps reported by Trivy or OSV-Scanner have a `diagnostics` entry without a
-file. Like other configuration issues they are absent from SBOM rechecks. The two structural checks run on
+the files behind a `deps` scope gap: manifests Paikata reads itself, and
+lockfile entries without a checkable version or registry coordinate. Other
+gaps, such as a scanner failure, have a `diagnostics` entry without a file.
+Like other configuration issues they are absent from SBOM rechecks. The two structural checks run on
 parsed inputs and do not by themselves mean the scan failed. An invalid
 versioning assignment is not evidence that versioning is disabled: Paikata
 withholds `GCP-0078` at that resource's declaration, not other checks or
