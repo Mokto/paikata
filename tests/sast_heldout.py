@@ -25,7 +25,12 @@ test) and the warnings its tests assert or rule out at a file and line. Only war
 matches a Paikata policy count; view templates and version advisories are out of scope. A finding matches the
 nearest warning within two lines. Brakeman follows data through models and views, so it is not ground truth either.
 
-    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark|--gosec|--brakeman archive ...] [--local]
+C#: the Juliet C# 1.3 test suite (NIST SARD, public domain; downloaded for the test). Each single-file test case
+has Bad methods that contain the flaw and Good methods that do not. Multi-file variants test flow across classes
+and files, which Paikata does not follow, so they are left out. Taint families are also scored on the cases whose
+source is request data, because Paikata does not treat files, sockets, databases or the console as sources.
+
+    python3 tests/sast_heldout.py [--juice-shop|--ruff|--dvwa|--benchmark|--gosec|--brakeman|--juliet archive ...] [--local]
 """
 
 import ast
@@ -37,10 +42,11 @@ import re
 import subprocess
 import sys
 import tarfile
+import zipfile
 import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 RUFF = ("bab77822f0922be81b6a7eb80601c5638b75a3aa",
         "ce7bb2a99d2f67f4976cd982fc4519cbbd1b46c91fe2776f915496121b53c34b")
@@ -122,6 +128,29 @@ RUBY = {
     "tls": ({"SSL Verification Bypass"}, r"", {"ruby-openssl-peer"}),
     "debug": ({"Information Disclosure"}, r"", {"rails-production-debug-errors"}),
 }
+JULIET = ("https://samate.nist.gov/SARD/downloads/test-suites/2020-08-01-juliet-test-suite-for-csharp-v1-3.zip",
+          "2e6dbac4741fb020a0b1c2db69e98aed165987df2bd70bd51f7c8c5302c8e8f8")
+CSHARP = {
+    "sql": ({"CWE89"}, {"csharp-sql-injection"}),
+    "command": ({"CWE78"}, {"csharp-command-injection"}),
+    "path": ({"CWE23", "CWE36"}, {"csharp-path-traversal"}),
+    "redirect": ({"CWE601"}, {"csharp-open-redirect"}),
+    "xss": ({"CWE80", "CWE81", "CWE83"}, {"csharp-reflected-xss"}),
+    "ldap": ({"CWE90"}, {"csharp-ldap-injection"}),
+    "xpath": ({"CWE643"}, {"csharp-xpath-injection"}),
+    "reflection": ({"CWE470"}, {"csharp-unsafe-reflection"}),
+    "code": ({"CWE94"}, {"csharp-code-injection"}),
+    "weak-cipher": ({"CWE327"}, {"csharp-weak-cipher"}),
+    "weak-hash": ({"CWE328"}, {"csharp-weak-hash"}),
+    "random": ({"CWE338"}, {"csharp-insecure-random"}),
+    "secret": ({"CWE259", "CWE321"}, {"csharp-hardcoded-secret"}),
+    "cookie": ({"CWE614"}, {"csharp-cookie-insecure"}),
+}
+TAINTED = {"sql", "command", "path", "redirect", "xss", "ldap", "xpath", "reflection", "code"}
+REQUEST_SOURCE = re.compile(r"__(?:Web_)?(QueryString_Web|Params_Get_Web|Params_Post_Web|Get_Cookies_Web)_")
+JULIET_CASE = re.compile(r"src/testcases/(CWE\d+)_[^/]+/(?:s\d+/)?([^/]+)_\d\d\.cs$")
+METHOD = re.compile(r"^\s*(?:(?:public|private|protected|internal|static|override|virtual|async)\s+)+"
+                    r"[\w<>\[\],. ]+?\s+(\w+)\s*\(")
 ASSERTION = re.compile(r"assert_(no_)?warning\b(.*?)(?=\n\s*(?:end|assert_\w+)\b)", re.S)
 GO_STRING = re.compile(r'\s*(?:`([^`]*)`|"((?:[^"\\\n]|\\.)*)")\s*')
 GO_ERRORS = re.compile(r"\s*,\s*(?:Errors:\s*)?(\d+)\s*,")
@@ -142,7 +171,8 @@ FIX = re.compile(r"^(\w+Challenge)_\d+(_correct)?\.ts$")
 
 def download(flag, address, digest):
     path = sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else None
-    with (Path(path).open("rb") if path else urlopen(address, timeout=120)) as src:
+    request = Request(address, headers={"User-Agent": "paikata-sast-heldout"})  # NIST SARD rejects urllib's default agent
+    with (Path(path).open("rb") if path else urlopen(request, timeout=300)) as src:
         data = src.read()
     if hashlib.sha256(data).hexdigest() != digest:
         sys.exit(f"Unexpected archive checksum for {address}")
@@ -165,8 +195,62 @@ def main():
     java = owasp_benchmark(local)
     go = gosec_samples(local)
     ruby = brakeman_apps(local)
+    csharp = juliet_csharp(local)
     print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java, "go": go,
-                      "ruby": ruby}, indent=1, sort_keys=True))
+                      "ruby": ruby, "csharp": csharp}, indent=1, sort_keys=True))
+
+
+def juliet_csharp(local):
+    """Juliet marks the flaw in methods named Bad* and its absence in methods named Good*."""
+    address, digest = JULIET
+    data = download("--juliet", address, digest)
+    repo = Path(tempfile.mkdtemp()) / "juliet"
+    family_of = {cwe: family for family, (cwes, _) in CSHARP.items() for cwe in cwes}
+    regions, cases = {}, defaultdict(set)
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for name in archive.namelist():
+            match = JULIET_CASE.search(name)
+            if not match or match[1] not in family_of:
+                continue
+            rel = Path(name).name
+            text = archive.read(name).decode("utf-8", "replace")
+            repo.mkdir(parents=True, exist_ok=True)
+            (repo / rel).write_text(text)
+            kinds, kind = [], None
+            for line in text.splitlines():
+                method = METHOD.match(line)
+                if method:
+                    lowered = method[1].lower()
+                    kind = "bad" if lowered.startswith("bad") else "good" if lowered.startswith("good") else None
+                kinds.append(kind)
+            regions[rel] = (family_of[match[1]], kinds)
+            cases[family_of[match[1]]].add(rel)
+    report = scan(repo, "juliet", local)
+    hits = defaultdict(set)
+    for f in report["findings"]:
+        if f["scope"] != "sast:juliet" or f["file"] not in regions:
+            continue
+        family, kinds = regions[f["file"]]
+        kind = kinds[f["line"] - 1] if f["line"] <= len(kinds) else None
+        if kind and f["rule_id"] in CSHARP[family][1]:
+            hits[f["file"]].add(kind)
+    scores, disagreements = defaultdict(Counter), []
+    for family, files in sorted(cases.items()):
+        for rel in sorted(files):
+            groups = [family]
+            if family in TAINTED and REQUEST_SOURCE.search(rel):
+                groups.append(f"{family} (request)")
+            for kind in ("bad", "good"):
+                if kind not in regions[rel][1]:
+                    continue
+                hit = kind in hits[rel]
+                outcome = ("TP" if hit else "FN") if kind == "bad" else ("FP" if hit else "TN")
+                for group in groups:
+                    scores[group][outcome] += 1
+                if outcome.startswith("F"):
+                    disagreements.append(f"{outcome} {family} {rel}")
+    return {"scores": {k: dict(v) for k, v in sorted(scores.items())}, "disagreements": disagreements,
+            "incomplete": "sast:juliet" in report["failed_scopes"]}
 
 
 def brakeman_apps(local):
