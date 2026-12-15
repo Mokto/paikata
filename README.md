@@ -1692,9 +1692,10 @@ never run upstream code. An incomplete scan is not a negative result.
   projects' manifest pairs and four synthetic declarations. It separates
   advisory clearance, publication and acceptance by the currently locked
   parents. A clean package recheck does not establish that an upgrade fits.
-  A [separate two-project holdout](tests/remediation.md#first-parent-constraint-holdout)
-  compares transitive parent guidance with npm's virtual dependency graph,
-  counting abstentions separately from errors.
+  The [first](tests/remediation.md#first-parent-constraint-holdout) and
+  [second](tests/remediation.md#second-parent-constraint-holdout) two-project
+  holdouts compare transitive parent guidance with npm's virtual dependency
+  graph, counting abstentions separately from errors.
 - [Dependency usage evidence](tests/usage/README.md) measures package calls
   separately from advisory-listed calls in Go, npm, Python and Rust. The
   first run used 18 whole upstream files and 32 original controls.
