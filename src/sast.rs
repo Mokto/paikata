@@ -193,7 +193,7 @@ impl Sast {
             tool::parallelism().min(16)
         };
         let root = Path::new(&ctx.input);
-        let mut data = scan(rules.path(), [root], ctx.cli.timeout, jobs)?;
+        let mut data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES)?;
         let status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
@@ -237,32 +237,151 @@ impl Sast {
                 !repairable(e).is_some_and(|p| recovered.contains(p)) && !unmatchable_yaml(ctx, e)
             })
             .collect();
-        let complete = status.is_array() && unexplained.is_empty();
+        let skipped = data["paths"]["skipped"].take();
+        let large: Vec<_> = skipped
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["reason"] == "exceeded_size_limit" && !unmatchable(ctx, s))
+            .filter_map(|s| s["path"].as_str())
+            .filter(|p| {
+                let path = Path::new(p);
+                [".json", ".yaml", ".yml"].iter().any(|e| p.ends_with(e))
+                    && path.starts_with(&ctx.input)
+                    && path.canonicalize().is_ok_and(|c| c == path)
+                    && std::fs::symlink_metadata(path)
+                        .is_ok_and(|m| m.is_file() && m.len() <= MAX_DATA_BYTES)
+            })
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+        let (rescanned, rows) = rescan(rules.path(), &large, deadline).unwrap_or_default();
+        data["results"]
+            .as_array_mut()
+            .context("missing matches")?
+            .extend(rows);
+        let skipped: Vec<_> = skipped
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| {
+                !unmatchable(ctx, s) && !s["path"].as_str().is_some_and(|p| rescanned.contains(p))
+            })
+            .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)))
+            .collect();
+        let errors = unexplained.iter().map(|e| {
+            (
+                e["path"].as_str(),
+                error_kind(e),
+                e["spans"][0]["start"]["line"].as_u64(),
+            )
+        });
         self.issues
             .lock()
             .unwrap()
-            .extend(unparsed_files(ctx, &unexplained));
+            .extend(unanalysed_files(ctx, errors.chain(skipped.iter().copied())));
         findings.extend(parse(ctx, &data)?);
-        ensure!(complete, crate::Reason::ExtractionFailed);
+        ensure!(
+            status.is_array() && unexplained.is_empty(),
+            crate::Reason::ExtractionFailed
+        );
+        if let Some(&(_, reason, _)) = skipped.first() {
+            return Err(reason.into());
+        }
         Ok(())
     }
 }
 
-/// One issue per file and kind behind an incomplete scan, at the first skipped line when known.
-fn unparsed_files(ctx: &Context, errors: &[&Value]) -> Vec<ConfigurationIssue> {
+/// Opengrep's default `--max-target-bytes`, the Perl analysis limit.
+const MAX_BYTES: u64 = 1_000_000;
+const MAX_DATA_BYTES: u64 = 8_000_000;
+
+/// JSON and YAML parse quickly, so a large file that a rule could read is scanned again on its own
+/// with a higher limit. Returns the files scanned without errors and their matches.
+fn rescan<'a>(
+    rules: &Path,
+    paths: &[&'a str],
+    deadline: Instant,
+) -> Result<(BTreeSet<&'a str>, Vec<Value>)> {
+    if paths.is_empty() {
+        return Ok(Default::default());
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    ensure!(!remaining.is_zero());
+    let mut report = scan(
+        rules,
+        paths.iter().map(Path::new),
+        remaining.as_secs().max(1),
+        1,
+        MAX_DATA_BYTES,
+    )?;
+    ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
+    let scanned = report["paths"]["scanned"]
+        .as_array()
+        .context("missing rescan paths")?;
+    let done = paths
+        .iter()
+        .copied()
+        .filter(|p| scanned.iter().any(|s| s == p))
+        .collect();
+    let Value::Array(rows) = report["results"].take() else {
+        anyhow::bail!("missing rescan results");
+    };
+    Ok((done, rows))
+}
+
+/// Whether no embedded rule could read a file: every JSON rule names its files, and the YAML
+/// shortcut is explained at `unmatchable_yaml`.
+fn unmatchable(ctx: &Context, entry: &Value) -> bool {
+    let path = entry["path"].as_str().unwrap_or_default();
+    let name = path.rsplit('/').next().unwrap_or_default();
+    (path.ends_with(".json") || path.ends_with(".ipynb"))
+        && !matches!(
+            name,
+            "package.json" | "package-lock.json" | "npm-shrinkwrap.json"
+        )
+        || unmatchable_yaml(ctx, entry)
+}
+
+fn error_kind(error: &Value) -> crate::Reason {
     use crate::Reason;
+    match error["type"]
+        .as_str()
+        .or(error["type"][0].as_str())
+        .unwrap_or_default()
+    {
+        k if k.contains("imeout") => Reason::Timeout,
+        k if k.contains("memory") || k.starts_with("Too many") => Reason::ResourceLimit,
+        _ => Reason::ExtractionFailed,
+    }
+}
+
+/// Why a file Opengrep skipped is a coverage gap. Path exclusions are the scan's scope, and the
+/// other excused reasons can't hide a match or also appear as errors. Unknown reasons are gaps.
+fn skip_gap(skipped: &Value) -> Option<crate::Reason> {
+    match skipped["reason"].as_str().unwrap_or_default() {
+        "always_skipped"
+        | "semgrepignore_patterns_match"
+        | "excluded_by_config"
+        | "wrong_language"
+        | "irrelevant_rule"
+        | "cli_exclude_flags_match"
+        | "analysis_failed_parser_or_internal_error"
+        | "too_many_matches" => None,
+        "exceeded_size_limit" | "too_big" | "minified" => Some(crate::Reason::ResourceLimit),
+        _ => Some(crate::Reason::ExtractionFailed),
+    }
+}
+
+/// One issue per file and kind behind an incomplete scan, at the first skipped line when known.
+fn unanalysed_files<'a>(
+    ctx: &Context,
+    gaps: impl IntoIterator<Item = (Option<&'a str>, crate::Reason, Option<u64>)>,
+) -> Vec<ConfigurationIssue> {
     let mut files = BTreeMap::new();
-    for error in errors {
-        let Some(file) = error["path"].as_str().and_then(|p| ctx.file(p)) else {
+    for (path, reason, line) in gaps {
+        let Some(file) = path.and_then(|p| ctx.file(p)) else {
             continue;
         };
-        let kind = error["type"].as_str().or(error["type"][0].as_str());
-        let reason = match kind.unwrap_or_default() {
-            k if k.contains("imeout") => Reason::Timeout,
-            k if k.contains("memory") || k.starts_with("Too many") => Reason::ResourceLimit,
-            _ => Reason::ExtractionFailed,
-        };
-        let line = error["spans"][0]["start"]["line"].as_u64();
         let entry = files.entry((file, reason)).or_insert(line);
         *entry = match (*entry, line) {
             (Some(a), Some(b)) => Some(a.min(b)),
@@ -300,15 +419,37 @@ fn unmatchable_yaml(ctx: &Context, error: &Value) -> bool {
         return false;
     }
     let source = Path::new(path);
-    let Ok(bytes) = source
-        .starts_with(&ctx.input)
-        .then(|| crate::evidence(source, 16 * 1024 * 1024))
-        .context("outside input")
-        .and_then(|r| r)
-    else {
-        return false;
-    };
-    !kind_key(&bytes)
+    source.starts_with(&ctx.input)
+        && crate::regular_file(source)
+            .is_ok_and(|file| kind_key_in(file, 128 * 1024 * 1024) == Some(false))
+}
+
+/// Searches a file for a `kind` key in 1 MiB chunks; `None` if it can't be read within `limit`.
+fn kind_key_in(mut file: impl std::io::Read, limit: u64) -> Option<bool> {
+    let mut window = Vec::new();
+    let mut buf = vec![0; 1 << 20];
+    let mut read = 0;
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            return Some(false);
+        }
+        read += n as u64;
+        if read > limit {
+            return None;
+        }
+        window.extend_from_slice(&buf[..n]);
+        if kind_key(&window) {
+            return Some(true);
+        }
+        // Keep a key that the next chunk may complete: `kind`, a quote and any blanks after it.
+        let blanks = window
+            .iter()
+            .rev()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count();
+        window.drain(..window.len() - (blanks + 5).min(window.len()));
+    }
 }
 
 /// Whether `kind`, optionally quoted, is followed by optional spaces and a colon anywhere.
@@ -389,6 +530,7 @@ fn retry<'a>(
         copies.iter().map(|(_, file)| file.path()),
         remaining.as_secs().max(1),
         1,
+        MAX_BYTES,
     )?;
     ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
     let scanned = report["paths"]["scanned"]
@@ -419,6 +561,7 @@ fn scan<'a>(
     inputs: impl IntoIterator<Item = &'a Path>,
     timeout: u64,
     jobs: usize,
+    max_bytes: u64,
 ) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
     if jobs > 1
@@ -437,9 +580,15 @@ fn scan<'a>(
             "--no-rewrite-rule-ids",
             "--disable-nosem",
             "--no-git-ignore",
-            "--quiet",
+            // Lists the files Opengrep skipped, with reasons; the log on stderr is discarded.
+            "--verbose",
             "--json",
+            // Yarn Plug'n'Play's generated package map, often over the size limit.
+            "--exclude=.pnp.cjs",
+            "--exclude=.pnp.js",
+            "--exclude=.pnp.loader.mjs",
         ])
+        .arg(format!("--max-target-bytes={max_bytes}"))
         .args(inputs);
     tool::json(&mut cmd, timeout, &[0])
 }
@@ -611,6 +760,16 @@ fn parse_recovery_is_limited_to_rules_that_could_match() {
     assert!(!kind_key(
         "title: этот kind of текст\nkinds: x\n".as_bytes()
     ));
+    let split = |head: &str, tail: &str| {
+        let mut data = vec![b'#'; (1 << 20) - head.len()];
+        data.extend_from_slice(head.as_bytes());
+        data.extend_from_slice(tail.as_bytes());
+        kind_key_in(&data[..], 1 << 30)
+    };
+    assert_eq!(split("\nki", "nd: Pod\n"), Some(true));
+    assert_eq!(split("\n'kind'  ", "  : Pod\n"), Some(true));
+    assert_eq!(split("\nkinds  ", ": x\n"), Some(false));
+    assert_eq!(kind_key_in(&[b'x'; 300][..], 100), None);
     let src = "FROM a\nARG URL=\r\n  arg Other=  \nARG SET=1\nARG A= B=\nFROM b\n";
     let fixed = empty_args(src).unwrap();
     assert_eq!(
@@ -619,9 +778,22 @@ fn parse_recovery_is_limited_to_rules_that_could_match() {
     );
     assert_eq!(fixed.len(), src.len());
     assert_eq!(empty_args("FROM a\nARG SET=1\n"), None);
-    // The YAML shortcut and the Dockerfile repair rely on what the embedded rules can match.
-    let (mut kube, mut docker) = (0, 0);
+    // The YAML and JSON shortcuts and the Dockerfile repair rely on what the embedded rules can match.
+    let (mut kube, mut docker, mut json) = (0, 0, 0);
     for rule in RULES.split("\n  - ").skip(1) {
+        if rule.contains("languages: [json]") {
+            let include = rule
+                .split_once("include: [")
+                .and_then(|(_, rest)| rest.split_once(']'))
+                .expect(rule)
+                .0;
+            for glob in include.split(", ") {
+                let name = glob.trim_matches('"').strip_prefix("**/").expect(rule);
+                let entry = serde_json::json!({ "path": format!("/data/repo/{name}") });
+                assert!(!unmatchable(&crate::fixture(), &entry), "{rule}");
+                json += 1;
+            }
+        }
         if rule.contains("languages: [yaml]") && !rule.contains(".github/workflows/") {
             assert!(rule.contains("kind: "), "{rule}");
             kube += 1;
@@ -643,7 +815,12 @@ fn parse_recovery_is_limited_to_rules_that_could_match() {
             }
         }
     }
-    assert!(kube >= 9 && docker >= 4, "{kube} {docker}");
+    assert!(
+        kube >= 9 && docker >= 4 && json >= 3,
+        "{kube} {docker} {json}"
+    );
+    let other = serde_json::json!({"path": "/data/repo/api/swagger.json"});
+    assert!(unmatchable(&crate::fixture(), &other));
 }
 
 #[test]
@@ -658,15 +835,38 @@ fn names_each_file_behind_an_incomplete_scan() {
         {"type": "Syntax error", "path": "/elsewhere/d.c"},
         {"type": "Rule parse error", "message": "bad rule"},
     ]);
-    let errors: Vec<_> = errors.as_array().unwrap().iter().collect();
-    let issues = serde_json::to_value(unparsed_files(&crate::fixture(), &errors)).unwrap();
+    let skipped = serde_json::json!([
+        {"path": "/data/repo/big.js", "reason": "exceeded_size_limit", "details": "x"},
+        {"path": "/data/repo/locked.py", "reason": "insufficient_permissions"},
+        {"path": "/data/repo/odd.go", "reason": "some_future_reason"},
+        {"path": "/data/repo/tests", "reason": "semgrepignore_patterns_match"},
+        {"path": "/data/repo/app.min.js", "reason": "always_skipped"},
+        {"path": "/data/repo/b.c", "reason": "analysis_failed_parser_or_internal_error"},
+        {"path": "/data/repo/a.py", "reason": "irrelevant_rule", "rule_id": "x"},
+    ]);
+    let errors = errors.as_array().unwrap().iter().map(|e| {
+        (
+            e["path"].as_str(),
+            error_kind(e),
+            e["spans"][0]["start"]["line"].as_u64(),
+        )
+    });
+    let skipped = skipped
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)));
+    let issues = unanalysed_files(&crate::fixture(), errors.chain(skipped));
     assert_eq!(
-        issues,
+        serde_json::to_value(issues).unwrap(),
         serde_json::json!([
             {"file": "a.sh", "code": "unparsed_source_file"},
             {"file": "b.c", "code": "source_analysis_limit_reached"},
             {"file": "b.c", "code": "unparsed_source_file", "line": 7},
+            {"file": "big.js", "code": "source_analysis_limit_reached"},
             {"file": "c.rb", "code": "source_analysis_limit_reached"},
+            {"file": "locked.py", "code": "unparsed_source_file"},
+            {"file": "odd.go", "code": "unparsed_source_file"},
         ])
     );
 }

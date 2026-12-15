@@ -726,8 +726,8 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `unsupported_dependency_file` | A recognized dependency file or entry has no advisory source Paikata can check. |
 | `unreadable_dependency_file` | A dependency manifest or lockfile could not be parsed. |
 | `dependency_limit_reached` | A dependency file exceeded its size limit or the package count limit. |
-| `unparsed_source_file` | Static analysis could not fully parse a source file; `line` is the first skipped line when known. |
-| `source_analysis_limit_reached` | Static analysis of a source file hit a time or memory limit. |
+| `unparsed_source_file` | Static analysis could not read or fully parse a source file; `line` is the first skipped line when known. |
+| `source_analysis_limit_reached` | Static analysis skipped a source file over 1,000,000 bytes or stopped on a time or memory limit. |
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
 the files behind a `deps` scope gap: manifests Paikata reads itself,
@@ -1591,6 +1591,23 @@ checks run concurrently. Extensionless executables, links, uncertain
 discovery and unrecognized rule layouts keep the full rule set.
 When upgrading Opengrep, check its filename and interpreter matching against
 `GROUPS` in [src/sast.rs](src/sast.rs).
+
+Without a root `.semgrepignore` or `.opengrepignore`, static analysis
+leaves out version-control folders, `build/`, `dist/`, `vendor/`,
+`node_modules/`, `.venv/`, `.env/`, `.tox/`, `.npm/`, `.yarn/`, `_opam/`,
+`_build/`, `_cargo/`, `test/`, `tests/`, `testsuite/` at any depth,
+`*_test.go` and `*.min.js` (Opengrep 2.1's built-in list; the Perl analysis
+also skips `t/`, `xt/`, `blib/` and `local/`). Yarn Plug'n'Play's generated
+`.pnp.cjs`, `.pnp.js` and `.pnp.loader.mjs` are always left out. These paths
+are outside the scope, not gaps. A root ignore file replaces the built-in
+list for Opengrep. Source files over 1,000,000 bytes are not analysed: each
+is named with `source_analysis_limit_reached` and leaves `sast` incomplete.
+JSON and YAML files up to 8,000,000 bytes that a rule reads (npm manifests
+and lockfiles, workflows, YAML with a `kind` key) are scanned again on their
+own instead, and larger ones that no rule reads are not gaps. Analysing them
+was measured and rejected: on OrchardCore, whose oversized files are bundled
+JavaScript, it took 832 s instead of 49 s and 9.3 GB of memory for 8 more
+findings.
 
 Paikata skips Opengrep when no candidates remain. It uses one job for one
 or two files, and for [small workloads](tests/small-jobs.md#adaptive-opengrep-parallelism)

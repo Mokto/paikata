@@ -206,6 +206,18 @@ validation or framework route discovery for other languages.
   `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go, Ruby, C#, C, shell and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.
+- Source files over 1,000,000 bytes are skipped and named in
+  `configuration_issues` (`source_analysis_limit_reached`); `sast` is then
+  incomplete. In the noise-check repositories they are bundled JavaScript
+  (OrchardCore's Monaco and Font Awesome, a Graphviz build in Discourse) and
+  generated Go and OpenAPI files in kubernetes. Paikata reads the list from
+  Opengrep's `--verbose` output, so it matches what Opengrep did; a file it
+  could not read is named with `unparsed_source_file`. JSON and YAML files
+  that a rule reads are rescanned up to 8,000,000 bytes (a 4.5 MB
+  `package-lock.json` took 1.6 s and 490 MB). Built-in path exclusions
+  (`tests/`, `vendor/`, `build/`, `*.min.js` and others, listed in the
+  README) and Yarn's `.pnp.cjs` loader are scope, not gaps, and are not
+  named.
 - Opengrep's Python parser silently recovers from some syntax errors (for
   example an unclosed parameter list in `def f(:`). Those files can still
   produce findings and are not reported as incomplete.
@@ -777,8 +789,7 @@ measurement where a labelled corpus exists, and an update to this file.
    Ruby, where `taint_intrafile` is too slow), destructured request sources,
    Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
    C network sources (`recv`, CGI variables) for taint policies,
-   template engine sinks, and name files Opengrep skips (size limit,
-   built-in ignores) in `configuration_issues` like files it cannot parse. Evaluate a tree-sitter-kotlin
+   and template engine sinks. Evaluate a tree-sitter-kotlin
    fallback for files Opengrep's Kotlin parser rejects.
 
 ## Measured fixture coverage

@@ -115,7 +115,7 @@ def report(out):
     for row in data["findings"]:
         result = by_print[row["fingerprint"]]
         assert result["ruleId"] == f"{row['tool']}/{row['rule_id']}"
-        if row.get("file"):
+        if row.get("file") and "line" in row:
             region = result["locations"][0]["physicalLocation"]
             assert region["region"]["startLine"] == row["line"], row
     return data, failed
@@ -184,6 +184,7 @@ def main():
             assert not failed and sast_rows(worker) == sast_rows(hosted), "run and worker disagree"
 
     malformed(root, local, policies)
+    oversized(root)
     shutil.rmtree(root)
     print(table)
     totals = Counter()
@@ -217,6 +218,44 @@ def malformed(root, local, policies):
         assert any(r["file"].startswith("valid/") for r in data["findings"] if r["scope"].startswith("sast:")), case
         for name in ("findings.json", "findings.sarif"):
             assert b"SENTINEL" not in (out / name).read_bytes(), (case.name, name)
+
+
+def oversized(root):
+    """Opengrep and the Perl analysis skip files over 1,000,000 bytes; those are gaps, path exclusions are not."""
+    repo = root / "oversized"
+    shutil.copytree(FIXTURES / "javascript", repo / "valid")
+    flaw = "import os\nos.system(input())  # SENTINEL\n"
+    pad = "# padding line\n" * 70_000
+    for rel in ("big.py", "tests/big.py", "node_modules/x/big.py", "small/tests/flaw.py"):
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(flaw + (pad if "big" in rel else ""))
+    (repo / "app.min.js").write_text("eval(location.hash) // SENTINEL\n" + "//x\n" * 300_000)
+    (repo / "big.pl").write_text("system($ENV{QUERY_STRING}); # SENTINEL\n" + pad)
+    packages = {f"node_modules/p{i}": {"version": "1.0.0", "resolved": f"https://registry.npmjs.org/p{i}/-/p{i}-1.0.0.tgz",
+                                       "integrity": "sha512-" + "A" * 86 + "=="} for i in range(6000)}
+    packages["node_modules/late"] = {"version": "1.0.0", "resolved": "https://example.com/late.tgz"}
+    lock = json.dumps({"name": "x", "lockfileVersion": 3, "packages": packages}, indent=2)
+    (repo / "package-lock.json").write_text(lock)
+    (repo / "swagger.json").write_text(json.dumps({"paths": {f"/p{i}": {"get": {}} for i in range(60_000)}}))
+    (repo / "data.yaml").write_text("items:\n" + "  - name: entry\n" * 70_000)
+    (repo / ".pnp.cjs").write_text("eval(location.hash);\n" + "//" + "x" * 1_100_000 + "\n")
+    (repo / "build").mkdir()
+    (repo / "build/flaw.pl").write_text("system($ENV{QUERY_STRING});\n")
+    (repo / "build/flaw.py").write_text(flaw)
+    out = root / "out-oversized"
+    data, failed = scan(["scan", repo], out, True)
+    assert failed, "oversized files reported as clean"
+    assert [(i["file"], i["code"]) for i in source_issues(data)] == [
+        ("big.pl", "source_analysis_limit_reached"), ("big.py", "source_analysis_limit_reached")], source_issues(data)
+    sast = [r["file"] for r in data["findings"] if r["scope"].startswith("sast:")]
+    assert all(f.startswith("valid/") or f == "package-lock.json" for f in sast), sast
+    assert any(f.startswith("valid/") for f in sast), sast
+    line = lock.splitlines().index('    "node_modules/late": {') + 1
+    assert [(r["rule_id"], r["line"]) for r in data["findings"]
+            if r["scope"].startswith("sast:") and r["file"] == "package-lock.json"] == [
+        ("npm-missing-integrity", line)]
+    for name in ("findings.json", "findings.sarif"):
+        assert b"SENTINEL" not in (out / name).read_bytes(), name
 
 
 if __name__ == "__main__":
