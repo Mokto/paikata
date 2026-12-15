@@ -291,6 +291,8 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             }
             "install.json" if local_root(file).is_some_and(&snapshot) => continue,
             "Podfile" if present(dir, "Podfile.lock") => continue,
+            // Bun reads the text `bun.lock` over a leftover binary `bun.lockb`.
+            "bun.lockb" if present(dir, "bun.lock") => continue,
             "gleam.toml" if present(dir, "manifest.toml") => continue,
             "manifest.toml" if !present(dir, "gleam.toml") => continue,
             "pixi.toml" if present(dir, "pixi.lock") => continue,
@@ -354,6 +356,10 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             Instant::now() < deadline && remaining > 0,
             Reason::ResourceLimit
         );
+        if filename(file) == "bun.lockb" {
+            scan.gap(file, Reason::UnsupportedInput);
+            continue;
+        }
         let path = root.join(file);
         let limit = if matches!(
             filename(file),
@@ -673,6 +679,36 @@ struct Manifest<'a> {
     packages: &'a mut usize,
 }
 
+/// An npm `file:`, `link:` or path specifier for a directory inside the repository, which is
+/// project code with its own manifest. Tarballs and paths that leave the repository are not.
+fn local(manifest: &str, spec: &str) -> bool {
+    let prefixed = spec
+        .strip_prefix("file:")
+        .or_else(|| spec.strip_prefix("link:"));
+    let path = prefixed.unwrap_or(spec);
+    let relative = path.starts_with("./") || path.starts_with("../") || matches!(path, "." | "..");
+    if !(relative || prefixed.is_some_and(|p| !p.is_empty() && !p.starts_with(['/', '~', '\\'])))
+        || path.contains(':')
+        || path.ends_with(".tgz")
+        || path.ends_with(".tar.gz")
+        || path.ends_with(".tar")
+    {
+        return false;
+    }
+    let mut depth = Path::new(manifest).components().count() as isize - 1;
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => depth -= 1,
+            _ => depth += 1,
+        }
+        if depth < 0 {
+            return false;
+        }
+    }
+    true
+}
+
 pub(super) fn quoted(s: &str) -> Option<&str> {
     s.strip_prefix('\'')
         .and_then(|v| v.strip_suffix('\''))
@@ -899,7 +935,7 @@ impl Manifest<'_> {
                 return Ok(());
             }
             "Brewfile" | "deno.jsonc" | "Makefile.PL" | "Build.PL" | "conanfile.txt"
-            | "conanfile.py" | "go.sum" | "paket.dependencies" | "bun.lockb" => {
+            | "conanfile.py" | "go.sum" | "paket.dependencies" => {
                 return Err(Reason::UnresolvedDependency.into());
             }
             _ => (),
@@ -1099,6 +1135,7 @@ impl Manifest<'_> {
                     }
                     // A workspace reference names project code, which its own manifest covers.
                     "npm" if version.starts_with("workspace:") => continue,
+                    "npm" if local(self.file, version) => continue,
                     "npm" | "composer" => {
                         if kind == "npm"
                             && let Some(alias) = version.strip_prefix("npm:")
@@ -1189,6 +1226,21 @@ impl Manifest<'_> {
     }
 
     fn gradle_build(&mut self, src: &str) -> Result<()> {
+        // A build script that never names these, like Flutter's generated root
+        // `android/build.gradle`, declares no dependency. ponytail: lexical, so a comment or
+        // string with one of the words still counts as a declaration.
+        if ![
+            "dependencies",
+            "plugins",
+            "apply",
+            "classpath",
+            "buildscript",
+        ]
+        .iter()
+        .any(|word| src.contains(word))
+        {
+            return Ok(());
+        }
         let mut lines = src
             .lines()
             .map(str::trim)

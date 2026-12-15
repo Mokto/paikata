@@ -997,7 +997,9 @@ the members is locked too when another `Cargo.toml` names its directory as a
 `path` dependency and the enclosing `Cargo.lock` lists a local package with
 its name and version. This does not validate lockfile freshness. Bun lists workspace members as `workspace:` versions;
 these are project code and are skipped, as are `workspace:` dependencies
-in a `package.json`. A gemspec is locked by a `Gemfile.lock` beside it or
+in a `package.json` and `file:`, `link:` or relative path dependencies on a
+directory inside the repository. Tarballs and paths outside the repository
+stay unresolved. A gemspec is locked by a `Gemfile.lock` beside it or
 one that lists its directory as a `PATH` source (relative, without `..`).
 Bundler's `vendor/cache` beside a `Gemfile.lock` holds third-party gem
 sources and is not searched for manifests.
@@ -1017,7 +1019,9 @@ The fallback reads npm runtime, development, optional and peer declarations
 (including literal npm aliases), Composer requirements, Cargo dependencies,
 Python `==` pins (including build requirements, extras and environment markers, which are not evaluated) and literal Poetry versions. Gradle support includes catalog
 versions and a standalone `dependencies` block with one literal coordinate
-per line in Groovy or Kotlin. A catalog entry does not prove use. Gemfiles
+per line in Groovy or Kotlin. A build script that mentions none of
+`dependencies`, `plugins`, `apply`, `classpath` or `buildscript`, such as
+Flutter's generated root `android/build.gradle`, declares nothing. A catalog entry does not prove use. Gemfiles
 must use simple quoted `gem` declarations and an optional public source.
 Build scripts are never run. An unlocked `setup.py` is read from its syntax
 tree: `install_requires`, `setup_requires`, `tests_require` and
@@ -1029,8 +1033,9 @@ strings follow the `requirements.txt` rules, so ranges stay unresolved.
 Function calls, file reads, mutations, f-strings, escapes, several `setup()`
 calls or a syntax error leave `deps` incomplete. A file that mentions
 neither `setup` nor a dependency option, such as a stub that exits, adds
-nothing. Dependency-bearing `setup.cfg`, unparsed `deno.jsonc`, `Brewfile`
-and binary `bun.lockb` are coverage gaps. A standalone `go.sum` is not a dependency selection. A Go
+nothing. Dependency-bearing `setup.cfg`, unparsed `deno.jsonc` and
+`Brewfile` are coverage gaps. A binary `bun.lockb` is reported as
+`unsupported_input` unless a text `bun.lock`, which Bun prefers, is beside it. A standalone `go.sum` is not a dependency selection. A Go
 workspace is checked through its modules, not by resolving `go.work`.
 
 A pip requirements file inside a `requirements` directory, or a

@@ -549,6 +549,30 @@ with tempfile.TemporaryDirectory() as work:
     report = case("deno-unlisted-member", {"deno.json": '{"workspace":["./www"]}', "deno.lock": deno_lock,
                                            "api/deno.json": '{"imports":{"pad":"npm:left_pad@^1"}}'}, failed=partial)
     assert issues(report) == {("api/deno.json", "unlocked_dependencies")}, issues(report)
+    flutter_root = ("allprojects {\n    repositories {\n        google()\n    }\n}\nsubprojects {\n"
+                    "    project.evaluationDependsOn(':app')\n}\n")
+    assert not case("gradle-without-dependencies", {"android/build.gradle": flutter_root}, failed=())["diagnostics"]
+    for name, body in [("gradle-apply-from", flutter_root + "apply from: 'deps.gradle'\n"),
+                       ("gradle-plugins", "plugins {\n    id 'com.android.application'\n}\n" + flutter_root),
+                       ("gradle-nested-dependencies", "allprojects {\n    dependencies {\n"
+                                                      "        implementation 'a:b:1.0'\n    }\n}\n")]:
+        report = case(name, {"android/build.gradle": body}, failed=partial)
+        assert issues(report) == {("android/build.gradle", "unlocked_dependencies")}, (name, issues(report))
+    local = case("npm-local-paths", {"test/app/package.json": '{"dependencies":{"a":"../..","b":"file:../lib",'
+                                                              '"c":"link:./vendor/c","d":"file:packages/d"}}'}, failed=())
+    assert not local["diagnostics"] and not issues(local)
+    for n, spec in enumerate(["../../..", "file:../lib.tgz", "file:/opt/lib", "link:~/lib", "file:../../../lib"]):
+        report = case(f"npm-external-path-{n}", {"test/app/package.json": json.dumps({"dependencies": {"a": spec}})},
+                      failed=partial)
+        assert issues(report) == {("test/app/package.json", "unlocked_dependencies")}, (spec, issues(report))
+    npm_app = '{"dependencies":{"lodash":"^4"}}'
+    binary = case("bun-binary-lock", {"package.json": npm_app, "bun.lockb": "#!/usr/bin/env bun\nbun-lockfile-format-v0\n"},
+                  failed=partial)
+    assert issues(binary) == {("bun.lockb", "unsupported_dependency_file"), ("package.json", "unlocked_dependencies")}, \
+        issues(binary)
+    text = case("bun-text-lock", {"package.json": npm_app, "bun.lockb": "#!/usr/bin/env bun\n",
+                                  "bun.lock": manifests["bun/bun.lock"]}, failed=())
+    assert not text["diagnostics"] and not issues(text)
     pods = case("podfile-lock", {"Podfile.lock": "PODS:\n  - AFNetworking (2.5.1)\n\nDEPENDENCIES:\n"
                                                  "  - AFNetworking (= 2.5.1)\n\nCOCOAPODS: 1.11.3\n"}, failed=("deps",))
     assert {d["code"] for d in pods["diagnostics"]} == {"unsupported_input"}
