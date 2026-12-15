@@ -484,6 +484,13 @@ with tempfile.TemporaryDirectory() as work:
     editable = case("gap-requirements-dir", {"requirements/prod.txt": "-e git+https://example.invalid/PRIVATE_SENTINEL\n"},
                     failed=partial)
     assert {d["code"] for d in editable["diagnostics"]} == {"unresolved_dependency"}
+    local_editable = case("requirements-local-projects", {
+        "requirements/base.txt": "-e .\n-e ./core[extra]\n--editable=./cli\n./tools\nrequests==2.21.0\n"}, failed=())
+    assert not local_editable["diagnostics"] and not issues(local_editable)
+    assert any(f.get("package") == "requests" for f in local_editable["findings"])
+    for n, line in enumerate(["-e ../outside", "-e /opt/app", "-e ./dist/app.tar.gz", "../sibling"]):
+        report = case(f"requirements-outside-project-{n}", {"requirements/base.txt": line + "\n"}, failed=partial)
+        assert issues(report) == {("requirements/base.txt", "unlocked_dependencies")}, (line, issues(report))
     for name, files in {
         "locked-gemspec": {"app.gemspec": "PRIVATE_SENTINEL", "Gemfile.lock": gemfile_lock},
         "locked-description": {"DESCRIPTION": r_package, "renv.lock": manifests["r/renv.lock"]},

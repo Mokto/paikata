@@ -1050,7 +1050,9 @@ workspace is checked through its modules, not by resolving `go.work`.
 A pip requirements file inside a `requirements` directory, or a
 `requirements*.in` without a compiled `.txt` of the same name, contributes
 its `name==version` lines (extras, environment markers, hashes and
-`-r`/`-c`/index options are allowed). Other lines, including ranges, editable
+`-r`/`-c`/index options are allowed). A local project such as `-e .` or
+`./core`, which stays inside the repository from both the file and the root,
+is project code and skipped. Other lines, including ranges, other editable
 installs and URLs, leave `deps` incomplete with `unresolved_dependency`.
 An environment marker is not evaluated, so a pin for another platform
 still counts. An unpinned project in another `*requirements*.txt`, such as

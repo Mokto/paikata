@@ -1366,6 +1366,16 @@ impl Manifest<'_> {
             if line.is_empty() || line.starts_with('#') {
                 return Ok(());
             }
+            // A local project, usually `-e .`, is project code with its own manifest. pip resolves
+            // the path from the working directory, so it must stay inside from the root too.
+            let target = line
+                .strip_prefix("--editable")
+                .or_else(|| line.strip_prefix("-e"))
+                .map_or(line, |rest| rest.trim_start_matches([' ', '=']));
+            let path = target.split(['[', '#']).next().unwrap_or_default().trim();
+            if local(self.file, path) && local("requirements.txt", path) {
+                return Ok(());
+            }
             let option = line.split([' ', '=']).next().unwrap_or_default();
             if matches!(
                 option,
