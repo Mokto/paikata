@@ -80,6 +80,15 @@ snapshots:
     'django/requirements/base.txt': '# shared\n-r ../requirements-dev.txt\n--index-url https://pypi.org/simple\n'
                                     'Requests[socks]==2.21.0 ; python_version >= "3.8" \\\n    --hash=sha256:aaaa  # pinned\n',
     'pip-in/requirements.in': 'requests==2.21.0\n',
+    'bazel/maven_install.json': '{"__RESOLVED_ARTIFACTS_HASH":1,"artifacts":{"org.apache.logging.log4j:log4j-core":'
+                                '{"shasums":{"jar":"aa"},"version":"2.14.1"}},"version":"2"}',
+    'bazel1/maven_install.json': '{"dependency_tree":{"dependencies":[{"coord":"org.apache.logging.log4j:log4j-core:2.14.1"}],'
+                                 '"version":"0.1.0"}}',
+    'clojure/deps.edn': '{:paths ["src"]\n :deps {org.apache.logging.log4j/log4j-core {:mvn/version "2.14.1"}\n'
+                        '        #_old/lib #_{:mvn/version "0.1"}}}\n',
+    'lein/project.clj': '(defproject app "0.1.0"\n  :dependencies [[org.apache.logging.log4j/log4j-core "2.14.1"]])\n',
+    'scala/build.sbt': 'scalaVersion := "2.13.12"\nlibraryDependencies ++= Seq(\n'
+                       '  "org.apache.logging.log4j" % "log4j-core" % "2.14.1" % Runtime\n)\n',
 }
 
 
@@ -337,8 +346,8 @@ with tempfile.TemporaryDirectory() as work:
                     "DEPENDENCIES\n  rack (= 2.0.5)\n\nBUNDLED WITH\n   2.4.0\n")
     gaps = {
         "unsupported_input": ["Cartfile.resolved", "shard.lock", "conda-lock.yml", "pixi.lock", "flake.lock",
-                              "MODULE.bazel.lock", "maven_install.json", "build.zig.zon", "gleam.toml"],
-        "unresolved_dependency": ["Podfile", "build.sbt", "deps.edn", "project.clj", "app.gemspec", "app.nimble"],
+                              "MODULE.bazel.lock", "build.zig.zon", "gleam.toml"],
+        "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble"],
     }
     for code, names in gaps.items():
         for n, filename in enumerate(names):
@@ -349,6 +358,17 @@ with tempfile.TemporaryDirectory() as work:
         "unresolved_dependency"}
     ranged = case("gap-requirements-in", {"requirements.in": "requests>=2\n"}, failed=partial)
     assert {d["code"] for d in ranged["diagnostics"]} == {"unresolved_dependency"}
+    for name, files, code in [
+        ("gap-deps-git", {"deps.edn": '{:deps {io.github.acme/lib {:git/sha "PRIVATE_SENTINEL"}}}'}, "unresolved_dependency"),
+        ("gap-lein-unquote", {"project.clj": '(defproject app "1" :dependencies [[ring ~version]])'}, "unresolved_dependency"),
+        ("gap-sbt-project", {"build.sbt": 'libraryDependencies += "a" % "b" % "1.0"\n',
+                             "project/Dependencies.scala": "object Dependencies"}, "unresolved_dependency"),
+        ("gap-sbt-variable", {"build.sbt": 'val v = "1.0"\nlibraryDependencies += "a" % "b" % v\n'}, "unresolved_dependency"),
+        ("gap-maven-install", {"maven_install.json": '{"artifacts":{"a:b":{"shasums":{}}}}'}, "extraction_failed"),
+    ]:
+        report = case(name, files, failed=partial)
+        assert {d["code"] for d in report["diagnostics"]} == {code}, name
+    assert not case("sbt-without-dependencies", {"build.sbt": 'name := "app"\n'}, failed=())["diagnostics"]
     editable = case("gap-requirements-dir", {"requirements/prod.txt": "-e git+https://example.invalid/PRIVATE_SENTINEL\n"},
                     failed=partial)
     assert {d["code"] for d in editable["diagnostics"]} == {"unresolved_dependency"}

@@ -56,7 +56,6 @@ fn unsupported(name: &str) -> bool {
             | "pixi.lock"
             | "flake.lock"
             | "MODULE.bazel.lock"
-            | "maven_install.json"
             | "build.zig.zon"
             | "gleam.toml"
     )
@@ -64,10 +63,8 @@ fn unsupported(name: &str) -> bool {
 
 // Declarations that need a lockfile or build tool to select versions.
 fn unlocked(name: &str) -> bool {
-    matches!(
-        name,
-        "Podfile" | "build.sbt" | "deps.edn" | "project.clj" | "DESCRIPTION"
-    ) || name.ends_with(".gemspec")
+    matches!(name, "Podfile" | "DESCRIPTION")
+        || name.ends_with(".gemspec")
         || name.ends_with(".nimble")
 }
 
@@ -89,6 +86,9 @@ fn declaration(file: &str) -> bool {
             | "build.gradle.kts"
             | "deno.json"
             | "cpanfile"
+            | "build.sbt"
+            | "deps.edn"
+            | "project.clj"
     )
 }
 
@@ -105,7 +105,12 @@ pub(super) fn extra(file: &str) -> bool {
         || pip(file)
         || matches!(
             filename(file),
-            "deno.lock" | "paket.lock" | "project.assets.json" | ".pnp.data.json" | ".pnp.cjs"
+            "deno.lock"
+                | "paket.lock"
+                | "project.assets.json"
+                | ".pnp.data.json"
+                | ".pnp.cjs"
+                | "maven_install.json"
         )
         || Path::new(file).ends_with("vendor/modules.txt")
         || Path::new(file).ends_with("composer/installed.json")
@@ -185,6 +190,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "conanfile.py"
                 )
                 || (name == "status" && dir.ends_with("vcpkg"))
+                || name == "maven_install.json"
                 || unsupported(name)
                 || unlocked(name)
                 || pip(dir.join(name).to_str().unwrap_or_default())
@@ -259,6 +265,18 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             }
             "install.json" if local_root(file).is_some_and(&snapshot) => continue,
             "Podfile" if present(dir, "Podfile.lock") => continue,
+            "build.sbt" => {
+                if fs::read_dir(root.join(dir).join("project")).is_ok_and(|entries| {
+                    entries.take(1024).flatten().any(|e| {
+                        e.file_name()
+                            .to_str()
+                            .is_some_and(|n| n.ends_with(".scala"))
+                    })
+                }) {
+                    scan.gaps.insert(Reason::UnresolvedDependency);
+                }
+                &[]
+            }
             "DESCRIPTION" if present(dir, "renv.lock") => continue,
             name if name.ends_with(".gemspec") && present(dir, "Gemfile.lock") => continue,
             name if name
@@ -445,6 +463,29 @@ impl Manifest<'_> {
     fn read(&mut self, src: &str) -> Result<()> {
         match filename(self.file) {
             "cpanfile.snapshot" => return self.carton(src),
+            "maven_install.json" => {
+                let data: Value = serde_json::from_str(src).context(Reason::ExtractionFailed)?;
+                for (name, version) in
+                    super::jvm::maven_install(&data).context(Reason::ExtractionFailed)?
+                {
+                    self.pin("maven", &name, &version)?;
+                }
+                return Ok(());
+            }
+            name @ ("deps.edn" | "project.clj" | "build.sbt") => {
+                let (pins, complete) = match name {
+                    "deps.edn" => super::jvm::deps_edn(src),
+                    "project.clj" => super::jvm::project_clj(src),
+                    _ => super::jvm::sbt(src),
+                };
+                if !complete {
+                    self.unresolved();
+                }
+                for (name, version) in pins {
+                    self.pin("maven", &name, &version)?;
+                }
+                return Ok(());
+            }
             "install.json" => {
                 let data: Value = serde_json::from_str(src).context(Reason::ExtractionFailed)?;
                 let dist = data["dist"].as_str().context(Reason::ExtractionFailed)?;

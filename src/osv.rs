@@ -1,5 +1,6 @@
 mod cpan;
 mod index;
+mod jvm;
 mod manifests;
 pub(crate) use index::forecast;
 
