@@ -212,6 +212,21 @@ parent. Peer constraints and a partial-major range account for the
 other unknowns. These are development results on the same fixtures, not
 another held-out measurement.
 
+### Development results: separate direct and nested versions
+
+On the same second panel, parent verdicts rose from 60/71 to 64/71.
+All 64 matched npm, including all ten blocked upgrades. Mocha's four
+new verdicts distinguish nested copies from the versions declared at
+the root:
+
+- `unexpected@11.15.1` blocks the `diff` 4.0.2 upgrade, while
+  `markdownlint-cli@0.30.0` blocks the `minimatch` 3.0.8 upgrade.
+- The parents of `js-yaml` 3.14.1 and `minimatch` 3.1.2 accept their
+  proposed upgrades. The parent of `minimatch` 6.2.0 is overridden,
+  so that copy stays unknown.
+
+The first panel stayed at 30/35. These are regression results.
+
 ## Replay both parent holdouts
 
 Use Python 3.10+ and Docker. Download the eight checksummed files

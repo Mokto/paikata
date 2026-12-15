@@ -225,6 +225,15 @@ fn npm_name(name: &str) -> bool {
 }
 
 impl Lock {
+    fn root_version(&self, name: &str, range: &str) -> Option<&str> {
+        let entry = self.packages.get(&format!("node_modules/{name}"))?;
+        let installed = entry.version.as_deref()?;
+        if entry.link == Some(true) || entry.bundled_or_aliased(name) {
+            return None;
+        }
+        accepts(range, version(installed)?)?.then_some(installed)
+    }
+
     fn resolve(&self, mut parent: &str, name: &str) -> Option<&str> {
         loop {
             let path = if parent.is_empty() {
@@ -276,22 +285,32 @@ impl Lock {
             {
                 return None;
             }
-            for name in entry
-                .peer_dependencies
-                .keys()
-                .chain(entry.dev_dependencies.keys())
-            {
+            for name in entry.peer_dependencies.keys() {
                 wanted.remove(name.as_str());
             }
             if path.is_empty() {
                 for name in entry
                     .dependencies
                     .keys()
+                    .chain(entry.dev_dependencies.keys())
                     .chain(entry.optional_dependencies.keys())
                 {
-                    wanted.remove(name.as_str());
+                    if !wanted.contains(name.as_str()) {
+                        continue;
+                    }
+                    if let Some(release) = entry
+                        .declaration(name)
+                        .and_then(|range| self.root_version(name, range))
+                    {
+                        upgrades.remove(&(name, release));
+                    } else {
+                        wanted.remove(name.as_str());
+                    }
                 }
                 continue;
+            }
+            for name in entry.dev_dependencies.keys() {
+                wanted.remove(name.as_str());
             }
             let relative = path.strip_prefix("node_modules/")?;
             let parent = relative.rsplit("/node_modules/").next()?;
@@ -429,16 +448,10 @@ fn check_directory(
         let Some(range) = manifest.declaration(name) else {
             continue;
         };
-        let Some(entry) = lock.packages.get(&format!("node_modules/{name}")) else {
-            continue;
-        };
         if root.overrides.is_some()
             || root.declaration(name) != Some(range)
-            || entry.link == Some(true)
-            || entry.name.as_deref().is_some_and(|n| n != name)
-            || entry.version.as_deref() != Some(installed)
+            || lock.root_version(name, range) != Some(installed)
             || nested_or_aliased.contains(&(name, installed))
-            || version(installed).and_then(|v| accepts(range, v)) != Some(true)
         {
             continue;
         }
@@ -613,6 +626,28 @@ mod tests {
         }
         packages[&nested]["version"] = json!("1.2.3");
         assert_eq!(check(packages.clone()).unwrap(), ["@scope/a@1.0.0"]);
+        for section in ["dependencies", "devDependencies", "optionalDependencies"] {
+            let mut input = packages.clone();
+            input[""][section]["@test/leaf"] = json!("^2.0.0");
+            input[leaf]["version"] = json!("2.0.0");
+            input[b]["optionalDependencies"]["@test/leaf"] = json!("^2.0.0");
+            let manifest = input[""].clone();
+            assert_eq!(
+                with_manifest(input.clone(), manifest.clone()).unwrap(),
+                ["@scope/a@1.0.0"]
+            );
+            input[a]["dependencies"]["@test/leaf"] = json!("^1.2.3");
+            assert_eq!(with_manifest(input.clone(), manifest.clone()), Some(vec![]));
+            input[leaf]["version"] = json!("3.0.0");
+            assert_eq!(with_manifest(input.clone(), manifest.clone()), None);
+            input[leaf] = json!({"version":"2.0.0","name":"other"});
+            assert_eq!(with_manifest(input.clone(), manifest.clone()), None);
+            input.as_object_mut().unwrap().remove(leaf);
+            assert_eq!(with_manifest(input, manifest), None);
+        }
+        let mut same = packages.clone();
+        same[""]["dependencies"]["@test/leaf"] = json!("^1.2.3");
+        assert_eq!(with_manifest(same.clone(), same[""].clone()), None);
         let alias = "node_modules/another";
         packages[alias] = json!({"name":"@test/leaf","version":"1.2.4"});
         packages["node_modules/unrelated"] = json!({"inBundle":true,"version":"1.2.3"});
@@ -668,6 +703,7 @@ mod tests {
             ("alias", Unknown),
             ("duplicate", Unknown),
             ("nested", Unknown),
+            ("bundled", Unknown),
             ("stale", Unknown),
             ("wrong-version", Unknown),
             ("missing", Unknown),
@@ -696,6 +732,7 @@ mod tests {
                 "unrelated-override" => manifest["overrides"] = json!({"other":"^1.2.3"}),
                 "target-override" => manifest["overrides"] = json!({"@scope/module":"^1.2.3"}),
                 "alias" => packages[entry]["name"] = json!("other"),
+                "bundled" => packages[entry]["inBundle"] = json!(true),
                 "nested" => {
                     packages["node_modules/a/node_modules/@scope/module"] = packages[entry].clone()
                 }
