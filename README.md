@@ -1258,22 +1258,25 @@ Once fallback is certain in these larger groups, Rust reserves remaining
 exclusions for scripts that pass Opengrep's substring filter.
 Rust discards results for files it hands back.
 
-For large `.ts` and `.tsx` files still going to Opengrep, a separate
-[Rust parser](typescript/src/main.rs) can rule out matches without building
-Opengrep's generic AST. It only handles files where `Function` triggers
-parsing and none of the five TLS rules pass Opengrep's prefilter. It
-requires a complete parse with the pinned dialect. Without a `new`
-expression, even an object property or string containing `Function`
-cannot match. With constructors present, every occurrence must be in a
-longer identifier, comment, type or direct call argument. Possible matches,
-constructor aliases, complex constructors, empty JSX expressions and parser
-failures stay with Opengrep. The helper emits no findings.
+For `.ts` and `.tsx` files still going to Opengrep, a separate
+[Rust parser](typescript/src/main.rs) handles the
+[dynamic constructor rule](tests/small-jobs.md#typescript-constructor-parsing)
+when `Function` triggers parsing but none of the five TLS rules pass
+Opengrep's prefilter. It requires a complete parse with the pinned dialect.
+Without a `new` expression even an object property or string containing
+`Function` cannot match. With constructors present, the helper reports
+direct `new Function(...)` calls only in supported expression contexts.
+It distinguishes longer names in string and template text from standalone
+`Function`. Ambiguous references, constructor aliases, complex constructors,
+empty JSX expressions and parser failures stay with Opengrep.
 
 The [TypeScript pass](tests/small-jobs.md#opengrep-target-selection) considers
 the 512 largest regular TypeScript files between 2 and 256 KiB. It reads
 at most 8 MiB, stops at 192 candidates including existing exclusions and
-uses up to three CPUs for one second. A missing, failed or malformed batch
-adds no exclusions. Links still force full Trivy and the full Opengrep
+uses up to three CPUs for one second. It returns at most 128 matches to
+the report, never a partial file. Rust checks the returned line numbers
+against the original source. A missing, failed or malformed batch adds
+no findings or exclusions. Links still force full Trivy and the full Opengrep
 rule set; discovery never follows them and can still check independent
 regular TypeScript files. Custom ignore files, Opengrep environment
 overrides, incomplete discovery or changed rules disable both native paths.

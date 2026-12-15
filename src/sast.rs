@@ -217,8 +217,9 @@ impl Analysis for Sast {
         } else if !self.custom_ignore
             && !self.typescript.is_empty()
             && excluded.len() < javascript::TS_LIMIT
-            && let Ok(paths) = javascript::typescript(ctx, &self.typescript, &excluded)
+            && let Ok((rows, paths)) = javascript::typescript(ctx, &self.typescript, &excluded)
         {
+            findings.extend(rows);
             excluded.extend(paths);
         }
         let config = selected.as_deref().unwrap_or(RULES);
@@ -236,8 +237,7 @@ impl Analysis for Sast {
         let mut data = if let Some(files) = self.remaining(root, &excluded) {
             scan(rules.path(), files, ctx.cli.timeout, jobs, &[], Some(root))?
         } else {
-            // Never drop a native finding's exclusion. Limit only the extra parser exclusions.
-            excluded.truncate(native_count.max(64));
+            excluded.truncate(native_count.max(javascript::TS_EXCLUSIONS));
             excluded.sort_unstable();
             scan(rules.path(), [root], ctx.cli.timeout, jobs, &excluded, None)?
         };

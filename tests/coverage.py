@@ -645,7 +645,12 @@ large_ts("index.ts", "const f: Function = makeFunction(); check(Function); new M
 large_ts("short.ts", "makeFunction();", 2047)
 large_ts("options.ts", "const options = { type: Function, name: 'Function' };", 8192)
 (tiny / "tests").mkdir()
-large_ts("tests/ignored.ts", "makeFunction();")
+large_ts("tests/ignored.ts", "new Function(ignored);")
+large_ts("strings.ts", "const key = 'makeFunction'; new Map();")
+large_ts("quoted.ts", "const key = 'Function'; new Map();")
+large_ts("mixed.ts", "new Function(direct); new /* gap */ Function(other);")
+large_ts("direct.ts", "const x = new Function(first)();\nnew Function(a); new Function(b);")
+large_ts("direct.tsx", "exported(() => { const options = { build: new Function(src)() }; });")
 large_ts("big.ts", "makeFunction();", 256 * 1024 + 1)
 large_ts("meta[0].ts", "makeFunction();")
 large_ts("alias.ts", "import { Function as Build } from 'lib'; new Build(body);")
@@ -653,8 +658,10 @@ large_ts("factory.ts", "new (makeFunction())(body);")
 large_ts("client.ts", "https.get(url, {rejectUnauthorized:false});")
 (tiny / "nested").mkdir()
 large_ts("nested/index.ts", "new\nFunction(first); new /* comment */ Function(second);")
-checked = ["/index.ts", "/view.tsx", "/options.ts"]
+checked = ["/index.ts", "/view.tsx", "/options.ts", "/strings.ts", "/direct.ts", "/direct.tsx"]
 assert compare_rules({"javascript"}, excluded=checked, jobs=3) == nested_rules
+assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
+        if f.get("file") == "direct.ts" and f["rule_id"] == "js-dynamic-function"] == [2, 3, 3]
 (tiny / "link.ts").symlink_to("index.ts")
 (tiny / "missing.ts").symlink_to("absent.ts")
 assert compare_rules(all_languages, excluded=checked, jobs=3) == nested_rules
@@ -684,7 +691,10 @@ assert compare_rules(all_languages, targets=targets, failed=True, jobs=3) == exp
 large_ts("bad.tsx", "const x = <div>;")
 assert compare_rules(all_languages, targets=targets, failed=True, jobs=3) == expected
 parser = root / "paikata-typescript"
-parser.write_text("#!/bin/sh\necho '[true]'\n")
+parser.write_text("""#!/usr/bin/env python3
+import json, sys
+print(json.dumps([[0]] * len(json.load(sys.stdin)[1])))
+""")
 parser.chmod(0o700)
 assert compare_rules(all_languages, failed=True, jobs=3) == expected
 parser.unlink()
@@ -696,6 +706,13 @@ for count, size in [(193, 2048), (33, 256 * 1024)]:
     for i in range(count):
         large_ts(f"case{i:03}.ts", "makeFunction();", size)
     assert not compare_rules({"javascript"}, targets=[tiny / "case000.ts"], jobs=3)
+
+tiny = fixture_repo("constructor-exclusions")
+for i in range(64):
+    large_ts(f"clear{i:02}.ts", "makeFunction();", 4096)
+large_ts("match.ts", "new Function(body);", 2048)
+kept = ["/match.ts", *[f"/clear{i:02}.ts" for i in range(1, 64)]]
+assert compare_rules({"javascript"}, excluded=kept, jobs=3) == {"js-dynamic-function"}
 
 tiny = fixture_repo("budgets")
 scripts = [tiny / f"case{i:04}.ts" for i in range(1025)]

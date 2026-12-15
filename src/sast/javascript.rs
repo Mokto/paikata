@@ -13,6 +13,7 @@ use tree_sitter::Node;
 pub(super) const MAX_FILES: usize = 1024;
 const MAX_EXCLUSIONS: usize = 128;
 pub(super) const TS_LIMIT: usize = 192;
+pub(super) const TS_EXCLUSIONS: usize = 64;
 const TLS: [&str; 3] = [
     "NODE_TLS_REJECT_UNAUTHORIZED",
     "minVersion",
@@ -21,6 +22,10 @@ const TLS: [&str; 3] = [
 const MAX_MATCHES: usize = 128;
 const IGNORED_DIRS: &[&str] = &[
     "CVS",
+    "_build",
+    "_cargo",
+    "_darcs",
+    "_opam",
     "build",
     "vendor",
     "dist",
@@ -173,8 +178,10 @@ pub(super) fn typescript(
     ctx: &Context,
     files: &BTreeSet<(u64, PathBuf)>,
     excluded: &[String],
-) -> Result<Vec<String>> {
-    policy()?;
+) -> Result<(Vec<Finding>, Vec<String>)> {
+    let messages = policy()?;
+    let id = "js-dynamic-function";
+    let message = messages.get(id).context("missing constructor rule")?;
     let root = Path::new(&ctx.input);
     ensure!(root.join(".git").symlink_metadata()?.is_dir());
     let mut budget = 8 * 1024 * 1024;
@@ -207,27 +214,61 @@ pub(super) fn typescript(
         };
         // Only the dynamic constructor rule can pass Opengrep's prefilter here.
         if !src.contains("Function")
-            || src.contains("new Function")
+            || (src.contains("new Function")
+                && relative
+                    .parent()
+                    .is_some_and(|dir| dir.as_os_str().as_encoded_bytes().contains(&b'.')))
             || TLS.iter().any(|token| src.contains(token))
         {
             continue;
         }
-        paths.push(name);
+        paths.push((name, path));
         inputs.push((ext == "tsx", src));
     }
     if paths.is_empty() {
-        return Ok(paths);
+        return Ok(Default::default());
     }
     let mut input = tempfile::tempfile()?;
-    tool::write_input(&mut input, &(tool::parallelism().min(3), inputs))?;
+    tool::write_input(&mut input, &(tool::parallelism().min(3), &inputs))?;
     input.rewind()?;
-    let result: Vec<bool> = tool::json(tool::binary("paikata-typescript").stdin(input), 1, &[0])?;
+    let result: Vec<Option<Vec<u64>>> =
+        tool::json(tool::binary("paikata-typescript").stdin(input), 1, &[0])?;
     ensure!(result.len() == paths.len());
-    Ok(paths
-        .into_iter()
-        .zip(result)
-        .filter_map(|(p, ok)| ok.then_some(p))
-        .collect())
+    let mut findings = Vec::new();
+    let mut matched = Vec::new();
+    let mut cleared = Vec::new();
+    for (((name, path), (_, src)), lines) in paths.into_iter().zip(inputs).zip(result) {
+        let Some(lines) = lines else { continue };
+        if lines.is_empty() {
+            cleared.push(name);
+            continue;
+        }
+        if findings.len() + lines.len() > MAX_MATCHES
+            || excluded.len() + matched.len() >= TS_EXCLUSIONS
+        {
+            continue;
+        }
+        let mut positions = src
+            .lines()
+            .enumerate()
+            .flat_map(|(i, s)| s.match_indices("new Function(").map(move |_| i as u64 + 1));
+        for (i, line) in lines.into_iter().enumerate() {
+            ensure!(positions.any(|n| n == line));
+            findings.push(finding(
+                ctx,
+                path,
+                id,
+                message,
+                Severity::Medium,
+                Some(line),
+                i + 1,
+            ));
+        }
+        matched.push(name);
+    }
+    // Directory fallback truncates the exclusion list, so all matches must come first.
+    matched.extend(cleared);
+    Ok((findings, matched))
 }
 
 fn analyze(
