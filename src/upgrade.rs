@@ -8,6 +8,7 @@ mod cargo;
 mod composer;
 mod gem;
 mod npm;
+mod pypi;
 pub use npm::Compatibility;
 
 pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
@@ -15,6 +16,75 @@ pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
     composer::check_manifests(ctx, rows);
     cargo::check_manifests(ctx, rows);
     gem::check_manifests(ctx, rows);
+    pypi::check_manifests(ctx, rows);
+}
+
+type LockRows<'a> = Vec<(crate::dependency::Kind, &'a str, &'a str, &'a mut Upgrade)>;
+
+/// Calls `check` for each lockfile named in `names` with its direct and transitive upgrade rows.
+fn lockfiles<'a>(
+    ctx: &Context,
+    rows: &'a mut [Finding],
+    ecosystem: &str,
+    names: &[&str],
+    mut check: impl FnMut(&std::path::Path, LockRows<'a>, &mut u64),
+) {
+    use crate::dependency::Kind;
+    use std::path::{Component, Path};
+    let mut locks = BTreeMap::<_, LockRows>::new();
+    for row in rows {
+        let (Some(eco), Some(upgrade)) = (row.ecosystem, &mut row.upgrade) else {
+            continue;
+        };
+        if eco != ecosystem {
+            continue;
+        }
+        upgrade.manifest_compatibility = Some(Compatibility::Unknown);
+        let (Some(file), Some(name), Some(installed)) =
+            (&row.file, &row.package, &row.installed_version)
+        else {
+            continue;
+        };
+        let file = Path::new(file);
+        if let Some(kind @ (Kind::Direct | Kind::Transitive)) =
+            row.dependency.as_ref().map(|d| d.kind)
+            && file
+                .file_name()
+                .is_some_and(|n| names.iter().any(|&m| n == m))
+            && file.components().all(|c| matches!(c, Component::Normal(_)))
+        {
+            locks
+                .entry(file)
+                .or_default()
+                .push((kind, name.as_str(), installed.as_str(), upgrade));
+        }
+    }
+    if locks.is_empty() {
+        return;
+    }
+    let Ok(root) = Path::new(&ctx.input).canonicalize() else {
+        return;
+    };
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+    let mut remaining = 128 * 1024 * 1024;
+    for (file, group) in locks.into_iter().take(10_000) {
+        if remaining == 0 || std::time::Instant::now() >= deadline {
+            break;
+        }
+        let path = root.join(file);
+        if path.parent().and_then(|p| p.canonicalize().ok()).as_deref() == path.parent() {
+            check(&path, group, &mut remaining);
+        }
+    }
+}
+
+/// Reads a UTF-8 file of at most `cap` bytes, charging the shared read budget.
+fn text(path: &std::path::Path, cap: u64, remaining: &mut u64) -> Option<String> {
+    let limit = (*remaining).min(cap);
+    let bytes = crate::evidence(path, limit).ok();
+    *remaining -= bytes.as_ref().map_or(limit, |b| b.len() as u64);
+    String::from_utf8(bytes?).ok()
 }
 
 #[derive(Clone, Serialize)]

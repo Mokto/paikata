@@ -1393,6 +1393,22 @@ any length. Prerelease versions, gems from git, path or plugin sources, gems
 locked at several versions (platform variants of one version count once),
 malformed lockfiles and more than eight blockers leave the result unknown.
 
+PyPI candidates get `manifest_compatibility` from `poetry.lock` with the
+adjacent `pyproject.toml`, or from `uv.lock` alone, which records the
+requirements of the project and its workspace members. Poetry reads
+`[project]` dependencies, optional dependencies and dependency groups, and
+`[tool.poetry]` dependency tables including groups; every declaration of the
+package must accept the locked version. Transitive `poetry.lock` candidates
+also get `blocking_parents` from each locked package's requirements; `uv.lock`
+doesn't record them, so uv transitive candidates have none. Constraints
+support PEP 440 operators including `~=` and `.*` wildcards, and Poetry's `^`,
+`~` and `||`. Environment markers are ignored, so a constraint for another
+platform still counts. Prereleases, epochs, local versions, `===`, git, path,
+URL and named-index declarations, packages not from a package index, uv
+overrides, packages locked at several versions, malformed files and more
+than eight blockers leave the result unknown. `Pipfile.lock`, `pdm.lock`
+and requirements files are not checked.
+
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability
 and compatibility, regenerate the lockfile, test and rescan. Database gaps can
