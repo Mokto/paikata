@@ -3038,3 +3038,657 @@ rules:
       - metavariable-regex:
           metavariable: $SECRET
           regex: (?i)^(\w+\.)*(password|passwd|pwd|secret|client_secret|api_key|apikey|access_token|refresh_token|auth_token|id_token|token|private_key|authorization|credentials?)$
+  - id: php-command-injection
+    languages: [php]
+    severity: ERROR
+    message: Request data reaches a shell command. Avoid the shell, or pass every value through escapeshellarg and validate it against an allowlist.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: escapeshellarg(...)
+          - pattern: escapeshellcmd(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: exec($CMD, ...)
+              - pattern: system($CMD, ...)
+              - pattern: shell_exec($CMD)
+              - pattern: passthru($CMD, ...)
+              - pattern: popen($CMD, ...)
+              - pattern: proc_open($CMD, ...)
+              - pattern: pcntl_exec($CMD, ...)
+          - focus-metavariable: $CMD
+  - id: php-code-injection
+    languages: [php]
+    severity: ERROR
+    message: Request data is evaluated as PHP code or selects the function to call. Map the input to predefined operations instead.
+    metadata:
+      cwe: CWE-95
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE);
+              - pattern: assert($CODE, ...)
+              - pattern: create_function($ARGS, $CODE)
+              - pattern: call_user_func($CODE, ...)
+              - pattern: call_user_func_array($CODE, ...)
+          - focus-metavariable: $CODE
+  - id: php-file-inclusion
+    languages: [php]
+    severity: ERROR
+    message: Request data selects a file to include, which allows local or remote file inclusion and code execution. Include only files from a fixed allowlist.
+    metadata:
+      cwe: CWE-98
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include $F;
+              - pattern: include_once $F;
+              - pattern: require $F;
+              - pattern: require_once $F;
+          - focus-metavariable: $F
+  - id: php-sql-injection
+    languages: [php]
+    severity: ERROR
+    message: Request data is built into SQL text. Use prepared statements with bound parameters (PDO or mysqli), or the query builder's bindings; never concatenate values into the statement.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: mysqli_real_escape_string(...)
+          - pattern: $DB->real_escape_string(...)
+          - pattern: $DB->quote(...)
+          - pattern: pg_escape_string(...)
+          - pattern: pg_escape_literal(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: mysqli_query($C, $SQL, ...)
+              - pattern: mysqli_multi_query($C, $SQL)
+              - pattern: mysqli_prepare($C, $SQL)
+              - pattern: mysql_query($SQL, ...)
+              - pattern: pg_query($C, $SQL)
+              - pattern: pg_query($SQL)
+              - pattern: sqlite_query($C, $SQL, ...)
+              - pattern: $DB->query($SQL, ...)
+              - pattern: $DB->exec($SQL)
+              - pattern: $DB->prepare($SQL, ...)
+              - pattern: $DB->multi_query($SQL)
+              - pattern: DB::raw($SQL)
+              - pattern: DB::select($SQL, ...)
+              - pattern: DB::statement($SQL, ...)
+              - pattern: DB::unprepared($SQL)
+              - pattern: DB::insert($SQL, ...)
+              - pattern: DB::update($SQL, ...)
+              - pattern: DB::delete($SQL, ...)
+              - pattern: $Q->whereRaw($SQL, ...)
+              - pattern: $Q->orWhereRaw($SQL, ...)
+              - pattern: $Q->selectRaw($SQL, ...)
+              - pattern: $Q->orderByRaw($SQL, ...)
+              - pattern: $Q->havingRaw($SQL, ...)
+              - pattern: $Q->groupByRaw($SQL, ...)
+          - focus-metavariable: $SQL
+          - pattern-not-inside: $request->query(...)
+          - pattern-not-inside: $req->query(...)
+  - id: php-path-traversal
+    languages: [php]
+    severity: ERROR
+    message: Request data selects a file path. Reduce it to basename() or map it to known files, and check the resolved path stays under a fixed base directory.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: basename(...)
+          - pattern: intval(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fopen($PATH, ...)
+              - pattern: readfile($PATH, ...)
+              - pattern: file($PATH, ...)
+              - pattern: file_put_contents($PATH, ...)
+              - pattern: unlink($PATH, ...)
+              - pattern: copy($PATH, ...)
+              - pattern: rename($PATH, ...)
+              - pattern: move_uploaded_file($TMP, $PATH)
+              - pattern: Storage::get($PATH)
+              - pattern: Storage::download($PATH, ...)
+              - pattern: Storage::delete($PATH)
+              - pattern: response()->download($PATH, ...)
+              - pattern: response()->file($PATH, ...)
+              - pattern: new BinaryFileResponse($PATH, ...)
+              - patterns:
+                  - pattern: file_get_contents($PATH, ...)
+                  - pattern-not: file_get_contents("php://input", ...)
+          - focus-metavariable: $PATH
+  - id: php-ssrf
+    languages: [php]
+    severity: WARNING
+    message: Request data controls the destination of a server-side HTTP request. Allow only expected hosts and schemes, and block private, loopback and link-local addresses after DNS resolution.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: intval(...)
+          - pattern: floatval(...)
+          - pattern: (int) $X
+          - pattern: (float) $X
+          - pattern: filter_var($X, FILTER_VALIDATE_INT, ...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: curl_init($URL)
+              - pattern: curl_setopt($CH, CURLOPT_URL, $URL)
+              - pattern: Http::get($URL, ...)
+              - pattern: Http::post($URL, ...)
+              - pattern: $CLIENT->request($METHOD, $URL, ...)
+          - pattern-not: curl_init("$LIT" . $X)
+          - focus-metavariable: $URL
+  - id: php-reflected-xss
+    languages: [php]
+    severity: ERROR
+    message: Request data is written into the response without HTML encoding. Encode it with htmlspecialchars($value, ENT_QUOTES) or render it through an escaping template.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: htmlspecialchars(...)
+          - pattern: htmlentities(...)
+          - pattern: intval(...)
+          - pattern: (int) $X
+          - pattern: json_encode(...)
+          - pattern: urlencode(...)
+          - pattern: rawurlencode(...)
+          - pattern: e(...)
+          - pattern: esc_html(...)
+          - pattern: esc_attr(...)
+          - pattern: number_format(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: echo $OUT;
+              - pattern: print($OUT);
+              - pattern: printf($OUT, ...)
+              - pattern: printf($F, ..., $OUT, ...)
+              - pattern: die($OUT);
+              - pattern: exit($OUT);
+          - focus-metavariable: $OUT
+  - id: php-open-redirect
+    languages: [php]
+    severity: WARNING
+    message: Request data controls a redirect target. Redirect only to relative paths or allowlisted hosts.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+          - pattern: $_FILES
+          - pattern: $_SERVER["QUERY_STRING"]
+          - pattern: $_SERVER["REQUEST_URI"]
+          - pattern: $_SERVER["PHP_SELF"]
+          - pattern: $_SERVER["PATH_INFO"]
+          - pattern: $_SERVER["HTTP_REFERER"]
+          - pattern: $_SERVER["HTTP_USER_AGENT"]
+          - pattern: $_SERVER["HTTP_HOST"]
+          - pattern: file_get_contents("php://input")
+          - pattern: request(...)
+          - pattern: Request::input(...)
+          - pattern: Request::get(...)
+          - pattern: Request::query(...)
+          - pattern: Request::all(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: $REQ->$M(...)
+                  - pattern: $REQ->query->$M(...)
+                  - pattern: $REQ->request->$M(...)
+                  - pattern: $REQ->cookies->$M(...)
+                  - pattern: $REQ->headers->$M(...)
+                  - pattern: $REQ->$P
+              - metavariable-regex:
+                  metavariable: $REQ
+                  regex: ^\$(request|req)$
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: ^(input|get|query|post|all|only|except|cookie|header|route|file|json|getContent|toArray)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: header("$H" . $URL, ...)
+                  - metavariable-regex:
+                      metavariable: $H
+                      regex: '(?i)^\s*location\s*:'
+              - pattern: redirect($URL, ...)
+              - pattern: redirect()->to($URL, ...)
+              - pattern: redirect()->away($URL, ...)
+              - pattern: new RedirectResponse($URL, ...)
+          - focus-metavariable: $URL
+  - id: php-unsafe-deserialization
+    languages: [php]
+    severity: WARNING
+    message: unserialize instantiates arbitrary classes from the input, which enables object injection through magic methods. Use json_decode for untrusted data, or pass ['allowed_classes' => false].
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    patterns:
+      - pattern: unserialize(...)
+      - pattern-not: unserialize($D, ["allowed_classes" => false])
+      - pattern-not: unserialize($D, ['allowed_classes' => false])
+  - id: php-extract-request
+    languages: [php]
+    severity: WARNING
+    message: extract() on request data lets a client create or overwrite any local variable. Read the expected keys explicitly.
+    metadata:
+      cwe: CWE-621
+      category: input-validation
+    pattern-either:
+      - pattern: extract($_GET, ...)
+      - pattern: extract($_POST, ...)
+      - pattern: extract($_REQUEST, ...)
+      - pattern: extract($_COOKIE, ...)
+      - pattern: parse_str($S)
+  - id: php-xml-external-entities
+    languages: [php]
+    severity: WARNING
+    message: Entity substitution or DTD loading is enabled, which allows XXE file disclosure and SSRF. Remove LIBXML_NOENT and LIBXML_DTDLOAD and keep the entity loader disabled.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    pattern-either:
+      - pattern: libxml_disable_entity_loader(false)
+      - pattern: simplexml_load_string($X, $C, <... LIBXML_NOENT ...>, ...)
+      - pattern: simplexml_load_file($X, $C, <... LIBXML_NOENT ...>, ...)
+      - pattern: $DOC->loadXML($X, <... LIBXML_NOENT ...>)
+      - pattern: $DOC->load($X, <... LIBXML_NOENT ...>)
+      - pattern: $DOC->loadXML($X, <... LIBXML_DTDLOAD ...>)
+  - id: php-weak-hash
+    languages: [php]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use hash('sha256', ...) or stronger for signatures, integrity and identifiers that must resist forgery.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    pattern-either:
+      - pattern: md5(...)
+      - pattern: sha1(...)
+      - pattern: md5_file(...)
+      - pattern: sha1_file(...)
+      - pattern: hash("md5", ...)
+      - pattern: hash("sha1", ...)
+      - pattern: hash_hmac("md5", ...)
+      - pattern: hash_hmac("sha1", ...)
+  - id: php-password-fast-hash
+    languages: [php]
+    severity: WARNING
+    message: A fast general-purpose hash is applied to a password. Use password_hash() with PASSWORD_DEFAULT or PASSWORD_ARGON2ID and verify with password_verify().
+    metadata:
+      cwe: CWE-916
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: md5(<... $PW ...>)
+          - pattern: sha1(<... $PW ...>)
+          - pattern: hash($ALG, <... $PW ...>, ...)
+          - pattern: crypt(<... $PW ...>, ...)
+      - metavariable-regex:
+          metavariable: $PW
+          regex: (?i)^\$(pass(word|wd)?|pwd|\w+_password)$
+  - id: php-weak-cipher
+    languages: [php]
+    severity: WARNING
+    message: This cipher or mode is obsolete or leaks plaintext patterns, and mcrypt is unmaintained. Use openssl_encrypt with aes-256-gcm or sodium_crypto_secretbox.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: openssl_encrypt($D, "$ALG", ...)
+              - pattern: openssl_decrypt($D, "$ALG", ...)
+          - metavariable-regex:
+              metavariable: $ALG
+              regex: (?i)^(des|des-.*|rc2.*|rc4.*|bf.*|blowfish.*|cast5.*|idea.*|seed.*|.*-ecb)$
+      - pattern: mcrypt_encrypt(...)
+      - pattern: mcrypt_decrypt(...)
+  - id: php-insecure-random
+    languages: [php]
+    severity: WARNING
+    message: rand, mt_rand, uniqid and lcg_value are predictable and must not generate secrets, tokens or identifiers that grant access. Use random_bytes or random_int.
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern: $NAME = <... $F(...) ...>;
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(rand|mt_rand|uniqid|lcg_value|str_shuffle)$
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(token|secret|passw|nonce|salt|otp|api_?key|session_?id|csrf|reset|verif|invite|activation)
+  - id: php-tls-verification-disabled
+    languages: [php]
+    severity: WARNING
+    message: TLS certificate verification is disabled for this stream or HTTP client. Keep verify_peer, verify_peer_name and Guzzle's verify enabled and configure the expected CA instead.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - pattern: '[..., "verify_peer" => false, ...]'
+      - pattern: '[..., "verify_peer_name" => false, ...]'
+      - pattern: '[..., "allow_self_signed" => true, ...]'
+      - pattern: '[..., "verify" => false, ...]'
+      - pattern: Http::withoutVerifying()
+      - pattern: Http::withOptions(['verify' => false])
+  - id: php-display-errors
+    languages: [php]
+    severity: WARNING
+    message: Error details are sent to the browser, exposing paths, queries and stack traces. Log errors instead and keep display_errors off in production.
+    metadata:
+      cwe: CWE-209
+      category: secure-configuration
+    pattern-either:
+      - pattern: ini_set("display_errors", "1")
+      - pattern: ini_set("display_errors", 1)
+      - pattern: ini_set("display_errors", "On")
+      - pattern: ini_set("display_errors", true)
+  - id: php-cookie-insecure
+    languages: [php]
+    severity: WARNING
+    message: This cookie explicitly disables the Secure or HttpOnly attribute. Keep session and authentication cookies Secure and HttpOnly, and set SameSite.
+    metadata:
+      cwe: CWE-614
+      category: session
+    pattern-either:
+      - pattern: setcookie($N, $V, $E, $P, $D, false, ...)
+      - pattern: setcookie($N, $V, $E, $P, $D, $S, false)
+      - pattern: setcookie($N, $V, [..., "secure" => false, ...])
+      - pattern: setcookie($N, $V, [..., "httponly" => false, ...])
+      - pattern: ini_set("session.cookie_secure", "0")
+      - pattern: ini_set("session.cookie_httponly", "0")
+      - pattern: ini_set("session.cookie_secure", 0)
+      - pattern: ini_set("session.cookie_httponly", 0)
