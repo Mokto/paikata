@@ -234,7 +234,9 @@ impl Sast {
             .into_iter()
             .flatten()
             .filter(|e| {
-                !repairable(e).is_some_and(|p| recovered.contains(p)) && !unmatchable_yaml(ctx, e)
+                !repairable(e).is_some_and(|p| recovered.contains(p))
+                    && !unmatchable_yaml(ctx, e)
+                    && !helm_template(ctx, e)
             })
             .collect();
         let skipped = data["paths"]["skipped"].take();
@@ -399,10 +401,15 @@ fn dockerfile(path: &str) -> bool {
     name == "Dockerfile" || name.starts_with("Dockerfile.") || name.ends_with(".dockerfile")
 }
 
+fn shell(path: &str) -> bool {
+    path.ends_with(".sh") || path.ends_with(".bash")
+}
+
 fn repairable(error: &Value) -> Option<&str> {
     let path = error["path"].as_str()?;
-    (error["type"][0] == "PartialParsing" && (path.ends_with(".ts") || dockerfile(path)))
-        .then_some(path)
+    (error["type"][0] == "PartialParsing"
+        && (path.ends_with(".ts") || dockerfile(path) || shell(path)))
+    .then_some(path)
 }
 
 /// Opengrep rejects some valid YAML, such as non-Latin locale files. Outside workflow paths only
@@ -450,6 +457,86 @@ fn kind_key_in(mut file: impl std::io::Read, limit: u64) -> Option<bool> {
             .count();
         window.drain(..window.len() - (blanks + 5).min(window.len()));
     }
+}
+
+/// Opengrep can't parse Go templating in a Helm chart's `templates/` directory as YAML. The iac
+/// scope renders and checks the chart with Trivy, so such a parse error leaves no gap.
+fn helm_template(ctx: &Context, error: &Value) -> bool {
+    let Some(path) = error["path"].as_str() else {
+        return false;
+    };
+    let source = Path::new(path);
+    if !(path.ends_with(".yml") || path.ends_with(".yaml")) || !source.starts_with(&ctx.input) {
+        return false;
+    }
+    let chart = source
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(&ctx.input))
+        .find(|dir| dir.file_name() == Some("templates".as_ref()))
+        .and_then(Path::parent);
+    chart.is_some_and(|chart| crate::regular_file(&chart.join("Chart.yaml")).is_ok())
+        && crate::evidence(source, 16 * 1024 * 1024).is_ok_and(|b| b.windows(2).any(|w| w == b"{{"))
+}
+
+/// Opengrep's Bash parser rejects `for name do`, the POSIX loop over the positional parameters.
+/// `for name; do` is equivalent, so replace the blank before `do`, keeping every offset.
+fn implicit_for(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    let mut offset = 0;
+    for line in src.split_inclusive('\n') {
+        let body = line.trim_start_matches([' ', '\t']);
+        if let Some(rest) = body
+            .strip_prefix("for")
+            .filter(|r| r.starts_with([' ', '\t']))
+        {
+            let rest = rest.trim_start_matches([' ', '\t']);
+            let name = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let after = &rest[name..];
+            let tail = after.trim_start_matches([' ', '\t']);
+            let keyword = tail
+                .strip_prefix("do")
+                .is_some_and(|t| t.is_empty() || t.starts_with([' ', '\t', '\r', '\n', ';']));
+            if name > 0 && tail.len() < after.len() && keyword {
+                out[offset + line.len() - after.len()] = b';';
+                changed = true;
+            }
+        }
+        offset += line.len();
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+/// Opengrep's TypeScript parser skips the rest of a type argument list that starts with an
+/// import type (`$type<import("./m").T>()`, common with Drizzle). An import type has no runtime
+/// effect, so replace `import("m")` with an identifier of the same length, keeping every offset.
+fn import_types(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    for (at, _) in src.match_indices("import(") {
+        if !src[..at].trim_end_matches([' ', '\t', '(']).ends_with('<') {
+            continue;
+        }
+        let module = &src[at + 7..];
+        let Some(quote) = module.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            continue;
+        };
+        let Some(len) = module[1..].find([quote, '\n', '\\']) else {
+            continue;
+        };
+        let tail = &module[1 + len..];
+        let qualified = tail.strip_prefix(quote).and_then(|t| t.strip_prefix(")."));
+        if !qualified.is_some_and(|t| t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+        {
+            continue;
+        }
+        out[at..at + 10 + len].fill(b'_');
+        changed = true;
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
 }
 
 /// Whether `kind`, optionally quoted, is followed by optional spaces and a colon anywhere.
@@ -503,8 +590,17 @@ fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::Name
     let src = std::str::from_utf8(&bytes)?;
     let (fixed, suffix) = if dockerfile(path) {
         (empty_args(src).context("no repair")?, ".dockerfile")
+    } else if shell(path) {
+        (implicit_for(src).context("no repair")?, ".sh")
     } else {
-        (crate::reachability::overloads(src, deadline)?.0, ".ts")
+        let typed = import_types(src);
+        let base = typed.as_deref().unwrap_or(src);
+        let fixed = match crate::reachability::overloads(base, deadline) {
+            Ok((fixed, _)) => fixed,
+            Err(_) if typed.is_some() => base.to_owned(),
+            Err(e) => return Err(e),
+        };
+        (fixed, ".ts")
     };
     let copy = tempfile::Builder::new()
         .prefix("repaired")
@@ -821,6 +917,67 @@ fn parse_recovery_is_limited_to_rules_that_could_match() {
     );
     let other = serde_json::json!({"path": "/data/repo/api/swagger.json"});
     assert!(unmatchable(&crate::fixture(), &other));
+}
+
+#[test]
+fn recovers_import_types_and_explains_helm_templates() {
+    let src = "a.$type<import('./m.ts').T[]>();\nb.$type<(import(\"m\").U & { x?: 1 })[]>();\n";
+    let fixed = import_types(src).unwrap();
+    assert_eq!(
+        fixed,
+        "a.$type<________________.T[]>();\nb.$type<(___________.U & { x?: 1 })[]>();\n"
+    );
+    for kept in [
+        "const m = await import('./m').then(f);\n",
+        "f(a, import('m').b);\n",
+        "a.$type<import(m).T>();\n",
+        "a.$type<import('m')>();\n",
+        "a.$type<import('m\n').T>();\n",
+    ] {
+        assert_eq!(import_types(kept), None, "{kept}");
+    }
+
+    let script = "set -eu\nfor ecosystem do\n  for x  do echo \"$x\"; done\ndone\n";
+    assert_eq!(
+        implicit_for(script).unwrap(),
+        "set -eu\nfor ecosystem;do\n  for x; do echo \"$x\"; done\ndone\n"
+    );
+    for kept in [
+        "for x; do\n",
+        "for x in a b; do\n",
+        "for x\ndo\n",
+        "for (( i=0; i<3; i++ )) do\n",
+        "forx do\n",
+        "for x done\n",
+    ] {
+        assert_eq!(implicit_for(kept), None, "{kept}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().canonicalize().unwrap();
+    let mut ctx = crate::fixture();
+    ctx.input = input.to_str().unwrap().into();
+    let write = |path: &str, body: &str| {
+        let file = input.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, body).unwrap();
+    };
+    let templated = "kind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n";
+    write("chart/Chart.yaml", "name: x\n");
+    write("chart/templates/sub/app.yaml", templated);
+    write("chart/templates/plain.yaml", "kind: Pod\n");
+    write("other/templates/app.yaml", templated);
+    write("chart/values.yaml", templated);
+    let error = |path: &str| serde_json::json!({"path": input.join(path).to_str().unwrap()});
+    assert!(helm_template(&ctx, &error("chart/templates/sub/app.yaml")));
+    for control in [
+        "chart/templates/plain.yaml",
+        "other/templates/app.yaml",
+        "chart/values.yaml",
+        "chart/templates/missing.yaml",
+    ] {
+        assert!(!helm_template(&ctx, &error(control)), "{control}");
+    }
 }
 
 #[test]

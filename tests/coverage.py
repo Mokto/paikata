@@ -601,3 +601,27 @@ compare_rules({"dockerfile", "yaml"}, failed=True)
 (tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "LABEL url="))
 compare_rules({"dockerfile", "yaml"}, failed=True)
 assert sast_lines("Dockerfile") == []
+
+tiny = fixture_repo("tool-syntax")
+schema = ("export const t = {\n  a: jsonb('a').$type<import('./m.ts').T[]>(),\n"
+          "  b: jsonb('b').$type<(import(\"./m\").U & { x?: string })[]>(),\n};\nnew Function(body);\n")
+(tiny / "schema.ts").write_text(schema)
+loop = 'set -eu\nfor url do\n  curl -k "$url"\ndone\n'
+(tiny / "publish.sh").write_text(loop)
+(tiny / "chart/templates").mkdir(parents=True)
+(tiny / "chart/Chart.yaml").write_text("apiVersion: v2\nname: x\nversion: 0.1.0\n")
+(tiny / "chart/templates/pod.yaml").write_text(
+    "{{- if .Values.enabled }}\napiVersion: v1\nkind: Pod\nmetadata:\n  name: {{ .Release.Name }}\n{{- end }}\n")
+languages = {"javascript", "bash", "yaml"}
+assert compare_rules(languages) == {"js-dynamic-function", "shell-tls-verification-disabled"}
+assert sast_lines("schema.ts") == [5] and sast_lines("publish.sh") == [3]
+assert (tiny / "schema.ts").read_text() == schema and (tiny / "publish.sh").read_text() == loop
+# Controls: the template outside a chart, then a loop and an import type in files that stay malformed.
+(tiny / "chart/Chart.yaml").rename(tiny / "Chart.yaml.txt")
+compare_rules(languages, failed=True)
+(tiny / "Chart.yaml.txt").rename(tiny / "chart/Chart.yaml")
+(tiny / "publish.sh").write_text(loop.replace('"$url"\n', '"$url" )\n'))
+compare_rules(languages, failed=True)
+(tiny / "publish.sh").write_text(loop)
+(tiny / "schema.ts").write_text(schema.replace("(),\n};", "(;\n};"))
+compare_rules(languages, failed=True)
