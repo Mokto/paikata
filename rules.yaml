@@ -8337,3 +8337,2954 @@ rules:
               - pattern: $CFG.dtdload
               - pattern: $X.noent
               - pattern: $X.dtdload
+  - id: csharp-sql-injection
+    languages: [csharp]
+    severity: ERROR
+    message: SQL text is built from request data or by concatenation or interpolation. Pass values as parameters (SqlParameter, Dapper anonymous parameters, EF Core FromSql or FromSqlInterpolated with an interpolated string) instead of building the statement.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - label: REQUEST
+        patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - label: REQUEST
+        pattern: $CTX.GetRouteValue(...)
+      - label: BUILT
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: '"$SQL" + $X'
+                      - pattern: $A + "$SQL" + $X
+                      - pattern: string.Format("$SQL", ..., $X, ...)
+                      - pattern: String.Format("$SQL", ..., $X, ...)
+                  - metavariable-regex:
+                      metavariable: $SQL
+                      regex: (?is)^\s*(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|exec(ute)?\s|with\s|.*\b(where|order\s+by|group\s+by|values|and|or)\b)
+              - patterns:
+                  - pattern: $STR
+                  - pattern: $"...{$X}..."
+                  - metavariable-regex:
+                      metavariable: $STR
+                      regex: (?is)^(\$@?|@\$)"*\s*(select\b.*\bfrom|insert\s+into|update\s+\S+\s+set|delete\s+from|merge\s+into|exec(ute)?\s|with\s|.*\b(where|order\s+by|group\s+by|values|and|or)\b)
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: $Y.Length
+                - pattern-not: $Y.Count
+                - pattern-not: $Y.Count()
+                - pattern-not: $Y.Id
+                - pattern-not: int.Parse(...)
+                - pattern-not: long.Parse(...)
+                - pattern-not: Convert.ToInt32(...)
+                - pattern-not: Convert.ToInt64(...)
+                - pattern-not: nameof(...)
+                - pattern-not: (int $Y)
+                - pattern-not: (long $Y)
+                - pattern-not: (short $Y)
+                - pattern-not: (byte $Y)
+                - pattern-not: (uint $Y)
+                - pattern-not: (ulong $Y)
+                - pattern-not: (ushort $Y)
+                - pattern-not: (decimal $Y)
+                - pattern-not: (double $Y)
+                - pattern-not: (float $Y)
+                - pattern-not: (bool $Y)
+                - pattern-not: (Guid $Y)
+                - pattern-not: (DateTime $Y)
+                - pattern-not: (DateTimeOffset $Y)
+                - pattern-not: (int? $Y)
+                - pattern-not: (long? $Y)
+                - pattern-not: (Guid? $Y)
+                - pattern-not: typeof($TT)
+                - pattern-not-regex: ^[\w.]*\.?Quote(For\w+Name|Identifier|TableName|ColumnName|Name)\(
+                - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*$
+                - pattern-not-regex: ^\d+$
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    if (<... $LIST.Contains($X) ...>) { ... }
+                - pattern-inside: |
+                    if (!$LIST.Contains($X)) $STMT;
+                    ...
+                - pattern-inside: |
+                    if (!$LIST.Contains($X)) { ... }
+                    ...
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    var $X = $D.QuoteForTableName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteForColumnName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteForAliasName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteIdentifier(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteTableName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteColumnName(...);
+                    ...
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern-either:
+          - pattern: $B.QuoteIdentifier(...)
+          - pattern: new SqlParameter(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: new $CMD($SQL, ...)
+                  - metavariable-regex:
+                      metavariable: $CMD
+                      regex: ^(\w+[. ])*(Sql|SqlCe|OleDb|Odbc|Npgsql|MySql|SQLite|Sqlite|Oracle|DB2|Fb|Db)(Command|DataAdapter)$
+              - pattern: $X.CommandText = $SQL
+              - pattern: $X.CommandText += $SQL
+              - pattern: new $CMD { ..., CommandText = $SQL, ... }
+              - pattern: $X.FromSqlRaw($SQL, ...)
+              - pattern: $X.ExecuteSqlRaw($SQL, ...)
+              - pattern: $X.ExecuteSqlRawAsync($SQL, ...)
+              - pattern: $X.SqlQueryRaw<$T>($SQL, ...)
+              - pattern: $X.CreateSQLQuery($SQL, ...)
+              - pattern: $X.CreateSqlQuery($SQL, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $X.FromSql($SQL, ...)
+                      - pattern: $X.SqlQuery($SQL, ...)
+                      - pattern: $X.SqlQuery<$T>($SQL, ...)
+                      - pattern: $X.ExecuteSqlCommand($SQL, ...)
+                      - pattern: $X.ExecuteSqlCommandAsync($SQL, ...)
+                      - pattern: $X.ExecuteStoreQuery<$T>($SQL, ...)
+                      - pattern: $X.ExecuteStoreCommand($SQL, ...)
+                  - metavariable-pattern:
+                      metavariable: $SQL
+                      patterns:
+                        - pattern-not: $"..."
+              - patterns:
+                  - pattern-either:
+                      - pattern: $C.$Q($SQL, ...)
+                      - pattern: $C.$Q<$T>($SQL, ...)
+                      - pattern: $C.$Q<$T1, $T2, $T3>($SQL, ...)
+                  - metavariable-regex:
+                      metavariable: $Q
+                      regex: ^(Query|QueryAsync|QueryFirst|QueryFirstAsync|QueryFirstOrDefault|QueryFirstOrDefaultAsync|QuerySingle|QuerySingleAsync|QuerySingleOrDefault|QuerySingleOrDefaultAsync|QueryMultiple|QueryMultipleAsync|Execute|ExecuteAsync|ExecuteScalar|ExecuteScalarAsync|ExecuteReader|ExecuteReaderAsync)$
+                  - metavariable-regex:
+                      metavariable: $C
+                      regex: (?i)^(.*\.)?_?(\w*conn\w*|cnn|db|database|sql\w*|session|transaction|tx)$
+          - focus-metavariable: $SQL
+        requires: REQUEST or BUILT
+  - id: csharp-command-injection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data reaches a process command, or a shell runs a command string built at run time. Start a fixed program with ProcessStartInfo.ArgumentList, validate values against an allowlist, and avoid cmd /c and sh -c.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - label: REQUEST
+        patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - label: REQUEST
+        patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - label: REQUEST
+        pattern: $CTX.GetRouteValue(...)
+      - label: BUILT
+        patterns:
+          - pattern-either:
+              - pattern: '"..." + $X'
+              - pattern: $X + "..."
+              - pattern: $"...{$X}..."
+              - pattern: string.Format("...", ..., $X, ...)
+              - pattern: String.Format("...", ..., $X, ...)
+              - pattern: string.Concat(..., $X, ...)
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '"..."'
+                - pattern-not: $Y.Length
+                - pattern-not: $Y.Count
+                - pattern-not: $Y.Count()
+                - pattern-not: $Y.Id
+                - pattern-not: int.Parse(...)
+                - pattern-not: long.Parse(...)
+                - pattern-not: Convert.ToInt32(...)
+                - pattern-not: Convert.ToInt64(...)
+                - pattern-not: nameof(...)
+                - pattern-not: (int $Y)
+                - pattern-not: (long $Y)
+                - pattern-not: (short $Y)
+                - pattern-not: (byte $Y)
+                - pattern-not: (uint $Y)
+                - pattern-not: (ulong $Y)
+                - pattern-not: (ushort $Y)
+                - pattern-not: (decimal $Y)
+                - pattern-not: (double $Y)
+                - pattern-not: (float $Y)
+                - pattern-not: (bool $Y)
+                - pattern-not: (Guid $Y)
+                - pattern-not: (DateTime $Y)
+                - pattern-not: (DateTimeOffset $Y)
+                - pattern-not: (int? $Y)
+                - pattern-not: (long? $Y)
+                - pattern-not: (Guid? $Y)
+                - pattern-not: typeof($TT)
+                - pattern-not-regex: ^[\w.]*\.?Quote(For\w+Name|Identifier|TableName|ColumnName|Name)\(
+                - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(\.[A-Z][A-Za-z0-9_]*)*$
+                - pattern-not-regex: ^\d+$
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    if (<... $LIST.Contains($X) ...>) { ... }
+                - pattern-inside: |
+                    if (!$LIST.Contains($X)) $STMT;
+                    ...
+                - pattern-inside: |
+                    if (!$LIST.Contains($X)) { ... }
+                    ...
+          - pattern-not-inside:
+              pattern-either:
+                - pattern-inside: |
+                    var $X = $D.QuoteForTableName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteForColumnName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteForAliasName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteIdentifier(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteTableName(...);
+                    ...
+                - pattern-inside: |
+                    var $X = $D.QuoteColumnName(...);
+                    ...
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Process.Start($CMD, ...)
+              - pattern: Process.Start($F, $CMD, ...)
+              - pattern: new ProcessStartInfo($CMD, ...)
+              - pattern: new ProcessStartInfo($F, $CMD, ...)
+              - pattern: $X.FileName = $CMD
+              - pattern: $X.Arguments = $CMD
+              - pattern: new ProcessStartInfo { ..., FileName = $CMD, ... }
+              - pattern: new ProcessStartInfo { ..., Arguments = $CMD, ... }
+              - pattern: new ProcessStartInfo($F) { ..., Arguments = $CMD, ... }
+          - focus-metavariable: $CMD
+        requires: REQUEST
+      - patterns:
+          - pattern-either:
+              - pattern: Process.Start($SHELL, $CMD)
+              - pattern: new ProcessStartInfo($SHELL, $CMD)
+              - pattern: new ProcessStartInfo { ..., FileName = $SHELL, ..., Arguments = $CMD, ... }
+              - pattern: new ProcessStartInfo { ..., Arguments = $CMD, ..., FileName = $SHELL, ... }
+              - pattern: new ProcessStartInfo($SHELL) { ..., Arguments = $CMD, ... }
+              - patterns:
+                  - pattern-inside: |
+                      $PSI.FileName = $SHELL;
+                      ...
+                  - pattern: $PSI.Arguments = $CMD
+          - metavariable-regex:
+              metavariable: $SHELL
+              regex: (?i)^@?"(((/usr)?/bin/)?(ba|z|da|k)?sh|(.*\\)?(cmd|powershell|pwsh)(\.exe)?)"$
+          - focus-metavariable: $CMD
+        requires: BUILT
+  - id: csharp-code-injection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is compiled or evaluated as code. Never compile user input; map requests to fixed operations, or evaluate expressions with a restricted parser that cannot call arbitrary methods.
+    metadata:
+      cwe: CWE-94
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: CSharpScript.EvaluateAsync($CODE, ...)
+              - pattern: CSharpScript.EvaluateAsync<$T>($CODE, ...)
+              - pattern: CSharpScript.RunAsync($CODE, ...)
+              - pattern: CSharpScript.RunAsync<$T>($CODE, ...)
+              - pattern: CSharpScript.Create($CODE, ...)
+              - pattern: CSharpScript.Create<$T>($CODE, ...)
+              - pattern: CSharpSyntaxTree.ParseText($CODE, ...)
+              - pattern: $P.CompileAssemblyFromSource($OPTS, ..., $CODE, ...)
+              - pattern: DynamicExpressionParser.ParseLambda(..., $CODE, ...)
+              - pattern: Microsoft.JScript.Eval.JScriptEvaluate($CODE, ...)
+              - pattern: Eval.JScriptEvaluate($CODE, ...)
+          - focus-metavariable: $CODE
+  - id: csharp-unsafe-reflection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data chooses the type, assembly or method that is loaded or invoked, so an attacker can run unintended code. Map request values to a fixed set of types or delegates instead.
+    metadata:
+      cwe: CWE-470
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Type.GetType($NAME, ...)
+              - pattern: System.Type.GetType($NAME, ...)
+              - pattern: Assembly.Load($NAME, ...)
+              - pattern: Assembly.LoadFrom($NAME, ...)
+              - pattern: Assembly.LoadFile($NAME, ...)
+              - pattern: Assembly.UnsafeLoadFrom($NAME)
+              - pattern: $ASM.GetType($NAME, ...)
+              - pattern: $T.GetMethod($NAME, ...)
+              - pattern: $T.InvokeMember($NAME, ...)
+              - pattern: Activator.CreateInstance($ASM, $NAME, ...)
+              - pattern: Activator.CreateInstanceFrom($ASM, $NAME, ...)
+              - pattern: Activator.CreateInstanceFrom($NAME, ...)
+              - pattern: $D.CreateInstanceAndUnwrap($ASM, $NAME, ...)
+              - pattern: $D.CreateInstanceAndUnwrap($NAME, ...)
+          - metavariable-pattern:
+              metavariable: $NAME
+              patterns:
+                - pattern-not: '"..."'
+          - focus-metavariable: $NAME
+  - id: csharp-path-traversal
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is used as a file path, so ../ sequences or absolute paths can reach files outside the intended directory. Keep only the file name with Path.GetFileName, or resolve Path.GetFullPath and check it starts with the base directory.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern-either:
+          - pattern: Path.GetFileName(...)
+          - pattern: Path.GetFileNameWithoutExtension(...)
+          - pattern: System.IO.Path.GetFileName(...)
+          - pattern: System.IO.Path.GetFileNameWithoutExtension(...)
+          - pattern: Path.GetExtension(...)
+          - pattern: Path.GetRandomFileName()
+          - pattern: Path.GetTempFileName()
+          - pattern: Guid.NewGuid()
+          - patterns:
+              - pattern-inside: |
+                  if (<... $Y.StartsWith(...) ...>) { ... }
+              - pattern: $Z
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...)) $S;
+                      ...
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(..., $CMP)) $S;
+                      ...
+              - pattern: $Y
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: File.$M($PATH, ...)
+                      - pattern: System.IO.File.$M($PATH, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(ReadAllText|ReadAllTextAsync|ReadAllBytes|ReadAllBytesAsync|ReadAllLines|ReadAllLinesAsync|ReadLines|ReadLinesAsync|WriteAllText|WriteAllTextAsync|WriteAllBytes|WriteAllBytesAsync|WriteAllLines|WriteAllLinesAsync|AppendAllText|AppendAllTextAsync|AppendAllLines|AppendAllLinesAsync|Open|OpenRead|OpenWrite|OpenText|OpenHandle|Create|CreateText|AppendText|Delete|Copy|Move|Replace|SetAttributes|Encrypt|Decrypt)$
+              - pattern: File.Copy($SRC, $PATH, ...)
+              - pattern: File.Move($SRC, $PATH, ...)
+              - pattern: System.IO.File.Copy($SRC, $PATH, ...)
+              - pattern: System.IO.File.Move($SRC, $PATH, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: Directory.$M($PATH, ...)
+                      - pattern: System.IO.Directory.$M($PATH, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Delete|CreateDirectory|GetFiles|GetDirectories|GetFileSystemEntries|EnumerateFiles|EnumerateDirectories|EnumerateFileSystemEntries|Move)$
+              - pattern: new FileStream($PATH, ...)
+              - pattern: new FileInfo($PATH)
+              - pattern: new DirectoryInfo($PATH)
+              - pattern: PhysicalFile($PATH, ...)
+              - pattern: ZipFile.ExtractToDirectory($PATH, ...)
+              - pattern: ZipFile.ExtractToDirectory($SRC, $PATH, ...)
+              - pattern: ZipFile.OpenRead($PATH)
+              - pattern: ZipFile.Open($PATH, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: new StreamReader($PATH, ...)
+                      - pattern: new StreamWriter($PATH, ...)
+                  - metavariable-pattern:
+                      metavariable: $PATH
+                      patterns:
+                        - pattern-not: $R.Body
+                        - pattern-not: $R.InputStream
+                        - pattern-not: $R.BodyReader
+                        - pattern-not: $F.OpenReadStream(...)
+                        - pattern-not: $F.GetStream(...)
+                        - pattern-not: new MemoryStream(...)
+          - focus-metavariable: $PATH
+  - id: csharp-ssrf
+    languages: [csharp]
+    severity: WARNING
+    message: Request data controls the address of an outgoing request, so attackers can reach internal services or cloud metadata. Build URLs from a configured base address, allow only expected hosts and schemes, and reject private networks.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern-either:
+          - pattern: Uri.EscapeDataString(...)
+          - pattern: HttpUtility.UrlEncode(...)
+          - pattern: WebUtility.UrlEncode(...)
+          - patterns:
+              - pattern: $STR
+              - pattern-either:
+                  - pattern: '"..." + $X'
+                  - pattern: $"...{$X}..."
+              - metavariable-regex:
+                  metavariable: $STR
+                  regex: ^(\$@?|@\$?)?"/[^/\\"{]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $C.$M($URL, ...)
+                      - pattern: $C.$M<$T>($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(GetStringAsync|GetByteArrayAsync|GetStreamAsync|GetFromJsonAsync|PostAsJsonAsync|PutAsJsonAsync|PatchAsJsonAsync|DeleteFromJsonAsync|DownloadString|DownloadStringAsync|DownloadStringTaskAsync|DownloadData|DownloadDataAsync|DownloadDataTaskAsync|DownloadFile|DownloadFileAsync|DownloadFileTaskAsync|UploadString|UploadStringAsync|UploadStringTaskAsync|UploadData|UploadDataTaskAsync|UploadValues|UploadValuesTaskAsync|UploadFile|UploadFileTaskAsync|OpenReadTaskAsync)$
+              - patterns:
+                  - pattern: $C.$M($URL, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(GetAsync|PostAsync|PutAsync|PatchAsync|DeleteAsync|OpenRead|OpenReadAsync)$
+                  - metavariable-regex:
+                      metavariable: $C
+                      regex: (?i)^(.*\.)?_?\w*(client|http|web)\w*$
+              - pattern: new HttpRequestMessage($METHOD, $URL)
+              - pattern: new HttpRequestMessage { ..., RequestUri = $URL, ... }
+              - pattern: $MSG.RequestUri = $URL
+              - pattern: $C.BaseAddress = $URL
+              - pattern: new HttpClient { ..., BaseAddress = $URL, ... }
+              - pattern: WebRequest.Create($URL)
+              - pattern: WebRequest.CreateHttp($URL)
+              - pattern: HttpWebRequest.Create($URL)
+              - pattern: new RestClient($URL, ...)
+          - focus-metavariable: $URL
+  - id: csharp-open-redirect
+    languages: [csharp]
+    severity: WARNING
+    message: Request data chooses the redirect target, so links on this site can send users to a phishing page. Use LocalRedirect, check Url.IsLocalUrl, or redirect to a route (RedirectToAction).
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern-either:
+          - pattern: Url.Action(...)
+          - pattern: Url.RouteUrl(...)
+          - pattern: Url.Page(...)
+          - pattern: Uri.EscapeDataString(...)
+          - pattern: HttpUtility.UrlEncode(...)
+          - pattern: WebUtility.UrlEncode(...)
+          - patterns:
+              - pattern-inside: |
+                  if (<... $U.IsLocalUrl($X) ...>) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X)) $S;
+                      ...
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X)) { ... }
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $STR
+              - pattern-either:
+                  - pattern: '"..." + $X'
+                  - pattern: $"...{$X}..."
+              - metavariable-regex:
+                  metavariable: $STR
+                  regex: ^(\$@?|@\$?)?"[~]?/[^/\\"{]
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Redirect($URL)
+              - pattern: RedirectPermanent($URL)
+              - pattern: RedirectPreserveMethod($URL)
+              - pattern: RedirectPermanentPreserveMethod($URL)
+              - pattern: $R.Redirect($URL, ...)
+              - pattern: $R.RedirectPermanent($URL, ...)
+              - pattern: new RedirectResult($URL, ...)
+              - pattern: $R.RedirectLocation = $URL
+              - pattern: $R.Headers.Location = $URL
+              - pattern: $R.Headers["Location"] = $URL
+              - pattern: $R.Headers.Add("Location", $URL)
+              - pattern: $R.Headers.Append("Location", $URL)
+              - pattern: $R.AddHeader("Location", $URL)
+              - pattern: $R.AppendHeader("Location", $URL)
+          - focus-metavariable: $URL
+  - id: csharp-reflected-xss
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is written into HTML without encoding. Let Razor encode it, or encode it with HtmlEncoder.Default.Encode (WebUtility.HtmlEncode) before writing; avoid HtmlString, Html.Raw and MarkupString for user input.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern-either:
+          - pattern: HtmlEncoder.Default.Encode(...)
+          - pattern: $E.HtmlEncode(...)
+          - pattern: HttpUtility.HtmlAttributeEncode(...)
+          - pattern: $E.Encode(...)
+          - pattern: $S.Sanitize(...)
+          - pattern: Sanitizer.GetSafeHtmlFragment(...)
+          - pattern: SecurityElement.Escape(...)
+          - pattern: System.Security.SecurityElement.Escape(...)
+          - pattern: Sanitizer.GetSafeHtml(...)
+          - pattern: JsonSerializer.Serialize(...)
+          - pattern: JsonConvert.SerializeObject(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new HtmlString($HTML)
+              - pattern: new MarkupString($HTML)
+              - pattern: (MarkupString)$HTML
+              - pattern: Html.Raw($HTML)
+              - pattern: $B.AppendHtml($HTML)
+              - pattern: $B.AppendHtmlLine($HTML)
+              - pattern: Content($HTML, "=~/(?i)^text/html/")
+              - pattern: Content($HTML, "=~/(?i)^text/html/", ...)
+              - pattern: new ContentResult { ..., Content = $HTML, ..., ContentType = "=~/(?i)^text/html/", ... }
+              - pattern: new ContentResult { ..., ContentType = "=~/(?i)^text/html/", ..., Content = $HTML, ... }
+              - pattern: Results.Content($HTML, "=~/(?i)^text/html/", ...)
+              - pattern: Results.Text($HTML, "=~/(?i)^text/html/", ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $RESP.Write($HTML)
+                      - pattern: $RESP.Output.Write($HTML, ...)
+                      - pattern: $RESP.BinaryWrite($HTML)
+                  - metavariable-regex:
+                      metavariable: $RESP
+                      regex: (?i)^(.*\.)?(resp|response|httpresponse)$
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          $RESP.ContentType = "=~/(?i)^text/html/";
+                          ...
+                      - pattern-inside: |
+                          $RESP.Headers.ContentType = "=~/(?i)^text/html/";
+                          ...
+                  - pattern-either:
+                      - pattern: $RESP.WriteAsync($HTML, ...)
+                      - pattern: $W.WriteAsync($HTML, ...)
+          - focus-metavariable: $HTML
+  - id: csharp-ldap-injection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is placed in an LDAP filter or path, so characters such as * ( ) and \ change the query. Escape values for LDAP filters (RFC 4515) or validate them against a strict pattern.
+    metadata:
+      cwe: CWE-90
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - patterns:
+          - pattern: $E($X)
+          - metavariable-regex:
+              metavariable: $E
+              regex: (?i)^(.*\.)?\w*(ldap|filter|dn)\w*(encode|escape)\w*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new DirectorySearcher($FILTER)
+              - pattern: new DirectorySearcher($ROOT, $FILTER, ...)
+              - pattern: new DirectoryEntry($FILTER, ...)
+              - pattern: new SearchRequest($DN, $FILTER, ...)
+              - pattern: new SearchRequest($FILTER, ...)
+              - pattern: new DirectorySearcher { ..., Filter = $FILTER, ... }
+              - patterns:
+                  - pattern: $S.Filter = $FILTER
+                  - metavariable-regex:
+                      metavariable: $S
+                      regex: (?i)^(.*\.)?_?\w*(search|ldap|request|query)\w*$
+          - focus-metavariable: $FILTER
+  - id: csharp-xpath-injection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is placed in an XPath expression, so quotes and operators change the query. Compile a fixed expression with variables (XsltContext or XPathExpression.SetContext) or validate the value strictly.
+    metadata:
+      cwe: CWE-643
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern-either:
+          - pattern: SecurityElement.Escape(...)
+          - pattern: System.Security.SecurityElement.Escape(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $N.SelectNodes($XPATH, ...)
+              - pattern: $N.SelectSingleNode($XPATH, ...)
+              - pattern: $N.XPathSelectElement($XPATH, ...)
+              - pattern: $N.XPathSelectElements($XPATH, ...)
+              - pattern: $N.XPathEvaluate($XPATH, ...)
+              - pattern: XPathExpression.Compile($XPATH, ...)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $N.Select($XPATH)
+                      - pattern: $N.Evaluate($XPATH, ...)
+                      - pattern: $N.Compile($XPATH)
+                      - pattern: $N.Matches($XPATH)
+                  - metavariable-regex:
+                      metavariable: $N
+                      regex: (?i)^(.*\.)?_?\w*(nav|navigator|xpath|doc|document|xml)\w*$
+          - focus-metavariable: $XPATH
+  - id: csharp-regex-injection
+    languages: [csharp]
+    severity: WARNING
+    message: Request data is compiled as a regular expression, so a crafted pattern can backtrack for minutes and block the server. Escape it with Regex.Escape, or pass a match timeout or RegexOptions.NonBacktracking.
+    metadata:
+      cwe: CWE-1333
+      category: input-validation
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+      - pattern: Regex.Escape(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: new Regex($RE)
+              - pattern: new Regex($RE, $OPTS)
+              - patterns:
+                  - pattern-either:
+                      - pattern: Regex.$M($IN, $RE)
+                      - pattern: Regex.$M($IN, $RE, $OPTS)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(IsMatch|Match|Matches|Split|Count|EnumerateMatches|Replace)$
+              - pattern: Regex.Replace($IN, $RE, $REPL)
+              - pattern: Regex.Replace($IN, $RE, $REPL, $OPTS)
+          - pattern-not: new Regex($RE, <... RegexOptions.NonBacktracking ...>)
+          - pattern-not: Regex.$M2($IN, $RE, <... RegexOptions.NonBacktracking ...>)
+          - pattern-not: Regex.Replace($IN, $RE, $REPL, <... RegexOptions.NonBacktracking ...>)
+          - focus-metavariable: $RE
+  - id: csharp-template-injection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is compiled as a Razor template, which runs arbitrary C# on the server. Keep templates fixed and pass request data only as the model.
+    metadata:
+      cwe: CWE-1336
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $E.RunCompile($TPL, ...)
+              - pattern: $E.Compile($TPL, ...)
+              - pattern: $E.AddTemplate($KEY, $TPL)
+              - pattern: Razor.Parse($TPL, ...)
+              - pattern: $E.CompileRenderStringAsync($KEY, $TPL, ...)
+          - metavariable-regex:
+              metavariable: $E
+              regex: (?i)^(.*\.)?_?\w*(razor|engine)\w*$
+          - focus-metavariable: $TPL
+  - id: csharp-nosql-injection
+    languages: [csharp]
+    severity: ERROR
+    message: Request data is parsed into a MongoDB filter or $where JavaScript, so it can add operators or run code in the database. Build filters with Builders<T>.Filter and pass values as typed parameters.
+    metadata:
+      cwe: CWE-943
+      category: injection
+    mode: taint
+    pattern-propagators:
+      - pattern: $SB.Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendLine($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.AppendFormat(..., $X, ...)
+        from: $X
+        to: $SB
+      - pattern: $SB.Insert($I, $X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).Append($X)
+        from: $X
+        to: $SB
+      - pattern: $SB.$M1(...).$M2(...).Append($X)
+        from: $X
+        to: $SB
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-inside: |
+                      class $C : $B { ... }
+                  - metavariable-regex:
+                      metavariable: $B
+                      regex: ^(\w+\.)*(\w*Controller(Base)?|ApiController|PageModel|Hub(<.*>)?)$
+              - pattern-inside: |
+                  [ApiController]
+                  class $C { ... }
+              - pattern-inside: |
+                  [ApiController]
+                  class $C : $B { ... }
+          - pattern-inside: |
+              public $R $M(..., $T $P, ...) { ... }
+          - pattern-not-inside: |
+              public $R $M(..., [FromServices] $T $P, ...) { ... }
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(?!(int|long|short|byte|uint|ulong|ushort|sbyte|decimal|double|float|bool|Guid|DateTime|DateTimeOffset|DateOnly|TimeOnly|TimeSpan|CancellationToken|Int16|Int32|Int64|UInt32|UInt64|Boolean|Decimal|Double|Single|HttpContext|HttpRequest|HttpResponse|ILogger(<.*>)?)\??$)
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^(string\??|string\[\]|StringValues|IFormFile|IFormFileCollection)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $APP.$MAP($ROUTE, (..., [$A] $T $P, ...) => $BODY)
+              - pattern-inside: $APP.$MAP($ROUTE, async (..., [$A] $T $P, ...) => $BODY)
+          - metavariable-regex:
+              metavariable: $MAP
+              regex: ^Map(Get|Post|Put|Delete|Patch|Methods|Fallback)?$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^From(Query|Route|Body|Form|Header)(\(.*\))?$
+          - pattern: $P
+      - patterns:
+          - pattern: $REQ.$PROP
+          - metavariable-regex:
+              metavariable: $PROP
+              regex: ^(Query|QueryString|Form|Headers|Cookies|Path|PathBase|Body|BodyReader|RouteValues|Params|Url|RawUrl|UrlReferrer|UserAgent|Files|InputStream|ServerVariables|Host|PathInfo|Unvalidated)$
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest|_?httpRequest)$
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ[$K]
+              - pattern: $REQ.$READ(...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: (?i)^(.*\.)?(req|request|httprequest)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(ReadFromJsonAsync|ReadFormAsync|GetQueryNameValuePairs|GetTypedHeaders)$
+      - pattern: $CTX.GetRouteValue(...)
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: (int $X)
+          - pattern: (long $X)
+          - pattern: (short $X)
+          - pattern: (byte $X)
+          - pattern: (uint $X)
+          - pattern: (ulong $X)
+          - pattern: (ushort $X)
+          - pattern: (decimal $X)
+          - pattern: (double $X)
+          - pattern: (float $X)
+          - pattern: (bool $X)
+          - pattern: (Guid $X)
+          - pattern: (DateTime $X)
+          - pattern: (DateTimeOffset $X)
+          - pattern: (int? $X)
+          - pattern: (long? $X)
+          - pattern: (Guid? $X)
+          - pattern: int.Parse(...)
+          - pattern: long.Parse(...)
+          - pattern: short.Parse(...)
+          - pattern: decimal.Parse(...)
+          - pattern: double.Parse(...)
+          - pattern: float.Parse(...)
+          - pattern: bool.Parse(...)
+          - pattern: Guid.Parse(...)
+          - pattern: DateTime.Parse(...)
+          - pattern: Int32.Parse(...)
+          - pattern: Int64.Parse(...)
+          - pattern: Convert.ToInt32(...)
+          - pattern: Convert.ToInt64(...)
+          - pattern: Convert.ToInt16(...)
+          - pattern: Convert.ToDecimal(...)
+          - pattern: Convert.ToDouble(...)
+          - pattern: Convert.ToBoolean(...)
+          - pattern: $X.Length
+          - pattern: $X.Count
+          - pattern: $X.Count()
+          - pattern: $X.Any()
+          - pattern: $X.GetHashCode()
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  if ($LIST.Contains($X)) { ... }
+              - pattern: $X
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) { ... }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $STMT;
+                      ...
+              - pattern: $X
+          - patterns:
+              - pattern: $DICT[$X]
+              - metavariable-regex:
+                  metavariable: $DICT
+                  regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
+          - patterns:
+              - pattern-inside: |
+                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
+              - pattern: $V
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: BsonDocument.Parse($Q, ...)
+              - pattern: new BsonDocument("$where", $Q)
+              - pattern: new JsonFilterDefinition<$T>($Q)
+              - pattern: new BsonJavaScript($Q)
+              - patterns:
+                  - pattern-either:
+                      - pattern: $C.$M($Q, ...)
+                      - pattern: $C.$M<$T>($Q, ...)
+                  - metavariable-regex:
+                      metavariable: $M
+                      regex: ^(Find|FindAsync|FindOneAndDelete|FindOneAndUpdate|CountDocuments|CountDocumentsAsync|DeleteOne|DeleteOneAsync|DeleteMany|DeleteManyAsync|UpdateOne|UpdateOneAsync|UpdateMany|UpdateManyAsync)$
+                  - metavariable-pattern:
+                      metavariable: $Q
+                      pattern-either:
+                        - pattern: '"..." + $V'
+                        - pattern: $V + "..."
+                        - pattern: $"...{$V}..."
+                        - pattern: string.Format(...)
+          - focus-metavariable: $Q
+  - id: csharp-unsafe-deserialization
+    languages: [csharp]
+    severity: ERROR
+    message: This deserializer creates objects of types named in the data, which enables gadget-chain code execution. Use System.Text.Json or DataContractSerializer with known types; with Json.NET keep TypeNameHandling.None or set a SerializationBinder that allows only expected types.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: new $F(...).$READ(...)
+              - patterns:
+                  - pattern-either:
+                      - pattern-inside: |
+                          var $X = new $F(...);
+                          ...
+                      - pattern-inside: |
+                          $T $X = new $F(...);
+                          ...
+                      - pattern-inside: |
+                          $X = new $F(...);
+                          ...
+                      - pattern-inside: |
+                          class $C { ... $T $X = new $F(...); ... }
+                  - pattern: $X.$READ(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(\w+\.)*(BinaryFormatter|SoapFormatter|NetDataContractSerializer|LosFormatter|ObjectStateFormatter)$
+          - metavariable-regex:
+              metavariable: $READ
+              regex: ^(Deserialize|UnsafeDeserialize|UnsafeDeserializeMethodResponse|ReadObject)$
+      - pattern: (BinaryFormatter $X).Deserialize(...)
+      - pattern: (SoapFormatter $X).Deserialize(...)
+      - pattern: (NetDataContractSerializer $X).Deserialize(...)
+      - pattern: (NetDataContractSerializer $X).ReadObject(...)
+      - pattern: (LosFormatter $X).Deserialize(...)
+      - pattern: (ObjectStateFormatter $X).Deserialize(...)
+      - pattern: new JavaScriptSerializer(new SimpleTypeResolver())
+      - pattern: new XmlSerializer(Type.GetType(...), ...)
+      - patterns:
+          - pattern-either:
+              - pattern: $S.TypeNameHandling = TypeNameHandling.$V
+              - patterns:
+                  - pattern-inside: new $SETTINGS { ... }
+                  - pattern-not-inside: new $SETTINGS { ..., SerializationBinder = $B, ... }
+                  - pattern-not-inside: new $SETTINGS { ..., Binder = $B, ... }
+                  - pattern: TypeNameHandling = TypeNameHandling.$V
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^(All|Auto|Objects|Arrays)$
+  - id: csharp-xml-external-entities
+    languages: [csharp]
+    severity: WARNING
+    message: This XML parser processes DTDs or resolves external resources, so a crafted document can read local files, reach internal hosts or expand entities until memory runs out. Keep DtdProcessing.Prohibit (or Ignore) and XmlResolver null.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    pattern-either:
+      - pattern: $S.DtdProcessing = DtdProcessing.Parse
+      - patterns:
+          - pattern-inside: new $T { ... }
+          - pattern-either:
+              - pattern: DtdProcessing = DtdProcessing.Parse
+              - pattern: ProhibitDtd = false
+              - pattern: XmlResolver = new XmlUrlResolver(...)
+      - pattern: $S.ProhibitDtd = false
+      - pattern: $S.XmlResolver = new XmlUrlResolver(...)
+      - pattern: $S.XmlResolver = new XmlSecureResolver(...)
+  - id: csharp-xslt-script
+    languages: [csharp]
+    severity: WARNING
+    message: XSLT scripts or the document() function are enabled, so a stylesheet can run C# or read files. Use XsltSettings.Default unless every stylesheet is fully trusted.
+    metadata:
+      cwe: CWE-94
+      category: injection
+    pattern-either:
+      - pattern: new XsltSettings($D, true)
+      - pattern: new XsltSettings(true, $S)
+      - pattern: XsltSettings.TrustedXslt
+      - pattern: $X.EnableScript = true
+      - pattern: $X.EnableDocumentFunction = true
+      - patterns:
+          - pattern-inside: new XsltSettings { ... }
+          - pattern: EnableScript = true
+  - id: csharp-tls-verification-disabled
+    languages: [csharp]
+    severity: WARNING
+    message: This certificate validation callback accepts every certificate, so anyone on the network can impersonate the server. Remove the callback, or validate the chain and pin the expected certificate.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    patterns:
+      - pattern-either:
+          - pattern: $X.$CB = $F
+          - pattern: $X.$CB += $F
+          - patterns:
+              - pattern-inside: new $T { ... }
+              - pattern: $CB = $F
+          - pattern: new RemoteCertificateValidationCallback($F)
+          - pattern: new SslStream($S, $L, $F, ...)
+      - metavariable-regex:
+          metavariable: $CB
+          regex: ^(ServerCertificateValidationCallback|ServerCertificateCustomValidationCallback|RemoteCertificateValidationCallback|ServerCertificateValidationHandler)$
+      - metavariable-pattern:
+          metavariable: $F
+          pattern-either:
+            - pattern: (...) => true
+            - pattern: (...) => { return true; }
+            - pattern: delegate { return true; }
+            - pattern: $P => true
+            - pattern: HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+  - id: csharp-legacy-tls
+    languages: [csharp]
+    severity: WARNING
+    message: SSL 3.0, TLS 1.0 and TLS 1.1 are deprecated and have practical attacks. Leave SslProtocols.None (system default) or require Tls12 and Tls13.
+    metadata:
+      cwe: CWE-327
+      category: tls
+    pattern-either:
+      - pattern: SecurityProtocolType.Ssl3
+      - pattern: SecurityProtocolType.Tls
+      - pattern: SecurityProtocolType.Tls11
+      - pattern: SslProtocols.Ssl2
+      - pattern: SslProtocols.Ssl3
+      - pattern: SslProtocols.Tls
+      - pattern: SslProtocols.Tls11
+  - id: csharp-weak-hash
+    languages: [csharp]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use SHA256 or SHA512 for integrity, and PBKDF2 (Rfc2898DeriveBytes.Pbkdf2 with SHA256), ASP.NET Core PasswordHasher or Argon2 for passwords.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    pattern-either:
+      - pattern: MD5.Create(...)
+      - pattern: SHA1.Create(...)
+      - pattern: MD5.HashData(...)
+      - pattern: SHA1.HashData(...)
+      - pattern: MD5.HashDataAsync(...)
+      - pattern: SHA1.HashDataAsync(...)
+      - pattern: new MD5CryptoServiceProvider(...)
+      - pattern: new SHA1CryptoServiceProvider(...)
+      - pattern: new SHA1Managed(...)
+      - pattern: new MD5Cng(...)
+      - pattern: new SHA1Cng(...)
+      - pattern: new RIPEMD160Managed(...)
+      - pattern: HashAlgorithm.Create("=~/(?i)^(MD5|SHA1?|System\.Security\.Cryptography\.(MD5|SHA1))$/")
+      - pattern: CryptoConfig.CreateFromName("=~/(?i)^(MD5|SHA1?)$/")
+      - pattern: IncrementalHash.CreateHash(HashAlgorithmName.MD5)
+      - pattern: IncrementalHash.CreateHash(HashAlgorithmName.SHA1)
+      - pattern: FormsAuthentication.HashPasswordForStoringInConfigFile($P, "=~/(?i)^(MD5|SHA1)$/")
+  - id: csharp-weak-cipher
+    languages: [csharp]
+    severity: WARNING
+    message: DES, 3DES, RC2, ECB mode and RSA keys under 2048 bits are broken or leak plaintext patterns. Use AES-GCM (AesGcm) or ChaCha20-Poly1305, and RSA keys of at least 2048 bits.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - pattern: DES.Create(...)
+      - pattern: TripleDES.Create(...)
+      - pattern: RC2.Create(...)
+      - pattern: new DESCryptoServiceProvider(...)
+      - pattern: new TripleDESCryptoServiceProvider(...)
+      - pattern: new RC2CryptoServiceProvider(...)
+      - pattern: new TripleDESCng(...)
+      - pattern: SymmetricAlgorithm.Create("=~/(?i)^(DES|3?DES|TripleDES|RC2)$/")
+      - pattern: $X.Mode = CipherMode.ECB
+      - patterns:
+          - pattern-inside: new $T { ... }
+          - pattern: Mode = CipherMode.ECB
+      - pattern: $X.EncryptEcb(...)
+      - pattern: $X.DecryptEcb(...)
+      - patterns:
+          - pattern-either:
+              - pattern: new RSACryptoServiceProvider($N, ...)
+              - pattern: RSA.Create($N)
+              - pattern: new RSACng($N)
+              - pattern: $X.KeySize = $N
+              - pattern: new DSACryptoServiceProvider($N, ...)
+          - metavariable-comparison:
+              metavariable: $N
+              comparison: $N < 2048
+  - id: csharp-weak-key-derivation
+    languages: [csharp]
+    severity: WARNING
+    message: This PBKDF2 setup uses SHA-1 with 1,000 iterations or another low iteration count, so stolen password hashes are cheap to crack. Use Rfc2898DeriveBytes.Pbkdf2 with HashAlgorithmName.SHA256 and at least 600,000 iterations, or ASP.NET Core PasswordHasher.
+    metadata:
+      cwe: CWE-916
+      category: cryptography
+    pattern-either:
+      - pattern: new Rfc2898DeriveBytes($P, $S)
+      - patterns:
+          - pattern-either:
+              - pattern: new Rfc2898DeriveBytes($P, $S, $N, ...)
+              - pattern: Rfc2898DeriveBytes.Pbkdf2($P, $S, $N, ...)
+              - pattern: KeyDerivation.Pbkdf2($P, $S, $PRF, $N, ...)
+          - metavariable-comparison:
+              metavariable: $N
+              comparison: $N < 100000
+  - id: csharp-insecure-random
+    languages: [csharp]
+    severity: WARNING
+    message: System.Random is predictable and must not generate tokens, passwords, keys or codes. Use RandomNumberGenerator (GetBytes, GetInt32 or GetHexString).
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: new Random(...).$NEXT(...)
+          - pattern: Random.Shared.$NEXT(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $R = new Random(...);
+                      ...
+                  - pattern-inside: |
+                      var $R = new Random(...);
+                      ...
+                  - pattern-inside: |
+                      $T $R = new Random(...);
+                      ...
+                  - pattern-inside: |
+                      class $C { ... Random $R = new Random(...); ... }
+                  - pattern-inside: |
+                      class $C { ... Random $R = new(...); ... }
+              - pattern: $R.$NEXT(...)
+      - metavariable-regex:
+          metavariable: $NEXT
+          regex: ^(Next|NextBytes|NextDouble|NextInt64|NextSingle|GetItems|Shuffle)$
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: $V = ...
+                  - pattern-inside: $T $V = ...;
+                  - pattern-inside: var $V = ...;
+              - metavariable-regex:
+                  metavariable: $V
+                  regex: (?i)^.*(token|secret|passw|passcode|nonce|otp|salt|apikey|api_key|sessionid|session_id|csrf|pin|key|iv|(reset|verify|verification|confirm|confirmation|auth|invite|invitation|access|login|onetime)_?code)\w*$
+          - patterns:
+              - pattern-inside: |
+                  $R2 $NAME(...) { ... }
+              - metavariable-regex:
+                  metavariable: $NAME
+                  regex: (?i)^.*(token|secret|passw|passcode|nonce|otp|salt|apikey|sessionid|csrf|key|(reset|verify|verification|confirm|confirmation|auth|invite|invitation|access|login|onetime)_?code)\w*$
+          - patterns:
+              - pattern: $R.NextBytes($BUF)
+              - metavariable-regex:
+                  metavariable: $BUF
+                  regex: (?i)^.*(token|secret|nonce|salt|key|iv)\w*$
+  - id: csharp-jwt-validation-disabled
+    languages: [csharp]
+    severity: ERROR
+    message: Token validation accepts unsigned tokens or skips signature checks, so anyone can forge a JWT. Keep RequireSignedTokens true and do not replace SignatureValidator with a callback that skips validation.
+    metadata:
+      cwe: CWE-347
+      category: authentication
+    pattern-either:
+      - pattern: $P.RequireSignedTokens = false
+      - patterns:
+          - pattern-inside: new $T { ... }
+          - pattern: RequireSignedTokens = false
+      - pattern: $P.SignatureValidator = (...) => new JwtSecurityToken(...)
+      - pattern: $P.SignatureValidator = (...) => new JsonWebToken(...)
+      - patterns:
+          - pattern-inside: new $T { ... }
+          - pattern-either:
+              - pattern: SignatureValidator = (...) => new JwtSecurityToken(...)
+              - pattern: SignatureValidator = (...) => new JsonWebToken(...)
+      - pattern: new SigningCredentials($K, "=~/(?i)^none$/")
+  - id: csharp-hardcoded-secret
+    languages: [csharp]
+    severity: WARNING
+    message: A signing key, encryption key or password is written in the source, so anyone with the code can forge tokens or decrypt data. Load it from configuration backed by a secret store (user secrets, Key Vault, environment) and rotate the exposed value.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    pattern-either:
+      - pattern: new SymmetricSecurityKey(Encoding.$E.GetBytes("..."))
+      - pattern: new SymmetricSecurityKey(Convert.FromBase64String("..."))
+      - pattern: new $HMAC(Encoding.$E.GetBytes("..."))
+      - pattern: $A.Key = Encoding.$E.GetBytes("...")
+      - pattern: $A.Key = Convert.FromBase64String("...")
+      - pattern: $A.IV = Encoding.$E.GetBytes("...")
+      - pattern: new Rfc2898DeriveBytes("...", ...)
+      - pattern: $A.CreateEncryptor(Encoding.$E.GetBytes("..."), ...)
+      - pattern: $A.CreateDecryptor(Encoding.$E.GetBytes("..."), ...)
+      - pattern: new NetworkCredential($U, "...", ...)
+      - pattern: new $C("=~/(?i)(^|;)\s*(password|pwd)\s*=\s*[^;\s{'\x22]/")
+  - id: csharp-cookie-insecure
+    languages: [csharp]
+    severity: WARNING
+    message: This cookie explicitly disables the Secure or HttpOnly attribute. Keep session and authentication cookies Secure and HttpOnly, and set SameSite.
+    metadata:
+      cwe: CWE-614
+      category: session
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: new $T { ... }
+              - pattern-either:
+                  - pattern: Secure = false
+                  - pattern: HttpOnly = false
+                  - pattern: SecurePolicy = CookieSecurePolicy.None
+                  - pattern: HttpOnly = HttpOnlyPolicy.None
+          - pattern: $C.Secure = false
+          - pattern: $C.HttpOnly = false
+          - pattern: $C.HttpOnly = HttpOnlyPolicy.None
+          - pattern: $C.Secure = CookieSecurePolicy.None
+      - pattern-not: $O.Cookie.HttpOnly = false
+  - id: csharp-cors-any-origin-credentials
+    languages: [csharp]
+    severity: WARNING
+    message: Any origin may make credentialed cross-origin requests, so other sites can read authenticated responses. List the trusted origins with WithOrigins, or check the origin against an allowlist in SetIsOriginAllowed.
+    metadata:
+      cwe: CWE-942
+      category: browser-security
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $P.SetIsOriginAllowed($F)
+              - metavariable-pattern:
+                  metavariable: $F
+                  pattern-either:
+                    - pattern: (...) => true
+                    - pattern: $O => true
+                    - pattern: (...) => { return true; }
+              - pattern-either:
+                  - pattern-inside: $A.AllowCredentials()
+                  - patterns:
+                      - pattern: $Q.SetIsOriginAllowed($F)
+                      - metavariable-pattern:
+                          metavariable: $Q
+                          pattern: <... $Z.AllowCredentials() ...>
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      $H2.$ADD("Access-Control-Allow-Credentials", ...);
+                      ...
+                  - pattern-inside: |
+                      $H2["Access-Control-Allow-Credentials"] = $CRED;
+                      ...
+                  - pattern-inside: |
+                      $FIRST;
+                      ...
+                      $H2.$ADD("Access-Control-Allow-Credentials", ...);
+                  - pattern-inside: |
+                      $FIRST;
+                      ...
+                      $H2["Access-Control-Allow-Credentials"] = $CRED;
+              - pattern-either:
+                  - pattern: $H["Access-Control-Allow-Origin"] = $V
+                  - pattern: $H.Add("Access-Control-Allow-Origin", $V)
+                  - pattern: $H.Append("Access-Control-Allow-Origin", $V)
+                  - pattern: $H.AddHeader("Access-Control-Allow-Origin", $V)
+                  - pattern: $H.AppendHeader("Access-Control-Allow-Origin", $V)
+              - metavariable-pattern:
+                  metavariable: $V
+                  pattern-either:
+                    - pattern: $REQ.Headers["Origin"]
+                    - pattern: $REQ.Headers.Origin
+                    - pattern: $REQ.Headers["Origin"].ToString()
+                    - pattern: $REQ.Headers.Origin.ToString()
+                    - pattern: '"*"'
+  - id: aspnet-developer-exception-page
+    languages: [csharp]
+    severity: INFO
+    message: The developer exception page shows stack traces, source and request details to every visitor. Call UseDeveloperExceptionPage (and UseMigrationsEndPoint) only inside an IsDevelopment() check.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
+    patterns:
+      - pattern-either:
+          - pattern: $APP.UseDeveloperExceptionPage(...)
+          - pattern: $APP.UseMigrationsEndPoint(...)
+          - pattern: $O.EnableDetailedErrors = true
+          - pattern: $O.DetailedErrors = true
+      - pattern-not-inside: if (<... $E.IsDevelopment() ...>) $S
+      - pattern-not-inside: if (<... $E.IsEnvironment(...) ...>) $S
+      - pattern-not-inside: if (<... $E.EnvironmentName ...>) $S
+      - pattern-not-inside: if (<... Debugger.IsAttached ...>) $S
+  - id: aspnet-csrf-disabled
+    languages: [csharp]
+    severity: WARNING
+    message: Antiforgery validation is turned off, so another site can submit forms with the user's cookies. Keep [ValidateAntiForgeryToken] or AutoValidateAntiforgeryToken for cookie-authenticated actions; skip it only for endpoints authenticated by bearer tokens.
+    metadata:
+      cwe: CWE-352
+      category: session
+    pattern-either:
+      - pattern: |
+          [IgnoreAntiforgeryToken]
+          class $C { ... }
+      - pattern: |
+          [IgnoreAntiforgeryToken(...)]
+          class $C { ... }
+      - pattern: |
+          [IgnoreAntiforgeryToken]
+          $R $M(...) { ... }
+      - pattern: |
+          [IgnoreAntiforgeryToken(...)]
+          $R $M(...) { ... }
+      - pattern: |
+          [IgnoreAntiforgeryToken]
+          $R $M(...) => $E;
+      - pattern: $O.Filters.Add(new IgnoreAntiforgeryTokenAttribute(...))
+      - pattern: $O.Filters.Add<IgnoreAntiforgeryTokenAttribute>(...)
+      - patterns:
+          - pattern: $E.DisableAntiforgery()
+          - pattern-not: $APP.MapGet(...).DisableAntiforgery()
+  - id: aspnet-request-validation-disabled
+    languages: [csharp]
+    severity: WARNING
+    message: ASP.NET request validation is turned off for this action, so markup in form and query values reaches the page unchecked. Remove [ValidateInput(false)] and encode or sanitize the specific fields that need HTML.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    pattern-either:
+      - pattern: |
+          [ValidateInput(false)]
+          $R $M(...) { ... }
+      - pattern: |
+          [ValidateInput(false)]
+          class $C { ... }
+  - id: csharp-mass-assignment
+    languages: [csharp]
+    severity: WARNING
+    message: The whole model is updated from request values, so clients can set fields such as IsAdmin or OwnerId (over-posting). Pass the allowed properties to TryUpdateModelAsync, or bind to a view model with only editable fields.
+    metadata:
+      cwe: CWE-915
+      category: input-validation
+    pattern-either:
+      - pattern: TryUpdateModelAsync($M)
+      - pattern: TryUpdateModelAsync($M, $P)
+      - pattern: TryUpdateModelAsync<$T>($M)
+      - pattern: TryUpdateModelAsync<$T>($M, $P)
+      - pattern: TryUpdateModel($M)
+      - pattern: TryUpdateModel($M, $P)
+      - pattern: UpdateModel($M)
+      - pattern: UpdateModel($M, $P)
