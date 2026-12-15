@@ -123,6 +123,18 @@ panel, including all four blocked cases.
 The [original grouped observations](parents.json) are now regression
 data. Keep them unchanged when testing later scanner versions.
 
+### Development results: isolated aliases and bundles
+
+On the same versions and snapshots, coverage increased from 9/35 to
+30/35. VS Code stayed at nine correct answers. Octokit gained 17 correct
+empty lists and all four exact blocker sets, including both parents of
+`qs`. No answered set disagreed with the reference. The five remaining
+abstentions were `browserslist` (peer constraint) and four packages with
+bundled copies: `brace-expansion` 2.0.1, `cross-spawn`, `diff` and
+`postcss-selector-parser`. The unbundled 1.1.11 installation of
+`brace-expansion` received an answer. The two unscored Babel cases
+remain unknown. This is a regression comparison, not a fresh measurement.
+
 ### Replay the holdout
 
 Use Python 3.10+ and Docker. Download only the four checksummed manifests
