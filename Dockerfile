@@ -25,8 +25,7 @@ WORKDIR /build
 COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
 COPY src ./src
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/build/target \
-    touch src/main.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/ && \
-    ln -s paikata /out/wip-sec
+    touch src/main.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
 
@@ -114,7 +113,6 @@ COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=psa /paikata-psa /usr/local/bin/
 COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
 COPY --from=cpansa /db/ /usr/share/cpansa/
-# ponytail: /out also holds a `wip-sec` alias the hosted platform still invokes; drop it once the platform calls `paikata`.
 COPY --from=build /out/ /usr/local/bin/
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/paikata"]
