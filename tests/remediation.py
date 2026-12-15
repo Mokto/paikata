@@ -23,13 +23,21 @@ pairs = {
                 "dbb470a839abaf4d0d41f32c4d57dd880aad955181d3d3871cab3a65fcca0177",
                 "f1689fb589944a40db4f07a448a2f378f94287678961658b5601d9543f0477f9"),
 }
-holdout = {
+first_holdout = {
     "vscode": ("microsoft/vscode-extension-samples/f4e09a3b7bce2604b93be118f9e006ef808e1ae9/helloworld-sample",
                "d6b004cb1847f03f30f18be125ca928efb9002423296a0f21a9f4f592743d058",
                "3b3aedc544126d3aa609dd4ad4499f15ffa8ca4a2cb6865ac4ffc0c5f3201176"),
     "octokit": ("octokit/rest.js/bc41b700870420f814d3ea4db7f1390c360ceaf2",
                 "959515ef66b92047fd2102e9d416060b7e2226188e42419e5e12d684ca5783f4",
                 "a73c35cb24227783f2ad2f76fc5b76e612a073051a4623d4b01e6146aac7d968"),
+}
+second_holdout = {
+    "setup-node": ("actions/setup-node/1c7b2db92075f828bee89d7e19d33a911d15e7b3",
+                   "de4c942736bbce7a29956341b9ae9e3bd735a826a15134d9d9470af65c0c53b6",
+                   "135bdc632e3edac7138f26b626937c214a084600b369cbd139707fedc104b9fe"),
+    "mocha": ("mochajs/mocha/43c3157c6ef4f2d4bfecf3ad3a42479fd64187b8",
+              "e15bbc518323bfcc1707d9fc5f615b0bc52678d841fd4aca5d3a7ae5c522fb49",
+              "c71b19a6d808eadfc8448b86d7911071ef37f9fec079c889b066a2ca04859303"),
 }
 blockers = {
     "body-parser": ["express@4.19.2"],
@@ -63,7 +71,7 @@ def copy_pair(repo, cache, key, path, *digests):
     for name, digest in zip(("package.json", "package-lock.json"), digests, strict=True):
         url = f"https://raw.githubusercontent.com/{path}/{name}"
         with ((cache / key / name).open("rb") if cache else urlopen(url, timeout=30)) as stream:
-            data = stream.read(512 * 1024)
+            data = stream.read(2 * 1024 * 1024)
         if hashlib.sha256(data).hexdigest() != digest:
             sys.exit(f"{key}: unexpected {name} checksum")
         (folder / name).write_bytes(data)
@@ -189,9 +197,9 @@ def observe(root):
     return groups, installed
 
 
-def parent_cases(root, cache):
+def parent_cases(root, cache, holdout):
     repo = root / "repo"
-    repo.mkdir()
+    repo.mkdir(parents=True)
     for key, files in holdout.items():
         copy_pair(repo, cache, key, *files)
     groups, _ = observe(root)
@@ -266,9 +274,12 @@ def score(root, cache):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         if sys.argv[1:2] == ["--fetch-parents"]:
-            for key, files in holdout.items():
+            for key, files in (first_holdout | second_holdout).items():
                 copy_pair(Path(sys.argv[2]), None, key, *files)
         elif sys.argv[1:2] == ["--parents"]:
-            print(json.dumps(parent_cases(Path(work), Path(sys.argv[2])), sort_keys=True))
+            cache = Path(sys.argv[2])
+            cases = parent_cases(Path(work) / "first", cache, first_holdout)
+            cases += parent_cases(Path(work) / "second", cache, second_holdout)
+            print(json.dumps(cases, sort_keys=True))
         else:
             print(json.dumps(score(Path(work), Path(sys.argv[1]) if len(sys.argv) > 1 else None), sort_keys=True))

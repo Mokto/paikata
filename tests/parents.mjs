@@ -9,6 +9,8 @@ const semver = npm('semver');
 const graphs = {
   vscode: '96fb871e81ca5d30c6fe5263a3be42056b0e8237f1e18f0d6e37b27aa718b878',
   octokit: '6d111fdc3be03c86fb4d3f5599c9a0ae8399f54433065c8c0ab680900459b8ea',
+  'setup-node': '3ed4a2bdfae9510d0cfd78fb07cd22b58bc37ffb4725021f13e50334ed7304a2',
+  mocha: '71ed72d624a3e8637945c14a0d22235482fe9ca1e1d9fb0dc02c0a7114abb632',
 };
 
 async function reference(pair) {
@@ -63,10 +65,13 @@ function score(cases) {
 
 const inputs = {};
 for (const pair of Object.keys(graphs)) inputs[pair] = await reference(pair);
-const first = score(JSON.parse(readFileSync(new URL('parents.json', import.meta.url), 'utf8')));
-assert.deepEqual(first, {
+const original = score(['parents.json', 'parents2.json'].flatMap(file =>
+  JSON.parse(readFileSync(new URL(file, import.meta.url), 'utf8'))));
+assert.deepEqual(original, {
   octokit: { unscorable: 2, unknown_accepted: 22, direct: 5, withheld: 13, unknown_blocked: 4 },
   vscode: { accepted: 9, withheld: 1 },
+  'setup-node': { accepted: 11, unknown_accepted: 2, direct: 1, withheld: 8 },
+  mocha: { unknown_accepted: 48, unknown_blocked: 10, direct: 8, withheld: 24 },
 });
 
 const qs = { name: 'qs', installed: '6.11.0', upgrade: { version: '6.16.1' } };
@@ -83,5 +88,5 @@ if (process.argv[2] === '--score') {
   console.log(JSON.stringify(score(JSON.parse(readFileSync(0, 'utf8')))));
 } else {
   assert.equal(process.argv.length, 2);
-  console.log(JSON.stringify(first));
+  console.log(JSON.stringify(original));
 }

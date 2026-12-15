@@ -135,12 +135,73 @@ bundled copies: `brace-expansion` 2.0.1, `cross-spawn`, `diff` and
 `brace-expansion` received an answer. The two unscored Babel cases
 remain unknown. This is a regression comparison, not a fresh measurement.
 
-### Replay the holdout
+## Second parent-constraint holdout
 
-Use Python 3.10+ and Docker. Download only the four checksummed manifests
+We froze [scanner #66](https://github.com/Mokto/paikata/commit/91a872b069eeba7a2c6fa1a9c9acfc7e61080ab6)
+and the successor below before evaluating the two MIT-licensed projects
+reserved in [#61](https://github.com/Mokto/paikata/pull/61). We used the
+last root lockfile revisions before December 2024 and the [same protocol](#protocol)
+and advisory snapshots as the first holdout. The two new pairs were scanned
+together, separately from the earlier projects.
+
+Use the same reference versions and the effective incoming specifications
+reported by Arborist, including root overrides. Reference evidence concerns
+the recorded ranges only, not whether npm will actually select the release.
+Count each proposal once per project; a repeated version change means the
+same package, installed version and proposed version.
+
+- [Setup Node](https://github.com/actions/setup-node/tree/1c7b2db92075f828bee89d7e19d33a911d15e7b3)
+- [Mocha](https://github.com/mochajs/mocha/tree/43c3157c6ef4f2d4bfecf3ad3a42479fd64187b8)
+
+### First results (Linux arm64, scanner 91a872b)
+
+| Project | Affected | Direct | Transitive withheld | Correct parent sets | Wrong sets | Unknown: would fit | Unknown: blocked |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Setup Node | 22 | 1 | 8 | 11 | 0 | 2 | 0 |
+| Mocha | 90 | 8 | 24 | 0 | 0 | 48 | 10 |
+
+**Coverage was 11/71 (15%)**. All 11 answers correctly indicated that
+the installed parents accept the candidate. There were no false blockers,
+incorrect empty lists or partial sets. The scanner abstained on all ten
+confirmed blocked upgrades. All 71 transitive suggestions had reference
+verdicts. The [original observations](parents2.json) are now regression
+data, separate from the first holdout and its tuning results.
+
+- **Setup Node:** 464 installations. All 13 suggestions fit. The two
+  abstentions, `@babel/core` and `browserslist`, have peer constraints.
+- **Mocha:** 1,398 installations. A root override makes the
+  [scanner](https://github.com/Mokto/paikata/blob/91a872b069eeba7a2c6fa1a9c9acfc7e61080ab6/src/upgrade/npm.rs)
+  skip parent checks for the entire lockfile. Arborist reported one changed
+  edge, from `karma-sauce-launcher` to `webdriverio`. None of the 58
+  suggestions targeted `webdriverio`. Other limitations may still apply.
+- **Overlap:** 7/13 Setup Node and 12/58 Mocha proposals repeated changes
+  from the first holdout. Of those, three and eight respectively also
+  appeared on the original teaching projects. No additional changes
+  overlapped just the teaching projects. Of the 52 new changes, four
+  received a verdict. Only `qs` among the ten blocked cases repeated an
+  earlier version change.
+
+Review of all ten blocked Mocha upgrades:
+
+| Installed | Suggested | Parents that exclude the suggestion |
+| --- | --- | --- |
+| diff 4.0.2 | 4.0.4 | unexpected 11.15.1 |
+| engine.io 6.4.1 | 6.6.13 | socket.io 4.6.1 |
+| minimatch 3.0.8 | 3.1.4 | markdownlint-cli 0.30.0 |
+| prismjs 1.29.0 | 1.30.0 | markdown-it-prism 2.3.0 |
+| qs 6.11.0 | 6.16.1 | body-parser 1.20.2 |
+| serve-static 1.13.2 | 1.16.0 | browser-sync 2.28.3 |
+| tar-fs 2.1.1 | 2.1.4 | puppeteer-core 13.1.3 and 13.7.0 |
+| ws 8.11.0 | 8.23.0 | engine.io-client 6.4.0, engine.io 6.4.1, socket.io-adapter 2.5.2 |
+| ws 8.2.3 | 8.23.0 | puppeteer-core 13.1.3 |
+| ws 8.5.0 | 8.23.0 | puppeteer-core 13.7.0 |
+
+## Replay both parent holdouts
+
+Use Python 3.10+ and Docker. Download the eight checksummed files
 into a new directory. The pinned Node image supplies npm's reference
-libraries, not a scanner dependency. The scorer checks both graph hashes
-and the first result table without requiring the advisory snapshots.
+libraries, not a scanner dependency. The scorer checks all four graph hashes
+and both original result tables without requiring the advisory snapshots.
 
 ```sh
 PAIRS=$(mktemp -d)
@@ -155,9 +216,10 @@ reference </dev/null
 ```
 
 For a new measurement, use the same pairs and the warm caches described
-above. Keep the runner from this checkout when changing `IMAGE`. Each
-scan uses a temporary repository with a single synthetic commit, not
-upstream history. Neither the scanner nor the reference runs project code.
+above. Keep the runner from this checkout when changing `IMAGE`. The
+runner scans each panel separately in a temporary repository with a single
+synthetic commit, not upstream history. Neither the scanner nor the
+reference runs project code.
 
 ```sh
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
@@ -170,9 +232,9 @@ docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
 
 ## Unscored successor
 
-Reserve the last root lockfile revisions before December 2024 in these two
+Reserve the last root lockfile revisions before June 2025 in these two
 other repositories. Freeze another disjoint reserve before opening them.
 Do not fetch or score these pairs in the runner or during development.
 
-- [Setup Node](https://github.com/actions/setup-node/tree/1c7b2db92075f828bee89d7e19d33a911d15e7b3)
-- [Mocha](https://github.com/mochajs/mocha/tree/43c3157c6ef4f2d4bfecf3ad3a42479fd64187b8)
+- [Rollup](https://github.com/rollup/rollup/tree/0fbd796d4efcb32ab55dba4560cb5751a64cbe2e)
+- [nyc](https://github.com/istanbuljs/nyc/tree/41f4476f9f1010367d62c9e7841e14cfe4a2801a)
