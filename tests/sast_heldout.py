@@ -68,6 +68,30 @@ JAVA = {
     "hash": {"jvm-weak-hash"},
     "securecookie": {"jvm-cookie-insecure"},
 }
+GOSEC = ("6c70f4080af78ff259d58e42f1793c3db67900a3",
+         "21ebccd2f82f6868cf23d2da3a62b2c7201cd11bc43e6283277cfd7820ae8261")
+GO = {
+    "G201": {"go-sql-injection"},
+    "G202": {"go-sql-injection"},
+    "G701": {"go-sql-injection"},
+    "G702": {"go-command-injection"},
+    "G703": {"go-path-traversal"},
+    "G305": {"go-archive-path-traversal"},
+    "G704": {"go-ssrf"},
+    "G705": {"go-reflected-xss"},
+    "G203": {"go-reflected-xss"},
+    "G708": {"go-template-injection", "go-text-template-html"},
+    "G710": {"go-open-redirect"},
+    "G112": {"go-http-server-timeouts"},
+    "G114": {"go-http-server-timeouts"},
+    "G401": {"go-weak-hash"},
+    "G405": {"go-weak-cipher"},
+    "G402": {"go-disabled-tls-check", "go-legacy-tls-minimum"},
+    "G404": {"go-math-rand-secret"},
+    "G124": {"go-cookie-insecure"},
+}
+GO_STRING = re.compile(r'\s*(?:`([^`]*)`|"((?:[^"\\\n]|\\.)*)")\s*')
+GO_ERRORS = re.compile(r"\s*,\s*(?:Errors:\s*)?(\d+)\s*,")
 revision = "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23"  # v20.5.0
 checksum = "c1f2169b5b639d0e3313f5095f9672ca2c4d481f574d04e7e4c8c9708865859c"
 url = f"https://codeload.github.com/juice-shop/juice-shop/tar.gz/{revision}"
@@ -106,8 +130,66 @@ def main():
     bandit = ruff_bandit(local)
     php = dvwa(local)
     java = owasp_benchmark(local)
-    print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java},
+    go = gosec_samples(local)
+    print(json.dumps({"javascript": javascript, "python": bandit, "php": php, "java": java, "go": go},
                      indent=1, sort_keys=True))
+
+
+def gosec_samples(local):
+    """Each gosec CodeSample lists source files and how many issues its rule reports."""
+    revision, digest = GOSEC
+    data = download("--gosec", f"https://codeload.github.com/securego/gosec/tar.gz/{revision}", digest)
+    repo = Path(tempfile.mkdtemp()) / "gosec"
+    labels = {}
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for rule in GO:
+            body = archive.extractfile(f"gosec-{revision}/testutils/{rule.lower()}_samples.go").read().decode()
+            samples = list(go_samples(body))
+            assert samples, rule
+            for n, (files, errors) in enumerate(samples):
+                case = f"{rule}/{n}"
+                for k, code in enumerate(files):
+                    target = repo / case / f"sample{k}.go"
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(code)
+                labels[case] = errors > 0
+    report = scan(repo, "gosec", local)
+    found = defaultdict(set)
+    for f in report["findings"]:
+        if f["scope"] == "sast:gosec":
+            found[str(Path(f["file"]).parent)].update([f["rule_id"]])
+    scores, disagreements = {rule: Counter() for rule in GO}, []
+    for case, real in labels.items():
+        rule = case.split("/")[0]
+        hit = bool(found[case] & GO[rule])
+        outcome = ("TP" if hit else "FN") if real else ("FP" if hit else "TN")
+        scores[rule][outcome] += 1
+        if outcome.startswith("F"):
+            disagreements.append(f"{outcome} {case}")
+    return {"revision": revision, "scores": {k: dict(v) for k, v in scores.items()},
+            "disagreements": disagreements, "incomplete": "sast:gosec" in report["failed_scopes"]}
+
+
+def go_samples(body):
+    """Yield (files, errors) for each CodeSample literal: files are string literals joined with `+`."""
+    pos = 0
+    while (start := body.find("[]string{", pos)) >= 0:
+        pos, files, parts = start + len("[]string{"), [], []
+        while body[pos] != "}":
+            m = GO_STRING.match(body, pos)
+            parts.append(m[1] if m[1] is not None else json.loads(f'"{m[2]}"'))
+            pos = m.end()
+            if body[pos] in ",}":
+                files.append("".join(parts))
+                parts = []
+                pos += body[pos] == ","
+                pos = len(body[:pos]) + len(body[pos:]) - len(body[pos:].lstrip())
+            else:
+                assert body[pos] == "+", body[pos:pos + 20]
+                pos += 1
+        m = GO_ERRORS.match(body, pos + 1)
+        yield files, int(m[1])
+        pos = m.end()
 
 
 def owasp_benchmark(local):

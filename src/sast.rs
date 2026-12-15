@@ -316,10 +316,13 @@ fn scan<'a>(
 
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
     let mut ordinals = std::collections::BTreeMap::new();
+    let mut seen = BTreeSet::new();
     v["results"]
         .as_array()
         .context("missing matches")?
         .iter()
+        // Opengrep can repeat a taint match once per identical trace.
+        .filter(|m| seen.insert((m["path"].as_str(), location(m), m["end"]["offset"].as_u64())))
         .map(|m| {
             let id = required(m, "check_id")?;
             let file = required(m, "path")?;
@@ -457,4 +460,9 @@ fn detects_both_interpolation_contexts() {
     let f = parse(&crate::fixture(), &v).unwrap();
     assert_eq!(f[0].ids, ["CWE-78"]);
     assert!(f[1].ids.is_empty());
+    let repeated = v["results"][0].clone();
+    v["results"].as_array_mut().unwrap().insert(1, repeated);
+    let deduped = parse(&crate::fixture(), &v).unwrap();
+    assert_eq!(deduped.len(), 2);
+    assert_eq!(deduped[1].fingerprint, f[1].fingerprint);
 }
