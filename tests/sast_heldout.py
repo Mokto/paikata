@@ -1,13 +1,20 @@
-"""Held-out source-policy scorecard on OWASP Juice Shop's labelled challenges (MIT). Never execute the code.
+"""Held-out source-policy scorecards. Never execute the code.
+
+JavaScript: OWASP Juice Shop's labelled challenges (MIT).
 
 Juice Shop marks vulnerable lines with `vuln-code-snippet vuln-line <challenge>` and ships alternative
 fixes per challenge: `<challenge>_<n>_correct.ts` removes the flaw, the other `<challenge>_<n>.ts` files keep
 it. The rules were written without these files; see docs/sast-coverage.md for changes made after the first
 run. Report the numbers; do not tune rules to this corpus.
 
-    python3 tests/sast_heldout.py [archive.tar.gz] [--local]
+Python: Ruff's flake8-bandit Markdown tests (MIT) for families whose intent matches a Paikata policy. Each call
+is a candidate; lines Ruff marks with `snapshot:` or `error:` for that family are positives. Paikata reports
+some families only with request data or string formatting, so a lower recall there is by design.
+
+    python3 tests/sast_heldout.py [--juice-shop archive.tar.gz] [--ruff archive.tar.gz] [--local]
 """
 
+import ast
 import hashlib
 import io
 import json
@@ -21,6 +28,19 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.request import urlopen
 
+RUFF = ("bab77822f0922be81b6a7eb80601c5638b75a3aa",
+        "ce7bb2a99d2f67f4976cd982fc4519cbbd1b46c91fe2776f915496121b53c34b")
+PYTHON = {
+    "unsafe-yaml-load": {"python-unsafe-yaml-load"},
+    "suspicious-pickle-usage": {"python-pickle-deserialization"},
+    "hashlib-insecure-hash-function": {"python-weak-hash"},
+    "flask-debug-true": {"flask-debug-enabled"},
+    "jinja2-autoescape-false": {"jinja2-autoescape-disabled"},
+    "ssh-no-host-key-verification": {"python-ssh-auto-add-host-key"},
+    "unsafe-markup-use": {"python-unsafe-markup"},
+    "django-raw-sql": {"python-sql-injection"},
+    "django-extra": {"python-sql-injection"},
+}
 revision = "ab1f9935be5aaaaab0e9f9cfe5daf6f237764f23"  # v20.5.0
 checksum = "c1f2169b5b639d0e3313f5095f9672ca2c4d481f574d04e7e4c8c9708865859c"
 url = f"https://codeload.github.com/juice-shop/juice-shop/tar.gz/{revision}"
@@ -36,13 +56,67 @@ MARK = re.compile(r"vuln-code-snippet vuln-line ([\w ]+)")
 FIX = re.compile(r"^(\w+Challenge)_\d+(_correct)?\.ts$")
 
 
+def download(flag, address, digest):
+    path = sys.argv[sys.argv.index(flag) + 1] if flag in sys.argv else None
+    with (Path(path).open("rb") if path else urlopen(address, timeout=120)) as src:
+        data = src.read()
+    if hashlib.sha256(data).hexdigest() != digest:
+        sys.exit(f"Unexpected archive checksum for {address}")
+    return data
+
+
+def scan(repo, target, local):
+    out = repo.parent / f"{target}-out"
+    proc = subprocess.run(["wip-sec", "scan", repo, "--target", target, "--offline", "--out", out],
+                          capture_output=True)
+    assert local or proc.returncode == 0, proc.stderr.decode()[-2000:]
+    return json.loads((out / "findings.json").read_text())
+
+
 def main():
     local = "--local" in sys.argv
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    with (Path(args[0]).open("rb") if args else urlopen(url, timeout=120)) as src:
-        data = src.read()
-    if hashlib.sha256(data).hexdigest() != checksum:
-        sys.exit("Unexpected Juice Shop archive checksum")
+    javascript = juice_shop(local)
+    bandit = ruff_bandit(local)
+    print(json.dumps({"javascript": javascript, "python": bandit}, indent=1, sort_keys=True))
+
+
+def ruff_bandit(local):
+    revision, digest = RUFF
+    data = download("--ruff", f"https://codeload.github.com/astral-sh/ruff/tar.gz/{revision}", digest)
+    repo = Path(tempfile.mkdtemp()) / "bandit"
+    repo.mkdir()
+    cases = {}
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        for family in PYTHON:
+            member = f"ruff-{revision}/crates/ruff_linter/resources/mdtest/flake8-bandit/{family}.md"
+            body = archive.extractfile(member).read().decode()
+            code = "\n".join(re.findall(r"^```py\n(.*?)^```$", body, re.M | re.S))
+            (repo / f"{family}.py").write_text(code)
+            lines = {n.lineno for n in ast.walk(ast.parse(code)) if isinstance(n, ast.Call)}
+            positive = set()
+            for i, line in enumerate(code.splitlines(), 1):
+                prefix, _, comment = line.partition("#")
+                if comment.lstrip().startswith(("snapshot:", "error:")) and family in comment:
+                    positive.add(i if prefix.strip() else i + 1)
+            cases[family] = (lines | positive, positive)
+    report = scan(repo, "bandit", local)
+    scores, disagreements = {}, []
+    for family, (lines, positive) in cases.items():
+        hits = {f["line"] for f in report["findings"] if f["scope"] == "sast:bandit"
+                and f["file"] == family + ".py" and f["rule_id"] in PYTHON[family]}
+        counts = Counter()
+        for line in sorted(lines | hits):
+            outcome = ("TP" if line in hits else "FN") if line in positive else ("FP" if line in hits else "TN")
+            counts[outcome] += 1
+            if outcome.startswith("F"):
+                disagreements.append(f"{outcome} {family}:{line}")
+        scores[family] = dict(counts)
+    return {"revision": revision, "scores": scores, "disagreements": disagreements,
+            "incomplete": "sast:bandit" in report["failed_scopes"]}
+
+
+def juice_shop(local):
+    data = download("--juice-shop", url, checksum)
     root = Path(tempfile.mkdtemp())
     repo = root / "juice-shop"
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -53,11 +127,7 @@ def main():
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(archive.extractfile(member).read())
 
-    out = root / "out"
-    proc = subprocess.run(["wip-sec", "scan", repo, "--target", "juice-shop", "--offline", "--out", out],
-                          capture_output=True)
-    assert local or proc.returncode == 0, proc.stderr.decode()[-2000:]
-    report = json.loads((out / "findings.json").read_text())
+    report = scan(repo, "juice-shop", local)
     # Truncated code-fix snippets cannot parse, so the scope must not claim completeness.
     assert "sast:juice-shop" in report["failed_scopes"], "unparseable snippets reported as complete"
     found = defaultdict(set)
@@ -97,8 +167,7 @@ def main():
         kind = "correct" if match[2] else "wrong"
         scores[family][f"{kind}_fix_{'flagged' if hit else 'quiet'}"] += 1
     other = Counter(rule for rows in found.values() for rule, _ in rows if rule not in rule_family)
-    print(json.dumps({"revision": revision, "scores": scores, "unlabelled_findings": other,
-                      "unparsed_files": len(unparsed)}, indent=1, sort_keys=True))
+    return {"revision": revision, "scores": scores, "unlabelled_findings": other, "unparsed_files": len(unparsed)}
 
 
 def parse_failures(repo):

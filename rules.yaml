@@ -2113,3 +2113,928 @@ rules:
       - pattern: '{..., webPreferences: {..., webSecurity: false, ...}, ...}'
       - pattern: '{..., webPreferences: {..., sandbox: false, ...}, ...}'
       - pattern: '{..., webPreferences: {..., allowRunningInsecureContent: true, ...}, ...}'
+  - id: python-command-injection
+    languages: [python]
+    severity: ERROR
+    message: Request data reaches a shell command. Pass an argument list to subprocess without shell=True, and validate values against an allowlist.
+    metadata:
+      cwe: CWE-78
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      def $F(..., $P: $T = $D, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T = $D, ...): ...
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|float|bool|UUID|uuid\.UUID|datetime|date)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+              - pattern: os.system($CMD)
+              - pattern: os.popen($CMD, ...)
+              - pattern: subprocess.getoutput($CMD)
+              - pattern: subprocess.getstatusoutput($CMD)
+              - pattern: asyncio.create_subprocess_shell($CMD, ...)
+              - pattern: os.execl($CMD, ...)
+              - pattern: os.execlp($CMD, ...)
+              - pattern: os.execv($CMD, ...)
+              - pattern: os.execvp($CMD, ...)
+              - pattern: os.spawnl($MODE, $CMD, ...)
+              - pattern: os.spawnlp($MODE, $CMD, ...)
+          - focus-metavariable: $CMD
+  - id: python-code-injection
+    languages: [python]
+    severity: ERROR
+    message: Request data is evaluated as Python code. Parse it with json.loads or ast.literal_eval, or map it to predefined operations.
+    metadata:
+      cwe: CWE-95
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      def $F(..., $P: $T = $D, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T = $D, ...): ...
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|float|bool|UUID|uuid\.UUID|datetime|date)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: eval($CODE, ...)
+              - pattern: exec($CODE, ...)
+              - pattern: compile($CODE, ...)
+          - focus-metavariable: $CODE
+  - id: python-sql-injection
+    languages: [python]
+    severity: ERROR
+    message: SQL text is built from request data or string formatting. Pass values as query parameters (cursor.execute(sql, params), SQLAlchemy bound parameters, Django params=) instead of formatting them into the statement.
+    metadata:
+      cwe: CWE-89
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+      - patterns:
+          - pattern-either:
+              - pattern: '"$SQL" % $X'
+              - pattern: '"$SQL".format(...)'
+              - pattern: '"$SQL" + $X'
+              - pattern: f"...{$X}..."
+          - pattern-not: '"$SQL" % int(...)'
+          - pattern-not: '"$SQL" % (int(...),)'
+          - pattern-not: f"...{int($Y)}..."
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      def $F(..., $P: $T = $D, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T = $D, ...): ...
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|float|bool|UUID|uuid\.UUID|datetime|date)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern-either:
+                      - pattern: $CUR.execute($SQL, ...)
+                      - pattern: $CUR.executemany($SQL, ...)
+                      - pattern: $CUR.executescript($SQL, ...)
+                      - pattern: $CUR.exec_driver_sql($SQL, ...)
+                  - metavariable-regex:
+                      metavariable: $CUR
+                      regex: (?i)^(.*\.)?(\w*cur(sor)?|\w*conn(ection)?|\w*db|database|session|engine|tx|transaction)$|^.*\.cursor\(.*\)$
+              - pattern: $MODEL.objects.raw($SQL, ...)
+              - pattern: $QS.raw($SQL, ...)
+              - pattern: django.db.models.expressions.RawSQL($SQL, ...)
+              - pattern: RawSQL($SQL, ...)
+              - pattern: RawSQL(..., sql=$SQL, ...)
+              - pattern: sqlalchemy.text($SQL, ...)
+              - pattern: text($SQL, ...)
+              - pattern: pandas.read_sql($SQL, ...)
+              - pattern: pandas.read_sql_query($SQL, ...)
+              - pattern: $QS.extra(..., where=$SQL, ...)
+              - pattern: $QS.extra(..., select=$SQL, ...)
+          - focus-metavariable: $SQL
+  - id: python-path-traversal
+    languages: [python]
+    severity: ERROR
+    message: Request data selects a file path. Use werkzeug.utils.secure_filename or os.path.basename for single names, or resolve the path and check it stays under a fixed base directory.
+    metadata:
+      cwe: CWE-22
+      category: file-handling
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: os.path.basename(...)
+          - pattern: werkzeug.utils.secure_filename(...)
+          - pattern: secure_filename(...)
+          - pattern: werkzeug.security.safe_join(...)
+          - pattern: safe_join(...)
+          - pattern: int(...)
+          - pattern: uuid.UUID(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($PATH, ...)
+              - pattern: io.open($PATH, ...)
+              - pattern: codecs.open($PATH, ...)
+              - pattern: os.remove($PATH, ...)
+              - pattern: os.unlink($PATH, ...)
+              - pattern: os.rename($PATH, ...)
+              - pattern: shutil.rmtree($PATH, ...)
+              - pattern: shutil.copy($PATH, ...)
+              - pattern: shutil.copyfile($PATH, ...)
+              - pattern: shutil.move($PATH, ...)
+              - pattern: flask.send_file($PATH, ...)
+              - pattern: django.http.FileResponse(open($PATH, ...), ...)
+              - pattern: starlette.responses.FileResponse($PATH, ...)
+              - pattern: fastapi.responses.FileResponse($PATH, ...)
+              - pattern: pathlib.Path($PATH, ...).$READ(...)
+          - focus-metavariable: $PATH
+  - id: python-ssrf
+    languages: [python]
+    severity: WARNING
+    message: Request data controls the destination of a server-side HTTP request. Allow only expected hosts and schemes, and block private, loopback and link-local addresses after DNS resolution.
+    metadata:
+      cwe: CWE-918
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: float(...)
+          - pattern: bool(...)
+          - pattern: uuid.UUID(...)
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T, ...): ...
+                  - pattern-inside: |
+                      def $F(..., $P: $T = $D, ...): ...
+                  - pattern-inside: |
+                      async def $F(..., $P: $T = $D, ...): ...
+              - metavariable-regex:
+                  metavariable: $T
+                  regex: ^(int|float|bool|UUID|uuid\.UUID|datetime|date)$
+              - pattern: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($URL, ...)
+              - pattern: httpx.$M($URL, ...)
+              - pattern: urllib.request.urlopen($URL, ...)
+              - pattern: urllib.request.Request($URL, ...)
+              - pattern: urllib3.request($METHOD, $URL, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|request|stream)$
+          - pattern-not: requests.request($METHOD, ...)
+          - pattern-not: httpx.request($METHOD, ...)
+          - pattern-not: requests.$M("$LIT" + $X, ...)
+          - pattern-not: requests.$M(f"$LIT", ...)
+          - pattern-not: httpx.$M("$LIT" + $X, ...)
+          - pattern-not: httpx.$M(f"$LIT", ...)
+          - focus-metavariable: $URL
+  - id: python-open-redirect
+    languages: [python]
+    severity: WARNING
+    message: Request data controls a redirect target. Redirect only to relative paths or allowlisted hosts, for example with Django's url_has_allowed_host_and_scheme.
+    metadata:
+      cwe: CWE-601
+      category: input-validation
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: int(...)
+          - pattern: flask.url_for(...)
+          - pattern: django.urls.reverse(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.redirect($URL, ...)
+              - pattern: django.shortcuts.redirect($URL, ...)
+              - pattern: django.http.HttpResponseRedirect($URL, ...)
+              - pattern: django.http.HttpResponsePermanentRedirect($URL, ...)
+              - pattern: starlette.responses.RedirectResponse($URL, ...)
+              - pattern: fastapi.responses.RedirectResponse($URL, ...)
+          - pattern-not: flask.redirect("$LIT" + $X, ...)
+          - pattern-not: flask.redirect(f"$LIT", ...)
+          - pattern-not: django.shortcuts.redirect("$LIT" + $X, ...)
+          - focus-metavariable: $URL
+  - id: python-template-injection
+    languages: [python]
+    severity: ERROR
+    message: Request data is compiled as a template, which allows server-side template injection and code execution. Keep templates fixed and pass the data as template variables.
+    metadata:
+      cwe: CWE-1336
+      category: injection
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.render_template_string($TPL, ...)
+              - pattern: jinja2.Template($TPL, ...)
+              - pattern: $ENV.from_string($TPL, ...)
+              - pattern: django.template.Template($TPL, ...)
+              - pattern: mako.template.Template($TPL, ...)
+          - focus-metavariable: $TPL
+  - id: python-reflected-xss
+    languages: [python]
+    severity: ERROR
+    message: Request data is returned in an HTML response without encoding. Render it through an autoescaping template or escape it with markupsafe.escape or html.escape first.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    mode: taint
+    options:
+      taint_intrafile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.request.$A
+              - patterns:
+                  - pattern: $REQ.$A
+                  - metavariable-regex:
+                      metavariable: $REQ
+                      regex: ^(request|req|self\.request)$
+          - metavariable-regex:
+              metavariable: $A
+              regex: ^(GET|POST|body|COOKIES|META|headers|FILES|data|query_params|args|form|values|json|cookies|files|get_json|get_data|path_params|query|match_info|rel_url|url|path|full_path)$
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  def $F(..., $P, ...): ...
+              - pattern-inside: |
+                  @$APP.$M(...)
+                  async def $F(..., $P, ...): ...
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|delete|patch|api_route|websocket)$
+          - pattern: $P
+      - patterns:
+          - pattern-either:
+              - pattern: $EVENT["queryStringParameters"]
+              - pattern: $EVENT["pathParameters"]
+              - pattern: $EVENT["body"]
+              - pattern: $EVENT.get("queryStringParameters", ...)
+              - pattern: $EVENT.get("pathParameters", ...)
+              - pattern: $EVENT.get("body", ...)
+          - metavariable-regex:
+              metavariable: $EVENT
+              regex: ^(event|evt)$
+    pattern-sanitizers:
+      - pattern-either:
+          - pattern: markupsafe.escape(...)
+          - pattern: flask.escape(...)
+          - pattern: html.escape(...)
+          - pattern: escape(...)
+          - pattern: bleach.clean(...)
+          - pattern: django.utils.html.escape(...)
+          - pattern: flask.jsonify(...)
+          - pattern: django.http.JsonResponse(...)
+          - pattern: int(...)
+          - pattern: flask.render_template(...)
+          - pattern: django.shortcuts.render(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.make_response($BODY, ...)
+              - pattern: flask.Response($BODY, ...)
+              - pattern: django.http.HttpResponse($BODY, ...)
+              - patterns:
+                  - pattern-inside: |
+                      @$APP.route(...)
+                      def $F(...): ...
+                  - pattern: return $BODY
+          - pattern-not: return {...}
+          - pattern-not: return [...]
+          - pattern-not: return ($A, $B)
+          - pattern-not: return $CALL(...)
+          - focus-metavariable: $BODY
+  - id: python-unsafe-markup
+    languages: [python]
+    severity: WARNING
+    message: Marking a non-literal value as safe HTML disables autoescaping for it. Build the HTML with format_html or Markup.format, which escape their arguments, or escape the value first.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    patterns:
+      - pattern-either:
+          - pattern: django.utils.safestring.mark_safe($X)
+          - pattern: django.utils.safestring.SafeString($X)
+          - pattern: markupsafe.Markup($X)
+          - pattern: flask.Markup($X)
+          - pattern: jinja2.Markup($X)
+      - pattern-not: $F("...")
+      - pattern-not: $F(django.utils.html.format_html(...))
+      - pattern-not: $F(markupsafe.escape(...))
+      - pattern-not: $F(bleach.clean(...))
+  - id: jinja2-autoescape-disabled
+    languages: [python]
+    severity: WARNING
+    message: This Jinja2 environment renders variables without HTML escaping. Use autoescape=select_autoescape() or autoescape=True.
+    metadata:
+      cwe: CWE-79
+      category: output-encoding
+    pattern-either:
+      - pattern: jinja2.Environment(..., autoescape=False, ...)
+      - pattern: jinja2.Template(..., autoescape=False, ...)
+  - id: python-pickle-deserialization
+    languages: [python]
+    severity: WARNING
+    message: Unpickling executes code embedded in the data. Never unpickle data an attacker can influence; use JSON or a schema-validated format, or authenticate the bytes with an HMAC before loading.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: pickle.Unpickler(...)
+      - pattern: _pickle.loads(...)
+      - pattern: cPickle.loads(...)
+      - pattern: cPickle.load(...)
+      - pattern: dill.loads(...)
+      - pattern: dill.load(...)
+      - pattern: jsonpickle.decode(...)
+      - pattern: shelve.open(...)
+      - pattern: marshal.loads(...)
+      - pattern: marshal.load(...)
+      - pattern: pandas.read_pickle(...)
+      - pattern: joblib.load(...)
+  - id: python-unsafe-yaml-load
+    languages: [python]
+    severity: WARNING
+    message: This YAML loader can construct arbitrary Python objects. Use yaml.safe_load or pass Loader=yaml.SafeLoader.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.unsafe_load_all(...)
+      - pattern: yaml.load($DATA)
+      - pattern: yaml.load_all($DATA)
+      - patterns:
+          - pattern-either:
+              - pattern: yaml.load(..., Loader=$L, ...)
+              - pattern: yaml.load_all(..., Loader=$L, ...)
+          - metavariable-regex:
+              metavariable: $L
+              regex: ^(yaml\.)?(Loader|UnsafeLoader|CLoader|UnsafeCLoader)$
+  - id: python-torch-unsafe-load
+    languages: [python]
+    severity: WARNING
+    message: This loader unpickles the file and can execute code from a malicious model or array. Pass weights_only=True to torch.load, keep allow_pickle=False for numpy.load, or use safetensors.
+    metadata:
+      cwe: CWE-502
+      category: deserialization
+    pattern-either:
+      - patterns:
+          - pattern: torch.load(...)
+          - pattern-not: torch.load(..., weights_only=True, ...)
+      - pattern: numpy.load(..., allow_pickle=True, ...)
+  - id: python-xml-external-entities
+    languages: [python]
+    severity: WARNING
+    message: This XML parser resolves external entities or DTDs, which allows XXE file disclosure and SSRF. Keep resolve_entities=False and no_network=True, or parse with defusedxml.
+    metadata:
+      cwe: CWE-611
+      category: deserialization
+    pattern-either:
+      - pattern: lxml.etree.XMLParser(..., resolve_entities=True, ...)
+      - pattern: lxml.etree.XMLParser(..., no_network=False, ...)
+      - pattern: lxml.etree.XMLParser(..., load_dtd=True, ...)
+      - pattern: $P.setFeature(xml.sax.handler.feature_external_ges, True)
+      - pattern: $P.setFeature(xml.sax.handler.feature_external_pes, True)
+  - id: python-weak-hash
+    languages: [python]
+    severity: INFO
+    message: MD5 and SHA-1 are broken for collision resistance. Use SHA-256 or stronger for signatures, integrity and identifiers that must resist forgery, or pass usedforsecurity=False for non-security checksums.
+    metadata:
+      cwe: CWE-328
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.md5(...)
+          - pattern: hashlib.sha1(...)
+          - patterns:
+              - pattern-either:
+                  - pattern: hashlib.new("$ALG", ...)
+                  - pattern: hashlib.new(..., name="$ALG", ...)
+              - metavariable-regex:
+                  metavariable: $ALG
+                  regex: (?i)^(md4|md5|sha|sha1|sha-1|ripemd160)$
+          - pattern: Crypto.Hash.MD5.new(...)
+          - pattern: Crypto.Hash.SHA1.new(...)
+          - pattern: cryptography.hazmat.primitives.hashes.MD5()
+          - pattern: cryptography.hazmat.primitives.hashes.SHA1()
+      - pattern-not: hashlib.$H(..., usedforsecurity=False, ...)
+      - pattern-not: hashlib.new($A, ..., usedforsecurity=False, ...)
+  - id: python-password-fast-hash
+    languages: [python]
+    severity: WARNING
+    message: A fast general-purpose hash is applied to a password. Store passwords with argon2, scrypt, bcrypt or PBKDF2 with a high iteration count, for example through passlib or Django's hashers.
+    metadata:
+      cwe: CWE-916
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: hashlib.$H(<... $PW ...>, ...)
+          - pattern: hashlib.$H(...).update(<... $PW ...>)
+      - metavariable-regex:
+          metavariable: $H
+          regex: ^(md5|sha1|sha224|sha256|sha384|sha512|sha3_256|sha3_512|blake2b|blake2s)$
+      - metavariable-regex:
+          metavariable: $PW
+          regex: (?i)^(.*\.)?(pass(word|wd|phrase)?|pwd)$
+  - id: python-weak-cipher
+    languages: [python]
+    severity: WARNING
+    message: This cipher or mode is obsolete or leaks plaintext patterns. Use AES-GCM or ChaCha20-Poly1305 with a unique nonce, for example cryptography's AESGCM.
+    metadata:
+      cwe: CWE-327
+      category: cryptography
+    pattern-either:
+      - pattern: Crypto.Cipher.DES.new(...)
+      - pattern: Crypto.Cipher.DES3.new(...)
+      - pattern: Crypto.Cipher.ARC2.new(...)
+      - pattern: Crypto.Cipher.ARC4.new(...)
+      - pattern: Crypto.Cipher.Blowfish.new(...)
+      - pattern: Crypto.Cipher.CAST.new(...)
+      - pattern: Crypto.Cipher.AES.new($K, Crypto.Cipher.AES.MODE_ECB, ...)
+      - pattern: Cryptodome.Cipher.DES.new(...)
+      - pattern: Cryptodome.Cipher.ARC4.new(...)
+      - pattern: Cryptodome.Cipher.AES.new($K, Cryptodome.Cipher.AES.MODE_ECB, ...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.TripleDES(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.ARC4(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.Blowfish(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.algorithms.IDEA(...)
+      - pattern: cryptography.hazmat.primitives.ciphers.modes.ECB(...)
+  - id: python-insecure-random
+    languages: [python]
+    severity: WARNING
+    message: The random module is predictable and must not generate secrets, tokens or identifiers that grant access. Use the secrets module.
+    metadata:
+      cwe: CWE-338
+      category: cryptography
+    patterns:
+      - pattern-either:
+          - pattern: $NAME = <... random.$F(...) ...>
+          - pattern: |
+              def $NAME(...):
+                  ...
+                  return <... random.$F(...) ...>
+      - metavariable-regex:
+          metavariable: $F
+          regex: ^(random|randint|randrange|choice|choices|sample|getrandbits|uniform|shuffle)$
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(token|secret|passw|nonce|salt|otp|api_?key|session_?id|csrf|reset|verif|invite|activation)
+  - id: python-jwt-unverified
+    languages: [python]
+    severity: ERROR
+    message: JWT signature verification is disabled or the 'none' algorithm is accepted, so anyone can forge tokens. Verify with the expected key and an explicit algorithms list.
+    metadata:
+      cwe: CWE-347
+      category: authentication
+    pattern-either:
+      - pattern: 'jwt.decode(..., options={..., "verify_signature": False, ...}, ...)'
+      - pattern: jwt.decode(..., verify=False, ...)
+      - pattern: jwt.decode(..., algorithms=[..., "none", ...], ...)
+      - pattern: jose.jwt.get_unverified_claims(...)
+  - id: python-jwt-hardcoded-secret
+    languages: [python]
+    severity: WARNING
+    message: The JWT signing or verification key is a literal in source code. Load it from a secret store or environment variable and rotate the exposed value.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    patterns:
+      - pattern-either:
+          - pattern: jwt.encode($P, "$KEY", ...)
+          - pattern: jwt.decode($T, "$KEY", ...)
+          - pattern: jwt.encode($P, key="$KEY", ...)
+          - pattern: jwt.decode($T, key="$KEY", ...)
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^.+$
+  - id: flask-hardcoded-secret-key
+    languages: [python]
+    severity: WARNING
+    message: The Flask secret key is a literal in source code, so anyone with the source can forge session cookies and signed values. Load it from the environment or a secret store and rotate it.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    patterns:
+      - pattern-either:
+          - pattern: $APP.secret_key = "$KEY"
+          - pattern: $APP.config["SECRET_KEY"] = "$KEY"
+          - pattern: $APP.config.update(..., SECRET_KEY="$KEY", ...)
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^.+$
+  - id: django-hardcoded-secret-key
+    languages: [python]
+    paths:
+      include:
+        - '**/settings.py'
+        - '**/settings/*.py'
+      exclude:
+        - '**/settings/dev.py'
+        - '**/settings/development.py'
+        - '**/settings/local.py'
+        - '**/settings/test.py'
+        - '**/settings/tests.py'
+        - '**/settings/testing.py'
+    severity: WARNING
+    message: The Django SECRET_KEY is a literal in settings, so anyone with the source can forge sessions, password reset tokens and signed values. Load it from the environment or a secret store and rotate it.
+    metadata:
+      cwe: CWE-798
+      category: secrets
+    patterns:
+      - pattern: SECRET_KEY = "$KEY"
+      - metavariable-regex:
+          metavariable: $KEY
+          regex: ^.+$
+  - id: flask-debug-enabled
+    languages: [python]
+    severity: WARNING
+    message: Flask debug mode exposes the Werkzeug debugger, which allows code execution from the browser. Keep debug off outside local development and control it through the environment.
+    metadata:
+      cwe: CWE-489
+      category: secure-configuration
+    pattern-either:
+      - pattern: $APP.run(..., debug=True, ...)
+      - pattern: $APP.debug = True
+      - pattern: $APP.config["DEBUG"] = True
+  - id: python-cors-any-origin-credentials
+    languages: [python]
+    severity: WARNING
+    message: CORS accepts any origin while allowing credentials, so any website can make authenticated requests and read the responses. List the trusted origins explicitly.
+    metadata:
+      cwe: CWE-942
+      category: browser-security
+    pattern-either:
+      - pattern: flask_cors.CORS($APP, ..., supports_credentials=True, ...)
+      - patterns:
+          - pattern: $APP.add_middleware($MW, ..., allow_origins=["*"], ..., allow_credentials=True, ...)
+      - patterns:
+          - pattern: $APP.add_middleware($MW, ..., allow_credentials=True, ..., allow_origins=["*"], ...)
+      - patterns:
+          - pattern-either:
+              - pattern: CORS_ALLOW_ALL_ORIGINS = True
+              - pattern: CORS_ORIGIN_ALLOW_ALL = True
+          - pattern-inside: |
+              ...
+              CORS_ALLOW_CREDENTIALS = True
+              ...
+  - id: python-ssh-auto-add-host-key
+    languages: [python]
+    severity: WARNING
+    message: Accepting unknown SSH host keys allows man-in-the-middle attacks. Load known hosts and use RejectPolicy, or pin the expected host key.
+    metadata:
+      cwe: CWE-295
+      category: tls
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.set_missing_host_key_policy(paramiko.$POLICY)
+              - pattern: $C.set_missing_host_key_policy(paramiko.$POLICY())
+              - pattern: $C.set_missing_host_key_policy(paramiko.client.$POLICY)
+              - pattern: $C.set_missing_host_key_policy(paramiko.client.$POLICY())
+              - pattern: $C.set_missing_host_key_policy(policy=paramiko.$POLICY)
+              - pattern: $C.set_missing_host_key_policy(policy=paramiko.$POLICY())
+              - pattern: $C.set_missing_host_key_policy(policy=paramiko.client.$POLICY)
+              - pattern: $C.set_missing_host_key_policy(policy=paramiko.client.$POLICY())
+          - metavariable-regex:
+              metavariable: $POLICY
+              regex: ^(AutoAddPolicy|WarningPolicy)$
+  - id: python-insecure-temp-file
+    languages: [python]
+    severity: WARNING
+    message: tempfile.mktemp returns a name without creating the file, so another process can create it first. Use tempfile.mkstemp, NamedTemporaryFile or TemporaryDirectory.
+    metadata:
+      cwe: CWE-377
+      category: file-handling
+    pattern: tempfile.mktemp(...)
+  - id: python-sensitive-logging
+    languages: [python]
+    severity: WARNING
+    message: A password, token or secret is written to a log. Remove it from the log call or log a redacted marker instead.
+    metadata:
+      cwe: CWE-532
+      category: sensitive-data
+    patterns:
+      - pattern-either:
+          - pattern: $LOGGER.$LOG(..., $SECRET, ...)
+          - pattern: $LOGGER.$LOG(..., f"...{$SECRET}...", ...)
+          - pattern: $LOGGER.$LOG(..., "..." % $SECRET, ...)
+          - pattern: $LOGGER.$LOG(..., "...".format(..., $SECRET, ...), ...)
+      - metavariable-regex:
+          metavariable: $LOG
+          regex: ^(debug|info|warning|warn|error|exception|critical|log)$
+      - metavariable-regex:
+          metavariable: $LOGGER
+          regex: (?i)^(logging|(self\.)?(_?log|_?logger))$
+      - metavariable-regex:
+          metavariable: $SECRET
+          regex: (?i)^(\w+\.)*(password|passwd|pwd|secret|client_secret|api_key|apikey|access_token|refresh_token|auth_token|id_token|token|private_key|authorization|credentials?)$
