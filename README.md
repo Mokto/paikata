@@ -1164,8 +1164,8 @@ Don't set the parent to the affected package's version.
 
 ### Static dependency reachability
 
-`scan`, `run` and `worker` automatically check static usage for Go, npm, PyPI and Cargo
-dependency findings. JSON `reachability` and SARIF
+`scan`, `run` and `worker` automatically check static usage for Go, npm, PyPI, Cargo and
+Composer dependency findings. JSON `reachability` and SARIF
 `properties.reachability` show the strongest evidence found for that advisory.
 The original finding stays on the manifest. For example:
 
@@ -1214,7 +1214,19 @@ block **and** requires the installed stable Cargo version to match a
 [pinned function requirement](src/reachability/rustsec.json) for the same
 RustSec ID and path. Missing requirements or unsupported versions leave the
 call at package level.
-Neither language resolves dynamic loading, re-exports or a full module graph.
+In `.php` files, names are resolved with PHP's compile-time rules: the namespace,
+`use` imports (including groups, aliases and `use function`) and fully
+qualified names. A name belongs to the package whose PSR-4 or PSR-0 prefix
+in `composer.lock` is the longest match; a prefix shared by two packages,
+`classmap`, `files` and the empty fallback prefix attribute nothing. `new`,
+static calls and qualified or imported function calls are package calls.
+`use`, type declarations, `extends`, `implements`, `instanceof`, attributes,
+traits and class constants are imports. Unqualified functions without
+`use function` are not attributed, because PHP falls back to a global
+function at runtime. Method calls on variables, `new $class`, string class
+names, configuration files and templates give no evidence. PHP advisories
+have no reviewed function mappings yet, so calls stay at package level.
+No language resolves dynamic loading, re-exports or a full module graph.
 
 Candidates are direct dependencies in the enclosing module or lockfile,
 plus unambiguous exact `requirements.txt` pins where the relationship is
