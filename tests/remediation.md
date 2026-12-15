@@ -15,7 +15,7 @@ Freeze the scanner at [98e015b](https://github.com/Mokto/paikata/commit/98e015b5
 - Count one affected package per lockfile, name and installed version, not one per advisory. Require the same recommendation or abstention across all its findings. Track direct and indirect separately. A withheld suggestion is not evidence that no fix exists. An incomplete scan is not a successful abstention.
 - Original label (one withdrawal, adjudicated below): require both Express advisories [GHSA-qw6h-vgh9-j6wx](https://github.com/advisories/GHSA-qw6h-vgh9-j6wx) and [GHSA-pj86-cfqh-vqx6](https://github.com/advisories/GHSA-pj86-cfqh-vqx6). A candidate in major 4 must reach **4.22.0**, not just 4.20.0. For Mongoose, [GHSA-m7xq-9374-9rvx](https://github.com/advisories/GHSA-m7xq-9374-9rvx) requires at least **8.8.3** on major 8. These are lower bounds, not claims that the boundary is safe. For Electron, [GHSA-vmqv-hx8q-j7mg](https://github.com/advisories/GHSA-vmqv-hx8q-j7mg) covers every 30.x release. Expect no same-major recommendation.
 - Evaluate the complete direct declaration set, not just the named positives. On these pairs, every stable direct installation has a positive major and a caret declaration except MDN's two tildes (`debug`, `http-errors`), which must stay in the same minor. The exact prerelease Pug pin is ineligible. A transitive package must not claim compatibility with a direct declaration. No source-free report can establish manifest compatibility.
-- Separately pair the same Express 4.19.2 installation with `^4.19.2` (in range), `4.19.2` and `~4.19.2` (edit required), and `4.x` (accepted by npm, unsupported by Paikata: expect unknown). Do not count unknown as a negative. These controls are synthetic, not four more projects.
+- Separately pair the same Express 4.19.2 installation with `^4.19.2` (in range), `4.19.2` and `~4.19.2` (edit required), and `4.x` (accepted by npm; `unknown` until partial ranges were supported, now `in_range`). The hyphen range `4.19.2 - 4`, added later, stays unsupported: expect unknown. Do not count unknown as a negative. These controls are synthetic, not more projects.
 - Independently rebuild one-package lockfiles for installed controls and proposed releases. Run both native scanners directly, offline, with all advisories including unfixed ones. Require evidence that both readers saw each version, installed matches reproduce, and neither feed reports **any** advisory on a target. This checks consistency using the same databases, not independent feed accuracy. Separately check proposed releases against public npm publication metadata. No registry query is part of scanner execution.
 
 ## First measurement and review
@@ -380,6 +380,32 @@ Review of the eleven blocked Axios upgrades:
 | semver 7.3.8 | 7.5.2 | @release-it/conventional-changelog 5.1.1 (unknown) |
 | semver 7.5.1 | 7.5.2 | release-it 15.11.0 |
 | ws 8.17.1 | 8.23.0 | engine.io 6.6.2, socket.io-adapter 2.5.5 |
+
+### Development results: partial and prerelease ranges and links
+
+The fourth panel is now a regression panel. Parsing partial ranges such as
+`^1`, `3.x` and `2 || 3`, and ranges with prerelease bounds such as
+`^7.0.0-0`, answered all four Axios abstentions, including the
+`@release-it/conventional-changelog` blocker. Limiting a `file:` link to the
+names its two entries install or declare answered all twelve Cache suggestions.
+Every new answer matched npm.
+
+| Regression panel | Before | After | Accepted | Blocked | Wrong sets | Unknown |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| VS Code and Octokit | 31/35 | 31/35 | 27 | 4 | 0 | 4 |
+| Setup Node and Mocha | 68/71 | 70/71 | 60 | 10 | 0 | 1 |
+| Rollup and nyc | 48/52 | 49/52 | 45 | 4 | 0 | 3 |
+| Cache and Axios | 50/66 | 66/66 | 55 | 11 | 0 | 0 |
+
+The eight remaining abstentions are four Octokit versions that also have a
+copy bundled inside npm and four Rollup or Mocha candidates with an overridden parent.
+Paikata does not simulate either.
+
+Every range in the eight lockfiles, other than hyphen ranges, tags and
+`npm:` or `file:` specifiers, was compared with npm's `semver` on 160
+stable versions: 232,000 pairs over 1,450 ranges, with no disagreements.
+Against the previous build, SBOM rechecks were byte-identical and only
+parent guidance changed: 89 findings gained `[]` and one gained a blocker.
 
 ## Replay all four parent holdouts
 

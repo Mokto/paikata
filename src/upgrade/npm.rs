@@ -23,6 +23,39 @@ fn version(raw: &str) -> Option<[u64; 3]> {
     Release::parse_version(raw).filter(|parts| parts.iter().all(|&n| n < 1 << 53))
 }
 
+fn partial(raw: &str) -> Option<([u64; 3], usize, bool)> {
+    let (raw, pre) = match raw.split_once('-') {
+        Some((raw, tag)) => {
+            let valid = |id: &str| {
+                !id.is_empty()
+                    && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    && !(id.len() > 1
+                        && id.starts_with('0')
+                        && id.bytes().all(|b| b.is_ascii_digit()))
+            };
+            (tag.split('.').all(valid) && version(raw).is_some()).then_some((raw, true))?
+        }
+        None => (raw, false),
+    };
+    let mut lower = [0; 3];
+    let mut parts = raw.split('.');
+    let mut given = 0;
+    for (i, part) in parts.by_ref().enumerate() {
+        if i == 3 {
+            return None;
+        }
+        if ["x", "X", "*"].contains(&part) {
+            continue;
+        }
+        if given < i {
+            return None;
+        }
+        given += 1;
+        lower[i] = version(&format!("{part}.0.0"))?[0];
+    }
+    Some((lower, given, pre))
+}
+
 fn accepts(range: &str, candidate: [u64; 3]) -> Option<bool> {
     let mut matched = false;
     for branch in range.split("||") {
@@ -32,21 +65,40 @@ fn accepts(range: &str, candidate: [u64; 3]) -> Option<bool> {
         let mut allowed = true;
         let mut terms = branch.split_ascii_whitespace();
         while let Some(term) = terms.next() {
-            if term == "*" {
+            let raw = term.trim_start_matches(['^', '~', '=', '>', '<']);
+            let operator = &term[..term.len() - raw.len()];
+            let (lower, given, pre) = partial(if raw.is_empty() { terms.next()? } else { raw })?;
+            if given == 0 {
+                allowed &= match operator {
+                    "" | "=" | ">=" => true,
+                    _ => return None,
+                };
                 continue;
             }
-            let raw = term.trim_start_matches(['^', '~', '=', '>', '<']);
-            let lower = version(if raw.is_empty() { terms.next()? } else { raw })?;
-            allowed &= match &term[..term.len() - raw.len()] {
-                "" | "=" => candidate == lower,
+            let mut upper = lower;
+            let bump = match operator {
+                "^" => lower[..given]
+                    .iter()
+                    .position(|&n| n != 0)
+                    .unwrap_or(given - 1),
+                "~" => given.min(2) - 1,
+                _ => given - 1,
+            };
+            upper[bump] += 1;
+            upper[bump + 1..].fill(0);
+            // Candidates are always stable, so a prerelease bound only moves the edge to its release.
+            allowed &= match operator {
+                "" | "=" if pre => false,
+                "<=" if pre => candidate < lower,
+                ">" if pre => candidate >= lower,
+                "" | "=" if given == 3 => candidate == lower,
+                "<=" if given == 3 => candidate <= lower,
+                ">" if given == 3 => candidate > lower,
                 "<" => candidate < lower,
-                "<=" => candidate <= lower,
-                ">" => candidate > lower,
                 ">=" => candidate >= lower,
-                "~" => candidate >= lower && candidate[..2] == lower[..2],
-                "^" => {
-                    let boundary = lower.iter().position(|&n| n != 0).unwrap_or(2);
-                    candidate >= lower && candidate[..=boundary] == lower[..=boundary]
+                ">" => candidate >= upper,
+                "" | "=" | "<=" | "~" | "^" => {
+                    (operator == "<=" || candidate >= lower) && candidate < upper
                 }
                 _ => return None,
             };
@@ -78,7 +130,7 @@ fn override_names<'de, D: Deserializer<'de>>(
         if !npm_name(name) || constraint.len() > 256 {
             return false;
         }
-        if !range(constraint) && version(&format!("{constraint}.0.0")).is_none() {
+        if !range(constraint) {
             return false;
         }
         names.insert(name.to_owned());
@@ -269,6 +321,7 @@ impl Lock {
     ) -> Option<()> {
         let root = self.packages.get("")?;
         if root.in_bundle == Some(true)
+            || root.link.is_some()
             || root.workspaces.is_some()
             || manifest.workspaces.is_some()
             || manifest.dependencies != root.dependencies
@@ -288,11 +341,32 @@ impl Lock {
         for (path, entry) in &self.packages {
             if path.len() > 2048
                 || path.matches("node_modules/").count() > 32
-                || entry.link == Some(true)
                 || entry.has_shrinkwrap == Some(true)
                 || entry.overrides.is_some()
             {
                 return None;
+            }
+            if !path.is_empty() && (entry.link == Some(true) || !path.starts_with("node_modules/"))
+            {
+                let installed = path.rsplit("node_modules/").next();
+                for name in [installed, entry.name.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .chain(
+                        [
+                            &entry.dependencies,
+                            &entry.dev_dependencies,
+                            &entry.optional_dependencies,
+                            &entry.peer_dependencies,
+                        ]
+                        .into_iter()
+                        .flat_map(BTreeMap::keys)
+                        .map(String::as_str),
+                    )
+                {
+                    wanted.remove(name);
+                }
+                continue;
             }
             if path.is_empty() {
                 for name in entry.peer_dependencies.keys() {
@@ -437,7 +511,7 @@ fn check_directory(
         if path.is_empty() {
             continue;
         }
-        let relative = path.strip_prefix("node_modules/")?;
+        let relative = path.strip_prefix("node_modules/").unwrap_or(path);
         let name = entry
             .name
             .as_deref()
@@ -549,12 +623,48 @@ mod tests {
             (">= 1.2.3 < 1.3.0", [1, 3, 0], false),
             ("1.2.3 || >1.2.5 <=1.3.0", [1, 3, 0], true),
             ("*", [1, 3, 0], true),
+            ("x", [1, 3, 0], true),
+            ("^1", [1, 9, 9], true),
+            ("^1", [2, 0, 0], false),
+            ("^0", [0, 9, 0], true),
+            ("^0", [1, 0, 0], false),
+            ("^0.0", [0, 1, 0], false),
+            ("^0.2", [0, 2, 9], true),
+            ("^1.2", [1, 1, 9], false),
+            ("~1", [1, 9, 0], true),
+            ("~1.2", [1, 3, 0], false),
+            ("3.x", [3, 5, 1], true),
+            ("3.X.x", [4, 0, 0], false),
+            ("1.2", [1, 2, 9], true),
+            ("1.2", [1, 3, 0], false),
+            (">1.2", [1, 2, 9], false),
+            (">1.2", [1, 3, 0], true),
+            ("<=1.2", [1, 2, 9], true),
+            ("<=1.2", [1, 3, 0], false),
+            ("<1", [0, 9, 9], true),
+            ("<1", [1, 0, 0], false),
+            (">=1", [1, 0, 0], true),
+            ("2 || 3 || 4 || 5", [5, 7, 2], true),
+            ("2 || 3 || 4 || 5", [6, 0, 0], false),
+            ("^3 || ^4", [4, 0, 4], true),
+            ("2 >=2.2.1 || 3.x || 4 || 5 || 7", [7, 5, 2], true),
+            ("2 >=2.2.1 || 3.x", [2, 2, 0], false),
+            ("^7.0.0-0", [7, 1, 0], true),
+            ("^7.0.0-0", [8, 0, 0], false),
+            ("^1.2.3-beta.1", [1, 2, 3], true),
+            ("1.2.3-beta", [1, 2, 3], false),
+            ("<=1.2.3-rc.1", [1, 2, 3], false),
+            ("<=1.2.3-rc.1", [1, 2, 2], true),
+            (">1.2.3-rc.1", [1, 2, 3], true),
+            (">=7.0.0-beta-2.0 <8", [7, 9, 0], true),
         ] {
             assert_eq!(accepts(range, candidate), Some(expected), "{range}");
         }
         for range in [
             "",
-            "^1.2.3-beta.1",
+            "1.2.3-",
+            "1.2.3-01",
+            "1.2.3-a..b",
             "1.2.3+build",
             "npm:other@^1.0.0",
             "workspace:*",
@@ -566,6 +676,17 @@ mod tests {
             "* || invalid",
             "1.2.3 ||",
             "^9007199254740992.0.0",
+            "^9007199254740992",
+            "1.x.3",
+            "x.1",
+            "1.2.3.4",
+            "1.",
+            "01",
+            "v1",
+            "^*",
+            "<x",
+            "1 - 2",
+            "^1.2.x-beta",
         ] {
             assert_eq!(accepts(range, [1, 2, 3]), None, "{range}");
         }
@@ -618,7 +739,7 @@ mod tests {
         assert_eq!(check(peer.clone()).unwrap(), ["@scope/a@1.0.0"]);
         peer[a]["peerDependencies"]["@test/leaf"] = json!(">= 1.2.3");
         assert_eq!(check(peer.clone()), Some(vec![]));
-        for range in ["^2.0.0", "latest", ">=1.2.3-beta"] {
+        for range in ["^2.0.0", "latest", "1.2.3 - 1.3.0"] {
             peer[a]["peerDependencies"]["@test/leaf"] = json!(range);
             assert_eq!(check(peer.clone()), None, "{range}");
         }
@@ -725,6 +846,24 @@ mod tests {
         workspace["node_modules/unrelated"] =
             json!({"version":"1.0.0","workspaces":["packages/*"]});
         assert_eq!(check(workspace).unwrap(), ["@scope/a@1.0.0"]);
+        let mut linked = packages.clone();
+        linked[""]["dependencies"]["local"] = json!("file:../local");
+        linked["node_modules/local"] = json!({"resolved":"../local","link":true});
+        linked["../local"] =
+            json!({"name":"local","version":"1.0.0","dependencies":{"other":"^1"}});
+        let check_linked =
+            |input: &serde_json::Value| with_manifest(input.clone(), input[""].clone());
+        assert_eq!(check_linked(&linked).unwrap(), ["@scope/a@1.0.0"]);
+        for (path, section) in [
+            ("../local", "devDependencies"),
+            ("../local/node_modules/x", "peerDependencies"),
+        ] {
+            let mut input = linked.clone();
+            input[path][section] = json!({"@test/leaf":"*"});
+            assert_eq!(check_linked(&input), None, "{path}");
+        }
+        linked[""]["link"] = json!(false);
+        assert_eq!(check_linked(&linked), None);
         let alias = "node_modules/another";
         packages[alias] = json!({"name":"@test/leaf","version":"1.2.4"});
         packages["node_modules/unrelated"] = json!({"inBundle":true,"version":"1.2.3"});
@@ -795,7 +934,10 @@ mod tests {
             ("transitive", Unknown),
             ("symlink", Unknown),
             ("unsupported", Unknown),
-            ("prerelease", Unknown),
+            ("prerelease", InRange),
+            ("hyphen", Unknown),
+            ("external-link", InRange),
+            ("external-copy", Unknown),
             ("link", Unknown),
         ] {
             let dir = tmp.path().join(case);
@@ -804,6 +946,7 @@ mod tests {
                 "pinned" => "1.2.3",
                 "unsupported" => "file:../SENTINEL",
                 "prerelease" => "^1.2.3-beta.1",
+                "hyphen" => "1.2.3 - 1.3.0",
                 _ => "^1.2.3",
             };
             let mut manifest = json!({"devDependencies":{"@scope/module":range}});
@@ -819,6 +962,17 @@ mod tests {
                 "unrelated-alias" => manifest["overrides"] = json!({"other":"npm:@test/fork@1"}),
                 "replacement" => manifest["overrides"] = json!({"other":"npm:@scope/module@1"}),
                 "workspace-entry" => packages[entry]["workspaces"] = json!(["packages/*"]),
+                "external-link" | "external-copy" => {
+                    manifest["dependencies"] = json!({"local":"file:../local"});
+                    packages[""] = manifest.clone();
+                    packages["node_modules/local"] = json!({"resolved":"../local","link":true});
+                    let name = if case == "external-copy" {
+                        "@scope/module"
+                    } else {
+                        "local"
+                    };
+                    packages["../local"] = json!({"name":name,"version":"1.2.3"});
+                }
                 "root-peer" => {
                     manifest = json!({"peerDependencies":{"@scope/module":"^1.2.3"}});
                     packages[""] = manifest.clone();
