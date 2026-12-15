@@ -1347,6 +1347,22 @@ specify a major version, as in `npm:@scope/fork@1`. Unsupported replacements
 beyond 16 levels leave compatibility unknown for the manifest. The
 findings and upgrade candidates remain.
 
+Composer candidates get the same fields from `composer.json` and the adjacent
+`composer.lock`, which records every locked package's requirements. A direct
+package needs one declaration in `require` or `require-dev` that accepts the
+locked version. For a transitive package, `blocking_parents` lists locked
+packages, including `packages-dev`, whose `require` excludes the candidate.
+Every requiring package must accept the locked version. Constraints support
+exact versions, `=`, `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=`, `^`, `~`,
+wildcards such as `1.2.*`, comma or space conjunctions and `|` or `||`
+alternatives, with an optional `v` prefix. Stability flags, `dev-` branches,
+`as` aliases, hyphen ranges, prerelease suffixes and four-part versions stay
+unknown. A package that is replaced, provided, in conflict or aliased
+anywhere in the project, locked more than once or blocked by more than eight
+packages stays unknown. Locked
+`v`-prefixed versions such as Symfony's `v5.4.45` are compared without the
+prefix, and candidates are reported without it.
+
 Paikata doesn't run package managers, contact registries, check the candidate's
 whole dependency tree or guarantee that the release exists. Confirm availability
 and compatibility, regenerate the lockfile, test and rescan. Database gaps can

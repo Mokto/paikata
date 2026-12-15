@@ -74,11 +74,13 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     web = repo / "web"
     (web / "src").mkdir(parents=True)
     (web / "composer.json").write_text(json.dumps({
-        "require": {"symfony/http-foundation": "4.4.0", "guzzlehttp/psr7": "1.6.0"},
+        "require": {"symfony/http-foundation": "^5.4", "guzzlehttp/psr7": "1.6.0", "acme/pinned": "1.0.0"},
         "require-dev": {"twig/twig": "1.38.0"}}))
     (web / "composer.lock").write_text(json.dumps({"packages": [
-        {"name": "symfony/http-foundation", "version": "v4.4.0",
+        {"name": "symfony/http-foundation", "version": "v5.4.45", "require": {"symfony/mime": "^4.4|^5.0"},
          "autoload": {"psr-4": {"Symfony\\Component\\HttpFoundation\\": ""}}},
+        {"name": "symfony/mime", "version": "v5.4.45", "autoload": {"psr-4": {"Symfony\\Component\\Mime\\": ""}}},
+        {"name": "acme/pinned", "version": "1.0.0", "require": {"symfony/mime": "5.4.45", "php": ">=8.1"}},
         {"name": "guzzlehttp/psr7", "version": "1.6.0",
          "autoload": {"psr-4": {"GuzzleHttp\\Psr7\\": "src/"}, "files": ["src/functions_include.php"]}},
     ], "packages-dev": [{"name": "twig/twig", "version": "v1.38.0",
@@ -240,7 +242,20 @@ exec opengrep "$@"
     for row in report["findings"]:
         if row.get("file") == "web/composer.lock":
             php.setdefault(row["package"], []).append(row["reachability"])
-    assert set(php) == {"symfony/http-foundation", "guzzlehttp/psr7", "twig/twig"}, set(php)
+    assert set(php) == {"symfony/http-foundation", "symfony/mime", "guzzlehttp/psr7", "twig/twig"}, set(php)
+    assert all(e == {"level": "unknown"} for e in php["symfony/mime"])
+    upgrades = {}
+    for row in report["findings"]:
+        if row.get("file") == "web/composer.lock" and "upgrade" in row:
+            assert row["upgrade"] == props[row["fingerprint"]]["upgrade"]
+            upgrades.setdefault(row["package"], set()).add((json.dumps(row["upgrade"]), row["remediation"]))
+    assert set(upgrades) == {"symfony/http-foundation", "symfony/mime"}, upgrades
+    (direct, advice), = upgrades["symfony/http-foundation"]
+    assert json.loads(direct)["manifest_compatibility"] == "in_range" and json.loads(direct)["version"].startswith("5.4.")
+    assert advice.startswith("The declared range accepts this candidate.")
+    (transitive, advice), = upgrades["symfony/mime"]
+    assert json.loads(transitive)["blocking_parents"] == ["acme/pinned@1.0.0"], transitive
+    assert advice.startswith("Blocked by acme/pinned@1.0.0.")
     assert all(e == dict(level="package_call", file="web/src/Controller.php", line=7)
                for e in php["symfony/http-foundation"])
     assert all(e == dict(level="imported", file="web/src/Controller.php", line=4) for e in php["guzzlehttp/psr7"])

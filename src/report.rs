@@ -251,7 +251,7 @@ impl Finding {
                     "The declared range accepts this candidate. Refresh the lockfile.".into(),
                 Some(crate::upgrade::Compatibility::ManifestChangeRequired) =>
                     "Change the declared range to allow this candidate and refresh the lockfile.".into(),
-                _ if self.ecosystem == Some("npm") && self.upgrade.is_some() =>
+                _ if matches!(self.ecosystem, Some("npm" | "composer")) && self.upgrade.is_some() =>
                     "Check the declared range and refresh the lockfile.".into(),
                 _ => "Update the manifest and refresh the lockfile.".into(),
             },
