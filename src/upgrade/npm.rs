@@ -1,5 +1,9 @@
 use super::{Release, Upgrade};
-use crate::{Context, Finding, Reason, dependency::Kind, evidence};
+use crate::{
+    Context, Finding, Reason,
+    dependency::{Kind, unique},
+    evidence,
+};
 use serde::{Deserialize, Deserializer, Serialize, de};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -50,30 +54,6 @@ fn accepts(range: &str, candidate: [u64; 3]) -> Option<bool> {
         matched |= allowed;
     }
     Some(matched)
-}
-
-fn unique<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
-    deserializer: D,
-) -> Result<BTreeMap<String, T>, D::Error> {
-    struct Map<T>(std::marker::PhantomData<T>);
-    impl<'de, T: Deserialize<'de>> de::Visitor<'de> for Map<T> {
-        type Value = BTreeMap<String, T>;
-
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-            f.write_str("unique package entries")
-        }
-
-        fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-            let mut entries = BTreeMap::new();
-            while let Some((key, value)) = map.next_entry()? {
-                if entries.len() >= 100_000 || entries.insert(key, value).is_some() {
-                    return Err(de::Error::custom("too many or duplicate package entries"));
-                }
-            }
-            Ok(entries)
-        }
-    }
-    deserializer.deserialize_map(Map(std::marker::PhantomData))
 }
 
 fn override_names<'de, D: Deserializer<'de>>(
@@ -881,6 +861,7 @@ mod tests {
                         Kind::Direct
                     },
                     path: vec![],
+                    declared: false,
                 }),
                 upgrade: Some(Upgrade {
                     version: "1.3.0".into(),

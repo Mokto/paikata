@@ -74,6 +74,9 @@ case "${0##*/}:$1" in
         esac
         result=sast ;;
     osv-scanner:scan)
+        case " $* " in
+            *" --recursive "*) case " $* " in *" --x-plugins julia/manifesttoml,ocaml/opam,erlang/rebarlock,dotnet/paketlock,dotnet/projectassetsjson,go/vendormodules,php/composerinstalled,javascript/yarnpnp "*) ;; *) exit 2 ;; esac ;;
+        esac
         if [ -f "${0%/*}/partial-osv" ]; then echo SENTINEL >&2; fi
         case "$last" in
             osv-scanner:*)

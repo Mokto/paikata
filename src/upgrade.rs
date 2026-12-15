@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod npm;
 pub use npm::{Compatibility, check_manifests};
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 pub struct Upgrade {
     pub version: String,
     pub advisories: usize,
@@ -19,10 +19,10 @@ pub struct Upgrade {
 
 pub fn ecosystem(kind: &str) -> Option<&'static str> {
     match kind {
-        "npm" | "yarn" | "pnpm" | "node-pkg" => Some("npm"),
+        "npm" | "yarn" | "pnpm" | "bun" | "node-pkg" => Some("npm"),
         "cargo" => Some("cargo"),
         "gomod" | "gobinary" => Some("golang"),
-        "pip" | "pipenv" | "poetry" | "uv" | "pdm" | "python-pkg" => Some("pypi"),
+        "pip" | "pipenv" | "poetry" | "uv" | "pdm" | "pylock" | "python-pkg" => Some("pypi"),
         "jar" | "pom" | "gradle" | "sbt" => Some("maven"),
         "bundler" | "gemspec" => Some("gem"),
         "nuget" | "dotnet-core" | "packages-props" => Some("nuget"),
@@ -44,7 +44,8 @@ pub(crate) struct Release {
 
 impl Release {
     fn new(eco: &'static str, name: &str, version: &str) -> Option<Self> {
-        if name.is_empty()
+        if eco == "cpan"
+            || name.is_empty()
             || name.len() > 512
             || name.starts_with('/')
             || name.contains("//")
@@ -375,7 +376,7 @@ fn plan(
                 let advisories = group
                     .rows
                     .iter()
-                    .map(|&i| &rows[i].rule_id)
+                    .map(|&i| crate::osv::advisory(&rows[i].rule_id, &rows[i].ids))
                     .collect::<BTreeSet<_>>()
                     .len();
                 for &i in &group.rows {

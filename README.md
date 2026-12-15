@@ -727,6 +727,7 @@ target, so keep target identifiers non-sensitive.
 | `missing_advisory_data` | Required feed or offline database unavailable |
 | `offline_lookup_disabled` | Offline operation prevents a required lifecycle lookup |
 | `unresolved_python_version` | A Python package has no resolved version to check |
+| `unresolved_dependency` | A declaration needs a supported lockfile or an exact registry pin |
 | `unsupported_input` | Unsupported format, package coordinate or checkout |
 | `extraction_failed` | Input or tool output could not be fully read or parsed |
 | `timeout` | Analysis deadline exceeded |
@@ -904,18 +905,22 @@ Additional advisories use `tool: "osv-scanner"` in `deps` or `image`. OSV group
 scores use CVSS severity bands; missing severity remains unknown. MAL-
 findings stay in the source-only `malware` scope.
 
-The [ecosystem test](tests/ecosystems.py) checks these examples end to end:
+The [ecosystem](tests/ecosystems.py) and [package manager](tests/managers.py)
+tests check these inputs end to end. Each row describes tested formats,
+not every file a package manager can generate.
 
 | Ecosystem | Language or platform | Tested input |
 | --- | --- | --- |
-| npm | JavaScript, TypeScript | package-lock.json |
-| crates.io | Rust | Cargo.lock |
-| Go | Go | go.mod |
-| PyPI | Python | requirements.txt |
-| Maven | JVM (Java, Kotlin, Scala) | gradle.lockfile |
-| NuGet | .NET (C#, F#, VB) | packages.config |
-| Packagist | PHP | composer.lock |
-| RubyGems | Ruby | Gemfile.lock |
+| npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock`, `deno.json` npm imports, `package.json` pins |
+| crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
+| Go | Go | `go.mod`, `vendor/modules.txt` |
+| PyPI | Python | `requirements.txt`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, `Pipfile` and `pyproject.toml` pins |
+| Maven | JVM (Java, Kotlin, Scala) | `pom.xml`, `gradle.lockfile`, `libs.versions.toml`, literal Gradle declarations |
+| NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
+| Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
+| RubyGems | Ruby | `Gemfile.lock`, literal `Gemfile` pins |
+| CPAN | Perl | Carton `cpanfile.snapshot` v1 distributions, CycloneDX `pkg:cpan/name@version` |
+| ConanCenter | C/C++ | `conan.lock` (Trivy; OSV requires a separate snapshot) |
 | Hex | Elixir, Erlang | mix.lock |
 | Pub | Dart, Flutter | pubspec.lock |
 | Hackage | Haskell | cabal.project.freeze |
@@ -931,6 +936,65 @@ online or infer dependencies from imports. Unrecognized files may yield no
 packages. A recognized Conan package needs a ConanCenter snapshot, which
 was unavailable from OSV during testing. The C/C++ Conan fixture verifies
 that Trivy matches survive and coverage is marked incomplete.
+
+#### Declarations, inventories and coverage gaps
+
+`scan`, `run`, `worker` and directory `sbom` read additional manifests
+[without executing them](src/osv/manifests.rs). A companion lockfile or
+installed inventory with extracted packages takes precedence in the same
+directory. Explicit Cargo workspace members can share the root lockfile.
+This does not validate lockfile freshness or resolve workspace globs.
+
+Without a lockfile, exact pins can still produce findings. For example,
+`"lodash": "4.17.10"` is checked, but `"^4.17.10"` is not evidence that
+4.17.10 was installed. JSON and SARIF mark these declaration-only findings
+with `dependency.declared: true`. For these rows `installed_version` is the
+**declared pin**, not an observed installation. A successful declaration
+check does not cover unlisted transitive packages. Supplemental CycloneDX
+libraries backed only by declarations have `paikata:manifest:declared=true`.
+
+The fallback reads npm runtime, development, optional and peer declarations
+(including literal npm aliases), Composer requirements, Cargo dependencies,
+Python `==` pins (including build requirements) and literal Poetry versions. Gradle support includes catalog
+versions and a standalone `dependencies` block with one literal coordinate
+per line in Groovy or Kotlin. A catalog entry does not prove use. Gemfiles
+must use simple quoted `gem` declarations and an optional public source.
+Build scripts are never run. Unlocked `setup.py`, dependency-bearing
+`setup.cfg`, unparsed `deno.jsonc`, `Brewfile` and binary `bun.lockb` are
+coverage gaps. A standalone `go.sum` is not a dependency selection. A Go
+workspace is checked through its modules, not by resolving `go.work`.
+
+Perl distribution releases are checked against the pinned [CPAN Security
+Advisory database](#checks-and-third-party-software), not OSV. Findings use
+`tool: "cpansa"` and include the advisory ID and upstream aliases. Decimal
+versions use Perl's fractional groups (`1.2` is `v1.200.0`, not `v1.2.0`).
+A single inclusive fix boundary can populate `fixed_version`; it is not
+a verified upgrade. Unsupported bounds and missing or corrupt advisory
+snapshots leave `deps` incomplete.
+CPANSA does not provide malware coverage: `malware` stays incomplete on
+source scans with CPAN packages. A bare `cpanfile`, `Build.PL` or `Makefile.PL`
+cannot establish installed distribution versions. None are executed.
+
+These additional inputs provide **inventory only**, not vulnerability clearance:
+
+| Manager | Evidence | Limitation |
+| --- | --- | --- |
+| C/C++ vcpkg | `vcpkg/status` installed core ports, triplets and port versions | `vcpkg.json` dependency names alone have no resolved version. |
+| Fish shell / Fisher | `fish_plugins` GitHub references with literal SemVer tags | No branch resolution or inference from shell commands. |
+
+There is no matching advisory feed for these inputs in this scanner. Missing
+versions, unsupported formats recognized by the fallback and parse failures
+keep independent matches and mark `deps` and `malware` incomplete on source
+scans. Directory inventories mark `sbom` incomplete. Keep the
+`paikata:manifest:incomplete` metadata properties: a source-free recheck
+uses them to keep `deps` incomplete. Common npm ranges can retain a
+versionless library. No range is converted to a minimum installed release.
+
+The extra reader skips `.git`, `node_modules` and `.venv`, never follows
+links, and limits discovery to 500,000 entries and 8,192 candidate files.
+It reads at most 32 MiB, 1 MiB per declaration or 8 MiB per Deno lock,
+Carton snapshot or vcpkg status file, and accepts at most 16,384 package
+entries. These limits are separate from Trivy and OSV-Scanner's readers.
 
 Trivy still checks OS packages in images and standalone image SBOMs.
 For Debian coordinates extracted from SBOMs **inside a source tree**, warm
@@ -1086,7 +1150,7 @@ overly nested, symlinked or oversized candidate source file leaves
 
 An optional `"upgrade": {"version": "1.2.10", "advisories": 3}` proposes a
 **candidate for the affected package**. The count is the number of distinct
-reported advisory IDs for the installed version. The planner considers
+advisories for the installed version, using the same alias identity as `issue_id`. The planner considers
 eligible versions across the package ecosystems above; the same ecosystem,
 package and installed version share a check across manifests. Paths and advice remain specific to each finding.
 SARIF result properties mirror JSON. Guidance doesn't affect fingerprints,
@@ -1204,6 +1268,14 @@ and [TSX](https://github.com/opengrep/semgrep-tsx/tree/a4d56c6ef31d5ee4b96a49dc1
 grammars with [Tree-sitter 0.22.6](https://github.com/tree-sitter/tree-sitter/tree/v0.22.6).
 The image retains the grammar source archives and licences under
 `/usr/share/doc/paikata-typescript/`. Update all three pins with Opengrep.
+
+The image contains the unmodified JSON and Artistic License 2.0 from
+[CPANSA-DB 20261214.001](https://github.com/briandfoy/cpan-security-advisory/releases/tag/release-20261214.001)
+under `/usr/share/cpansa/`. No Perl code from the archive runs. For a local
+binary, install the same `cpan-security-advisory.json` there. To refresh,
+update the archive SHA-256 in `Dockerfile` and the JSON digest in
+[`src/osv/cpan.rs`](src/osv/cpan.rs) together, then rerun the package
+manager controls. Scanning never downloads this database.
 
 The image builds Gitleaks from its pinned Go module with the upstream native
 RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
