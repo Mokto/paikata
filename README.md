@@ -1068,7 +1068,8 @@ in the same directory pins it; otherwise it leaves `deps` incomplete with
 These inputs are recognized but not read, so they leave `deps` incomplete
 with `unsupported_input`: Carthage `Cartfile.resolved`, Crystal
 `shard.lock`, Nix `flake.lock`, `MODULE.bazel.lock`, `build.zig.zon`,
-LuaRocks `*.rockspec` (no advisory source), and
+LuaRocks `*.rockspec` (no advisory source), Bower `bower.json` with
+dependencies, the legacy Go `Gopkg.lock` and `glide.lock`, and
 opam `*.opam` and `*.opam.locked` files, because the pinned OSV matcher
 cannot order opam versions outside an advisory's listed releases. For the
 same reason, an `.opam-switch/install` release newer than an advisory's
@@ -1076,12 +1077,21 @@ fix can abort the OSV pass, which then leaves `deps` incomplete.
 These declarations need a lockfile or build tool, so they leave it
 incomplete with `unresolved_dependency`: a `Podfile` without
 `Podfile.lock`, `gleam.toml` without `manifest.toml`, `pixi.toml` without
-`pixi.lock`, `*.nimble`, Apache Ivy `ivy.xml`, a Cabal `*.cabal` package
+`pixi.lock`, `*.nimble`, Apache Ivy `ivy.xml`, an Elixir `mix.exs` without
+`mix.lock` in its directory or above, `rebar.config` without `rebar.lock`,
+`Package.swift` without `Package.resolved`, a Dart `pubspec.yaml` without
+`pubspec.lock` in its directory or above (or a `pubspec.lock` that installs
+it with `source: path`), a Julia `Project.toml` without `Manifest.toml`, a
+Crystal `shard.yml` without `shard.lock`, a Mill `build.sc` or `build.mill`
+with `ivy"…"` or `mvn"…"` coordinates, a Cabal `*.cabal` package
 without a `cabal.project.freeze` with constraints in its directory or above
 (a `stack.yaml.lock` pins only `extra-deps`, not the resolver snapshot), a `*.gemspec` without `Gemfile.lock` or
 `gems.locked`, and an R
 package `DESCRIPTION` with `Depends`, `Imports` or `LinkingTo` but no
-`renv.lock`.
+`renv.lock`. The Elixir, Erlang, Swift, Dart, Julia, Crystal, Mill and Bower
+files only count when they name a dependency; a Flutter `sdk: flutter` entry
+comes with the toolchain and doesn't. The check is lexical, so a marker in a
+comment also counts.
 
 `pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
 `*.conda-lock.yml` are read with a strict reader for generated YAML.

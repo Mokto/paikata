@@ -52,7 +52,13 @@ fn pip(file: &str) -> bool {
 fn unsupported(name: &str) -> bool {
     matches!(
         name,
-        "Cartfile.resolved" | "shard.lock" | "flake.lock" | "MODULE.bazel.lock" | "build.zig.zon"
+        "Cartfile.resolved"
+            | "shard.lock"
+            | "flake.lock"
+            | "MODULE.bazel.lock"
+            | "build.zig.zon"
+            | "Gopkg.lock"
+            | "glide.lock"
     ) || name.ends_with(".opam")
         || name.ends_with(".opam.locked")
         || name.ends_with(".rockspec")
@@ -66,6 +72,88 @@ fn unlocked(name: &str) -> bool {
     ) || name.ends_with(".gemspec")
         || name.ends_with(".nimble")
         || name.ends_with(".cabal")
+}
+
+// Declarations Paikata doesn't read, which need a lockfile when they declare a dependency.
+// Bower has no lockfile or advisory source.
+fn bare(name: &str) -> bool {
+    matches!(
+        name,
+        "mix.exs"
+            | "rebar.config"
+            | "Package.swift"
+            | "pubspec.yaml"
+            | "Project.toml"
+            | "shard.yml"
+            | "build.sc"
+            | "build.mill"
+            | "bower.json"
+    )
+}
+
+/// Whether a `bare` declaration names any dependency. ponytail: lexical, so a marker inside a
+/// comment or string counts too, which only errs towards reporting the file.
+fn declares(name: &str, src: &str) -> bool {
+    // Entries under one of `sections`, a top-level YAML or TOML key, that `entry` accepts.
+    let listed = |sections: &[&str], toml: bool, entry: &dyn Fn(&str, Option<&str>) -> bool| {
+        let lines: Vec<&str> = src.lines().filter(|l| !l.trim().is_empty()).collect();
+        let mut inside = false;
+        for (i, line) in lines.iter().enumerate() {
+            let trimmed = line.trim();
+            if trimmed.starts_with('#') {
+                continue;
+            }
+            let top = if toml {
+                trimmed.starts_with('[')
+            } else {
+                !line.starts_with([' ', '\t'])
+            };
+            if top {
+                let key = trimmed
+                    .trim_matches(['[', ']'])
+                    .trim_end_matches(':')
+                    .trim();
+                inside = sections.contains(&key);
+            } else if inside && entry(trimmed, lines.get(i + 1).map(|l| l.trim())) {
+                return true;
+            }
+        }
+        false
+    };
+    match name {
+        "mix.exs" => src.contains("{:"),
+        "rebar.config" => src.split("{deps,").skip(1).any(|rest| {
+            rest.trim_start()
+                .strip_prefix('[')
+                .is_some_and(|list| !list.trim_start().starts_with(']'))
+        }),
+        "Package.swift" => src.contains(".package("),
+        // A Flutter SDK dependency (`flutter:` then `sdk: flutter`) comes with the toolchain.
+        "pubspec.yaml" => listed(
+            &["dependencies", "dev_dependencies", "dependency_overrides"],
+            false,
+            &|line, next| {
+                line.split_once(':').is_some_and(|(_, value)| {
+                    !value.trim().is_empty() || next.is_none_or(|n| !n.starts_with("sdk:"))
+                }) && !line.starts_with("sdk:")
+            },
+        ),
+        "Project.toml" => listed(&["deps", "weakdeps", "extras"], true, &|line, _| {
+            line.contains('=')
+        }),
+        "shard.yml" => listed(
+            &["dependencies", "development_dependencies"],
+            false,
+            &|_, _| true,
+        ),
+        "build.sc" | "build.mill" => src.contains("ivy\"") || src.contains("mvn\""),
+        "bower.json" => serde_json::from_str::<Value>(src).map_or(true, |data| {
+            ["dependencies", "devDependencies"].iter().any(|key| {
+                data[key].as_object().is_none_or(|deps| !deps.is_empty()) && !data[key].is_null()
+            })
+        }),
+        _ => true,
+    }
 }
 
 pub(super) fn declared(file: &str) -> bool {
@@ -207,6 +295,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "conanfile.txt"
                         | "conanfile.py"
                 )
+                || bare(name)
                 || (name == "status" && dir.ends_with("vcpkg"))
                 || matches!(name, "maven_install.json" | "pixi.lock" | "manifest.toml")
                 || conda_lock(name)
@@ -249,6 +338,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
     let mut remaining = 32 * 1024 * 1024;
     let gem_paths = gem_paths(root, &files, &extracted, &present, &mut remaining);
     let cargo_paths = cargo_paths(root, &files, &extracted, &mut remaining);
+    let pub_paths = pub_paths(root, &files, &extracted, &mut remaining);
     let mut pnpm_budget: u64 = 64 * 1024 * 1024;
     let mut packages = 0;
     let mut selected = Vec::new();
@@ -300,6 +390,24 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
             "gleam.toml" if present(dir, "manifest.toml") => continue,
             "manifest.toml" if !present(dir, "gleam.toml") => continue,
             "pixi.toml" if present(dir, "pixi.lock") => continue,
+            "rebar.config" if present(dir, "rebar.lock") => continue,
+            "Package.swift" if present(dir, "Package.resolved") => continue,
+            "shard.yml" if present(dir, "shard.lock") => continue,
+            // Umbrella apps and Dart or Julia workspaces share the root's lockfile.
+            "mix.exs" if dir.ancestors().any(|a| present(a, "mix.lock")) => continue,
+            "pubspec.yaml"
+                if dir.ancestors().any(|a| present(a, "pubspec.lock"))
+                    || pub_paths.contains(dir) =>
+            {
+                continue;
+            }
+            "Project.toml"
+                if dir
+                    .ancestors()
+                    .any(|a| present(a, "Manifest.toml") || present(a, "JuliaManifest.toml")) =>
+            {
+                continue;
+            }
             // A Cabal freeze pins every package of the project it sits in. A Stack lock only pins
             // `extra-deps`, not the resolver snapshot, so it does not lock a package.
             name if name.ends_with(".cabal")
@@ -554,6 +662,61 @@ fn gem_paths(
 /// Cargo.toml files without a Cargo.lock beside them that another Cargo.toml names as a
 /// `path` dependency and whose package, by name and version, the nearest enclosing extracted
 /// Cargo.lock records as a local package (no `source`).
+/// Directories of local packages that an extracted `pubspec.lock` installs with `source: path`,
+/// such as a Flutter app's `../packages/ui`. That lockfile pins their dependencies too.
+fn pub_paths(
+    root: &Path,
+    files: &BTreeSet<String>,
+    extracted: &BTreeSet<std::path::PathBuf>,
+    remaining: &mut u64,
+) -> BTreeSet<std::path::PathBuf> {
+    let mut dirs = BTreeSet::new();
+    if !files.iter().any(|f| filename(f) == "pubspec.yaml") {
+        return dirs;
+    }
+    for lock in extracted
+        .iter()
+        .filter(|p| p.file_name().is_some_and(|n| n == "pubspec.lock"))
+    {
+        let Ok(bytes) = crate::evidence(&root.join(lock), (*remaining).min(8 << 20)) else {
+            continue;
+        };
+        *remaining -= bytes.len() as u64;
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            continue;
+        };
+        let mut path = None;
+        for line in text.lines() {
+            let indent = line.len() - line.trim_start().len();
+            match (indent, line.trim()) {
+                (6, entry) if entry.starts_with("path: ") => {
+                    path = Some(entry["path: ".len()..].trim_matches('"'));
+                }
+                (4, "source: path") => {
+                    let Some(relative) = path.take().filter(|p| !Path::new(p).is_absolute()) else {
+                        continue;
+                    };
+                    let mut target = lock.parent().unwrap().to_path_buf();
+                    let inside = Path::new(relative).components().all(|part| match part {
+                        std::path::Component::ParentDir => target.pop(),
+                        std::path::Component::Normal(name) => {
+                            target.push(name);
+                            true
+                        }
+                        std::path::Component::CurDir => true,
+                        _ => false,
+                    });
+                    if inside {
+                        dirs.insert(target);
+                    }
+                }
+                _ => (),
+            }
+        }
+    }
+    dirs
+}
+
 fn cargo_paths(
     root: &Path,
     files: &BTreeSet<String>,
@@ -931,6 +1094,17 @@ impl Manifest<'_> {
                     })
                 {
                     self.unresolved();
+                }
+                return Ok(());
+            }
+            name if bare(name) => {
+                if declares(name, src) {
+                    return Err(if name == "bower.json" {
+                        Reason::UnsupportedInput
+                    } else {
+                        Reason::UnresolvedDependency
+                    }
+                    .into());
                 }
                 return Ok(());
             }

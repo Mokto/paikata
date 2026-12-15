@@ -400,6 +400,7 @@ with tempfile.TemporaryDirectory() as work:
                                                 "      rack (>= 2)\n\nGEM\n", 1)
     gaps = {
         "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon",
+                              "Gopkg.lock", "glide.lock",
                               "app.opam", "app.opam.locked", "app-1.0-1.rockspec"],
         "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble", "gleam.toml",
                                   "pixi.toml", "ivy.xml", "app.cabal"],
@@ -422,6 +423,45 @@ with tempfile.TemporaryDirectory() as work:
         report = case(name, files, failed=partial)
         gap = next(f for f in files if f.endswith(".cabal"))
         assert (gap, "unlocked_dependencies") in issues(report), (name, issues(report))
+    for filename, declared, empty, lock in [
+        ("mix.exs", 'defp deps, do: [{:plug, "~> 1.0"}]\n', "defp deps, do: []\n", ("mix.lock", '%{\n  "plug": {:hex, :plug, "1.0.0", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", [:mix], [], "hexpm", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},\n}\n')),
+        ("apps/web/mix.exs", 'defp deps, do: [{:plug, "~> 1.0"}]\n', "defp deps, do: []\n", ("mix.lock", '%{\n  "plug": {:hex, :plug, "1.0.0", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", [:mix], [], "hexpm", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},\n}\n')),
+        ("rebar.config", '{deps, [{cowboy, "2.8.0"}]}.\n', "{deps, []}.\n", ("rebar.lock", manifests["erlang/rebar.lock"])),
+        ("Package.swift", '.package(url: "https://github.com/vapor/vapor.git", from: "4.0.0")\n', "let package = Package(name: \"x\")\n",
+         ("Package.resolved", '{"pins":[{"identity":"vapor","kind":"remoteSourceControl","location":"https://github.com/vapor/vapor.git","state":{"revision":"aa","version":"4.0.0"}}],"version":2}')),
+        ("pubspec.yaml", "name: x\ndependencies:\n  flutter:\n    sdk: flutter\n  http: ^0.13.0\n",
+         "name: x\nenvironment:\n  sdk: '>=3.0.0 <4.0.0'\ndependencies:\n  flutter:\n    sdk: flutter\n", ("pubspec.lock", "packages:\n  http:\n    dependency: \"direct main\"\n    description:\n      name: http\n      url: \"https://pub.dev\"\n    source: hosted\n    version: \"0.13.0\"\nsdks:\n  dart: \">=3.0.0 <4.0.0\"\n")),
+        ("Project.toml", '[deps]\nHTTP = "cd3eb016-35fb-5094-929b-558a96fad6f3"\n', 'name = "X"\n[compat]\njulia = "1"\n',
+         ("Manifest.toml", manifests["julia/Manifest.toml"])),
+        ("shard.yml", "name: x\ndependencies:\n  kemal:\n    github: kemalcr/kemal\n", "name: x\nversion: 0.1.0\n",
+         ("shard.lock", "version: 2.0\nshards:\n  kemal:\n    git: https://github.com/kemalcr/kemal.git\n    version: 1.0.0\n")),
+        ("build.sc", 'def ivyDeps = Agg(ivy"com.fasterxml.jackson.core:jackson-databind:2.9.8")\n', "object x extends ScalaModule\n", None),
+        ("bower.json", '{"dependencies":{"jquery":"1.8.0"}}', '{"name":"x","dependencies":{}}', None),
+    ]:
+        code = "unsupported_input" if filename == "bower.json" else "unresolved_dependency"
+        report = case(f"bare-{filename}", {filename: declared}, failed=partial)
+        assert {d["code"] for d in report["diagnostics"]} == {code}, (filename, report["diagnostics"])
+        assert issues(report) == {(filename, ISSUES[code])}, (filename, issues(report))
+        assert not case(f"bare-empty-{filename}", {filename: empty}, failed=())["diagnostics"], filename
+        if lock:
+            locked = case(f"bare-locked-{filename}", {filename: declared, lock[0]: lock[1]},
+                          failed=partial if lock[0] == "shard.lock" else ())
+            assert all(f != filename for f, _ in issues(locked)), (filename, issues(locked))
+    ui = "name: ui\ndependencies:\n  http: ^0.13.0\n"
+    app_lock = ('packages:\n  http:\n    dependency: transitive\n    description:\n      name: http\n'
+                '      url: "https://pub.dev"\n    source: hosted\n    version: "0.13.0"\n'
+                '  ui:\n    dependency: "direct main"\n    description:\n      path: "../packages/ui"\n'
+                '      relative: true\n    source: path\n    version: "0.0.1"\n'
+                '  tools:\n    dependency: "direct main"\n    description:\n      path: "../packages/tools"\n'
+                '      ref: main\n      resolved-ref: "0123456789abcdef0123456789abcdef01234567"\n'
+                '      url: "https://github.com/acme/tools.git"\n    source: git\n    version: "0.0.1"\n'
+                'sdks:\n  dart: ">=3.0.0 <4.0.0"\n')
+    pub = case("pub-path-packages", {"app/pubspec.yaml": "name: app\ndependencies:\n  ui:\n    path: ../packages/ui\n",
+                                     "app/pubspec.lock": app_lock, "packages/ui/pubspec.yaml": ui,
+                                     "packages/tools/pubspec.yaml": ui, "packages/other/pubspec.yaml": ui}, failed=partial)
+    assert {i for i in issues(pub) if i[0].endswith("pubspec.yaml")} == {
+        ("packages/tools/pubspec.yaml", "unlocked_dependencies"), ("packages/other/pubspec.yaml", "unlocked_dependencies")}, \
+        issues(pub)
     r_package = "Package: app\nVersion: 1.0\nImports: commonmark (>= 1.8)\n"
     assert {d["code"] for d in case("gap-description", {"DESCRIPTION": r_package}, failed=partial)["diagnostics"]} == {
         "unresolved_dependency"}
