@@ -681,7 +681,7 @@ struct Manifest<'a> {
 
 /// An npm `file:`, `link:` or path specifier for a directory inside the repository, which is
 /// project code with its own manifest. Tarballs and paths that leave the repository are not.
-fn local(manifest: &str, spec: &str) -> bool {
+pub(super) fn local(manifest: &str, spec: &str) -> bool {
     let prefixed = spec
         .strip_prefix("file:")
         .or_else(|| spec.strip_prefix("link:"));

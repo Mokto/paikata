@@ -714,6 +714,27 @@ with tempfile.TemporaryDirectory() as work:
     assert kinds == {("4.17.10", "direct", ("lodash@4.17.10",)),
                      ("4.17.11", "transitive", ("wrapper@1.0.0", "lodash@4.17.11"))}, kinds
     print("pnpm aliases: direct alias and aliased snapshot dependency keep their kind and path")
+    def bun_path_lock(spec, nested="1.7.21"):
+        return ('{\n  "lockfileVersion": 1,\n  "workspaces": {\n    "": {\n      "name": "assets",\n'
+                f'      "dependencies": {{ "lodash": "4.17.20", "phoenix": "{spec}" }},\n    }},\n  }},\n'
+                '  "packages": {\n    "lodash": ["lodash@4.17.20", "", {}, "sha512-x"],\n\n'
+                f'    "phoenix": ["phoenix@{spec}", {{}}],\n\n'
+                f'    "lodash/phoenix": ["phoenix@{nested}", "", {{}}, "sha512-y"],\n  }}\n}}\n')
+    for spec, gap in [("file:../deps/phoenix", None), ("link:../deps/phoenix", None),
+                      ("file:../../phoenix", "unlocked_dependencies"), ("file:../phoenix.tgz", "unlocked_dependencies"),
+                      ("link:../../phoenix", "unsupported_dependency_file")]:
+        files = {"assets/package.json": json.dumps({"dependencies": {"lodash": "4.17.20", "phoenix": spec}}),
+                 "assets/bun.lock": bun_path_lock(spec)}
+        report = case("bun-path-" + spec.replace("/", "_"), files, failed=partial if gap else ())
+        found = issues(report)
+        assert found == ({("assets/bun.lock", gap)} if gap else set()), (spec, found)
+        assert any(f.get("package") == "lodash" for f in report["findings"]), spec
+    git = case("bun-path-and-git", {"assets/package.json": json.dumps({"dependencies": {"phoenix": "file:../deps/phoenix"}}),
+                                    "assets/bun.lock": bun_path_lock("file:../deps/phoenix", "github:acme/phoenix#0123abc")},
+               failed=partial)
+    assert issues(git) == {("assets/bun.lock", "unlocked_dependencies"), ("assets/bun.lock", "unsupported_dependency_file")}, \
+        issues(git)
+    print("Bun path dependencies: in-repository file: and link: entries, with outside, tarball and Git controls")
     print("Upgrade candidates: four-part RubyGems, two-part PyPI and Maven .Final versions, Cargo workspace, Bundler, Poetry and uv ranges, with recheck parity")
     print("Coverage gaps: unread lockfiles and unlocked declarations, with locked and unrelated controls")
 

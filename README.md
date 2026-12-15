@@ -1005,8 +1005,10 @@ the members is locked too when another `Cargo.toml` names its directory as a
 its name and version. This does not validate lockfile freshness. Bun lists workspace members as `workspace:` versions;
 these are project code and are skipped, as are `workspace:` dependencies
 in a `package.json` and `file:`, `link:` or relative path dependencies on a
-directory inside the repository. Tarballs and paths outside the repository
-stay unresolved. A gemspec is locked by a `Gemfile.lock` beside it or
+directory inside the repository. The same applies to `bun.lock` entries
+that install such a directory, like a Phoenix app's `file:../deps/phoenix`,
+whose code Mix fetches into `deps/`. Tarballs and paths outside the
+repository stay unresolved. A gemspec is locked by a `Gemfile.lock` beside it or
 one that lists its directory as a `PATH` source (relative, without `..`).
 Bundler's `vendor/cache` beside a `Gemfile.lock` holds third-party gem
 sources and is not searched for manifests.

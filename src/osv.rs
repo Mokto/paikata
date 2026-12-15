@@ -422,6 +422,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
         scan.problems.insert(Reason::InternalError);
     }
     let mut versionless = Vec::new();
+    let mut bun_locks = BTreeMap::new();
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
@@ -460,6 +461,26 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 if let Some(file) = &file {
                     versionless.push((file.clone(), key.name));
                 }
+                continue;
+            }
+            if key.ecosystem == "npm"
+                && let Some(file) = file.as_deref()
+                && file.rsplit('/').next() == Some("bun.lock")
+                && (key.version.starts_with("link:") && manifests::local(file, &key.version)
+                    || key.version.is_empty()
+                        && bun_path(
+                            file,
+                            bun_locks.entry(file.to_owned()).or_insert_with(|| {
+                                crate::evidence(
+                                    &std::path::Path::new(&ctx.input).join(file),
+                                    64 << 20,
+                                )
+                                .ok()
+                                .and_then(|b| String::from_utf8(b).ok())
+                            }),
+                            &key.name,
+                        ))
+            {
                 continue;
             }
             if !key.valid() {
@@ -622,6 +643,33 @@ pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<BTreeMap<Packag
         return Err((*reason).into());
     }
     Ok(scan.alerts)
+}
+
+/// Whether every `bun.lock` entry for `name` that is not a registry version installs a `file:` or
+/// `link:` directory inside the repository, like Phoenix's `file:../deps/phoenix`, which
+/// OSV-Scanner lists without a version. Registry versions are listed with theirs.
+fn bun_path(file: &str, text: &Option<String>, name: &str) -> bool {
+    let Some(text) = text else {
+        return false;
+    };
+    let entry = format!("[\"{name}@");
+    let mut found = false;
+    for (at, _) in text.match_indices(&entry) {
+        let spec = &text[at + entry.len()..];
+        let Some(spec) = spec.split('"').next() else {
+            return false;
+        };
+        if spec.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        if !(spec.starts_with("file:") || spec.starts_with("link:"))
+            || !manifests::local(file, spec)
+        {
+            return false;
+        }
+        found = true;
+    }
+    found
 }
 
 const EXTRA: &str = "paikata:osv:package";
