@@ -87,6 +87,16 @@ snapshots:
     'clojure/deps.edn': '{:paths ["src"]\n :deps {org.apache.logging.log4j/log4j-core {:mvn/version "2.14.1"}\n'
                         '        #_old/lib #_{:mvn/version "0.1"}}}\n',
     'lein/project.clj': '(defproject app "0.1.0"\n  :dependencies [[org.apache.logging.log4j/log4j-core "2.14.1"]])\n',
+    'pixi/pixi.lock': 'version: 6\nenvironments: {}\npackages:\n'
+                      '- pypi: https://files.pythonhosted.org/packages/f9/requests-2.21.0-py2.py3-none-any.whl\n'
+                      '  name: requests\n  version: 2.21.0\n  requires_dist:\n  - idna\n',
+    'condalock/conda-lock.yml': 'version: 1\nmetadata:\n  platforms:\n  - linux-64\npackage:\n- name: requests\n'
+                                '  version: 2.21.0\n  manager: pip\n  platform: linux-64\n  dependencies: {}\n'
+                                '  url: https://files.pythonhosted.org/packages/aa/requests-2.21.0-py2.py3-none-any.whl\n'
+                                '  hash:\n    sha256: aa\n  category: main\n  optional: false\n',
+    'gleam/manifest.toml': 'packages = [\n  { name = "cowboy", version = "2.8.0", build_tools = ["rebar3"], requirements = [], '
+                           'otp_app = "cowboy", source = "hex", outer_checksum = "AA" },\n]\n\n[requirements]\n'
+                           'cowboy = { version = ">= 2.0.0 and < 3.0.0" }\n',
     'scala/build.sbt': 'scalaVersion := "2.13.12"\nlibraryDependencies ++= Seq(\n'
                        '  "org.apache.logging.log4j" % "log4j-core" % "2.14.1" % Runtime\n)\n',
 }
@@ -185,6 +195,8 @@ with tempfile.TemporaryDirectory() as work:
            "empty/package-lock.json": '{"lockfileVersion":3,"packages":{"":{"name":"fixture"}}}',
            "config/setup.cfg": "[tool:pytest]\naddopts=-q\n",
            "pnpm/package.json": '{"dependencies":{"lodash":"^4.0.0"}}',
+           "gleam/gleam.toml": 'name = "app"\nversion = "1.0.0"\n[dependencies]\ncowboy = ">= 2.0.0 and < 3.0.0"\n',
+           "pixi/pixi.toml": '[dependencies]\npython = ">=3.11"\n',
            "pipenv/Pipfile": '[packages]\nrequests="*"\n',
            "gradle2/build.gradle.kts": 'dependencies { implementation("org.apache.logging.log4j:log4j-core:2.+") }'})
     commit(repo)
@@ -345,9 +357,9 @@ with tempfile.TemporaryDirectory() as work:
     gemfile_lock = ("GEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.5)\n\nPLATFORMS\n  ruby\n\n"
                     "DEPENDENCIES\n  rack (= 2.0.5)\n\nBUNDLED WITH\n   2.4.0\n")
     gaps = {
-        "unsupported_input": ["Cartfile.resolved", "shard.lock", "conda-lock.yml", "pixi.lock", "flake.lock",
-                              "MODULE.bazel.lock", "build.zig.zon", "gleam.toml"],
-        "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble"],
+        "unsupported_input": ["Cartfile.resolved", "shard.lock", "flake.lock", "MODULE.bazel.lock", "build.zig.zon"],
+        "unresolved_dependency": ["Podfile", "deps.edn", "project.clj", "app.gemspec", "app.nimble", "gleam.toml",
+                                  "pixi.toml"],
     }
     for code, names in gaps.items():
         for n, filename in enumerate(names):
@@ -358,7 +370,25 @@ with tempfile.TemporaryDirectory() as work:
         "unresolved_dependency"}
     ranged = case("gap-requirements-in", {"requirements.in": "requests>=2\n"}, failed=partial)
     assert {d["code"] for d in ranged["diagnostics"]} == {"unresolved_dependency"}
+    conda = case("conda-inventory", {"env/linux.conda-lock.yml": manifests["condalock/conda-lock.yml"] + (
+        "- name: _openmp_mutex\n  version: '4.5'\n  manager: conda\n  platform: linux-64\n"
+        "  url: https://conda.anaconda.org/conda-forge/linux-64/_openmp_mutex-4.5-2_gnu.tar.bz2\n"
+        "- name: openssl\n  version: 3.0.0\n  manager: conda\n  platform: linux-64\n"
+        "  url: https://conda.anaconda.org/conda-forge/linux-64/openssl-3.0.0-h7f98852_2.tar.bz2\n"
+        "- name: __glibc\n  version: '2.28'\n  manager: conda\n  url: file:///tmp/PRIVATE_SENTINEL/__glibc-2.28-0.tar.bz2\n")},
+                 failed=partial)
+    assert {d["code"] for d in conda["diagnostics"]} == {"unsupported_input"}
+    assert any("PYSEC-2023-74" in f["ids"] and f["file"] == "env/linux.conda-lock.yml" for f in dependencies(conda).values())
+    assert {"pkg:conda/openssl@3.0.0", "pkg:conda/_openmp_mutex@4.5", "pkg:pypi/requests@2.21.0"} <= inventory("conda-inventory")
+    assert not any("glibc" in p for p in inventory("conda-inventory"))
+    pixi_git = manifests["pixi/pixi.lock"] + "- pypi: git+https://example.invalid/PRIVATE_SENTINEL#abc\n  name: mike\n  version: 2.2.0\n"
     for name, files, code in [
+        ("gap-pixi-git", {"pixi.lock": pixi_git}, "unresolved_dependency"),
+        ("gap-pixi-anchor", {"pixi.lock": "version: 6\npackages: &x []\n"}, "extraction_failed"),
+        ("gap-pixi-version", {"pixi.lock": "version: 3\npackages: []\n"}, "extraction_failed"),
+        ("gap-gleam-git", {"gleam.toml": 'name = "app"\n', "manifest.toml":
+                           'packages = [{ name = "x", version = "1.0.0", source = "git", repo = "https://x", commit = "a" }]\n'},
+         "unresolved_dependency"),
         ("gap-deps-git", {"deps.edn": '{:deps {io.github.acme/lib {:git/sha "PRIVATE_SENTINEL"}}}'}, "unresolved_dependency"),
         ("gap-lein-unquote", {"project.clj": '(defproject app "1" :dependencies [[ring ~version]])'}, "unresolved_dependency"),
         ("gap-sbt-project", {"build.sbt": 'libraryDependencies += "a" % "b" % "1.0"\n',
@@ -369,6 +399,8 @@ with tempfile.TemporaryDirectory() as work:
         report = case(name, files, failed=partial)
         assert {d["code"] for d in report["diagnostics"]} == {code}, name
     assert not case("sbt-without-dependencies", {"build.sbt": 'name := "app"\n'}, failed=())["diagnostics"]
+    unrelated = case("unrelated-manifest", {"manifest.toml": manifests["gleam/manifest.toml"]}, failed=())
+    assert not unrelated["diagnostics"] and not dependencies(unrelated)
     editable = case("gap-requirements-dir", {"requirements/prod.txt": "-e git+https://example.invalid/PRIVATE_SENTINEL\n"},
                     failed=partial)
     assert {d["code"] for d in editable["diagnostics"]} == {"unresolved_dependency"}
