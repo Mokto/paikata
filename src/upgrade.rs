@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod cargo;
 mod composer;
+mod gem;
 mod npm;
 pub use npm::Compatibility;
 
@@ -13,6 +14,7 @@ pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
     npm::check_manifests(ctx, rows);
     composer::check_manifests(ctx, rows);
     cargo::check_manifests(ctx, rows);
+    gem::check_manifests(ctx, rows);
 }
 
 #[derive(Clone, Serialize)]
