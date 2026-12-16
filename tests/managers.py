@@ -562,6 +562,7 @@ with tempfile.TemporaryDirectory() as work:
         "compiled-requirements": {"requirements.in": "requests>=2\n", "requirements.txt": "requests==2.21.0\n"},
         "prose-description": {"DESCRIPTION": "A short description of this project.\n"},
         "path-gemspec": {"Gemfile.lock": path_lock, "gems/native/native.gemspec": "PRIVATE_SENTINEL"},
+        "monorepo-gemspec": {"Gemfile.lock": path_lock.replace("gems/native", "."), "native/native.gemspec": "PRIVATE_SENTINEL"},
         "bundler-cache": {"Gemfile.lock": gemfile_lock, "vendor/cache/lib-0123456789ab/Gemfile": "gem 'rack'\n",
                           "vendor/cache/lib-0123456789ab/lib.gemspec": "PRIVATE_SENTINEL"},
         "workspace-reference": {"plugin/package.json": '{"dependencies":{"app":"workspace:*"}}'},
@@ -571,6 +572,10 @@ with tempfile.TemporaryDirectory() as work:
     for name, files, unlocked in [
         ("unlisted-gemspec", {"Gemfile.lock": path_lock, "gems/other/other.gemspec": "PRIVATE_SENTINEL"},
          "gems/other/other.gemspec"),
+        ("unnamed-gemspec", {"Gemfile.lock": path_lock.replace("gems/native", "."), "other/other.gemspec": "PRIVATE_SENTINEL"},
+         "other/other.gemspec"),
+        ("deep-gemspec", {"Gemfile.lock": path_lock.replace("gems/native", "."), "a/b/native/native.gemspec": "PRIVATE_SENTINEL"},
+         "a/b/native/native.gemspec"),
         ("escaping-gemspec", {"app/Gemfile.lock": path_lock.replace("gems/native", "../gems/native"),
                               "gems/native/native.gemspec": "PRIVATE_SENTINEL"}, "gems/native/native.gemspec"),
         ("unlocked-cache", {"vendor/cache/lib-0123456789ab/Gemfile": "gem 'rack'\n"},

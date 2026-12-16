@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -647,25 +647,58 @@ fn gem_paths(
             continue;
         };
         let mut section = "";
-        for line in text.lines() {
+        let mut remote = None;
+        let mut specs = Vec::new();
+        for line in text.lines().chain([""]) {
             if !line.starts_with(' ') {
                 section = line.trim_end();
+                if let Some(dir) = remote.take() {
+                    path_gems(files, dir, &std::mem::take(&mut specs), &mut paths);
+                }
             } else if section == "PATH"
-                && let Some(remote) = line.strip_prefix("  remote: ")
-                && !Path::new(remote).is_absolute()
-                && !remote.split('/').any(|part| part == "..")
+                && let Some(path) = line.strip_prefix("  remote: ")
+                && !Path::new(path).is_absolute()
+                && !path.split('/').any(|part| part == "..")
             {
-                let dir = lock.parent().unwrap().join(remote.trim_start_matches("./"));
-                paths.insert(dir.components().collect());
+                let dir: PathBuf = lock
+                    .parent()
+                    .unwrap()
+                    .join(path)
+                    .components()
+                    .filter(|c| c != &std::path::Component::CurDir)
+                    .collect();
+                paths.insert(dir.clone());
+                remote = Some(dir);
+            } else if section == "PATH"
+                && let Some(spec) = line.strip_prefix("    ")
+                && !spec.starts_with(' ')
+            {
+                specs.extend(spec.split(' ').next().map(str::to_owned));
             }
         }
     }
     paths
 }
 
-/// Cargo.toml files without a Cargo.lock beside them that another Cargo.toml names as a
-/// `path` dependency and whose package, by name and version, the nearest enclosing extracted
-/// Cargo.lock records as a local package (no `source`).
+/// Bundler loads a path source's gemspecs from its directory and up to two levels below.
+fn path_gems(
+    files: &BTreeSet<String>,
+    remote: PathBuf,
+    specs: &[String],
+    paths: &mut BTreeSet<PathBuf>,
+) {
+    for file in files {
+        let gemspec = Path::new(file);
+        if let Some(name) = filename(file).strip_suffix(".gemspec")
+            && specs.iter().any(|spec| spec == name)
+            && let Ok(below) = gemspec.parent().unwrap().strip_prefix(&remote)
+            && below.components().count() <= 2
+        {
+            paths.insert(gemspec.parent().unwrap().to_path_buf());
+        }
+    }
+}
+
 /// Directories of local packages that an extracted `pubspec.lock` installs with `source: path`,
 /// such as a Flutter app's `../packages/ui`. That lockfile pins their dependencies too.
 fn pub_paths(
@@ -721,6 +754,9 @@ fn pub_paths(
     dirs
 }
 
+/// Cargo.toml files without a Cargo.lock beside them that another Cargo.toml names as a
+/// `path` dependency and whose package, by name and version, the nearest enclosing extracted
+/// Cargo.lock records as a local package (no `source`).
 fn cargo_paths(
     root: &Path,
     files: &BTreeSet<String>,

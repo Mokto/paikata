@@ -1023,7 +1023,9 @@ directory inside the repository. The same applies to `bun.lock` entries
 that install such a directory, like a Phoenix app's `file:../deps/phoenix`,
 whose code Mix fetches into `deps/`. Tarballs and paths outside the
 repository stay unresolved. A gemspec is locked by a `Gemfile.lock` beside it or
-one that lists its directory as a `PATH` source (relative, without `..`).
+one that lists its directory as a `PATH` source (relative, without `..`), or
+by a `PATH` source that lists the gem by name, when the gemspec sits in the
+source directory or up to two levels below it, as Bundler searches.
 Bundler's `vendor/cache` beside a `Gemfile.lock` holds third-party gem
 sources and is not searched for manifests.
 
