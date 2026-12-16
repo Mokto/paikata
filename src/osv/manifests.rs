@@ -207,6 +207,8 @@ pub(super) fn extra(file: &str) -> bool {
                 | "maven_install.json"
                 | "pixi.lock"
                 | "manifest.toml"
+                | "environment.yml"
+                | "environment.yaml"
         )
         || conda_lock(filename(file))
         || Path::new(file).ends_with("vendor/modules.txt")
@@ -294,6 +296,8 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                         | "Build.PL"
                         | "conanfile.txt"
                         | "conanfile.py"
+                        | "environment.yml"
+                        | "environment.yaml"
                 )
                 || bare(name)
                 || (name == "status" && dir.ends_with("vcpkg"))
@@ -1003,6 +1007,30 @@ impl Manifest<'_> {
                         self.inventory(purl, &name, &version)?;
                     } else {
                         self.unresolved();
+                    }
+                }
+                return Ok(());
+            }
+            // Trivy lists every entry as a conda package, the `pip:` ones included; only those
+            // have an advisory source.
+            "environment.yml" | "environment.yaml" => {
+                let data = super::lockfiles::yaml(src).context(Reason::ExtractionFailed)?;
+                for item in data["dependencies"].as_array().into_iter().flatten() {
+                    let Some(map) = item.as_object() else {
+                        continue;
+                    };
+                    for (manager, entries) in map {
+                        match entries.as_array() {
+                            Some(entries) if manager == "pip" => {
+                                for entry in entries {
+                                    match entry.as_str() {
+                                        Some(line) => self.requirement(line)?,
+                                        None => self.unresolved(),
+                                    }
+                                }
+                            }
+                            _ => self.unresolved(),
+                        }
                     }
                 }
                 return Ok(());

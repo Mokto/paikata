@@ -962,7 +962,7 @@ not every file a package manager can generate.
 | npm | Node.js, JavaScript, TypeScript | `package-lock.json`, `npm-shrinkwrap.json`, Yarn Classic and Berry `yarn.lock`, Yarn PnP `.pnp.data.json`, `pnpm-lock.yaml`, `bun.lock`, npm entries in `deno.lock` (including keys with resolved peers), `deno.json` npm imports, `package.json` pins |
 | crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
 | Go | Go | `go.mod`, `vendor/modules.txt` |
-| PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt` and `requirements*.in`, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, PyPI entries in `pixi.lock` and `conda-lock.yml`, `Pipfile` and `pyproject.toml` pins |
+| PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt`, `requirements*.in` and conda `environment.yml` `pip:` lists, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, PyPI entries in `pixi.lock` and `conda-lock.yml`, `Pipfile` and `pyproject.toml` pins |
 | Maven | JVM (Java, Kotlin, Scala, Clojure) | `pom.xml`, `gradle.lockfile`, rules_jvm_external `maven_install.json`, `libs.versions.toml`, literal Gradle, sbt, `deps.edn` and Leiningen declarations |
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
@@ -1112,6 +1112,13 @@ Conda packages have no advisory feed here, so they are listed as
 `unsupported_input`. Conda virtual packages (`__glibc`, `__osx`) are host
 descriptions and are skipped. A conda-forge build of a Python library is
 not matched against PyPI advisories.
+
+A conda `environment.yml` or `environment.yaml` is read by Trivy, which lists
+every entry as a conda package. Paikata also reads its `pip:` list with the
+same reader and the same rules as a requirements file, so `==` pins are
+matched as PyPI releases and other pip entries leave `deps` incomplete with
+`unresolved_dependency`. The pip packages stay in the inventory as conda
+packages too, and the conda entries keep the file incomplete.
 
 A Gleam `manifest.toml` is read only next to `gleam.toml`. Hex packages
 are matched as Hex releases, `local` packages are project code, and `git`

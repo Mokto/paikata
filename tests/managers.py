@@ -512,6 +512,18 @@ with tempfile.TemporaryDirectory() as work:
     assert any("PYSEC-2023-74" in f["ids"] and f["file"] == "env/linux.conda-lock.yml" for f in dependencies(conda).values())
     assert {"pkg:conda/openssl@3.0.0", "pkg:conda/_openmp_mutex@4.5", "pkg:pypi/requests@2.21.0"} <= inventory("conda-inventory")
     assert not any("glibc" in p for p in inventory("conda-inventory"))
+    env = case("conda-environment", {
+        "environment.yml": "name: app\nchannels:\n  - conda-forge\ndependencies:\n  - numpy=1.26\n  - pip\n"
+                           "  - pip:\n    - requests==2.21.0  # pinned\n    - -e .\n    - -r requirements-dev.txt\n",
+        "setup.py": "from setuptools import setup\nsetup(name='app')\n",
+        "ml/environment.yaml": "dependencies:\n- pip:\n  - flask>=2\n",
+        "bad/environment.yml": "dependencies: &x\n  - pip:\n    - requests==2.21.0\n"}, failed=partial)
+    assert any("PYSEC-2023-74" in f["ids"] and f["file"] == "environment.yml" for f in dependencies(env).values())
+    assert "pkg:pypi/requests@2.21.0" in inventory("conda-environment")
+    assert issues(env) == {("environment.yml", "unsupported_dependency_file"),
+                           ("ml/environment.yaml", "unlocked_dependencies"),
+                           ("bad/environment.yml", "unreadable_dependency_file"),
+                           ("bad/environment.yml", "unsupported_dependency_file")}, issues(env)
     pixi_git = manifests["pixi/pixi.lock"] + "- pypi: git+https://example.invalid/PRIVATE_SENTINEL#abc\n  name: mike\n  version: 2.2.0\n"
     for name, files, code in [
         ("gap-pixi-git", {"pixi.lock": pixi_git}, "unresolved_dependency"),
