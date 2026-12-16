@@ -1051,3 +1051,358 @@ runs: 550–691 MiB before and 561–898 MiB after, in four runs each. The
 native pass itself peaked at 19 MiB RSS on Outline with one thread. A tree
 whose JavaScript fails to parse natively starts Opengrep a second time for
 those files.
+
+## Python SQL prefilter
+
+The first iteration (`7951051`) only ruled out files for SQL. The
+[shared provider](#shared-python-analysis) below supersedes it.
+
+Opengrep 2.1's `python-sql-injection` prefilter admits substrings such as
+`text` in `context`. On NetBox `006e26d5`, 638 of 1,104 scanned Python files
+contained a sink substring. The Rust provider checks the Python syntax of
+these candidates and leaves 36 files to Opengrep, including all five SQL
+matches. It never emits a finding. Aliased imports, parenthesized calls and
+ambiguous parses stay with Opengrep. A second invocation cost 54 ms on a
+one-file SQL job in an initial five-job warm sample, so single-job trees
+keep SQL in the main invocation.
+
+Compared with `269808a`, the 14 trees above (now 1,008 SAST findings),
+NetBox (86) and synthetic edge cases (11) had identical SAST records,
+fingerprints, SARIF results, failed scopes and diagnostics in order. The
+full NetBox snapshot had a SAST resource-limit failure on both builds. Its
+JSON and SARIF were byte-identical; its timings are excluded below.
+
+`tests/bundles.py`, offline, two CPUs, 2 GiB, same snapshots, shared host
+(load average 5–7, rough). Single-commit bundles: just the 1,104 Python
+files Opengrep scanned on that snapshot, and one synthetic Python file
+with a SQL match. All jobs completed. Each pair is a batch median before
+and after, in seconds. Job wall excludes worker startup (0.25–0.42 s).
+
+| Input and mode | Jobs per build | SAST wall | Job wall | Job CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Python warm, before first | 3 | 5.308 → 4.477 | 5.404 → 4.581 | 9.980 → 8.149 |
+| Python warm, after first | 3 | 4.913 → 4.477 | 5.013 → 4.573 | 9.276 → 8.250 |
+| Python cold | 2 | 5.005 → 4.787 | 5.100 → 4.897 | 9.449 → 8.869 |
+| Python warm after cold | 2 | 5.116 → 5.160 | 5.196 → 5.249 | 9.650 → 9.456 |
+| Tiny cold, two pairs | 2 × 15 | 0.120 → 0.104 / 0.114 → 0.131 | 0.156 → 0.153 / 0.155 → 0.155 | 0.280 → 0.254 / 0.272 → 0.303 |
+| Tiny warm, two pairs | 2 × 15 | 0.102 → 0.081 / 0.115 → 0.142 | 0.125 → 0.107 / 0.157 → 0.183 | 0.259 → 0.245 / 0.279 → 0.324 |
+
+Across the three Python containers per build, cgroup peak including file
+cache was 320–345 → 325–348 MiB; sampled anonymous peak was 299–303 →
+291–320 MiB. On the tiny runs these were 703–704 → 191–227 MiB and
+178–186 → 174–191 MiB respectively. These are container peaks, not process
+RSS. The tiny runs use the same one-invocation path; the timings vary in
+both directions.
+
+## Shared Python analysis
+
+The six-policy version (`4d354e6`) shared a syntax walk across five request-taint
+policies and sensitive logging. The [full provider](#all-python-policies)
+supersedes it. Both can resolve direct request fields, subscripts and
+`get` calls through consecutive local assignments in plain functions. It
+checks simple logging arguments and f-string interpolations by name, not
+by taint. An unresolved candidate, including flows through guards, helpers
+or aliased sinks, sends the whole file back to Opengrep. A file without
+request sources still needs the SQL formatting and logging checks.
+
+On the same 1,104-file Python bundle, Rust completed 1,036 files. Opengrep
+handled the other 68, including all 20 matches of these six policies. The
+speedup here comes from avoiding unnecessary work, not from resolving
+those positive flows in Rust. `tests/native-parity.sh` matched the
+[recorded corpus](../engine/tests/python/) and a separate synthetic matrix
+of 1,152 native matches (16 call forms × 24 fields × 3 access forms, each
+through two assignments). The 1,105 SAST records across the 14 trees,
+NetBox and edge cases matched `269808a` in order, as did their SARIF,
+failed scopes and diagnostics. Held-out scores were byte-identical. Full
+NetBox still hit its SAST resource limit and is excluded from timings.
+
+`tests/bundles.py` on the same single-commit bundles, offline, two CPUs,
+2 GiB, shared host (load average 5–7, rough). Three interleaved batches of
+three complete warm jobs per build, rotating which ran first. Seconds are
+medians of batch medians; job wall excludes worker startup (0.25–0.41 s).
+Memory ranges are per container, not process RSS. Total peak includes file
+cache; anonymous memory is sampled.
+
+| Python build | SAST wall s | Job wall s | Job CPU s | Peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `269808a` | 4.967 | 5.061 | 9.500 | 307–850 | 288–322 |
+| SQL only `7951051` | 4.493 | 4.605 | 8.174 | 338–341 | 299–316 |
+| Six policies | 3.718 | 3.795 | 6.861 | 340–357 | 319–330 |
+
+On the one-file bundle (same order, nine jobs per batch), job wall rose
+from 107 ms on `269808a` and 108 ms on SQL only to 155 ms. CPU was
+242 / 242 / 254 ms respectively. Two longer batches of 33 jobs per build
+in opposite order gave 107 / 107–108 / 107–116 ms job wall and
+241 / 234–238 / 239–248 ms CPU. The one-file job still makes one Opengrep
+call. Neither the short-run regression nor its size was consistent across
+batch sizes.
+
+## All Python policies
+
+The first full provider (`2492938`) checks all 45 policies in one Rust pass.
+The [view-method measurements](#python-view-methods) below supersede these
+results. Opengrep selects Python targets in parallel without running the
+original rules on every file.
+Of the 1,104 Python files, Rust completed 1,015 (11 unsafe-markup findings).
+The other 89 went back to Opengrep for all Python rules, yielding the other
+57 findings. The earlier six-policy version delegated fewer files because it
+had fewer checks to resolve. All 20 taint matches here still need Opengrep.
+
+Same single-commit NetBox Python-only bundle, offline snapshots, two CPUs,
+2 GiB and rotating order. Rough local `tests/bundles.py` measurements on a
+shared host (load average 4–6). Each row is the median of three batch medians,
+three complete warm jobs per batch. Job wall excludes worker startup
+(0.26–0.30 s). Memory ranges are container peaks across batches, not process
+RSS. Cgroup peak includes file cache; anonymous memory is sampled.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.789 | 4.891 | 9.079 | 320–322 | 290–303 |
+| Six policies `4d354e6` | 3.705 | 3.779 | 6.760 | 335–344 | 309–313 |
+| All 45 | 2.418 | 2.496 | 4.299 | 296–792 | 263–284 |
+
+On the one-file bundle (three batches of 17 complete jobs per build), job
+wall was 108 / 108 / 107 ms and CPU was 240 / 239 / 244 ms respectively.
+SAST took 91 / 95 / 95 ms. The candidate had a higher worst batch p95
+(178 vs 164 ms on main); the one-file path still uses one Opengrep run.
+
+In a separate instrumented build, five complete warm jobs gave a median
+0.675 s for native analysis and 0.384 s for overlapping target selection.
+Fallback and merging took another 1.850 s of the 2.485 s SAST median. The
+separate medians need not sum to the total. Parsing used 0.380 CPU seconds
+of the native threads' 0.555. This bundle has no PyPI reachability work, so
+these times do not measure syntax tree reuse.
+
+All 1,105 ordered SAST records, SARIF results, failed scopes and diagnostics
+matched main across the same 14 trees, NetBox and edge cases. The Python and
+one-file bundles, full NetBox, the 1,152-flow matrix, 790 additional development
+cases and a synthetic PyPI package-call fixture had byte-identical JSON and
+SARIF. Full NetBox remained incomplete and is excluded from the timing table.
+The [recorded corpus](../engine/tests/python/) at that revision had 46 native
+matches covering all 45 rules. Held-out scorecards were unchanged.
+
+## Python view methods
+
+View-method tracing (`f48c2fe`) resolved 14 more files: 1,029 of 1,104 files
+and 23 of 68 findings (19 unsafe markup, four open redirects). Opengrep
+handled the other 75 files and 45 findings, including 16 of 20 taint findings.
+The two most expensive fallback files moved to Rust. The [view fixture](../engine/tests/python/views.py)
+checks the same kinds of flows through fields, calls and formatted strings,
+plus escapes, overwrites and a source-free helper.
+
+Fresh local comparison on the same single-commit Python bundle, offline
+snapshots, two CPUs and 2 GiB. Three rotating batches of three complete warm
+jobs per build, median of batch medians. Rough results on a shared host
+(load average 4–5). Startup was 0.26–0.30 s, outside job wall time. Memory
+ranges are per container across batches, including file cache in the cgroup
+peak. Anonymous memory is sampled, not process RSS.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.754 | 4.866 | 9.057 | 311–697 | 289–296 |
+| First full provider `2492938` | 2.357 | 2.469 | 4.181 | 325–336 | 301–310 |
+| View methods | 1.591 | 1.708 | 2.955 | 282–321 | 267–268 |
+
+On the one-file bundle (three batches of 17 complete warm jobs per build),
+median wall time was 112 / 113 / 111 ms, CPU 243 / 239 / 240 ms and the
+worst batch p95 wall 172 / 173 / 173 ms. Sampled anonymous peaks were
+193–200 / 190–206 / 180–221 MiB. No clear small-job speedup.
+
+Five separate complete instrumented jobs put native analysis at 0.605 s wall
+(0.508 CPU seconds, including 0.346 parsing) and overlapping target selection
+at 0.371 s wall. Fallback and merging still took 0.988 s of the 1.600 s SAST
+median. Instrumented and ordinary hosted runs produced byte-identical JSON
+and SARIF. The subsecond target remains unmet.
+
+All 1,105 ordered SAST records, failed scopes, diagnostics and SARIF results
+matched main on the same trees. JSON and SARIF matched byte for byte on the
+previous eight inputs and five additional synthetic development sets (1,031
+files, 663 completed natively). These include ambiguous branch, mutation,
+caller and overwrite cases that must go back to Opengrep. Full NetBox remained
+incomplete and was not timed. The recorded corpus covered 52 native matches
+and the held-out scorecards were unchanged.
+
+## Python expressions
+
+Rust now completes 1,070 of the 1,104 Python files. Distinguishing Django
+imports, receiver expressions, literal arguments and formatted logging calls
+from ambiguous cases cut fallback from 75 files to 34. Rust reports 29 unsafe
+markup findings and four open redirects. Opengrep reports the other 35
+findings, including 16 of 20 taint findings. Its nonmatching Python selector
+now checks only the start of the file instead of trying every position.
+
+Same single-commit NetBox Python bundle, offline snapshots, two CPUs, 2 GiB.
+Rough timings on a shared host (load average 4–6). Each row is the median of
+three rotating batch medians, three complete warm jobs per batch. Job wall
+excludes worker startup (0.25–0.30 s). Memory ranges span the three containers
+per build. Cgroup peaks include file cache; anonymous peaks are sampled.
+Neither measures process RSS.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.752 | 4.858 | 8.951 | 308–574 | 291–303 |
+| View methods `f48c2fe` | 1.590 | 1.685 | 2.919 | 278–295 | 245–262 |
+| Expressions | 1.108 | 1.211 | 2.079 | 284–766 | 237–249 |
+
+On the one-file bundle (three batches of 17 complete warm jobs per build),
+median job wall was 111 / 111 / 112 ms, CPU 235 / 236 / 236 ms and worst
+batch p95 wall 173 / 173 / 172 ms. Cgroup peaks were 199–216 / 195–217 /
+210–218 MiB and sampled anonymous peaks 172–184 / 170–201 / 196–211 MiB.
+There was no small-job speedup.
+
+Five separate complete instrumented jobs gave a median 1.130 s SAST wall,
+still above the subsecond target. Native analysis took 0.541 s wall (0.478 CPU
+seconds, 0.339 parsing), overlapping 0.219 s of target selection. Fallback
+and merging took another 0.573 s. This bundle has no PyPI reachability work.
+
+Against main, all 1,105 ordered SAST records, failed scopes, diagnostics and
+SARIF results matched on the same 16 trees. JSON and SARIF were byte-identical
+on the previous 13 inputs plus three development sets (1,148 files, 664
+completed natively). Full NetBox remained incomplete and is excluded from
+timings. The new cases exposed one false positive in `f48c2fe`: Python's
+`False` is not a match for the HSTS policy's literal `0` in Opengrep. The
+[recorded corpus](../engine/tests/python/) now checks that distinction and
+57 native matches. Held-out scorecards were byte-identical to main.
+
+## Python fallback batches
+
+The same 34 files still need Opengrep. Ten now run together with four
+original rules (SQL injection, path traversal, open redirect and reflected
+XSS) instead of all 45. The provider finished every other check on those
+files without a match. The batch includes rules with positive flows as well
+as unresolved ones: a file gets its findings from one engine, not both. The
+remaining 24 files still get all 45 rules. The two processes share the job
+budget. The scanner keeps a single fallback run if it cannot form two
+roughly balanced batches, and uses one job for Python-only target selection.
+
+On the single-commit NetBox Python bundle the three SAST batch medians were
+0.996, 0.964 and 0.990 s. All three are below a second, but the margin is
+small and the whole job took longer. Rough local results on a shared host
+(load average 4–7), offline, two CPUs, 2 GiB. Three rotating batches of five
+complete warm jobs per build, median of batch medians. Worker startup
+(0.25–0.31 s) is outside job wall time. Memory ranges are container peaks
+across batches, not process RSS. Cgroup peaks include file cache; sampled
+anonymous peaks increased compared with `a07a64a`.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.754 | 4.833 | 8.943 | 312–571 | 288–293 |
+| Expressions `a07a64a` | 1.116 | 1.223 | 2.088 | 283–292 | 244–255 |
+| Fallback batches | 0.990 | 1.082 | 2.032 | 309–807 | 264–285 |
+
+On the one-file bundle (three batches of 17 complete warm jobs per build),
+median job wall was 111 / 108 / 112 ms, CPU 237 / 238 / 237 ms and worst
+batch p95 wall 171 / 171 / 173 ms. Cgroup peaks were 216–288 / 207–214 /
+200–220 MiB and sampled anonymous peaks 178–199 / 192–206 / 178–206 MiB.
+This path still makes one Opengrep call; no small-job speedup.
+
+Seven separate complete instrumented jobs gave a median 0.985 s SAST wall.
+Native analysis took 0.538 s wall (0.469 CPU seconds, 0.338 parsing),
+overlapping 0.236 s of target selection. Fallback and merging took 0.450 s.
+This bundle has no PyPI reachability work.
+
+A separate development check paired 710 synthetic flow cases with 710
+ambiguous import controls across 30 trees, padding them with comments to
+exercise the split. All 30 used both batches. Opengrep received 708 files
+in reduced batches. JSON and SARIF were byte-identical to main, with 437
+SAST findings and no failed SAST scopes. These are not held-out scores.
+
+A probe confirmed one 34-file fallback at one CPU and the 10/24 split at
+two and four CPUs, with byte-identical JSON and SARIF in each case. The
+instrumented and ordinary hosted runs also matched. All 1,105 SAST records,
+failed scopes, diagnostics and SARIF results matched main in order on the
+same 16 trees. Full reports matched byte for byte on the 16 comparison
+inputs, including full NetBox, which remained incomplete and was not timed.
+
+## Native Python target selection
+
+On the same single-commit NetBox Python bundle, Rust selected all 1,104
+files and completed 1,095, up from 1,070 at `7827acd`. The selector process
+is gone. At two and four CPUs, Opengrep checked six files with all 45 rules
+and three with the redirect and reflected XSS rules. At one CPU it checked
+all nine together. The one-file bundle needed no Opengrep process. This
+is not an Opengrep-free scanner: uncertain targeting, custom ignores and
+unresolved checks still need the tool.
+
+JSON and SARIF were byte-identical to main at each CPU setting and on 22
+comparison inputs. That includes six new development sets covering argument
+binding, request sources, SQL, markup and flow controls. A separate target
+selection check matched all 187 findings. The selector kept the oversized
+file diagnostic above 1,000,000 bytes. All 1,105 ordered SAST findings,
+failed scopes, diagnostics and SARIF results matched on the 16-tree corpus.
+The held-out scorecards were byte-identical. Full NetBox remained incomplete
+and is excluded from timings.
+
+Rough local results on a shared host (load average 5–8), offline snapshots,
+two CPUs and 2 GiB. Three rotating batches of five complete warm jobs per
+build, median of batch medians. Worker startup (0.26–0.33 s) is separate.
+Memory ranges are batch cgroup peaks including file cache and sampled
+anonymous peaks, not process RSS. The highest cgroup peak increased from
+322 to 454 MiB versus the previous build.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.695 | 4.806 | 8.953 | 310–557 | 287–304 |
+| Fallback batches `7827acd` | 0.974 | 1.067 | 2.030 | 305–322 | 271–287 |
+| Native selection | 0.815 | 0.911 | 1.719 | 312–454 | 256–280 |
+
+The three native-selection job medians were 0.929, 0.911 and 0.897 s. In
+seven separate complete instrumented jobs, median SAST wall was 0.769 s:
+0.464 s for native analysis (0.458 CPU seconds, 0.327 parsing) and 0.290 s
+for fallback and merging. This bundle has no PyPI reachability work.
+
+On the one-file bundle (three batches of 17 complete warm jobs per build,
+same build order as the table), SAST fell from 103 / 85 to 1.3 ms. Job
+wall was 135 / 107 / 106 ms and CPU 249 / 236 / 164 ms. Removing the last
+Opengrep process saved CPU but barely changed wall time versus `7827acd`.
+Cgroup peaks were 198–460 / 199–221 / 184–213 MiB, sampled anonymous peaks
+184–199 / 185–206 / 173–206 MiB.
+
+## Python without fallback on the benchmark
+
+On the single-commit NetBox Python snapshot, Rust finished all 45 policies
+on all 1,104 files, up from 1,095 at `a277d94`. A wrapper around the actual
+Opengrep executable recorded **zero calls** with one, two and four CPUs.
+Each offline scan had 68 findings, no failed scopes and byte-identical JSON
+and SARIF to main. The complete hosted bundle reports also matched. Full
+NetBox still had incomplete scopes and is not included in the timings.
+
+The nine files needed more than target selection. They included redirects
+with conditional rewrites, an XSS finding in a dictionary returned by a view
+helper, template fields and SQL built from loop variables. A conditional
+write does not necessarily replace an earlier request value. Conversely,
+taint on one dictionary field does not imply taint on every field. Rust
+leaves uncertain cases to the original rules.
+
+The 26 JSON/SARIF comparisons included four new development sets covering
+5,103 synthetic variations. Rust completed 2,062 of those files and deferred
+3,041. The complete scanner matched main on all four sets, including the
+fallback results. All 1,105 ordered findings, failed scopes, diagnostics and
+SARIF results also matched across the 16-tree SAST comparison. These are
+regression checks, not independent estimates of detection accuracy. The
+held-out scorecards were byte-identical to main.
+
+Rough local results on a shared host (load average 2.8–3.2), offline,
+two CPUs and 2 GiB. Three rotating batches of five complete warm jobs per
+build, median of batch medians. Startup was 0.25–0.29 s, separate from job
+latency. Memory ranges are cgroup peaks including file cache and sampled
+anonymous peaks, not process RSS.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.642 | 4.725 | 8.763 | 304–339 | 283–304 |
+| Native selection `a277d94` | 0.769 | 0.861 | 1.610 | 295–622 | 273–281 |
+| All files native | 0.476 | 0.584 | 1.077 | 246–372 | 218–255 |
+
+The three SAST medians were 476, 476 and 499 ms, not an upper bound on
+individual jobs. In seven additional instrumented jobs SAST took 483 ms
+wall. Parsing used 333 of 459 native CPU ms. Reusing the parser across
+files did not consistently help in two seven-job trials, so each new parse
+still gets a fresh parser. Traversal now reuses the tree cursor and retains
+call targets. Its effect was small compared with eliminating fallback.
+
+On the one-file bundle (three batches of 17 complete warm jobs per build,
+same build order), SAST was 77 / 1.4 / 1.4 ms, wall 111 / 110 / 110 ms and
+CPU 232 / 158 / 158 ms. Cgroup peaks were 200–206 / 183–207 / 177–192 MiB.
+Sampled anonymous peaks were 175–191 / 160–170 / 153–177 MiB: the highest
+sample increased by 7 MiB versus `a277d94`.

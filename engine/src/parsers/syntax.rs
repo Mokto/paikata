@@ -1008,6 +1008,14 @@ pub(crate) fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_s
 
 pub(crate) fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
     let tree = repaired(src, ext, deadline)?;
+    usages(src, ext, &tree)
+}
+
+pub(super) fn usages<'a>(
+    src: &'a str,
+    ext: &str,
+    tree: &tree_sitter::Tree,
+) -> Result<Vec<Usage<'a>>> {
     let mut file = File::default();
     file.visit(tree.root_node(), src, 0)?;
     for call in file.calls {

@@ -180,10 +180,11 @@ const s = 'require("lodash").template()';
     probe.write_text("""#!/bin/sh
 set -eu
 n=0
+py=0
 for arg do
-    case "$arg" in *.ts) n=$((n+1));; esac
+    case "$arg" in *.ts) n=$((n+1));; *.py) py=$((py+1));; esac
 done
-echo "$n" >> "$COUNTS"
+echo "$n:$py" >> "$COUNTS"
 if [ "$n" -gt 1 ] && [ "$OMIT" = 1 ]; then
     printf '{"results":[],"errors":[],"paths":{"scanned":["%s"]}}' "$arg"
     exit 0
@@ -193,11 +194,11 @@ exec opengrep "$@"
     probe.chmod(0o700)
     counts = root / "counts"
     report = scan(out, "--metrics", OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="0")
-    assert counts.read_text().splitlines() == ["0", "2"]
+    assert counts.read_text().splitlines() == ["0:0", "0:3", "2:0"], counts.read_text()
     counts.unlink()
     fallback = root / "fallback"
     scan(fallback, OPENGREP_BIN=str(probe), COUNTS=str(counts), OMIT="1")
-    assert counts.read_text().splitlines() == ["0", "2", "1", "1"]
+    assert counts.read_text().splitlines() == ["0:0", "0:3", "2:0", "1:0", "1:0"], counts.read_text()
     for name in ("findings.json", "findings.sarif"):
         assert (fallback / name).read_bytes() == (out / name).read_bytes()
     assert not report["failed_scopes"], report["failed_scopes"]

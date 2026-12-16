@@ -137,6 +137,7 @@ fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
 }
 
 struct Context<'a> {
+    python: parsers::py::Trees,
     cli: &'a Cli,
     input: String,
     target: String,
@@ -247,6 +248,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let diff = merge_base.as_deref().and_then(|m| changes(ctx, m));
     let tree = match &diff {
         Some(diff) => Some(Context {
+            python: Default::default(),
             cli: ctx.cli,
             input: diff
                 .tree
@@ -401,6 +403,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
 #[cfg(test)]
 fn fixture() -> Context<'static> {
     Context {
+        python: Default::default(),
         cli: Box::leak(Box::new(Cli::parse_from(["paikata", "scan", "/data/repo"]))),
         input: "/data/repo".into(),
         target: "repo".into(),
@@ -538,6 +541,7 @@ pub fn main() -> Result<ExitCode> {
     };
     fs::create_dir_all(&cli.out)?;
     let ctx = Context {
+        python: Default::default(),
         cli: &cli,
         input,
         target: cli.target.clone().unwrap_or(target),
