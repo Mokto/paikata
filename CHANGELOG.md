@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.12.0](https://github.com/Mokto/paikata/compare/v0.11.0...v0.12.0) (2026-12-16)
+
+
+### Features
+
+* record sampled scan memory metrics ([#132](https://github.com/Mokto/paikata/issues/132)) ([bb8a728](https://github.com/Mokto/paikata/commit/bb8a7287696d66c8cdedd9bfa7428067bf0bf53e))
+* treat allowlist and path containment checks as sanitizers ([79d156c](https://github.com/Mokto/paikata/commit/79d156c34002f649a581a9230364aff40fa32baa))
+
+
+### Bug Fixes
+
+* **deps:** check pip pins in conda environment files against PyPI advisories ([d44bb1d](https://github.com/Mokto/paikata/commit/d44bb1deb6d20de6dee6388630ab8ec097fc2fc7))
+* **deps:** lock gemspecs that a Bundler PATH source loads from its subdirectories ([e368cbf](https://github.com/Mokto/paikata/commit/e368cbf751b54789a55004fced35045621ae37c8))
+* **deps:** resolve NuGet project references and exact or lock-resolved project file versions ([68b38a6](https://github.com/Mokto/paikata/commit/68b38a6704e14ed356d1541a684d8a1252b34cc2))
+* **deps:** treat uv workspace members with dynamic versions as project code ([7ec9143](https://github.com/Mokto/paikata/commit/7ec9143296d117ee1b07419c9b186de0009cdfa1))
+* keep C# and Ruby allowlist guards from clearing unchecked values ([bc7c6e6](https://github.com/Mokto/paikata/commit/bc7c6e63d2b87777a8becbd149fab5af222b008f))
+* keep the natively evaluated JavaScript taint rules unchanged ([8dc3870](https://github.com/Mokto/paikata/commit/8dc387006b90146d93fc3fa5dfae1039afa5ffcb))
+
 ## [0.11.0](https://github.com/Mokto/paikata/compare/v0.10.0...v0.11.0) (2026-12-16)
 
 
