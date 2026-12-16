@@ -990,7 +990,7 @@ sources would skip 14 more of NetBox's 1,310 files, so they were left out.
 The ten JavaScript and TypeScript taint policies (the nine request-taint
 `node-*` policies and `dom-xss`) took about 31 of Outline's 37 Opengrep CPU
 seconds, and Koa's `ctx` let 1,500 of its 2,629 files through their
-prefilters. [engine/src/javascript/taint.rs](../engine/src/javascript/taint.rs)
+prefilters. [engine/src/sast/javascript/taint.rs](../engine/src/sast/javascript/taint.rs)
 now evaluates them in Rust, in one pass per file, on the tree-sitter parse
 and repairs that dependency reachability uses. The other policies stay in
 Opengrep. Their rules.yaml definitions remain the reference: a scanned file

@@ -1,11 +1,13 @@
 //! Compares the native providers with a legacy tool's report on the same tree, file by file.
 //!
-//! Usage: parity <tool report> <tree> [<tree as the tool saw it>]
+//! Usage: parity [--record <file>] <tool report> <tree> [<tree as the tool saw it>]
 //!
 //! The report is `opengrep scan --json` output with at least the providers' policies;
 //! `tests/native-parity.sh` produces one with the scanner image. Files the tool reported errors for
 //! and files a provider leaves to the tool are listed, not compared. Exits 1 on any difference.
-use engine::{Match, Tool};
+//! `--record` writes the tool's matches in the compared files as the expectations of a corpus test
+//! such as `engine/tests/javascript.rs`.
+use engine::native::{self, Match, Tool};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -17,9 +19,15 @@ use std::{
 type Key = (PathBuf, String, u64, u64);
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let record = (args.first().map(String::as_str) == Some("--record")).then(|| {
+        args.remove(0);
+        args.remove(0)
+    });
     let [report, tree, seen @ ..] = args.as_slice() else {
-        eprintln!("usage: parity <tool report> <tree> [<tree as the tool saw it>]");
+        eprintln!(
+            "usage: parity [--record <file>] <tool report> <tree> [<tree as the tool saw it>]"
+        );
         return ExitCode::from(2);
     };
     let root = Path::new(tree);
@@ -43,11 +51,11 @@ fn main() -> ExitCode {
         .filter_map(|e| rel(&e["path"]))
         .collect();
 
-    let providers: Vec<_> = engine::providers(Tool::Opengrep).collect();
+    let providers: Vec<_> = native::providers(Tool::Opengrep).collect();
     let start = Instant::now();
     let deadline = start + Duration::from_secs(3600);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let analysis = engine::analyse(root, Tool::Opengrep, &providers, threads, deadline);
+    let analysis = native::analyse(root, Tool::Opengrep, &providers, threads, deadline);
     let elapsed = start.elapsed();
 
     let mut native = BTreeSet::new();
@@ -95,6 +103,13 @@ fn main() -> ExitCode {
         })
         .collect();
 
+    if let Some(record) = record {
+        let rows: String = tool
+            .iter()
+            .map(|(path, rule, start, end)| format!("{}\t{rule}\t{start}\t{end}\n", path.display()))
+            .collect();
+        std::fs::write(record, rows).expect("record");
+    }
     let mut counts: BTreeMap<&str, [usize; 3]> = providers
         .iter()
         .flat_map(|p| p.policies())

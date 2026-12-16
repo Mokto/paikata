@@ -1,0 +1,20 @@
+app.get("/", (req, res) => {
+  const a = list.find((l) => l === req.query.a);
+  res.send(a);
+  const b = list.filter((l) => l === req.query.a);
+  res.send(b);
+  const c = list.some((l) => l === req.query.a);
+  res.send(c);
+  const d = list.map((l) => req.query.a);
+  res.send(d);
+  const e = list.findIndex((l) => l === req.query.a);
+  res.send(e);
+  const f = list.reduce((x, l) => req.query.a, 0);
+  res.send(f);
+  const g = list.forEach((l) => req.query.a);
+  res.send(g);
+  const h = foo((l) => req.query.a);
+  res.send(h);
+  const i = list.find(function (l) { return req.query.a; });
+  res.send(i);
+});

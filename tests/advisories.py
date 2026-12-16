@@ -59,7 +59,7 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
                 functions.append((name, prior, advisory["id"], crate, symbol))
 
 
-snapshot = Path(__file__).resolve().parents[1] / "src/reachability/rustsec.json"
+snapshot = Path(__file__).resolve().parents[1] / "engine/src/reachability/rustsec.json"
 assert json.loads(snapshot.read_bytes()) == bounds_by_id, "Review RustSec function requirements"
 
 

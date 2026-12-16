@@ -385,11 +385,20 @@ name = "paikata"
 version = "0.12.0"
 dependencies = [
  "anyhow",
+ "paikata-engine",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "paikata-engine"
+version = "0.12.0"
+dependencies = [
+ "anyhow",
  "base64",
  "clap",
  "landlock",
  "libc",
- "paikata-engine",
  "semver",
  "serde",
  "serde_json",
@@ -398,26 +407,14 @@ dependencies = [
  "time",
  "toml",
  "tree-sitter",
- "tree-sitter-python",
- "ts-parser-perl",
- "zip",
-]
-
-[[package]]
-name = "paikata-engine"
-version = "0.12.0"
-dependencies = [
- "anyhow",
- "libc",
- "serde_json",
- "tempfile",
- "tree-sitter",
  "tree-sitter-go",
  "tree-sitter-javascript",
  "tree-sitter-php",
  "tree-sitter-python",
  "tree-sitter-rust",
  "tree-sitter-typescript",
+ "ts-parser-perl",
+ "zip",
 ]
 
 [[package]]

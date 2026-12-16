@@ -1,0 +1,1288 @@
+use crate::native::Tool;
+use crate::{
+    Analysis, Context, Finding, Severity, iac::ConfigurationIssue, report::required, tool,
+};
+use anyhow::{Context as _, Result, ensure};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::{Duration, Instant},
+};
+
+pub(crate) mod javascript;
+mod perl;
+
+const JS: &str = "javascript, typescript";
+const JVM: &str = "java, kotlin";
+const RULES: &str = include_str!("../../rules.yaml");
+
+// Superset of Opengrep 2.1's extensions and special filenames for our embedded rules.
+const GROUPS: &[(&str, &[&str])] = &[
+    ("bash", &["sh", "bash"]),
+    (
+        "c, cpp",
+        &["c", "h", "cc", "cpp", "cxx", "c++", "hh", "hpp", "hxx"],
+    ),
+    ("csharp", &["cs", "ashx", "asmx"]),
+    ("dockerfile", &["dockerfile"]),
+    ("go", &["go"]),
+    ("java", &["java"]),
+    (JVM, &["java", "kt", "kts"]),
+    (JS, &["cjs", "js", "jsx", "mjs", "ts", "tsx", "cts", "mts"]),
+    ("json", &["json", "ipynb"]),
+    ("kotlin", &["kt", "kts"]),
+    ("php", &["php", "tpl", "phtml"]),
+    ("python", &["py", "pyi"]),
+    ("ruby", &["rb"]),
+    ("rust", &["rs"]),
+    ("terraform", &["tf", "tfvars", "hcl"]),
+    ("yaml", &["yaml", "yml"]),
+];
+
+const SERIAL_FILES: usize = 192;
+const SERIAL_BYTES: u64 = 64 * 1024;
+
+fn weighted_bytes(language: &str, bytes: u64) -> u64 {
+    match language {
+        JS | "ruby" | "csharp" | "java" | JVM => bytes.saturating_mul(2),
+        _ => bytes,
+    }
+}
+
+#[derive(Default)]
+pub struct Sast {
+    languages: BTreeSet<&'static str>,
+    targets: usize,
+    weighted_bytes: u64,
+    custom_ignore: bool,
+    issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
+}
+
+impl Sast {
+    pub fn all() -> Self {
+        let mut sast = Self::default();
+        sast.require_all();
+        sast
+    }
+
+    pub fn require_all(&mut self) {
+        if self.languages.len() == GROUPS.len() {
+            return;
+        }
+        self.languages.extend(GROUPS.iter().map(|g| g.0));
+        self.targets = GROUPS.len();
+        self.weighted_bytes = u64::MAX;
+    }
+
+    pub fn observe(&mut self, entry: &std::fs::DirEntry, name: &str, ext: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        if matches!(name, ".semgrepignore" | ".opengrepignore") {
+            self.custom_ignore = true;
+            self.require_all();
+        }
+        if self.custom_ignore {
+            return;
+        }
+        if self.languages.len() == GROUPS.len() {
+            return;
+        }
+        // Extensionless executables (including dotfiles) may select a language by shebang.
+        if !name.trim_start_matches('.').contains('.')
+            && !entry
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 == 0)
+        {
+            self.require_all();
+            return;
+        }
+        let suffix = if name == "dockerfile" { name } else { ext };
+        let mut groups = GROUPS.iter().filter(|(_, exts)| exts.contains(&suffix));
+        if let Some(&(language, _)) = groups.next() {
+            self.languages.insert(language);
+            self.languages.extend(groups.map(|g| g.0));
+            self.targets += 1;
+            if self.targets <= SERIAL_FILES {
+                let size = entry.metadata().map_or(u64::MAX, |m| m.len());
+                self.weighted_bytes = self
+                    .weighted_bytes
+                    .saturating_add(weighted_bytes(language, size));
+            }
+        }
+    }
+
+    fn single_job(&self) -> bool {
+        self.targets <= 2
+            || (self.targets <= SERIAL_FILES
+                && self.languages.len() < GROUPS.len()
+                && self.weighted_bytes <= SERIAL_BYTES)
+    }
+
+    fn selected(&self) -> Option<String> {
+        // Only split the fixed layout of our embedded policy file. Unknown layouts use all rules.
+        let mut selected = String::new();
+        let mut chunks = RULES.split("\n  - ");
+        if chunks.next()? != "rules:" {
+            return None;
+        }
+        for chunk in chunks {
+            let rule = chunk.strip_prefix("id: ")?;
+            let languages = rule
+                .lines()
+                .nth(1)?
+                .strip_prefix("    languages: [")?
+                .strip_suffix(']')?;
+            if !GROUPS.iter().any(|g| g.0 == languages) {
+                return None;
+            }
+            if self.languages.contains(languages) {
+                if selected.is_empty() {
+                    selected.push_str("rules:");
+                }
+                selected.push_str("\n  - ");
+                selected.push_str(chunk);
+            }
+        }
+        // A block scalar in the last selected rule keeps its final line break.
+        if !selected.is_empty() && !selected.ends_with('\n') {
+            selected.push('\n');
+        }
+        Some(selected)
+    }
+}
+
+impl Analysis for Sast {
+    fn name(&self) -> &'static str {
+        "static analysis"
+    }
+    fn prefixes(&self) -> &'static [&'static str] {
+        &["sast"]
+    }
+    fn issues(&self) -> Vec<ConfigurationIssue> {
+        std::mem::take(&mut self.issues.lock().unwrap())
+    }
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
+        let (perl, perl_complete, perl_issues) = perl::scan(ctx, deadline);
+        let opengrep = self.opengrep(ctx, findings);
+        findings.extend(perl);
+        let mut issues = self.issues.lock().unwrap();
+        issues.extend(perl_issues);
+        issues.sort_by(|a, b| a.file.cmp(&b.file));
+        drop(issues);
+        opengrep?;
+        ensure!(perl_complete, crate::Reason::ExtractionFailed);
+        Ok(())
+    }
+}
+
+impl Sast {
+    fn opengrep(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
+        let selected = self.selected();
+        let single_job = match selected {
+            Some(_) => self.single_job(),
+            None => self.targets <= 2,
+        };
+        let all = selected.as_deref().unwrap_or(RULES);
+        if all.is_empty() {
+            return Ok(());
+        }
+        // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
+        // the rules instead of falling back for each file the walk skipped.
+        let providers: Vec<&dyn crate::native::Provider> = crate::native::providers(Tool::Opengrep)
+            .filter(|_| selected.is_some() && !self.custom_ignore)
+            .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
+            .collect();
+        let native: BTreeSet<&str> = providers
+            .iter()
+            .flat_map(|p| p.policies().iter().copied())
+            .filter(|id| has_rule(all, id))
+            .collect();
+        let rules = config_file(&if native.is_empty() {
+            all.to_owned()
+        } else {
+            policies(all, |id| !native.contains(id))
+        })?;
+        let all_rules = config_file(all)?;
+        let jobs = if single_job {
+            1
+        } else {
+            tool::parallelism().min(16)
+        };
+        let root = Path::new(&ctx.input);
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
+        let (data, analysis) = std::thread::scope(|s| {
+            let analysis = (!providers.is_empty()).then(|| {
+                s.spawn(|| {
+                    let threads = tool::parallelism();
+                    crate::native::analyse(root, Tool::Opengrep, &providers, threads, deadline)
+                })
+            });
+            let data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES);
+            (data, analysis.map(|a| a.join().unwrap_or_default()))
+        });
+        let mut data = data?;
+        let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
+        if let Some(analysis) = analysis {
+            let native = Native {
+                providers: &providers,
+                policies: &native,
+                analysis: &analysis,
+            };
+            native.merge(ctx, &mut data, &mut status, jobs, deadline)?;
+        }
+        let mut recovered = BTreeSet::new();
+        if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
+            let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+            let paths: BTreeSet<_> = errors.iter().filter_map(repairable).collect();
+            let copies: Vec<_> = paths
+                .into_iter()
+                .take(8)
+                .filter_map(|path| repair(ctx, path, deadline).ok().map(|copy| (path, copy)))
+                .collect();
+            let retries = match retry(ctx, all_rules.path(), &copies, deadline) {
+                Ok(matches) => matches,
+                Err(_) if copies.len() > 1 => copies
+                    .chunks(1)
+                    .filter_map(|one| retry(ctx, all_rules.path(), one, deadline).ok())
+                    .flatten()
+                    .collect(),
+                Err(_) => BTreeMap::new(),
+            };
+            // Recovered occurrences stay after Opengrep's initial matches.
+            for (path, matches) in retries {
+                let rows = data["results"].as_array_mut().context("missing matches")?;
+                let previous: BTreeSet<_> = rows
+                    .iter()
+                    .filter(|r| r["path"] == path)
+                    .map(location)
+                    .collect();
+                let extra: Vec<_> = matches
+                    .into_iter()
+                    .filter(|r| !previous.contains(&location(r)))
+                    .collect();
+                rows.extend(extra);
+                recovered.insert(path);
+            }
+        }
+        let unexplained: Vec<_> = status
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| {
+                !repairable(e).is_some_and(|p| recovered.contains(p))
+                    && !unmatchable_yaml(ctx, e)
+                    && !helm_template(ctx, e)
+            })
+            .collect();
+        let skipped = data["paths"]["skipped"].take();
+        let large: Vec<_> = skipped
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| s["reason"] == "exceeded_size_limit" && !unmatchable(ctx, s))
+            .filter_map(|s| s["path"].as_str())
+            .filter(|p| {
+                let path = Path::new(p);
+                [".json", ".yaml", ".yml"].iter().any(|e| p.ends_with(e))
+                    && path.starts_with(&ctx.input)
+                    && path.canonicalize().is_ok_and(|c| c == path)
+                    && std::fs::symlink_metadata(path)
+                        .is_ok_and(|m| m.is_file() && m.len() <= MAX_DATA_BYTES)
+            })
+            .collect();
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+        let (rescanned, rows) = rescan(rules.path(), &large, deadline).unwrap_or_default();
+        data["results"]
+            .as_array_mut()
+            .context("missing matches")?
+            .extend(rows);
+        let skipped: Vec<_> = skipped
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|s| {
+                !unmatchable(ctx, s) && !s["path"].as_str().is_some_and(|p| rescanned.contains(p))
+            })
+            .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)))
+            .collect();
+        let errors = unexplained.iter().map(|e| {
+            (
+                e["path"].as_str(),
+                error_kind(e),
+                e["spans"][0]["start"]["line"].as_u64(),
+            )
+        });
+        self.issues
+            .lock()
+            .unwrap()
+            .extend(unanalysed_files(ctx, errors.chain(skipped.iter().copied())));
+        findings.extend(parse(ctx, &data)?);
+        ensure!(
+            status.is_array() && unexplained.is_empty(),
+            crate::Reason::ExtractionFailed
+        );
+        if let Some(&(_, reason, _)) = skipped.first() {
+            return Err(reason.into());
+        }
+        Ok(())
+    }
+}
+
+fn config_file(config: &str) -> Result<tempfile::NamedTempFile> {
+    let file = tempfile::Builder::new().suffix(".yaml").tempfile()?;
+    std::fs::write(file.path(), config)?;
+    Ok(file)
+}
+
+fn has_rule(config: &str, id: &str) -> bool {
+    config.contains(&format!("\n  - id: {id}\n"))
+}
+
+/// The rules of an embedded-layout config whose ids pass `keep`.
+fn policies(config: &str, keep: impl Fn(&str) -> bool) -> String {
+    let mut out = String::from("rules:");
+    for chunk in config.split("\n  - ").skip(1) {
+        let id = chunk.strip_prefix("id: ").and_then(|c| c.lines().next());
+        if id.is_some_and(&keep) {
+            out.push_str("\n  - ");
+            out.push_str(chunk);
+        }
+    }
+    if !out.ends_with('\n') {
+        out.push('\n');
+    }
+    out
+}
+
+/// A rule's message, severity and CWE from rules.yaml, as Opengrep reports them.
+fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
+    let chunk = RULES
+        .split("\n  - ")
+        .find(|c| c.strip_prefix("id: ").and_then(|c| c.lines().next()) == Some(id))?;
+    let field = |prefix: &str| {
+        chunk
+            .lines()
+            .find_map(|l| l.strip_prefix(prefix))
+            .filter(|v| !v.starts_with(['"', '\'', '|', '>']))
+    };
+    Some((
+        field("    message: ")?,
+        field("    severity: ")?,
+        field("      cwe: ")?,
+    ))
+}
+
+/// Native analysis of some of the selected policies.
+struct Native<'a> {
+    providers: &'a [&'a dyn crate::native::Provider],
+    /// The selected policies the providers answer.
+    policies: &'a BTreeSet<&'a str>,
+    analysis: &'a [crate::native::Complete],
+}
+
+impl Native<'_> {
+    /// Adds the native matches of the files Opengrep scanned, in Opengrep's result order. Scanned
+    /// files a provider did not complete get its policies from Opengrep, whose errors join the main
+    /// run's.
+    fn merge(
+        &self,
+        ctx: &Context,
+        data: &mut Value,
+        status: &mut Value,
+        jobs: usize,
+        deadline: Instant,
+    ) -> Result<()> {
+        let root = Path::new(&ctx.input);
+        let scanned: Vec<String> = data["paths"]["scanned"]
+            .as_array()
+            .context("missing scanned paths")?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect();
+        let mut rows = Vec::new();
+        // The scanned files each provider left to Opengrep.
+        let mut fallback = vec![BTreeSet::new(); self.providers.len()];
+        for path in &scanned {
+            let rel = Path::new(path)
+                .strip_prefix(root)
+                .unwrap_or(Path::new(path));
+            for (i, provider) in self.providers.iter().enumerate() {
+                if !provider.selects(rel) {
+                    continue;
+                }
+                let Some(matches) = self.analysis.get(i).and_then(|c| c.get(rel)) else {
+                    fallback[i].insert(path.as_str());
+                    continue;
+                };
+                for m in matches.iter().filter(|m| self.policies.contains(m.rule)) {
+                    let (message, severity, cwe) =
+                        metadata(m.rule).context("missing rule metadata")?;
+                    rows.push(serde_json::json!({
+                        "check_id": m.rule,
+                        "path": path,
+                        "start": {"line": m.line, "col": m.column, "offset": m.start},
+                        "end": {"offset": m.end},
+                        "extra": {"message": message, "severity": severity, "metadata": {"cwe": cwe}},
+                    }));
+                }
+            }
+        }
+        let files: BTreeSet<&str> = fallback.iter().flatten().copied().collect();
+        if !files.is_empty() {
+            let owner = |id: &str| {
+                self.providers
+                    .iter()
+                    .position(|p| p.policies().contains(&id))
+            };
+            let rules = config_file(&policies(RULES, |id| {
+                self.policies.contains(id) && owner(id).is_some_and(|i| !fallback[i].is_empty())
+            }))?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            ensure!(!remaining.is_zero(), crate::Reason::Timeout);
+            let jobs = jobs.min(files.len());
+            // Past a few hundred files one walk is cheaper than a long argument list.
+            let mut report = if files.len() <= 256 {
+                scan(
+                    rules.path(),
+                    files.iter().map(Path::new),
+                    remaining.as_secs().max(1),
+                    jobs,
+                    MAX_BYTES,
+                )?
+            } else {
+                scan(
+                    rules.path(),
+                    [root],
+                    remaining.as_secs().max(1),
+                    jobs,
+                    MAX_BYTES,
+                )?
+            };
+            let Value::Array(found) = report["results"].take() else {
+                anyhow::bail!("missing fallback matches");
+            };
+            rows.extend(found.into_iter().filter(|r| {
+                let rule = r["check_id"].as_str().and_then(owner);
+                r["path"]
+                    .as_str()
+                    .is_some_and(|p| rule.is_some_and(|i| fallback[i].contains(p)))
+            }));
+            match (status, report["errors"].take()) {
+                (Value::Array(status), Value::Array(errors)) => status.extend(
+                    errors
+                        .into_iter()
+                        .filter(|e| e["path"].as_str().is_none_or(|p| files.contains(p))),
+                ),
+                (status, _) => *status = Value::Null,
+            }
+        }
+        let results = data["results"].as_array_mut().context("missing matches")?;
+        results.extend(rows);
+        let order = |r: &Value| {
+            (
+                r["path"].as_str().map(str::to_owned),
+                r["start"]["offset"].as_u64(),
+                r["end"]["offset"].as_u64(),
+                r["check_id"].as_str().map(str::to_owned),
+            )
+        };
+        results.sort_by_cached_key(order);
+        Ok(())
+    }
+}
+
+/// Opengrep's default `--max-target-bytes`, the Perl analysis limit.
+const MAX_BYTES: u64 = 1_000_000;
+const MAX_DATA_BYTES: u64 = 8_000_000;
+
+/// JSON and YAML parse quickly, so a large file that a rule could read is scanned again on its own
+/// with a higher limit. Returns the files scanned without errors and their matches.
+fn rescan<'a>(
+    rules: &Path,
+    paths: &[&'a str],
+    deadline: Instant,
+) -> Result<(BTreeSet<&'a str>, Vec<Value>)> {
+    if paths.is_empty() {
+        return Ok(Default::default());
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    ensure!(!remaining.is_zero());
+    let mut report = scan(
+        rules,
+        paths.iter().map(Path::new),
+        remaining.as_secs().max(1),
+        1,
+        MAX_DATA_BYTES,
+    )?;
+    ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
+    let scanned = report["paths"]["scanned"]
+        .as_array()
+        .context("missing rescan paths")?;
+    let done = paths
+        .iter()
+        .copied()
+        .filter(|p| scanned.iter().any(|s| s == p))
+        .collect();
+    let Value::Array(rows) = report["results"].take() else {
+        anyhow::bail!("missing rescan results");
+    };
+    Ok((done, rows))
+}
+
+/// Whether no embedded rule could read a file: every JSON rule names its files, and the YAML
+/// shortcut is explained at `unmatchable_yaml`.
+fn unmatchable(ctx: &Context, entry: &Value) -> bool {
+    let path = entry["path"].as_str().unwrap_or_default();
+    let name = path.rsplit('/').next().unwrap_or_default();
+    (path.ends_with(".json") || path.ends_with(".ipynb"))
+        && !matches!(
+            name,
+            "package.json" | "package-lock.json" | "npm-shrinkwrap.json"
+        )
+        || unmatchable_yaml(ctx, entry)
+}
+
+fn error_kind(error: &Value) -> crate::Reason {
+    use crate::Reason;
+    match error["type"]
+        .as_str()
+        .or(error["type"][0].as_str())
+        .unwrap_or_default()
+    {
+        k if k.contains("imeout") => Reason::Timeout,
+        k if k.contains("memory") || k.starts_with("Too many") => Reason::ResourceLimit,
+        _ => Reason::ExtractionFailed,
+    }
+}
+
+/// Why a file Opengrep skipped is a coverage gap. Path exclusions are the scan's scope, and the
+/// other excused reasons can't hide a match or also appear as errors. Unknown reasons are gaps.
+fn skip_gap(skipped: &Value) -> Option<crate::Reason> {
+    match skipped["reason"].as_str().unwrap_or_default() {
+        "always_skipped"
+        | "semgrepignore_patterns_match"
+        | "excluded_by_config"
+        | "wrong_language"
+        | "irrelevant_rule"
+        | "cli_exclude_flags_match"
+        | "analysis_failed_parser_or_internal_error"
+        | "too_many_matches" => None,
+        "exceeded_size_limit" | "too_big" | "minified" => Some(crate::Reason::ResourceLimit),
+        _ => Some(crate::Reason::ExtractionFailed),
+    }
+}
+
+/// One issue per file and kind behind an incomplete scan, at the first skipped line when known.
+fn unanalysed_files<'a>(
+    ctx: &Context,
+    gaps: impl IntoIterator<Item = (Option<&'a str>, crate::Reason, Option<u64>)>,
+) -> Vec<ConfigurationIssue> {
+    let mut files = BTreeMap::new();
+    for (path, reason, line) in gaps {
+        let Some(file) = path.and_then(|p| ctx.file(p)) else {
+            continue;
+        };
+        let entry = files.entry((file, reason)).or_insert(line);
+        *entry = match (*entry, line) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+    }
+    files
+        .into_iter()
+        .map(|((file, reason), line)| ConfigurationIssue::source(file, line, reason))
+        .collect()
+}
+
+fn dockerfile(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    name == "Dockerfile" || name.starts_with("Dockerfile.") || name.ends_with(".dockerfile")
+}
+
+fn shell(path: &str) -> bool {
+    path.ends_with(".sh") || path.ends_with(".bash")
+}
+
+fn repairable(error: &Value) -> Option<&str> {
+    let path = error["path"].as_str()?;
+    (error["type"][0] == "PartialParsing"
+        && (path.ends_with(".ts") || dockerfile(path) || shell(path)))
+    .then_some(path)
+}
+
+/// Opengrep rejects some valid YAML, such as non-Latin locale files. Outside workflow paths only
+/// the Kubernetes rules read YAML, and each needs a `kind` key, so a file without one can't match.
+fn unmatchable_yaml(ctx: &Context, error: &Value) -> bool {
+    let Some(path) = error["path"].as_str() else {
+        return false;
+    };
+    let name = path.rsplit('/').next().unwrap_or_default();
+    if !(path.ends_with(".yml") || path.ends_with(".yaml"))
+        || path.contains("/.github/workflows/")
+        || name.starts_with("action.")
+    {
+        return false;
+    }
+    let source = Path::new(path);
+    source.starts_with(&ctx.input)
+        && crate::regular_file(source)
+            .is_ok_and(|file| kind_key_in(file, 128 * 1024 * 1024) == Some(false))
+}
+
+/// Searches a file for a `kind` key in 1 MiB chunks; `None` if it can't be read within `limit`.
+fn kind_key_in(mut file: impl std::io::Read, limit: u64) -> Option<bool> {
+    let mut window = Vec::new();
+    let mut buf = vec![0; 1 << 20];
+    let mut read = 0;
+    loop {
+        let n = file.read(&mut buf).ok()?;
+        if n == 0 {
+            return Some(false);
+        }
+        read += n as u64;
+        if read > limit {
+            return None;
+        }
+        window.extend_from_slice(&buf[..n]);
+        if kind_key(&window) {
+            return Some(true);
+        }
+        // Keep a key that the next chunk may complete: `kind`, a quote and any blanks after it.
+        let blanks = window
+            .iter()
+            .rev()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count();
+        window.drain(..window.len() - (blanks + 5).min(window.len()));
+    }
+}
+
+/// Opengrep can't parse Go templating in a Helm chart's `templates/` directory as YAML. The iac
+/// scope renders and checks the chart with Trivy, so such a parse error leaves no gap.
+fn helm_template(ctx: &Context, error: &Value) -> bool {
+    let Some(path) = error["path"].as_str() else {
+        return false;
+    };
+    let source = Path::new(path);
+    if !(path.ends_with(".yml") || path.ends_with(".yaml")) || !source.starts_with(&ctx.input) {
+        return false;
+    }
+    let chart = source
+        .ancestors()
+        .skip(1)
+        .take_while(|dir| dir.starts_with(&ctx.input))
+        .find(|dir| dir.file_name() == Some("templates".as_ref()))
+        .and_then(Path::parent);
+    chart.is_some_and(|chart| crate::regular_file(&chart.join("Chart.yaml")).is_ok())
+        && crate::evidence(source, 16 * 1024 * 1024).is_ok_and(|b| b.windows(2).any(|w| w == b"{{"))
+}
+
+/// Opengrep's Bash parser rejects `for name do`, the POSIX loop over the positional parameters.
+/// `for name; do` is equivalent, so replace the blank before `do`, keeping every offset.
+fn implicit_for(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    let mut offset = 0;
+    for line in src.split_inclusive('\n') {
+        let body = line.trim_start_matches([' ', '\t']);
+        if let Some(rest) = body
+            .strip_prefix("for")
+            .filter(|r| r.starts_with([' ', '\t']))
+        {
+            let rest = rest.trim_start_matches([' ', '\t']);
+            let name = rest
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len());
+            let after = &rest[name..];
+            let tail = after.trim_start_matches([' ', '\t']);
+            let keyword = tail
+                .strip_prefix("do")
+                .is_some_and(|t| t.is_empty() || t.starts_with([' ', '\t', '\r', '\n', ';']));
+            if name > 0 && tail.len() < after.len() && keyword {
+                out[offset + line.len() - after.len()] = b';';
+                changed = true;
+            }
+        }
+        offset += line.len();
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+/// Opengrep's TypeScript parser skips the rest of a type argument list that starts with an
+/// import type (`$type<import("./m").T>()`, common with Drizzle). An import type has no runtime
+/// effect, so replace `import("m")` with an identifier of the same length, keeping every offset.
+fn import_types(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    for (at, _) in src.match_indices("import(") {
+        if !src[..at].trim_end_matches([' ', '\t', '(']).ends_with('<') {
+            continue;
+        }
+        let module = &src[at + 7..];
+        let Some(quote) = module.chars().next().filter(|c| matches!(c, '"' | '\'')) else {
+            continue;
+        };
+        let Some(len) = module[1..].find([quote, '\n', '\\']) else {
+            continue;
+        };
+        let tail = &module[1 + len..];
+        let qualified = tail.strip_prefix(quote).and_then(|t| t.strip_prefix(")."));
+        if !qualified.is_some_and(|t| t.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_'))
+        {
+            continue;
+        }
+        out[at..at + 10 + len].fill(b'_');
+        changed = true;
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+/// Whether `kind`, optionally quoted, is followed by optional spaces and a colon anywhere.
+fn kind_key(bytes: &[u8]) -> bool {
+    bytes.windows(4).enumerate().any(|(i, w)| {
+        w == b"kind" && {
+            let rest = &bytes[i + 4..];
+            let rest = rest
+                .strip_prefix(b"\"")
+                .or(rest.strip_prefix(b"'"))
+                .unwrap_or(rest);
+            rest.iter().find(|b| !matches!(b, b' ' | b'\t')) == Some(&b':')
+        }
+    })
+}
+
+/// Opengrep's Dockerfile parser rejects `ARG NAME=` with an empty default. Dropping the `=`
+/// keeps every byte offset, and the default value doesn't affect any rule.
+fn empty_args(src: &str) -> Option<String> {
+    let mut changed = false;
+    let mut out = String::with_capacity(src.len());
+    for line in src.split_inclusive('\n') {
+        let body = line.trim_end_matches(['\n', '\r']);
+        let words: Vec<_> = body.split_whitespace().collect();
+        if let [arg, assignment] = words[..]
+            && arg.eq_ignore_ascii_case("ARG")
+            && let Some(name) = assignment.strip_suffix('=')
+            && !name.is_empty()
+            && !name.contains('=')
+        {
+            let at = body.rfind('=')?;
+            out.push_str(&line[..at]);
+            out.push(' ');
+            out.push_str(&line[at + 1..]);
+            changed = true;
+        } else {
+            out.push_str(line);
+        }
+    }
+    changed.then_some(out)
+}
+
+fn location(row: &Value) -> (Option<&str>, Option<u64>) {
+    (row["check_id"].as_str(), row["start"]["offset"].as_u64())
+}
+
+fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::NamedTempFile> {
+    let source = Path::new(path);
+    ensure!(source.starts_with(&ctx.input) && source.canonicalize()? == source);
+    let bytes = crate::evidence(source, 1024 * 1024)?;
+    let src = std::str::from_utf8(&bytes)?;
+    let (fixed, suffix) = if dockerfile(path) {
+        (empty_args(src).context("no repair")?, ".dockerfile")
+    } else if shell(path) {
+        (implicit_for(src).context("no repair")?, ".sh")
+    } else {
+        let typed = import_types(src);
+        let base = typed.as_deref().unwrap_or(src);
+        let fixed = match crate::syntax::overloads(base, deadline) {
+            Ok((fixed, _)) => fixed,
+            Err(_) if typed.is_some() => base.to_owned(),
+            Err(e) => return Err(e),
+        };
+        (fixed, ".ts")
+    };
+    let copy = tempfile::Builder::new()
+        .prefix("repaired")
+        .suffix(suffix)
+        .tempfile()?;
+    std::fs::write(copy.path(), fixed)?;
+    Ok(copy)
+}
+
+fn retry<'a>(
+    ctx: &Context,
+    rules: &Path,
+    copies: &[(&'a str, tempfile::NamedTempFile)],
+    deadline: Instant,
+) -> Result<BTreeMap<&'a str, Vec<Value>>> {
+    if copies.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    ensure!(!remaining.is_zero());
+    let mut report = scan(
+        rules,
+        copies.iter().map(|(_, file)| file.path()),
+        remaining.as_secs().max(1),
+        1,
+        MAX_BYTES,
+    )?;
+    ensure!(report["errors"].as_array().is_some_and(Vec::is_empty));
+    let scanned = report["paths"]["scanned"]
+        .as_array()
+        .context("missing retry paths")?;
+    let mut matches = BTreeMap::new();
+    for (path, copy) in copies {
+        let name = copy.path().to_str().context("invalid temporary path")?;
+        ensure!(scanned.iter().any(|file| file == name));
+        matches.insert(name, (*path, Vec::new()));
+    }
+    parse(ctx, &report)?;
+    for row in report["results"]
+        .as_array_mut()
+        .context("missing retry results")?
+    {
+        let (path, rows) = matches
+            .get_mut(required(row, "path")?)
+            .context("unknown retry path")?;
+        row["path"] = (*path).into();
+        rows.push(row.take());
+    }
+    Ok(matches.into_values().collect())
+}
+
+fn scan<'a>(
+    rules: &Path,
+    inputs: impl IntoIterator<Item = &'a Path>,
+    timeout: u64,
+    jobs: usize,
+    max_bytes: u64,
+) -> Result<Value> {
+    let mut cmd = tool::binary("opengrep");
+    if jobs > 1
+        && std::env::var_os("OCAMLRUNPARAM").is_none()
+        && std::env::var_os("CAMLRUNPARAM").is_none()
+    {
+        cmd.env("OCAMLRUNPARAM", "s=4000000");
+    }
+    cmd.env("OPENGREP_SEND_METRICS", "off")
+        .env("SEMGREP_SEND_METRICS", "off")
+        .args(["scan", "--config"])
+        .arg(rules)
+        .arg("--jobs")
+        .arg(jobs.to_string())
+        .args([
+            "--no-rewrite-rule-ids",
+            "--disable-nosem",
+            "--no-git-ignore",
+            // Lists the files Opengrep skipped, with reasons; the log on stderr is discarded.
+            "--verbose",
+            "--json",
+            // Yarn Plug'n'Play's generated package map, often over the size limit.
+            "--exclude=.pnp.cjs",
+            "--exclude=.pnp.js",
+            "--exclude=.pnp.loader.mjs",
+        ])
+        .arg(format!("--max-target-bytes={max_bytes}"))
+        .args(inputs);
+    tool::json(&mut cmd, timeout, &[0])
+}
+
+fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
+    let mut ordinals = std::collections::BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    v["results"]
+        .as_array()
+        .context("missing matches")?
+        .iter()
+        // Opengrep can repeat a taint match once per identical trace.
+        .filter(|m| seen.insert((m["path"].as_str(), location(m), m["end"]["offset"].as_u64())))
+        .map(|m| {
+            let id = required(m, "check_id")?;
+            let file = required(m, "path")?;
+            let extra = &m["extra"];
+            let ordinal = ordinals.entry((file, id)).or_insert(0);
+            *ordinal += 1;
+            let cwe = extra["metadata"]["cwe"].as_str().filter(|cwe| {
+                cwe.strip_prefix("CWE-")
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            });
+            Ok(Finding {
+                scope: ctx.scope("sast"),
+                tool: "opengrep".into(),
+                rule_id: id.into(),
+                title: id.replace('-', " "),
+                detail: required(extra, "message")?.into(),
+                severity: Severity::parse(&extra["severity"]),
+                file: ctx.file(file),
+                line: m["start"]["line"].as_u64(),
+                ids: cwe.map(String::from).into_iter().collect(),
+                ..Default::default()
+            }
+            .identify(&ordinal.to_string()))
+        })
+        .collect()
+}
+
+#[test]
+fn sizes_opengrep_jobs() -> Result<()> {
+    let repo = tempfile::tempdir()?;
+    let discover = || crate::iac::discover(repo.path()).unwrap().1;
+    for name in ["a.py", "b.py", "c.py", "file.ts"] {
+        std::fs::write(repo.path().join(name), vec![b' '; 16 * 1024])?;
+    }
+    assert!(!discover().single_job());
+    std::fs::rename(repo.path().join("file.ts"), repo.path().join("file.py"))?;
+    assert!(discover().single_job());
+    std::fs::write(repo.path().join("extra.go"), "x")?;
+    assert!(!discover().single_job());
+
+    let mut tiny = Sast {
+        targets: SERIAL_FILES,
+        ..Default::default()
+    };
+    assert!(tiny.single_job());
+    tiny.targets += 1;
+    assert!(!tiny.single_job());
+    assert!(!Sast::all().single_job());
+    Ok(())
+}
+
+#[test]
+fn selects_complete_language_groups() -> Result<()> {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let repo = tempfile::tempdir()?;
+    let select = || {
+        crate::iac::discover(repo.path())
+            .unwrap()
+            .1
+            .selected()
+            .unwrap()
+    };
+    fs::write(repo.path().join("README.md"), "")?;
+    assert_eq!(select(), "");
+    for (name, group) in [
+        ("deploy.sh", "bash"),
+        ("install.bash", "bash"),
+        ("server.c", "c, cpp"),
+        ("server.h", "c, cpp"),
+        ("Session.cpp", "c, cpp"),
+        ("table.hpp", "c, cpp"),
+        ("App.ashx", "csharp"),
+        ("api.asmx", "csharp"),
+        ("Dockerfile", "dockerfile"),
+        ("build.dockerfile", "dockerfile"),
+        ("pkg.go", "go"),
+        ("App.java", "java, kotlin|java"),
+        ("Main.kt", "java, kotlin|kotlin"),
+        ("build.gradle.kts", "java, kotlin|kotlin"),
+        ("app.mts", "javascript, typescript"),
+        (".py", "python"),
+        ("api.pyi", "python"),
+        ("example.ipynb", "json"),
+        ("package-lock.json", "json"),
+        ("page.tpl", "php"),
+        ("main.rb", "ruby"),
+        ("lib.rs", "rust"),
+        ("terraform.tfvars", "terraform"),
+        ("inputs.hcl", "terraform"),
+        ("config.yml", "yaml"),
+    ] {
+        let path = repo.path().join(name);
+        fs::write(&path, "{}")?;
+        let config = select();
+        let languages: BTreeSet<_> = config
+            .lines()
+            .filter_map(|line| line.strip_prefix("    languages: "))
+            .collect();
+        let expected: BTreeSet<_> = group.split('|').map(|g| format!("[{g}]")).collect();
+        assert_eq!(
+            languages,
+            expected.iter().map(String::as_str).collect(),
+            "{name}"
+        );
+        fs::remove_file(path)?;
+    }
+    let script = repo.path().join(".hook");
+    fs::write(&script, "#!/usr/bin/env python3\n")?;
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
+    assert_eq!(select(), RULES);
+    fs::remove_file(&script)?;
+    std::os::unix::fs::symlink("missing", repo.path().join("link"))?;
+    assert_eq!(select(), RULES);
+    Ok(())
+}
+
+#[test]
+fn selected_rules_parse_and_cover_each_group() {
+    for &(group, _) in GROUPS {
+        let sast = Sast {
+            languages: BTreeSet::from([group]),
+            ..Default::default()
+        };
+        let config = sast.selected().unwrap();
+        assert!(config.starts_with("rules:\n  - id: "), "{group}");
+    }
+}
+
+#[test]
+fn native_policies_come_from_the_embedded_rules() {
+    let all: BTreeSet<&str> = crate::native::providers(Tool::Opengrep)
+        .flat_map(|p| p.policies().iter().copied())
+        .collect();
+    let native = policies(RULES, |id| all.contains(id));
+    let ids: BTreeSet<_> = native
+        .lines()
+        .filter_map(|l| l.strip_prefix("  - id: "))
+        .collect();
+    assert_eq!(ids, all);
+    // A new JavaScript taint rule needs the native engine, or Opengrep would scan every file again.
+    let taint: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains(&format!("languages: [{JS}]")) && r.contains("\n    mode: taint\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(taint, ids);
+    // The engine mirrors these rules' sources, sanitizers and sinks; it reads only the metadata.
+    let matching: String = native
+        .lines()
+        .filter(|l| {
+            !["    message: ", "    severity: ", "      cwe: "]
+                .iter()
+                .any(|p| l.starts_with(p))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
+    assert_eq!(
+        digest, "a547bb9d59619df96fc932cba049afaa93e2a1b97b8a3a0aea6706294f1c56e1",
+        "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep (tests/small-jobs.md#native-javascript-taint-policies), then this digest"
+    );
+    assert!(
+        native
+            .lines()
+            .filter(|l| l.starts_with("    languages: "))
+            .all(|l| l == format!("    languages: [{JS}]"))
+    );
+    for &id in &ids {
+        let (message, severity, cwe) = metadata(id).unwrap();
+        assert!(
+            message.ends_with('.')
+                && matches!(severity, "ERROR" | "WARNING")
+                && cwe.starts_with("CWE-"),
+            "{id}"
+        );
+    }
+    let rest = policies(RULES, |id| !all.contains(id));
+    assert!(!rest.lines().any(|l| {
+        l.strip_prefix("  - id: ")
+            .is_some_and(|id| ids.contains(id))
+    }));
+    assert_eq!(
+        rest.matches("\n  - id: ").count() + native.matches("\n  - id: ").count(),
+        RULES.matches("\n  - id: ").count()
+    );
+}
+
+#[test]
+fn detects_both_interpolation_contexts() {
+    let v = serde_json::from_str(include_str!("../../fixtures/json/sast.json")).unwrap();
+    let f = parse(&crate::fixture(), &v).unwrap();
+    assert_eq!(f.len(), 2);
+    assert_eq!(f[0].severity, Severity::High);
+    assert_ne!(f[0].fingerprint, f[1].fingerprint);
+    assert!(f.iter().all(|f| f.ids.is_empty()));
+    let mut v = v;
+    v["results"][0]["extra"]["metadata"] = serde_json::json!({"cwe": "CWE-78"});
+    v["results"][1]["extra"]["metadata"] = serde_json::json!({"cwe": "CWE-78 <script>"});
+    let f = parse(&crate::fixture(), &v).unwrap();
+    assert_eq!(f[0].ids, ["CWE-78"]);
+    assert!(f[1].ids.is_empty());
+    let repeated = v["results"][0].clone();
+    v["results"].as_array_mut().unwrap().insert(1, repeated);
+    let deduped = parse(&crate::fixture(), &v).unwrap();
+    assert_eq!(deduped.len(), 2);
+    assert_eq!(deduped[1].fingerprint, f[1].fingerprint);
+}
+
+#[test]
+fn parse_recovery_is_limited_to_rules_that_could_match() {
+    assert!(kind_key(b"apiVersion: v1\nkind: Pod\n"));
+    assert!(kind_key(b"{\"kind\" : \"Pod\"}"));
+    assert!(kind_key(b"- 'kind':\tPod"));
+    assert!(!kind_key(
+        "title: этот kind of текст\nkinds: x\n".as_bytes()
+    ));
+    let split = |head: &str, tail: &str| {
+        let mut data = vec![b'#'; (1 << 20) - head.len()];
+        data.extend_from_slice(head.as_bytes());
+        data.extend_from_slice(tail.as_bytes());
+        kind_key_in(&data[..], 1 << 30)
+    };
+    assert_eq!(split("\nki", "nd: Pod\n"), Some(true));
+    assert_eq!(split("\n'kind'  ", "  : Pod\n"), Some(true));
+    assert_eq!(split("\nkinds  ", ": x\n"), Some(false));
+    assert_eq!(kind_key_in(&[b'x'; 300][..], 100), None);
+    let src = "FROM a\nARG URL=\r\n  arg Other=  \nARG SET=1\nARG A= B=\nFROM b\n";
+    let fixed = empty_args(src).unwrap();
+    assert_eq!(
+        fixed,
+        "FROM a\nARG URL \r\n  arg Other   \nARG SET=1\nARG A= B=\nFROM b\n"
+    );
+    assert_eq!(fixed.len(), src.len());
+    assert_eq!(empty_args("FROM a\nARG SET=1\n"), None);
+    // The YAML and JSON shortcuts and the Dockerfile repair rely on what the embedded rules can match.
+    let (mut kube, mut docker, mut json) = (0, 0, 0);
+    for rule in RULES.split("\n  - ").skip(1) {
+        if rule.contains("languages: [json]") {
+            let include = rule
+                .split_once("include: [")
+                .and_then(|(_, rest)| rest.split_once(']'))
+                .expect(rule)
+                .0;
+            for glob in include.split(", ") {
+                let name = glob.trim_matches('"').strip_prefix("**/").expect(rule);
+                let entry = serde_json::json!({ "path": format!("/data/repo/{name}") });
+                assert!(!unmatchable(&crate::fixture(), &entry), "{rule}");
+                json += 1;
+            }
+        }
+        if rule.contains("languages: [yaml]") && !rule.contains(".github/workflows/") {
+            assert!(rule.contains("kind: "), "{rule}");
+            kube += 1;
+        }
+        if rule.contains("languages: [dockerfile]") {
+            for line in rule
+                .lines()
+                .filter_map(|l| l.trim().strip_prefix("- pattern"))
+            {
+                let pattern = line
+                    .split_once(": ")
+                    .map_or("", |(_, p)| p.trim_matches(['"', '\'']));
+                assert!(
+                    ["FROM ", "ADD "].iter().any(|i| pattern.starts_with(i)
+                        || line.starts_with("-regex") && pattern.contains(i.trim())),
+                    "{rule}"
+                );
+                docker += 1;
+            }
+        }
+    }
+    assert!(
+        kube >= 9 && docker >= 4 && json >= 3,
+        "{kube} {docker} {json}"
+    );
+    let other = serde_json::json!({"path": "/data/repo/api/swagger.json"});
+    assert!(unmatchable(&crate::fixture(), &other));
+}
+
+#[test]
+fn recovers_import_types_and_explains_helm_templates() {
+    let src = "a.$type<import('./m.ts').T[]>();\nb.$type<(import(\"m\").U & { x?: 1 })[]>();\n";
+    let fixed = import_types(src).unwrap();
+    assert_eq!(
+        fixed,
+        "a.$type<________________.T[]>();\nb.$type<(___________.U & { x?: 1 })[]>();\n"
+    );
+    for kept in [
+        "const m = await import('./m').then(f);\n",
+        "f(a, import('m').b);\n",
+        "a.$type<import(m).T>();\n",
+        "a.$type<import('m')>();\n",
+        "a.$type<import('m\n').T>();\n",
+    ] {
+        assert_eq!(import_types(kept), None, "{kept}");
+    }
+
+    let script = "set -eu\nfor ecosystem do\n  for x  do echo \"$x\"; done\ndone\n";
+    assert_eq!(
+        implicit_for(script).unwrap(),
+        "set -eu\nfor ecosystem;do\n  for x; do echo \"$x\"; done\ndone\n"
+    );
+    for kept in [
+        "for x; do\n",
+        "for x in a b; do\n",
+        "for x\ndo\n",
+        "for (( i=0; i<3; i++ )) do\n",
+        "forx do\n",
+        "for x done\n",
+    ] {
+        assert_eq!(implicit_for(kept), None, "{kept}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let input = dir.path().canonicalize().unwrap();
+    let mut ctx = crate::fixture();
+    ctx.input = input.to_str().unwrap().into();
+    let write = |path: &str, body: &str| {
+        let file = input.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, body).unwrap();
+    };
+    let templated = "kind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n";
+    write("chart/Chart.yaml", "name: x\n");
+    write("chart/templates/sub/app.yaml", templated);
+    write("chart/templates/plain.yaml", "kind: Pod\n");
+    write("other/templates/app.yaml", templated);
+    write("chart/values.yaml", templated);
+    let error = |path: &str| serde_json::json!({"path": input.join(path).to_str().unwrap()});
+    assert!(helm_template(&ctx, &error("chart/templates/sub/app.yaml")));
+    for control in [
+        "chart/templates/plain.yaml",
+        "other/templates/app.yaml",
+        "chart/values.yaml",
+        "chart/templates/missing.yaml",
+    ] {
+        assert!(!helm_template(&ctx, &error(control)), "{control}");
+    }
+}
+
+#[test]
+fn names_each_file_behind_an_incomplete_scan() {
+    let span = |line| serde_json::json!({"start": {"line": line}});
+    let errors = serde_json::json!([
+        {"type": ["PartialParsing", []], "path": "/data/repo/b.c", "spans": [span(40), span(9)]},
+        {"type": ["PartialParsing", []], "path": "/data/repo/b.c", "spans": [span(7)]},
+        {"type": "Syntax error", "path": "/data/repo/a.sh"},
+        {"type": "Timeout", "path": "/data/repo/b.c", "rule_id": "c-gets"},
+        {"type": "Out of memory", "path": "/data/repo/c.rb"},
+        {"type": "Syntax error", "path": "/elsewhere/d.c"},
+        {"type": "Rule parse error", "message": "bad rule"},
+    ]);
+    let skipped = serde_json::json!([
+        {"path": "/data/repo/big.js", "reason": "exceeded_size_limit", "details": "x"},
+        {"path": "/data/repo/locked.py", "reason": "insufficient_permissions"},
+        {"path": "/data/repo/odd.go", "reason": "some_future_reason"},
+        {"path": "/data/repo/tests", "reason": "semgrepignore_patterns_match"},
+        {"path": "/data/repo/app.min.js", "reason": "always_skipped"},
+        {"path": "/data/repo/b.c", "reason": "analysis_failed_parser_or_internal_error"},
+        {"path": "/data/repo/a.py", "reason": "irrelevant_rule", "rule_id": "x"},
+    ]);
+    let errors = errors.as_array().unwrap().iter().map(|e| {
+        (
+            e["path"].as_str(),
+            error_kind(e),
+            e["spans"][0]["start"]["line"].as_u64(),
+        )
+    });
+    let skipped = skipped
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)));
+    let issues = unanalysed_files(&crate::fixture(), errors.chain(skipped));
+    assert_eq!(
+        serde_json::to_value(issues).unwrap(),
+        serde_json::json!([
+            {"file": "a.sh", "code": "unparsed_source_file"},
+            {"file": "b.c", "code": "source_analysis_limit_reached"},
+            {"file": "b.c", "code": "unparsed_source_file", "line": 7},
+            {"file": "big.js", "code": "source_analysis_limit_reached"},
+            {"file": "c.rb", "code": "source_analysis_limit_reached"},
+            {"file": "locked.py", "code": "unparsed_source_file"},
+            {"file": "odd.go", "code": "unparsed_source_file"},
+        ])
+    );
+}

@@ -1,0 +1,263 @@
+//! How `scan` splits policies between the native providers and Opengrep, with a stub Opengrep that
+//! records each call and answers like Opengrep would.
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const NATIVE: [&str; 10] = [
+    "node-command-injection",
+    "node-code-injection",
+    "node-sql-injection",
+    "node-nosql-injection",
+    "node-path-traversal",
+    "node-ssrf",
+    "node-open-redirect",
+    "node-reflected-xss",
+    "dom-xss",
+    "node-regex-injection",
+];
+
+const ROUTE: &str = "app.get('/', (req, res) => {\n  res.send(req.query.q);\n});\n";
+
+struct Run {
+    report: Value,
+    /// Each Opengrep call's config and the targets after the options.
+    calls: Vec<(String, Vec<String>)>,
+}
+
+fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
+    serde_json::json!({
+        "check_id": rule,
+        "path": path,
+        "start": {"line": line, "col": 3, "offset": start},
+        "end": {"offset": end},
+        "extra": {"severity": "ERROR", "message": "Stub match.", "metadata": {"cwe": "CWE-79"}},
+    })
+}
+
+/// Scans `files` under a fresh root. The stub reports every file as scanned and returns `main` from
+/// the first call and `fallback` from the second; both get the root to build paths.
+fn scan(
+    files: &[(&str, &str)],
+    main: impl Fn(&Path) -> Vec<Value>,
+    fallback: impl Fn(&Path) -> Vec<Value>,
+) -> Run {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    for (path, src) in files {
+        fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        fs::write(root.join(path), src).unwrap();
+    }
+    let root = fs::canonicalize(root).unwrap();
+    let scanned: Vec<PathBuf> = files
+        .iter()
+        .filter(|(p, _)| !p.starts_with('.'))
+        .map(|(p, _)| root.join(p))
+        .collect();
+    let answer = |results: Vec<Value>| {
+        serde_json::json!({"results": results, "errors": [], "paths": {"scanned": scanned}})
+            .to_string()
+    };
+    fs::write(dir.path().join("main.json"), answer(main(&root))).unwrap();
+    fs::write(dir.path().join("fallback.json"), answer(fallback(&root))).unwrap();
+    let stub = dir.path().join("opengrep");
+    let calls = dir.path().join("calls");
+    fs::write(
+        &stub,
+        format!(
+            r#"#!/bin/sh
+n=$(ls "{calls}" | wc -l | tr -d ' ')
+mkdir -p "{calls}/$n"
+cp "$3" "{calls}/$n/config"
+printf '%s\n' "$@" > "{calls}/$n/args"
+if [ "$n" = 0 ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
+"#,
+            calls = calls.display(),
+            dir = dir.path().display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::create_dir(&calls).unwrap();
+    let out = dir.path().join("out");
+    let status = Command::new(env!("CARGO_BIN_EXE_paikata"))
+        .env_clear()
+        .env("OPENGREP_BIN", &stub)
+        .env("PATH", "/usr/bin:/bin")
+        .args(["scan", "--offline", "--target", "test", "--out"])
+        .arg(&out)
+        .arg(&root)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let report = serde_json::from_slice(&fs::read(out.join("findings.json")).unwrap()).unwrap();
+    let mut calls: Vec<_> = fs::read_dir(&calls)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    calls.sort_by_key(|p| {
+        p.file_name()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .parse::<u32>()
+            .unwrap()
+    });
+    let calls = calls
+        .iter()
+        .map(|call| {
+            let args = fs::read_to_string(call.join("args")).unwrap();
+            let targets = args
+                .lines()
+                .skip_while(|a| !a.starts_with("--max-target-bytes="))
+                .skip(1)
+                .map(|t| {
+                    t.strip_prefix(root.to_str().unwrap())
+                        .unwrap_or(t)
+                        .to_owned()
+                })
+                .collect();
+            (fs::read_to_string(call.join("config")).unwrap(), targets)
+        })
+        .collect();
+    Run { report, calls }
+}
+
+fn ids(config: &str) -> Vec<&str> {
+    config
+        .lines()
+        .filter_map(|l| l.strip_prefix("  - id: "))
+        .collect()
+}
+
+fn sast(report: &Value) -> Vec<(String, String, u64)> {
+    report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["scope"] == "sast:test")
+        .map(|f| {
+            (
+                f["rule_id"].as_str().unwrap().to_owned(),
+                f["file"].as_str().unwrap().to_owned(),
+                f["line"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn native_policies_leave_opengrep_for_completed_files() {
+    let run = scan(
+        &[("app.js", ROUTE), ("lib.ts", "export const x = 1;\n")],
+        |_| vec![],
+        |_| vec![],
+    );
+    let [(config, targets)] = run.calls.as_slice() else {
+        panic!("one Opengrep call expected: {:?}", run.calls.len());
+    };
+    let main = ids(config);
+    assert!(!main.is_empty());
+    assert!(NATIVE.iter().all(|id| !main.contains(id)), "{main:?}");
+    assert_eq!(targets, &[""]);
+    assert_eq!(
+        sast(&run.report),
+        [("node-reflected-xss".into(), "app.js".into(), 2)]
+    );
+    let finding = &run.report["findings"].as_array().unwrap()[0];
+    assert_eq!(finding["tool"], "opengrep");
+    assert_eq!(finding["severity"], "HIGH");
+    assert_eq!(finding["ids"], serde_json::json!(["CWE-79"]));
+}
+
+#[test]
+fn unparsed_files_get_the_native_policies_from_opengrep() {
+    let broken = "app.get('/', (req, res) => {\n  res.send(req.query.q)\n";
+    let run = scan(
+        &[
+            ("app.js", ROUTE),
+            ("src/broken.ts", broken),
+            ("tool.py", "import os\n"),
+        ],
+        // The main run never has native policies; were it to return one, it would be kept.
+        |_| vec![],
+        |root| {
+            vec![
+                row(&root.join("src/broken.ts"), "node-reflected-xss", 2, 31, 52),
+                // A completed file keeps its native matches only.
+                row(&root.join("app.js"), "node-sql-injection", 1, 0, 3),
+            ]
+        },
+    );
+    let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
+        panic!("two Opengrep calls expected: {:?}", run.calls.len());
+    };
+    assert!(NATIVE.iter().all(|id| !ids(main).contains(id)));
+    assert_eq!(main_targets, &[""]);
+    let mut fallback = ids(fallback);
+    fallback.sort_unstable();
+    let mut native = NATIVE.to_vec();
+    native.sort_unstable();
+    assert_eq!(fallback, native);
+    assert_eq!(targets, &["/src/broken.ts"]);
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("node-reflected-xss".into(), "app.js".into(), 2),
+            ("node-reflected-xss".into(), "src/broken.ts".into(), 2),
+        ]
+    );
+}
+
+#[test]
+fn a_root_ignore_file_keeps_every_policy_in_opengrep() {
+    let run = scan(
+        &[("app.js", ROUTE), (".semgrepignore", "vendor/\n")],
+        |root| vec![row(&root.join("app.js"), "node-reflected-xss", 2, 31, 52)],
+        |_| vec![],
+    );
+    let [(config, _)] = run.calls.as_slice() else {
+        panic!("one Opengrep call expected");
+    };
+    assert!(NATIVE.iter().all(|id| ids(config).contains(id)));
+    assert_eq!(
+        sast(&run.report),
+        [("node-reflected-xss".into(), "app.js".into(), 2)]
+    );
+}
+
+#[test]
+fn native_matches_keep_opengrep_order_and_fingerprints() {
+    // Opengrep orders matches by path, then start and end offset, then policy; ordinals and so
+    // fingerprints follow that order.
+    let two =
+        "app.get('/', (req, res) => {\n  res.send(req.query.a);\n  res.send(req.query.b);\n});\n";
+    let first = scan(&[("a.js", two), ("b.js", ROUTE)], |_| vec![], |_| vec![]);
+    let again = scan(&[("b.js", ROUTE), ("a.js", two)], |_| vec![], |_| vec![]);
+    assert_eq!(
+        sast(&first.report),
+        [
+            ("node-reflected-xss".into(), "a.js".into(), 2),
+            ("node-reflected-xss".into(), "a.js".into(), 3),
+            ("node-reflected-xss".into(), "b.js".into(), 2),
+        ]
+    );
+    let prints = |r: &Value| -> Vec<Value> {
+        r["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f["fingerprint"].clone())
+            .collect()
+    };
+    assert_eq!(prints(&first.report), prints(&again.report));
+    let unique: std::collections::BTreeSet<_> = prints(&first.report)
+        .into_iter()
+        .map(|v| v.to_string())
+        .collect();
+    assert_eq!(unique.len(), 3);
+}

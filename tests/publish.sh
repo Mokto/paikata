@@ -9,6 +9,7 @@ cargo metadata --locked --offline --no-deps --format-version 1 |
         $release["release-type"] == "rust" and
         $release["package-name"] == $crate.name and
         $manifest[0]["."] == $crate.version and
+        ([.packages[].version] | unique) == [$crate.version] and
         $config[0]["include-component-in-tag"] == false
     ' >/dev/null
 

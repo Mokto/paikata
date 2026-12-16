@@ -1,250 +1,619 @@
-//! Paikata's native analysis. A [`Provider`] answers some of a legacy tool's policies in Rust, one
-//! file at a time, with the tool's own results. The tool keeps every other policy, and every file a
-//! provider can't analyse completely, so a port can start with one policy and grow until the tool
-//! is no longer needed. `examples/parity.rs` compares a provider with the tool on a source tree.
-mod javascript;
-pub mod syntax;
+mod agent;
+mod cloud;
+mod cluster;
+mod dependency;
+mod deployed;
+mod deps;
+mod enrich;
+mod eol;
+mod history;
+mod iac;
+mod metrics;
+pub mod native;
+mod osv;
+mod psa;
+mod reachability;
+mod report;
+mod runner;
+mod sast;
+mod sbom;
+mod secrets;
+mod syntax;
+mod tool;
+mod upgrade;
+mod verify;
+mod web;
+mod worker;
 
+use anyhow::{Context as _, Result, ensure};
+use clap::{Parser, Subcommand};
+use report::{Finding, Reason, Report, Severity};
 use std::{
-    collections::BTreeMap,
-    fs::File,
-    io::Read,
+    fs,
     path::{Path, PathBuf},
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
-    time::Instant,
+    process::ExitCode,
 };
 
-/// An external scanner whose policies providers take over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Tool {
-    Opengrep,
+#[derive(Parser)]
+#[command(
+    name = "paikata",
+    version,
+    about = "Run local security checks and export findings"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Mode,
+    #[arg(long, global = true, default_value = "paikata-results")]
+    out: PathBuf,
+    /// Stable project, image or cluster identifier for scopes and rechecks.
+    #[arg(long, global = true)]
+    target: Option<String>,
+    #[arg(long, global = true, default_value_t = 600)]
+    timeout: u64,
+    #[arg(long, global = true, ignore_case = true)]
+    fail_on: Option<Severity>,
+    #[arg(long, global = true)]
+    ignore_unfixed: bool,
+    #[arg(long, global = true)]
+    offline: bool,
+    /// Write Prometheus job metrics and, in worker mode, cumulative counters.
+    #[arg(long, global = true)]
+    metrics: bool,
+    #[arg(skip)]
+    stats: std::sync::Mutex<metrics::Stats>,
+    #[arg(long, global = true, conflicts_with = "offline")]
+    enrich: bool,
 }
 
-impl Tool {
-    /// Whether the tool scans files under a directory with this name. Analysing files the tool
-    /// never scans would only cost time, since callers keep matches for scanned files.
-    fn enters(self, dir: &str) -> bool {
-        match self {
-            Tool::Opengrep => !OPENGREP_IGNORED.contains(&dir),
-        }
+impl Cli {
+    fn cached_databases(&self) -> bool {
+        self.offline || matches!(self.command, Mode::Run(_))
     }
-
-    fn reads(self, name: &str) -> bool {
-        match self {
-            Tool::Opengrep => !name.ends_with(".min.js"),
-        }
-    }
-
-    /// The largest file the caller lets the tool scan.
-    fn max_bytes(self) -> u64 {
-        match self {
-            Tool::Opengrep => 1_000_000,
-        }
-    }
 }
 
-/// Opengrep 2.1's built-in ignores.
-const OPENGREP_IGNORED: &[&str] = &[
-    ".git",
-    ".svn",
-    ".hg",
-    "_darcs",
-    "CVS",
-    "build",
-    "vendor",
-    "dist",
-    ".env",
-    ".tox",
-    "node_modules",
-    ".npm",
-    ".yarn",
-    ".venv",
-    "_opam",
-    "_build",
-    "_cargo",
-    "test",
-    "tests",
-    "testsuite",
-    ".semgrep",
-    ".semgrep_logs",
-];
-
-/// A policy match located as the tool reports it: byte offsets and the one-based line and column
-/// of the start.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Match {
-    pub start: usize,
-    pub end: usize,
-    pub rule: &'static str,
-    pub line: usize,
-    pub column: usize,
+#[derive(Subcommand)]
+enum Mode {
+    /// Run one hosted repository job at an exact commit using prewarmed Trivy and OSV databases.
+    Run(runner::Job),
+    /// Process offline Git bundles and saved inventories sequentially over stdin.
+    Worker(worker::Worker),
+    /// Check a source checkout and generate a CycloneDX SBOM.
+    Scan { path: PathBuf },
+    /// Inventory a container reference or local image archive and check its SBOM.
+    Image {
+        reference: String,
+        #[arg(long)]
+        archive: bool,
+    },
+    /// Evaluate one offline provider JSON export. Requires --target.
+    Cloud { kind: cloud::Kind, path: PathBuf },
+    /// Require a signed SLSA v1 statement matching the artifact and builder. Requires --target.
+    Verify(verify::Verify),
+    /// Check a cluster with an explicit read-only kubeconfig.
+    Cluster {
+        #[arg(long, env = "KUBECONFIG")]
+        kubeconfig: PathBuf,
+    },
+    /// Evaluate rendered workload manifests against a Kubernetes Pod Security Standard.
+    Psa {
+        path: PathBuf,
+        #[arg(long, default_value = "restricted", value_parser = ["baseline", "restricted"])]
+        level: String,
+        /// Kubernetes 1.x policy minor version, not the cluster version.
+        #[arg(long, default_value_t = 34, value_parser = clap::value_parser!(u8).range(0..=34))]
+        minor: u8,
+    },
+    /// Match a saved Kubernetes PodList to local CycloneDX container inventories.
+    Deployed {
+        pods: PathBuf,
+        #[arg(long = "sbom", required = true)]
+        sboms: Vec<PathBuf>,
+    },
+    /// Run a passive baseline against an authorized HTTP(S) origin.
+    Web { url: String },
+    /// Generate from a directory or recheck an existing CycloneDX file.
+    Sbom {
+        path: PathBuf,
+        #[arg(long, hide = true, requires_all = ["offline", "target"])]
+        worker_sha256: Option<String>,
+    },
 }
 
-pub trait Provider: Sync {
-    fn tool(&self) -> Tool;
-    /// The tool's policy ids this provider answers.
-    fn policies(&self) -> &'static [&'static str];
-    /// Whether the provider answers for a file, by its path relative to the scanned root.
-    fn selects(&self, path: &Path) -> bool;
-    /// All matches of the provider's policies in a file, or `None` to leave the file to the tool.
-    fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>>;
-}
-
-pub const PROVIDERS: &[&dyn Provider] = &[&javascript::Taint];
-
-pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
-    PROVIDERS.iter().copied().filter(move |p| p.tool() == tool)
-}
-
-/// The files a provider analysed completely, relative to the root, and their matches.
-pub type Complete = BTreeMap<PathBuf, Vec<Match>>;
-
-const MAX_FILES: usize = 200_000;
-const STACK: usize = 64 << 20;
-
-/// Runs providers of one tool over the files under `root` that the tool would scan, reading each
-/// file once. Returns one map per provider, in order. A file missing from a provider's map is the
-/// tool's to analyse, as is everything when the walk fails or exceeds its limit.
-pub fn analyse(
-    root: &Path,
-    tool: Tool,
-    providers: &[&dyn Provider],
-    threads: usize,
-    deadline: Instant,
-) -> Vec<Complete> {
-    assert!(providers.iter().all(|p| p.tool() == tool));
-    let mut paths = Vec::new();
-    let complete = || {
-        providers
-            .iter()
-            .map(|_| Mutex::new(Complete::new()))
-            .collect()
-    };
-    let results: Vec<Mutex<Complete>> = complete();
-    if walk(root, root, tool, providers, &mut paths).is_err() || paths.len() > MAX_FILES {
-        return results
-            .into_iter()
-            .map(|m| m.into_inner().unwrap())
-            .collect();
-    }
-    let next = AtomicUsize::new(0);
-    std::thread::scope(|s| {
-        for _ in 0..threads.clamp(1, 16).min(paths.len()) {
-            let work = || {
-                while let Some(rel) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
-                    if Instant::now() >= deadline {
-                        return;
-                    }
-                    let Some(src) = read(&root.join(rel), tool.max_bytes()) else {
-                        continue;
-                    };
-                    for (provider, out) in providers.iter().zip(&results) {
-                        if provider.selects(rel)
-                            && let Some(matches) = provider.analyse(rel, &src, deadline)
-                        {
-                            out.lock().unwrap().insert(rel.clone(), matches);
-                        }
-                    }
-                }
-            };
-            // A failed spawn leaves its share to the other threads or to the tool.
-            let _ = std::thread::Builder::new()
-                .stack_size(STACK)
-                .spawn_scoped(s, work);
-        }
-    });
-    results
-        .into_iter()
-        .map(|m| m.into_inner().unwrap())
-        .collect()
-}
-
-fn walk(
-    root: &Path,
-    dir: &Path,
-    tool: Tool,
-    providers: &[&dyn Provider],
-    out: &mut Vec<PathBuf>,
-) -> std::io::Result<()> {
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            if tool.enters(name) {
-                walk(root, &entry.path(), tool, providers, out)?;
-            }
-        } else if ty.is_file()
-            && tool.reads(name)
-            && let Ok(rel) = entry.path().strip_prefix(root)
-            && providers.iter().any(|p| p.selects(rel))
-        {
-            out.push(rel.to_owned());
-        }
-        if out.len() > MAX_FILES {
-            return Ok(());
-        }
-    }
-    Ok(())
-}
-
-/// Opens a regular file without following a symbolic link or blocking on a special file.
-pub fn regular_file(path: &Path) -> anyhow::Result<File> {
+fn regular_file(path: &Path) -> Result<fs::File> {
     use std::os::unix::fs::OpenOptionsExt;
-    let f = std::fs::OpenOptions::new()
+    let f = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    anyhow::ensure!(f.metadata()?.is_file(), "expected regular file");
+    ensure!(f.metadata()?.is_file(), "expected regular file");
     Ok(f)
 }
 
-fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
+fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
+    use std::io::Read;
     let mut bytes = Vec::new();
-    regular_file(path)
-        .ok()?
+    regular_file(path)?
         .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= limit).then_some(bytes)
+        .read_to_end(&mut bytes)?;
+    ensure!(!bytes.is_empty(), Reason::ExtractionFailed);
+    ensure!(bytes.len() as u64 <= limit, Reason::ResourceLimit);
+    Ok(bytes)
+}
+
+struct Context<'a> {
+    cli: &'a Cli,
+    input: String,
+    target: String,
+}
+
+impl Context<'_> {
+    fn scope(&self, kind: &str) -> String {
+        format!("{kind}:{}", self.target)
+    }
+
+    fn file(&self, path: &str) -> Option<String> {
+        let path = Path::new(path);
+        let rel = path.strip_prefix(&self.input).unwrap_or(path);
+        if rel.is_absolute()
+            || rel
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+        {
+            return None;
+        }
+        rel.to_str()
+            .map(|s| s.trim_start_matches("./").to_owned())
+            .filter(|s| !s.is_empty())
+    }
+}
+
+trait Analysis {
+    fn name(&self) -> &'static str;
+    fn prefixes(&self) -> &'static [&'static str];
+    fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()>;
+    /// Files behind an incomplete result, reported whether or not `run` failed.
+    fn issues(&self) -> Vec<iac::ConfigurationIssue> {
+        Vec::new()
+    }
+}
+
+fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
+    if let Err(error) = ctx.cli.timed(analysis.prefixes()[0], || {
+        analysis.run(ctx, &mut report.findings)
+    }) {
+        eprintln!("{}: incomplete", analysis.name());
+        for prefix in analysis.prefixes() {
+            report.fail(ctx.scope(prefix), Reason::classify(&error));
+        }
+    }
+    report.configuration_issues.extend(analysis.issues());
+}
+
+const DEPENDENCIES: [&str; 6] = ["deps", "license", "malware", "sbom", "remediation", "eol"];
+
+fn discover(root: &str) -> (iac::Plan, sast::Sast) {
+    iac::discover(Path::new(root)).unwrap_or_else(|_| (iac::Plan::Trivy, sast::Sast::all()))
+}
+
+/// Selects the checks a pull request's changed paths can affect. Any unexpected diff takes the full scan.
+fn changes(ctx: &Context, merge_base: &str) -> Option<runner::Diff> {
+    let Mode::Run(job) = &ctx.cli.command else {
+        return None;
+    };
+    let base = job.diff_base.as_deref()?;
+    let mut diff =
+        runner::changes(Path::new(&ctx.input), base, merge_base, ctx.cli.timeout).ok()?;
+    let full = &mut diff.changes.full;
+    let ignore = |p: &str| p.ends_with(".semgrepignore") || p.ends_with(".opengrepignore");
+    if diff.custom_ignore || diff.paths.iter().any(|(p, _)| ignore(p)) {
+        full.push("sast");
+    }
+    let skip = |root: &Path| matches!(iac::discover(root), Ok((iac::Plan::Skip, _)));
+    if !skip(diff.tree.path()) || !skip(diff.removed.path()) {
+        full.push("iac");
+    }
+    if diff
+        .paths
+        .iter()
+        .any(|(p, _)| agent::CONFIGS.contains(&p.as_str()))
+    {
+        full.push("agent");
+    }
+    if diff
+        .paths
+        .iter()
+        .any(|(p, exec)| *exec || !deps::unrelated(p))
+    {
+        full.extend(DEPENDENCIES);
+    }
+    Some(diff)
+}
+
+fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
+    // History covers the pull request's commits whenever the merge base resolves, even on a full scan.
+    let merge_base = match &ctx.cli.command {
+        Mode::Run(runner::Job {
+            diff_base: Some(base),
+            ..
+        }) => runner::merge_base(Path::new(&ctx.input), base, ctx.cli.timeout).ok(),
+        _ => None,
+    };
+    let diff = merge_base.as_deref().and_then(|m| changes(ctx, m));
+    let tree = match &diff {
+        Some(diff) => Some(Context {
+            cli: ctx.cli,
+            input: diff
+                .tree
+                .path()
+                .to_str()
+                .context("expected UTF-8 path")?
+                .to_owned(),
+            target: ctx.target.clone(),
+        }),
+        None => None,
+    };
+    let runs = |kind| diff.as_ref().is_none_or(|d| d.changes.full.contains(&kind));
+    let files = tree.as_ref().unwrap_or(ctx);
+    let code_root = if runs("sast") { ctx } else { files };
+    let dependencies = runs("deps");
+    let mut credentials = Report::new();
+    let mut history = Report::new();
+    let pending_tree = std::sync::Mutex::new(Some(&mut credentials));
+    let check_tree = || {
+        // Release the lock before scanning so the other thread can continue immediately.
+        let next = pending_tree.lock().unwrap().take();
+        if let Some(tree) = next {
+            check(&secrets::Tree, files, tree);
+        }
+    };
+    let mut code = Report::new();
+    let mut iac = Report::new();
+    let (failures, bom) = std::thread::scope(|scope| {
+        // Trivy config uses a memory cache and doesn't open either vulnerability database.
+        let policies = scope.spawn(|| {
+            let (plan, sast) = ctx.cli.timed("iac", || {
+                let (plan, sast) = discover(&code_root.input);
+                if !runs("iac") {
+                    (iac::Plan::Skip, sast)
+                } else if std::ptr::eq(code_root, ctx) {
+                    (plan, sast)
+                } else {
+                    (discover(&ctx.input).0, sast)
+                }
+            });
+            std::thread::scope(|scope| {
+                scope.spawn(|| check(&sast, code_root, &mut code));
+                if let Err(error) = ctx.cli.timed("iac", || iac::scan(ctx, &mut iac, plan)) {
+                    eprintln!("infrastructure as code: incomplete");
+                    iac.fail(ctx.scope("iac"), Reason::classify(&error));
+                }
+            });
+            if runs("agent") {
+                check(&agent::Agent, ctx, &mut code);
+            }
+        });
+        let packages =
+            dependencies.then(|| scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx))));
+        let history_check = scope.spawn(|| {
+            check(&history::History(merge_base.as_deref()), ctx, &mut history);
+            check_tree();
+        });
+        let inventory = dependencies
+            .then(|| {
+                ctx.cli
+                    .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
+                    .inspect_err(|error| {
+                        eprintln!("dependencies and licenses: incomplete");
+                        for prefix in ["deps", "license"] {
+                            report.fail(ctx.scope(prefix), Reason::classify(error));
+                        }
+                    })
+                    .ok()
+            })
+            .flatten();
+        // Don't publish an inventory into a tree that other checks are still reading.
+        let outside = matches!(ctx.cli.command, Mode::Run(_))
+            || ctx
+                .cli
+                .out
+                .canonicalize()
+                .is_ok_and(|out| !out.starts_with(&ctx.input));
+        let failures = report.failed_scopes.len();
+        let mut generate = || {
+            if dependencies {
+                check(&sbom::Inventory(inventory.as_ref()), ctx, report)
+            }
+        };
+        if outside {
+            generate();
+        }
+        check_tree();
+        let scan = packages.map(|p| p.join().unwrap());
+        if !outside {
+            policies.join().unwrap();
+            history_check.join().unwrap();
+            generate();
+        }
+        let Some(scan) = scan else {
+            return (failures, Ok(None));
+        };
+        let bom = sbom::packages(ctx, report, 0, Some(scan));
+        ctx.cli.timed("remediation", || {
+            upgrade::check_manifests(ctx, &mut report.findings)
+        });
+        check(&reachability::Usage::default(), ctx, report);
+        (failures, bom)
+    });
+    let findings = report.findings.partition_point(|f| f.tool == "trivy");
+    report.findings.splice(
+        findings..findings,
+        [
+            credentials.findings,
+            history.findings,
+            code.findings,
+            iac.findings,
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    report.configuration_issues.splice(
+        0..0,
+        [iac.configuration_issues, code.configuration_issues]
+            .into_iter()
+            .flatten(),
+    );
+    iac::ConfigurationIssue::dedup(&mut report.configuration_issues);
+    report.diagnostics.splice(
+        failures..failures,
+        [
+            credentials.diagnostics,
+            history.diagnostics,
+            code.diagnostics,
+            iac.diagnostics,
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    report.failed_scopes.splice(
+        failures..failures,
+        [
+            credentials.failed_scopes,
+            history.failed_scopes,
+            code.failed_scopes,
+            iac.failed_scopes,
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    report.changes = diff.map(|d| d.changes);
+    bom
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn analyses_only_files_the_tool_scans() {
-        let dir = tempfile::tempdir().unwrap();
-        let root = dir.path();
-        let route = "app.get('/', (req, res) => res.send(req.query.q));\n";
-        for (path, src) in [
-            ("app.js", route),
-            ("empty.ts", ""),
-            (
-                "broken.ts",
-                "app.get('/', (req, res) => { res.send(req.query.q)\n",
-            ),
-            ("app.min.js", route),
-            ("node_modules/x/app.js", route),
-            ("tests/app.js", route),
-            ("app.py", route),
-        ] {
-            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
-            std::fs::write(root.join(path), src).unwrap();
-        }
-        std::os::unix::fs::symlink(root.join("app.js"), root.join("link.js")).unwrap();
-        let providers: Vec<_> = providers(Tool::Opengrep).collect();
-        let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        let [complete] = analyse(root, Tool::Opengrep, &providers, 2, deadline)
-            .try_into()
-            .unwrap();
-        let files: Vec<_> = complete.keys().filter_map(|p| p.to_str()).collect();
-        assert_eq!(files, ["app.js", "empty.ts"]);
-        assert_eq!(complete[Path::new("app.js")][0].rule, "node-reflected-xss");
+fn fixture() -> Context<'static> {
+    Context {
+        cli: Box::leak(Box::new(Cli::parse_from(["paikata", "scan", "/data/repo"]))),
+        input: "/data/repo".into(),
+        target: "repo".into(),
     }
+}
+
+pub fn main() -> Result<ExitCode> {
+    let cli = Cli::parse();
+    let started = std::time::Instant::now();
+    let memory = (cli.metrics && !matches!(cli.command, Mode::Worker(_)))
+        .then(metrics::Monitor::start)
+        .flatten();
+    if let Some(name) = &cli.target {
+        ensure!(
+            !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"./:_-".contains(&b)),
+            "invalid target identifier"
+        );
+    }
+    let mut report = Report::new();
+    let mut checkout = None;
+    let mut staged = None;
+    let (input, target) = match &cli.command {
+        Mode::Worker(worker) => return worker.serve(&cli),
+        Mode::Cloud { path, .. } | Mode::Verify(verify::Verify { artifact: path, .. }) => {
+            ensure!(cli.target.is_some(), "provide a stable --target identifier");
+            ensure!(!cli.enrich, "offline checks do not support enrichment");
+            (
+                path.to_str()
+                    .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                    .to_owned(),
+                String::new(),
+            )
+        }
+        Mode::Run(job) => {
+            let dir = cli.timed("checkout", || job.checkout(&cli))?;
+            let input = dir
+                .path()
+                .to_str()
+                .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                .to_owned();
+            checkout = Some(dir);
+            report.source = Some(job.source.clone());
+            (
+                input,
+                runner::target(&job.source.host, &job.source.repository),
+            )
+        }
+        Mode::Sbom {
+            path,
+            worker_sha256: Some(digest),
+        } => {
+            use sha2::{Digest, Sha256};
+            let bytes = evidence(path, 128 * 1024 * 1024)?;
+            ensure!(
+                format!("{:x}", Sha256::digest(&bytes)) == *digest,
+                "inventory digest mismatch"
+            );
+            let mut file = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+            std::io::Write::write_all(&mut file, &bytes)?;
+            let input = file
+                .path()
+                .to_str()
+                .context("expected UTF-8 path")?
+                .to_owned();
+            staged = Some(file);
+            (input, String::new())
+        }
+        Mode::Scan { path }
+        | Mode::Psa { path, .. }
+        | Mode::Sbom { path, .. }
+        | Mode::Cluster { kubeconfig: path }
+        | Mode::Deployed { pods: path, .. } => {
+            if matches!(cli.command, Mode::Psa { .. }) {
+                ensure!(
+                    !path.is_symlink(),
+                    "expected a manifest file or directory, not a link"
+                );
+            }
+            let path = path.canonicalize()?;
+            match cli.command {
+                Mode::Scan { .. } => ensure!(path.is_dir(), "expected a source directory"),
+                Mode::Deployed { .. } => ensure!(path.is_file(), "expected a PodList file"),
+                Mode::Cluster { .. } => ensure!(path.is_file(), "expected a kubeconfig file"),
+                _ => ensure!(
+                    path.is_dir() || path.is_file(),
+                    "expected a file or directory"
+                ),
+            }
+            let target = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("root")
+                .to_owned();
+            (
+                path.to_str()
+                    .ok_or_else(|| anyhow::anyhow!("expected UTF-8 path"))?
+                    .to_owned(),
+                target,
+            )
+        }
+        Mode::Image {
+            reference,
+            archive: true,
+        } => {
+            let path = Path::new(reference).canonicalize()?;
+            ensure!(path.is_file(), "expected an image archive");
+            (
+                path.to_string_lossy().into_owned(),
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+            )
+        }
+        Mode::Image { reference, .. } => {
+            ensure!(
+                !reference.is_empty()
+                    && !reference.starts_with('-')
+                    && reference.split_once('@').is_none_or(|(_, digest)| {
+                        digest.strip_prefix("sha256:").is_some_and(|s| {
+                            s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+                        })
+                    })
+                    && reference
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"./:@_-".contains(&b)),
+                "invalid image name"
+            );
+            (reference.clone(), reference.clone())
+        }
+        Mode::Web { url } => {
+            let origin = web::origin(url)?;
+            (origin.clone(), origin)
+        }
+    };
+    fs::create_dir_all(&cli.out)?;
+    let ctx = Context {
+        cli: &cli,
+        input,
+        target: cli.target.clone().unwrap_or(target),
+    };
+    let inventory = matches!(
+        cli.command,
+        Mode::Run(_) | Mode::Scan { .. } | Mode::Image { .. } | Mode::Sbom { .. }
+    );
+    if inventory && !sbom::existing(&ctx) {
+        let path = cli.out.join("sbom.cdx.json");
+        if path.try_exists()? {
+            fs::remove_file(path)?;
+        }
+    }
+    match cli.command {
+        Mode::Worker(_) => unreachable!(),
+        Mode::Run(_) | Mode::Scan { .. } => {
+            let bom = check_source(&ctx, &mut report)?;
+            if let Some(dir) = checkout {
+                dir.close()?;
+            }
+            if report
+                .changes
+                .as_ref()
+                .is_none_or(|c| c.full.contains(&"eol"))
+            {
+                sbom::lifecycle(&ctx, &mut report, bom);
+            }
+        }
+        Mode::Sbom { .. } | Mode::Image { .. } => {
+            if !sbom::existing(&ctx) {
+                check(&sbom::Inventory(None), &ctx, &mut report);
+            }
+            sbom::analyze(&ctx, &mut report, 0)?;
+        }
+        Mode::Cloud { kind, .. } => cli.timed("cloud", || cloud::check(&ctx, kind, &mut report)),
+        Mode::Verify(ref verification) => check(verification, &ctx, &mut report),
+        Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
+        Mode::Psa {
+            ref level, minor, ..
+        } => cli.timed("psa", || psa::check(&ctx, level, minor, &mut report)),
+        Mode::Deployed { ref sboms, .. } => {
+            cli.timed("deployed", || deployed::recheck(&ctx, sboms, &mut report))?
+        }
+        Mode::Web { .. } => check(&web::Passive, &ctx, &mut report),
+    }
+    if cli.enrich {
+        cli.timed("enrichment", || enrich::apply(&ctx, &mut report));
+    }
+    for finding in &mut report.findings {
+        if finding.issue_id.is_empty() {
+            finding.issue_id = finding.issue();
+        }
+        finding.remediate();
+    }
+    cli.timed("report", || report.write(&cli.out))?;
+    if let Some(monitor) = memory {
+        cli.stats.lock().unwrap().memory = Some(monitor.stop());
+    }
+    let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
+    if staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
+        let done = worker::Completion {
+            partial: !report.failed_scopes.is_empty(),
+            changes: report.changes.is_some(),
+            restart: report.failed_scopes.contains(&ctx.scope("iac")),
+            metrics: cli.metrics.then(|| cli.stats.into_inner().unwrap()),
+            metrics_error,
+        };
+        serde_json::to_writer(std::io::stdout(), &done)?;
+    } else if metrics_error {
+        eprintln!("could not write job metrics");
+    }
+    eprintln!(
+        "{} findings, {} incomplete scopes",
+        report.findings.len(),
+        report.failed_scopes.len()
+    );
+    let unverified = matches!(cli.command, Mode::Verify(_))
+        && (!report.findings.is_empty() || !report.failed_scopes.is_empty());
+    let gated = cli
+        .fail_on
+        .is_some_and(|limit| report.findings.iter().any(|f| f.severity >= limit));
+    Ok(if unverified || gated {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
 }
