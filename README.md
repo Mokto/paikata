@@ -209,6 +209,12 @@ for each job and a separate output root per worker process.
   `paikata_job_stage_duration_seconds{stage}`, `paikata_job_report_findings`,
   `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`
   and, when an inventory was processed, `paikata_job_sbom_components`.
+  On Linux with cgroup v2, `paikata_job_memory_peak_bytes` and
+  `paikata_job_anonymous_memory_peak_bytes` sample the scanner container's
+  `memory.current` and anonymous memory every 50 ms and report the maxima.
+  The first includes file cache and scratch space; the second excludes file
+  cache. They cover the worker and its scanner subprocesses, not fetchers.
+  Sampling can miss shorter spikes and is not an exact `memory.peak` reset.
   These gauges describe one report. A severity gate can fail a complete
   scan. A partial scan still counts its findings. A rejected or failed job
   without a report has no snapshot.
@@ -220,7 +226,10 @@ for each job and a separate output root per worker process.
   `paikata_worker_findings_total{scope,severity}`,
   `paikata_worker_incomplete_scopes_total{scope}` and
   `paikata_worker_sbom_components_total`. Counters reset on worker restart.
-  Counts are observations, not unique vulnerabilities or packages.
+  `paikata_worker_memory_peak_bytes` and
+  `paikata_worker_anonymous_memory_peak_bytes` are gauges holding the maximum
+  sampled job values, not cumulative totals. Counts are observations, not
+  unique vulnerabilities or packages.
 
 Point a node_exporter textfile collector at the worker output root **without
 recursing into job directories**. Give the collector read access to the

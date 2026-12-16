@@ -395,6 +395,9 @@ fn fixture() -> Context<'static> {
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     let started = std::time::Instant::now();
+    let memory = (cli.metrics && !matches!(cli.command, Mode::Worker(_)))
+        .then(metrics::Monitor::start)
+        .flatten();
     if let Some(name) = &cli.target {
         ensure!(
             !name.is_empty()
@@ -576,6 +579,9 @@ fn main() -> Result<ExitCode> {
         finding.remediate();
     }
     cli.timed("report", || report.write(&cli.out))?;
+    if let Some(monitor) = memory {
+        cli.stats.lock().unwrap().memory = Some(monitor.stop());
+    }
     let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
     if staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
         let done = worker::Completion {

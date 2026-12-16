@@ -165,8 +165,13 @@ def recheck(inventory):
         assert rows and all("reachability" not in row and "manifest_compatibility" not in row.get("upgrade", {})
                             and row["scope"].endswith(":" + target) for row in rows)
         assert any(advisory in f.get("ids", []) or f["rule_id"] == advisory for f in rows) == (name == "after")
-        assert samples(out / name / "metrics.prom")[f'paikata_job_info{{operation="sbom",status="{status}"}}'] == 1
+        snapshot = samples(out / name / "metrics.prom")
+        assert snapshot[f'paikata_job_info{{operation="sbom",status="{status}"}}'] == 1
+        assert snapshot["paikata_job_memory_peak_bytes"] > 0
+        assert 0 < snapshot["paikata_job_anonymous_memory_peak_bytes"] <= snapshot["paikata_job_memory_peak_bytes"]
         totals = samples(out / "worker.prom")
+        assert totals["paikata_worker_memory_peak_bytes"] == snapshot["paikata_job_memory_peak_bytes"]
+        assert totals["paikata_worker_anonymous_memory_peak_bytes"] == snapshot["paikata_job_anonymous_memory_peak_bytes"]
         assert totals[f'paikata_worker_jobs_total{{status="{status}"}}'] == 1
         if name == "after":
             assert totals['paikata_worker_jobs_total{status="failed"}'] == 6
@@ -304,6 +309,7 @@ with tempfile.TemporaryDirectory() as work:
         assert buckets == sorted(buckets) and buckets[-1] == args.repeat + 11
         assert totals['paikata_worker_incomplete_scopes_total{scope="iac"}'] == 1
         accumulated = Counter()
+        peaks = []
         snapshots = list(reports.glob("*/metrics.prom"))
         assert len(snapshots) == args.repeat + 5
         for snapshot in snapshots:
@@ -323,6 +329,11 @@ with tempfile.TemporaryDirectory() as work:
             assert metrics["paikata_job_sbom_components"] == len(inventory.get("components", []))
             assert metrics["paikata_job_duration_seconds"] > 0
             assert metrics['paikata_job_stage_duration_seconds{stage="iac"}'] > 0
+            assert metrics["paikata_job_memory_peak_bytes"] > 0
+            assert 0 < metrics["paikata_job_anonymous_memory_peak_bytes"] <= metrics["paikata_job_memory_peak_bytes"]
+            peaks.append(metrics)
+        assert totals["paikata_worker_memory_peak_bytes"] == max(m["paikata_job_memory_peak_bytes"] for m in peaks)
+        assert totals["paikata_worker_anonymous_memory_peak_bytes"] == max(m["paikata_job_anonymous_memory_peak_bytes"] for m in peaks)
         for key, count in accumulated.items():
             assert totals[key.replace("job_findings", "worker_findings_total")] == count
         assert not proc.stderr.read() and not proc.stdout.read()

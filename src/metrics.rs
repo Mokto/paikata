@@ -3,10 +3,95 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    io::Write,
+    fs,
+    io::{Read, Write},
     path::Path,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
     time::{Duration, Instant},
 };
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Memory {
+    pub bytes: u64,
+    pub anonymous_bytes: u64,
+}
+
+impl Memory {
+    fn sample() -> Option<Self> {
+        let current = fs::read_to_string("/sys/fs/cgroup/memory.current").ok()?;
+        let stat = fs::read_to_string("/sys/fs/cgroup/memory.stat").ok()?;
+        Some(Self {
+            bytes: current.trim().parse().ok()?,
+            anonymous_bytes: stat
+                .lines()
+                .find_map(|line| line.strip_prefix("anon "))?
+                .trim()
+                .parse()
+                .ok()?,
+        })
+    }
+
+    fn update(self, peaks: &Mutex<Self>) {
+        let mut peaks = peaks.lock().unwrap();
+        peaks.bytes = peaks.bytes.max(self.bytes);
+        peaks.anonymous_bytes = peaks.anonymous_bytes.max(self.anonymous_bytes);
+    }
+}
+
+pub struct Monitor {
+    stop: Arc<AtomicBool>,
+    peaks: Arc<Mutex<Memory>>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Monitor {
+    pub fn start() -> Option<Self> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let peaks = Arc::new(Mutex::new(Memory::sample()?));
+        let thread = {
+            let stop = stop.clone();
+            let peaks = peaks.clone();
+            thread::spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    thread::sleep(Duration::from_millis(50));
+                    if let Some(sample) = Memory::sample() {
+                        sample.update(&peaks);
+                    }
+                }
+            })
+        };
+        Some(Self {
+            stop,
+            peaks,
+            thread: Some(thread),
+        })
+    }
+
+    pub fn stop(mut self) -> Memory {
+        self.halt();
+        *self.peaks.lock().unwrap()
+    }
+
+    fn halt(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+        if let Some(sample) = Memory::sample() {
+            sample.update(&self.peaks);
+        }
+    }
+}
+
+impl Drop for Monitor {
+    fn drop(&mut self) {
+        self.halt();
+    }
+}
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Stats {
@@ -14,6 +99,8 @@ pub struct Stats {
     findings: BTreeMap<String, BTreeMap<Severity, u64>>,
     incomplete: BTreeMap<String, u64>,
     components: Option<u64>,
+    #[serde(default)]
+    pub(crate) memory: Option<Memory>,
 }
 
 fn scope(raw: &str) -> &str {
@@ -129,6 +216,37 @@ fn metric(file: &mut impl Write, name: &str, kind: &str, help: &str) -> std::io:
     writeln!(file, "# HELP {name} {help}\n# TYPE {name} {kind}")
 }
 
+fn render_memory(file: &mut impl Write, prefix: &str, memory: Memory) -> std::io::Result<()> {
+    let name = format!("{prefix}_memory_peak_bytes");
+    metric(
+        file,
+        &name,
+        "gauge",
+        "Sampled maximum cgroup memory.current during one job, including file cache.",
+    )?;
+    writeln!(file, "{name} {}", memory.bytes)?;
+    let name = format!("{prefix}_anonymous_memory_peak_bytes");
+    metric(
+        file,
+        &name,
+        "gauge",
+        "Sampled maximum cgroup anonymous memory during one job, excluding file cache.",
+    )?;
+    writeln!(file, "{name} {}", memory.anonymous_bytes)
+}
+
+pub fn write_job_memory(path: &Path, memory: Memory) -> Result<()> {
+    let mut existing = Vec::new();
+    fs::File::open(path)?
+        .take(1_000_001)
+        .read_to_end(&mut existing)?;
+    anyhow::ensure!(existing.len() <= 1_000_000, "job metrics too large");
+    write(path, |file| {
+        file.write_all(&existing)?;
+        render_memory(file, "paikata_job", memory)
+    })
+}
+
 impl Stats {
     fn render(&self, file: &mut impl Write, worker: bool) -> std::io::Result<()> {
         let (prefix, suffix, kind) = if worker {
@@ -176,6 +294,9 @@ impl Stats {
         for (scope, count) in &self.incomplete {
             writeln!(file, "{name}{{scope=\"{scope}\"}} {count}")?;
         }
+        if let Some(memory) = self.memory {
+            render_memory(file, prefix, memory)?;
+        }
         if let Some(count) = self.components {
             let name = format!("{prefix}_sbom_components{suffix}");
             metric(
@@ -216,6 +337,11 @@ impl Worker {
         }
         if let Some(count) = job.components {
             *self.stats.components.get_or_insert(0) += count;
+        }
+        if let Some(memory) = job.memory {
+            let peaks = self.stats.memory.get_or_insert_default();
+            peaks.bytes = peaks.bytes.max(memory.bytes);
+            peaks.anonymous_bytes = peaks.anonymous_bytes.max(memory.anonymous_bytes);
         }
     }
 
@@ -260,5 +386,61 @@ impl Worker {
             writeln!(file, "{name}_count {count}")?;
             self.stats.render(file, true)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_memory_is_the_maximum_across_jobs() {
+        let mut worker = Worker::default();
+        for (bytes, anonymous_bytes) in [(100, 60), (80, 90), (120, 70)] {
+            worker.add(Stats {
+                memory: Some(Memory {
+                    bytes,
+                    anonymous_bytes,
+                }),
+                ..Stats::default()
+            });
+        }
+        assert_eq!(
+            worker.stats.memory,
+            Some(Memory {
+                bytes: 120,
+                anonymous_bytes: 90
+            })
+        );
+    }
+
+    #[test]
+    fn job_memory_is_appended_atomically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("metrics.prom");
+        fs::write(&path, "paikata_job_duration_seconds 1.5\n").unwrap();
+        write_job_memory(
+            &path,
+            Memory {
+                bytes: 1234,
+                anonymous_bytes: 987,
+            },
+        )
+        .unwrap();
+        let text = fs::read_to_string(path).unwrap();
+        assert!(text.starts_with("paikata_job_duration_seconds 1.5\n"));
+        assert!(text.contains("paikata_job_memory_peak_bytes 1234\n"));
+        assert!(text.contains("paikata_job_anonymous_memory_peak_bytes 987\n"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn monitor_stops_and_reports_cgroup_memory() {
+        let Some(monitor) = Monitor::start() else {
+            return;
+        };
+        let memory = monitor.stop();
+        assert!(memory.bytes > 0);
+        assert!(memory.anonymous_bytes <= memory.bytes);
     }
 }
