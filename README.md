@@ -1744,8 +1744,9 @@ Injection policies use Opengrep taint mode with intra-file inter-procedural
 flow (`taint_intrafile`): sources are request objects named by convention
 (`req`, `request`, `ctx`, `event`), NestJS parameter decorators and FastAPI
 route parameters. Python SQL policies also treat string formatting as a source. They
-don't follow data across files, through destructured request parameters or
-past validation guards on request fields. Every source policy has a CWE
+don't follow data across files or through destructured request parameters.
+Allowlist checks, prefix checks on normalized paths and Django's URL
+validators clear a value in the branch they guard. Every source policy has a CWE
 in `ids` and annotated fixtures in [tests/sast](tests/sast); run
 `python3 tests/sast.py --local` with `paikata` and `opengrep` on `PATH` for
 an exact rule, file and line comparison. The timeout rules distinguish Requests (no default timeout)

@@ -116,6 +116,37 @@ constant propagation and taint tracking. Paikata uses it as follows:
   `String.format`; Kotlin also treats string templates (including raw
   strings) that interpolate into SQL text as a source, so a numeric value in
   such a template is a known false positive.
+- **Validation guards**: an allowlist check clears the checked value in the
+  branch it guards, and after a negated check whose body ends by returning,
+  raising, leaving a loop or reassigning the value. Membership tests count
+  (`in` in Python and Kotlin, `includes`, `has` and `indexOf` in JavaScript,
+  `contains` and `containsKey` in Java and Kotlin, `slices.Contains` and map
+  lookups in Go, `in_array`, `array_key_exists` and `isset` in PHP,
+  `Contains` in C#, `include?` in Ruby) when the collection is not a string
+  literal, alone or joined to other conditions by `and` (guarded branch) or
+  `or` (before an exit). Path traversal policies also accept a prefix check
+  (`startswith`, `is_relative_to`, `commonpath`, `startsWith`,
+  `strings.HasPrefix`, `str_starts_with`, `strpos(...) === 0`) on a path
+  normalized earlier (`realpath`, `abspath`, `normpath`, `Path.resolve`,
+  Node's `path.resolve`, `join` and `normalize`, Go's `filepath.Join`,
+  `Clean` and `Abs`, `normalize()`, `toRealPath`, `getCanonicalPath`), and
+  Go's `filepath.IsLocal`; a Java or Kotlin path constructed into a variable
+  that such a check covers is not reported. Python redirects accept Django's
+  `url_has_allowed_host_and_scheme` and `is_safe_url`. Built SQL and shell
+  strings interpolating a guarded value are not reported. A prefix check on
+  an unnormalized path, a negated check whose body only logs, and the else
+  branch of a positive check clear nothing. Opengrep matches statements
+  inside nested blocks, so an exit nested in another condition or a callback
+  at the end of the guard body still counts (a `todoruleid` fixture); PHP's
+  guarded branch is not cleared when the `if` also has an `else`; and checks
+  wrapped in a helper function, such as Juice Shop's `isRedirectAllowed`,
+  are not recognised. A noise check on NetBox, Wagtail, Ghost, outline,
+  phpMyAdmin, koel, WordPress, spring-petclinic, mall, Halo, chi,
+  gin-gonic/examples, golang-gin-realworld-example-app, ktor-samples and
+  spring-petclinic-kotlin removed five findings and added none, all false
+  positives: two Wagtail redirects validated with
+  `url_has_allowed_host_and_scheme`, and three WordPress values read from
+  registered tables after an `isset` check. No held-out score changed.
 - **Ruby**: taint rules run without `taint_intrafile`, which timed out on
   ordinary Rails files, so values are followed within a method but not
   through helper methods or instance variables set in filters. ActiveRecord
@@ -830,9 +861,8 @@ measurement where a labelled corpus exists, and an update to this file.
 1. **Cross-cutting**: inter-method flow for Ruby (with Opengrep 2.1,
    `taint_intrafile` cost 1 to 47% more time on the five Ruby noise-check
    projects but added 74 and removed 5 Discourse findings, mostly built SQL
-   in models, which need review first), guard-based validation as a
-   sanitizer (`if not url_has_allowed_host_and_scheme(url): return`),
-   destructured request sources,
+   in models, which need review first), type checks as guards
+   (`is_numeric`, `typeof` on request fields), destructured request sources,
    Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
    C network sources (`recv`, CGI variables) for taint policies,
    and template engine sinks. Evaluate a tree-sitter-kotlin
@@ -871,8 +901,8 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | go | authentication | 1 | 2 | 1 | 0 | 0 |
 | go | browser-security | 1 | 2 | 1 | 0 | 0 |
 | go | cryptography | 3 | 5 | 4 | 0 | 0 |
-| go | file-handling | 3 | 8 | 5 | 0 | 0 |
-| go | injection | 4 | 17 | 13 | 0 | 0 |
+| go | file-handling | 3 | 9 | 7 | 0 | 0 |
+| go | injection | 4 | 19 | 15 | 0 | 0 |
 | go | input-validation | 1 | 4 | 3 | 0 | 0 |
 | go | output-encoding | 2 | 6 | 7 | 0 | 0 |
 | go | secrets | 1 | 2 | 1 | 0 | 0 |
@@ -881,8 +911,8 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | go | tls | 2 | 4 | 3 | 0 | 0 |
 | java | browser-security | 1 | 1 | 1 | 0 | 0 |
 | java | deserialization | 2 | 2 | 2 | 0 | 0 |
-| java | file-handling | 1 | 2 | 2 | 0 | 0 |
-| java | injection | 3 | 6 | 5 | 0 | 1 |
+| java | file-handling | 1 | 3 | 6 | 0 | 0 |
+| java | injection | 3 | 7 | 6 | 0 | 1 |
 | java | input-validation | 1 | 2 | 1 | 0 | 0 |
 | java | output-encoding | 1 | 2 | 1 | 0 | 0 |
 | java | secure-configuration | 1 | 1 | 1 | 0 | 0 |
@@ -896,9 +926,9 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | javascript/typescript | browser-security | 3 | 4 | 4 | 0 | 0 |
 | javascript/typescript | cryptography | 4 | 10 | 5 | 0 | 0 |
 | javascript/typescript | deserialization | 2 | 2 | 2 | 0 | 0 |
-| javascript/typescript | file-handling | 1 | 6 | 4 | 0 | 0 |
-| javascript/typescript | injection | 6 | 28 | 28 | 0 | 1 |
-| javascript/typescript | input-validation | 2 | 3 | 4 | 0 | 0 |
+| javascript/typescript | file-handling | 1 | 8 | 7 | 0 | 0 |
+| javascript/typescript | injection | 6 | 30 | 29 | 1 | 1 |
+| javascript/typescript | input-validation | 2 | 4 | 5 | 0 | 0 |
 | javascript/typescript | output-encoding | 4 | 9 | 11 | 0 | 0 |
 | javascript/typescript | secrets | 2 | 3 | 2 | 0 | 0 |
 | javascript/typescript | secure-configuration | 1 | 1 | 1 | 0 | 0 |
@@ -908,8 +938,8 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | kotlin | authentication | 1 | 1 | 1 | 0 | 0 |
 | kotlin | browser-security | 1 | 2 | 1 | 0 | 0 |
 | kotlin | deserialization | 2 | 6 | 4 | 0 | 0 |
-| kotlin | file-handling | 1 | 4 | 3 | 0 | 0 |
-| kotlin | injection | 3 | 13 | 6 | 0 | 1 |
+| kotlin | file-handling | 1 | 5 | 7 | 0 | 0 |
+| kotlin | injection | 3 | 14 | 7 | 0 | 1 |
 | kotlin | input-validation | 1 | 4 | 4 | 0 | 0 |
 | kotlin | output-encoding | 1 | 3 | 3 | 0 | 0 |
 | kotlin | secure-configuration | 1 | 1 | 1 | 0 | 0 |
@@ -926,8 +956,8 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | perl | tls | 1 | 5 | 2 | 0 | 0 |
 | php | cryptography | 4 | 8 | 5 | 0 | 0 |
 | php | deserialization | 2 | 2 | 3 | 0 | 0 |
-| php | file-handling | 1 | 2 | 2 | 0 | 0 |
-| php | injection | 5 | 13 | 10 | 1 | 0 |
+| php | file-handling | 1 | 3 | 3 | 0 | 0 |
+| php | injection | 5 | 14 | 12 | 1 | 0 |
 | php | input-validation | 2 | 5 | 5 | 0 | 0 |
 | php | output-encoding | 1 | 1 | 2 | 0 | 0 |
 | php | secure-configuration | 1 | 1 | 1 | 0 | 0 |
@@ -937,9 +967,9 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | python | browser-security | 2 | 3 | 4 | 0 | 0 |
 | python | cryptography | 4 | 9 | 6 | 0 | 0 |
 | python | deserialization | 4 | 6 | 7 | 0 | 0 |
-| python | file-handling | 2 | 3 | 3 | 0 | 0 |
-| python | injection | 5 | 15 | 12 | 0 | 1 |
-| python | input-validation | 1 | 3 | 1 | 0 | 0 |
+| python | file-handling | 2 | 4 | 4 | 0 | 0 |
+| python | injection | 5 | 17 | 16 | 0 | 1 |
+| python | input-validation | 1 | 4 | 2 | 0 | 0 |
 | python | output-encoding | 3 | 5 | 8 | 0 | 0 |
 | python | resource-handling | 2 | 3 | 3 | 0 | 0 |
 | python | secrets | 3 | 3 | 4 | 0 | 0 |
