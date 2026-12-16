@@ -240,19 +240,24 @@ impl<'a> File<'a> {
                     return None;
                 }
                 self.request |= self.text(node).contains("request");
-                let relevant = patterns::module(module);
-                if relevant && node.parent()?.kind() != "module" {
-                    return None;
-                }
                 for child in node.children_by_field_name("name", &mut node.walk()) {
-                    if relevant && child.kind() != "dotted_name" {
-                        return None;
-                    }
                     let name = self.text(child.child_by_field_name("alias").unwrap_or(child));
                     if self.imports.contains_key(name) {
                         return None;
                     }
+                    let imported = self.text(child.child_by_field_name("name").unwrap_or(child));
+                    let relevant = match module {
+                        "django" => matches!(
+                            imported,
+                            "db" | "http" | "shortcuts" | "template" | "urls" | "utils"
+                        ),
+                        "django.db" | "django.db.models" => imported == "RawSQL",
+                        _ => patterns::module(module),
+                    };
                     if relevant {
+                        if child.kind() != "dotted_name" || node.parent()?.kind() != "module" {
+                            return None;
+                        }
                         self.imports.insert(name, (module, node.end_byte()));
                     }
                 }
@@ -279,7 +284,8 @@ impl<'a> File<'a> {
                         | "list_splat_pattern"
                         | "dictionary_splat_pattern"
                 ) || parent.child_by_field_name("left") == Some(node)
-                    || parent.child_by_field_name("name") == Some(node)
+                    || (parent.kind() != "keyword_argument"
+                        && parent.child_by_field_name("name") == Some(node))
                 {
                     return None;
                 }
@@ -328,8 +334,10 @@ impl<'a> File<'a> {
             }
             _ => {}
         }
-        for child in node.named_children(&mut node.walk()) {
-            self.collect(child, depth + 1, deadline)?;
+        if node.named_child_count() != 0 {
+            for child in node.named_children(&mut node.walk()) {
+                self.collect(child, depth + 1, deadline)?;
+            }
         }
         Some(())
     }
@@ -363,6 +371,20 @@ impl<'a> File<'a> {
             }
             "remove" | "rename" | "unlink" if !name.starts_with("os.") => return Some(None),
             "Path" if name != "pathlib.Path" => return Some(None),
+            "Path" => {
+                let parent = call.parent()?;
+                if parent.kind() != "parenthesized_expression"
+                    && (parent.kind() != "attribute"
+                        || !matches!(parent.parent()?.kind(), "call" | "parenthesized_expression"))
+                {
+                    return Some(None);
+                }
+            }
+            "open"
+                if function.kind() == "attribute" && !matches!(name, "io.open" | "codecs.open") =>
+            {
+                return Some(None);
+            }
             "Response" if name != "flask.Response" => return Some(None),
             "Template"
                 if !matches!(
@@ -403,7 +425,12 @@ impl<'a> File<'a> {
         let Some(arg) = args.named_child(0) else {
             return Some(None);
         };
-        if literal(arg) {
+        if literal(arg)
+            || (arg.kind() == "concatenated_string"
+                && arg
+                    .named_children(&mut arg.walk())
+                    .all(|n| literal(n) || n.kind() == "comment"))
+        {
             return Some(None);
         }
         match name {
@@ -521,7 +548,13 @@ impl<'a> File<'a> {
             if literal(arg)
                 || matches!(
                     arg.kind(),
-                    "comment" | "integer" | "float" | "true" | "false" | "none"
+                    "comment"
+                        | "integer"
+                        | "float"
+                        | "true"
+                        | "false"
+                        | "none"
+                        | "concatenated_string"
                 )
             {
                 continue;
@@ -542,14 +575,31 @@ impl<'a> File<'a> {
                         return Some(true);
                     }
                 }
+            } else if arg.kind() == "binary_operator"
+                && self.text(arg.child_by_field_name("operator")?) == "%"
+                && literal(arg.child_by_field_name("left")?)
+            {
+                if self.secret(arg.child_by_field_name("right")?)? {
+                    return Some(true);
+                }
             } else if arg.kind() == "call" {
                 let function = arg.child_by_field_name("function")?;
-                if function.kind() == "parenthesized_expression"
-                    || function
-                        .child_by_field_name("attribute")
-                        .is_some_and(|attr| self.text(attr) == "format")
-                {
+                if function.kind() == "parenthesized_expression" {
                     return None;
+                }
+                if function
+                    .child_by_field_name("attribute")
+                    .is_some_and(|attr| self.text(attr) == "format")
+                {
+                    if !literal(function.child_by_field_name("object")?) {
+                        return None;
+                    }
+                    let values = arg.child_by_field_name("arguments")?;
+                    for value in values.named_children(&mut values.walk()) {
+                        if self.secret(value)? {
+                            return Some(true);
+                        }
+                    }
                 }
             } else if self.secret(arg)? {
                 return Some(true);
@@ -572,8 +622,17 @@ impl<'a> File<'a> {
                 | "list"
                 | "dictionary"
                 | "boolean_operator"
+                | "conditional_expression"
                 | "keyword_argument"
         ) {
+            return Some(false);
+        }
+        if arg.kind() == "attribute"
+            && matches!(
+                arg.child_by_field_name("object")?.kind(),
+                "call" | "subscript"
+            )
+        {
             return Some(false);
         }
         if !matches!(arg.kind(), "identifier" | "attribute")
@@ -660,6 +719,7 @@ mod tests {
         let mut covered = std::collections::BTreeSet::new();
         for path in [
             "checks.py",
+            "expressions.py",
             "flows.py",
             "requests_flow.py",
             "settings/production.py",
@@ -750,6 +810,11 @@ mod tests {
             "logging.info(user.token)\ncursor.execute(unknown)\n",
             "from flask import redirect as go\ngo(request.args['q'])\n",
             "def f(event):\n    open(event['body'])\n",
+            "from pathlib import Path\ndef f(request):\n    return Path(request.path).read_text()\n",
+            "from os import open\ndef f(request):\n    return open(request.path)\n",
+            "from django import http as response\nresponse.HttpResponse(request.path)\n",
+            "from django.shortcuts import redirect\nredirect(request.path)\n",
+            "from django.utils.safestring import mark_safe\ns = 'text'\nmark_safe(s)\n",
             "@api.get('/')\ndef f(q):\n    return flask.redirect(q)\n",
         ] {
             assert_eq!(analyse(src), None, "{src}");

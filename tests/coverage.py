@@ -527,7 +527,7 @@ def compare_rules(languages, failed=False, jobs=1):
                 actual = yaml.safe_load(selected.read_text())["rules"]
                 if "python-sql-injection" in native:
                     assert actual.pop() == {"id": "python-targets", "languages": ["python"], "message": "Target selection.",
-                                            "severity": "INFO", "pattern-regex": "(?!)"}
+                                            "severity": "INFO", "pattern-regex": r"\A(?!)"}
                 assert actual == [
                     rule for rule in rules if languages.intersection(rule["languages"]) and rule["id"] not in native]
             else:

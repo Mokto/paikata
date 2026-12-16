@@ -1730,7 +1730,7 @@ rule that never matches to preserve its file selection and skip diagnostics.
 If a file needs more context, such as a guard or an ambiguous import, Opengrep
 runs the original Python rules on that file. A missing fallback target makes
 coverage incomplete. Small scans and custom ignore files keep the original
-policies in the main run. See the [Python measurements](tests/small-jobs.md#python-view-methods).
+policies in the main run. See the [Python measurements](tests/small-jobs.md#python-expressions).
 
 When a Python dependency manifest is present, SAST and PyPI reachability can
 reuse a syntax tree for identical bytes within the same job. The second

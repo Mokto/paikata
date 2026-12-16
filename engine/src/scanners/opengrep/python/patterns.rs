@@ -117,7 +117,25 @@ impl<'a> File<'a> {
             while let Some(object) = receiver.child_by_field_name("object") {
                 receiver = object;
             }
-            if matches!(receiver.kind(), "identifier" | "parenthesized_expression") {
+            if receiver.kind() == "identifier" && receiver != function {
+                let mut path = self.qualified(receiver)?.into_owned();
+                while receiver != function {
+                    receiver = receiver.parent()?;
+                    path.push('.');
+                    path.push_str(self.text(receiver.child_by_field_name("attribute")?));
+                }
+                return Some(Cow::Owned(path));
+            }
+            if receiver.kind() == "parenthesized_expression"
+                && !matches!(
+                    receiver.named_child(0)?.kind(),
+                    "call"
+                        | "binary_operator"
+                        | "boolean_operator"
+                        | "conditional_expression"
+                        | "subscript"
+                )
+            {
                 return None;
             }
         }
@@ -175,6 +193,9 @@ impl<'a> File<'a> {
         let Some(right) = node.child_by_field_name("right") else {
             return Some(());
         };
+        if matches!(right.kind(), "dictionary" | "call") {
+            return Some(());
+        }
         let value = self.text(right);
         let production = self.path.ends_with("settings/production.py");
         let settings = self.path.ends_with("settings.py") || production;
@@ -239,7 +260,11 @@ impl<'a> File<'a> {
             "django-hardcoded-secret-key" | "flask-hardcoded-secret-key" => {
                 !simple_string(value)?.is_empty()
             }
-            "django-production-hsts" if matches!(value, "0" | "1") => value == "0",
+            "django-production-hsts" => match value {
+                "0" => true,
+                "1" | "True" | "False" => false,
+                _ => return None,
+            },
             _ if matches!(value, "True" | "False") => {
                 (value == "True")
                     == matches!(rule, "django-production-debug" | "flask-debug-enabled")
@@ -336,10 +361,27 @@ impl<'a> File<'a> {
                     {
                         return None;
                     }
+                    if arg.kind() == "identifier" {
+                        let statement = call.parent()?;
+                        if !matches!(
+                            statement.kind(),
+                            "return_statement" | "expression_statement"
+                        ) {
+                            return None;
+                        }
+                        let previous = statement.prev_named_sibling()?;
+                        let write = previous.named_child(0)?;
+                        if previous.kind() != "expression_statement"
+                            || write.kind() != "assignment"
+                            || text(write.child_by_field_name("left")?) != text(arg)
+                            || write.child_by_field_name("right")?.kind() != "call"
+                        {
+                            return None;
+                        }
+                    }
                     if matches!(
                         arg.kind(),
-                        "identifier"
-                            | "conditional_expression"
+                        "conditional_expression"
                             | "parenthesized_expression"
                             | "concatenated_string"
                             | "keyword_argument"
@@ -557,7 +599,7 @@ impl<'a> File<'a> {
             ("tempfile", "mktemp") => emit("python-insecure-temp-file"),
             _ => {}
         }
-        if (module(receiver)
+        if ((module(receiver) && !matches!(receiver, "django.db" | "django.db.models"))
             || matches!(
                 method,
                 "add_middleware" | "setFeature" | "set_missing_host_key_policy"
@@ -581,7 +623,14 @@ impl<'a> File<'a> {
     }
 
     fn password(&self, mut arg: Node) -> Option<bool> {
-        if literal(arg) {
+        let expr = self.text(arg);
+        if literal(arg)
+            || (expr.is_ascii()
+                && !expr
+                    .as_bytes()
+                    .windows(3)
+                    .any(|s| s.eq_ignore_ascii_case(b"pwd") || s.eq_ignore_ascii_case(b"pas")))
+        {
             return Some(false);
         }
         if arg.kind() == "call" {

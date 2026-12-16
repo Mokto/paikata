@@ -1183,11 +1183,10 @@ matches covering all 45 rules. Held-out scorecards were unchanged.
 
 ## Python view methods
 
-The native provider now resolves 14 more files: 1,029 of 1,104 files and
-23 of 68 findings (19 unsafe
-markup, four open redirects). Opengrep handles the other 75 files and 45
-findings, including 16 of 20 taint findings. The two most expensive fallback
-files are now native. The [view fixture](../engine/tests/python/views.py)
+View-method tracing (`f48c2fe`) resolved 14 more files: 1,029 of 1,104 files
+and 23 of 68 findings (19 unsafe markup, four open redirects). Opengrep
+handled the other 75 files and 45 findings, including 16 of 20 taint findings.
+The two most expensive fallback files moved to Rust. The [view fixture](../engine/tests/python/views.py)
 checks the same kinds of flows through fields, calls and formatted strings,
 plus escapes, overwrites and a source-free helper.
 
@@ -1220,5 +1219,47 @@ matched main on the same trees. JSON and SARIF matched byte for byte on the
 previous eight inputs and five additional synthetic development sets (1,031
 files, 663 completed natively). These include ambiguous branch, mutation,
 caller and overwrite cases that must go back to Opengrep. Full NetBox remained
-incomplete and was not timed. The recorded corpus now covers 52 native matches
+incomplete and was not timed. The recorded corpus covered 52 native matches
 and the held-out scorecards were unchanged.
+
+## Python expressions
+
+Rust now completes 1,070 of the 1,104 Python files. Distinguishing Django
+imports, receiver expressions, literal arguments and formatted logging calls
+from ambiguous cases cut fallback from 75 files to 34. Rust reports 29 unsafe
+markup findings and four open redirects. Opengrep reports the other 35
+findings, including 16 of 20 taint findings. Its nonmatching Python selector
+now checks only the start of the file instead of trying every position.
+
+Same single-commit NetBox Python bundle, offline snapshots, two CPUs, 2 GiB.
+Rough timings on a shared host (load average 4–6). Each row is the median of
+three rotating batch medians, three complete warm jobs per batch. Job wall
+excludes worker startup (0.25–0.30 s). Memory ranges span the three containers
+per build. Cgroup peaks include file cache; anonymous peaks are sampled.
+Neither measures process RSS.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.752 | 4.858 | 8.951 | 308–574 | 291–303 |
+| View methods `f48c2fe` | 1.590 | 1.685 | 2.919 | 278–295 | 245–262 |
+| Expressions | 1.108 | 1.211 | 2.079 | 284–766 | 237–249 |
+
+On the one-file bundle (three batches of 17 complete warm jobs per build),
+median job wall was 111 / 111 / 112 ms, CPU 235 / 236 / 236 ms and worst
+batch p95 wall 173 / 173 / 172 ms. Cgroup peaks were 199–216 / 195–217 /
+210–218 MiB and sampled anonymous peaks 172–184 / 170–201 / 196–211 MiB.
+There was no small-job speedup.
+
+Five separate complete instrumented jobs gave a median 1.130 s SAST wall,
+still above the subsecond target. Native analysis took 0.541 s wall (0.478 CPU
+seconds, 0.339 parsing), overlapping 0.219 s of target selection. Fallback
+and merging took another 0.573 s. This bundle has no PyPI reachability work.
+
+Against main, all 1,105 ordered SAST records, failed scopes, diagnostics and
+SARIF results matched on the same 16 trees. JSON and SARIF were byte-identical
+on the previous 13 inputs plus three development sets (1,148 files, 664
+completed natively). Full NetBox remained incomplete and is excluded from
+timings. The new cases exposed one false positive in `f48c2fe`: Python's
+`False` is not a match for the HSTS policy's literal `0` in Opengrep. The
+[recorded corpus](../engine/tests/python/) now checks that distinction and
+57 native matches. Held-out scorecards were byte-identical to main.

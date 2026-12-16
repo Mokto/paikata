@@ -230,7 +230,7 @@ impl Sast {
     languages: [python]
     message: Target selection.
     severity: INFO
-    pattern-regex: '(?!)'
+    pattern-regex: '\\A(?!)'
 ",
                 );
             }

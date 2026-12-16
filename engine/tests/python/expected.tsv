@@ -27,6 +27,11 @@ checks.py	python-urllib3-tls	765	809
 checks.py	python-weak-cipher	1697	1709
 checks.py	python-weak-hash	1574	1591
 checks.py	python-xml-external-entities	1501	1536
+expressions.py	python-disabled-tls-check	695	750
+expressions.py	python-requests-timeout	695	750
+expressions.py	python-sensitive-logging	307	343
+expressions.py	python-sensitive-logging	348	404
+expressions.py	python-unsafe-markup	800	817
 flows.py	python-open-redirect	597	603
 flows.py	python-path-traversal	240	244
 flows.py	python-reflected-xss	503	508
