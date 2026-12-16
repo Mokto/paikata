@@ -1717,8 +1717,12 @@ with the tool's own results. `providers::analyse` walks the files the tool
 would scan, reads each once and runs every provider that selects it. The
 scanner keeps a provider's matches for the files the tool scanned, runs the
 tool without the provider's policies, and hands the tool those policies only
-for the files a provider couldn't analyse. The JavaScript taint policies are
-the first provider.
+for the files a provider couldn't analyse. The JavaScript provider evaluates
+ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
+only rules out files without a possible SQL sink. Opengrep still evaluates
+all Python SQL flows, including aliases, sanitizers and allowlists. Small
+scans keep SQL in the main Opengrep invocation to avoid a second startup.
+See the [Python SQL measurements](tests/small-jobs.md#python-sql-prefilter).
 
 To port a policy, add or extend a provider, then compare it with the tool
 on pinned trees and review every difference:

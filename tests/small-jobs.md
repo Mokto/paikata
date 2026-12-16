@@ -1051,3 +1051,42 @@ runs: 550–691 MiB before and 561–898 MiB after, in four runs each. The
 native pass itself peaked at 19 MiB RSS on Outline with one thread. A tree
 whose JavaScript fails to parse natively starts Opengrep a second time for
 those files.
+
+## Python SQL prefilter
+
+Opengrep 2.1's `python-sql-injection` prefilter admits substrings such as
+`text` in `context`. On NetBox `006e26d5`, 638 of 1,104 scanned Python files
+contained a sink substring. The Rust provider checks the Python syntax of
+these candidates and leaves 36 files to Opengrep, including all five SQL
+matches. It never emits a finding. Aliased imports, parenthesized calls and
+ambiguous parses stay with Opengrep. A second invocation cost 54 ms on a
+one-file SQL job in an initial five-job warm sample, so single-job trees
+keep SQL in the main invocation.
+
+Compared with `269808a`, the 14 trees above (now 1,008 SAST findings),
+NetBox (86) and synthetic edge cases (11) had identical SAST records,
+fingerprints, SARIF results, failed scopes and diagnostics in order. The
+full NetBox snapshot had a SAST resource-limit failure on both builds. Its
+JSON and SARIF were byte-identical; its timings are excluded below.
+
+`tests/bundles.py`, offline, two CPUs, 2 GiB, same snapshots, shared host
+(load average 5–7, rough). Single-commit bundles: just the 1,104 Python
+files Opengrep scanned on that snapshot, and one synthetic Python file
+with a SQL match. All jobs completed. Each pair is a batch median before
+and after, in seconds. Job wall excludes worker startup (0.25–0.42 s).
+
+| Input and mode | Jobs per build | SAST wall | Job wall | Job CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Python warm, before first | 3 | 5.308 → 4.477 | 5.404 → 4.581 | 9.980 → 8.149 |
+| Python warm, after first | 3 | 4.913 → 4.477 | 5.013 → 4.573 | 9.276 → 8.250 |
+| Python cold | 2 | 5.005 → 4.787 | 5.100 → 4.897 | 9.449 → 8.869 |
+| Python warm after cold | 2 | 5.116 → 5.160 | 5.196 → 5.249 | 9.650 → 9.456 |
+| Tiny cold, two pairs | 2 × 15 | 0.120 → 0.104 / 0.114 → 0.131 | 0.156 → 0.153 / 0.155 → 0.155 | 0.280 → 0.254 / 0.272 → 0.303 |
+| Tiny warm, two pairs | 2 × 15 | 0.102 → 0.081 / 0.115 → 0.142 | 0.125 → 0.107 / 0.157 → 0.183 | 0.259 → 0.245 / 0.279 → 0.324 |
+
+Across the three Python containers per build, cgroup peak including file
+cache was 320–345 → 325–348 MiB; sampled anonymous peak was 299–303 →
+291–320 MiB. On the tiny runs these were 703–704 → 191–227 MiB and
+178–186 → 174–191 MiB respectively. These are container peaks, not process
+RSS. The tiny runs use the same one-invocation path; the timings vary in
+both directions.

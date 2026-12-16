@@ -12,6 +12,7 @@ use std::{
 };
 
 pub(crate) mod javascript;
+pub(crate) mod python;
 use super::perl;
 
 const JS: &str = "javascript, typescript";
@@ -193,6 +194,8 @@ impl Sast {
         let providers: Vec<&dyn crate::scanners::providers::Provider> =
             crate::scanners::providers::providers(Tool::Opengrep)
                 .filter(|_| selected.is_some() && !self.custom_ignore)
+                // On small trees a second Opengrep startup costs more than the SQL work it saves.
+                .filter(|p| !single_job || !p.policies().contains(&python::SQL))
                 .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
                 .collect();
         let native: BTreeSet<&str> = providers
@@ -1052,8 +1055,13 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter(|r| r.contains(&format!("languages: [{JS}]")) && r.contains("\n    mode: taint\n"))
         .filter_map(|r| r.lines().next())
         .collect();
-    assert_eq!(taint, ids);
-    // The engine mirrors these rules' sources, sanitizers and sinks; it reads only the metadata.
+    let javascript: BTreeSet<_> = ids
+        .iter()
+        .copied()
+        .filter(|id| *id != python::SQL)
+        .collect();
+    assert_eq!(taint, javascript);
+    // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
         .filter(|l| {
@@ -1065,14 +1073,14 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "a547bb9d59619df96fc932cba049afaa93e2a1b97b8a3a0aea6706294f1c56e1",
-        "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep (tests/small-jobs.md#native-javascript-taint-policies), then this digest"
+        digest, "031b4c1dbb1a3f5d42da4e833292d7ce57a56ec0cacdcea0056e2e4cc67abf95",
+        "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
         native
             .lines()
             .filter(|l| l.starts_with("    languages: "))
-            .all(|l| l == format!("    languages: [{JS}]"))
+            .all(|l| l == format!("    languages: [{JS}]") || l == "    languages: [python]")
     );
     for &id in &ids {
         let (message, severity, cwe) = metadata(id).unwrap();

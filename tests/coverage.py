@@ -519,11 +519,13 @@ def compare_rules(languages, failed=False, jobs=1):
                 args = (root / "args").read_text().splitlines()
                 assert args[args.index("--jobs") + 1] == str(jobs)
                 assert "--exclude" not in args and args[-1] == str(tiny)
-                # JavaScript taint rules run natively unless a root ignore file decides the files.
-                native = "javascript" in languages and not (tiny / ".semgrepignore").exists()
+                native = set()
+                if not (tiny / ".semgrepignore").exists():
+                    native = {r["id"] for r in rules if "javascript" in r["languages"] and r.get("mode") == "taint"}
+                    if jobs > 1:
+                        native.add("python-sql-injection")
                 assert yaml.safe_load(selected.read_text())["rules"] == [
-                    rule for rule in rules if languages.intersection(rule["languages"])
-                    and not (native and "javascript" in rule["languages"] and rule.get("mode") == "taint")]
+                    rule for rule in rules if languages.intersection(rule["languages"]) and rule["id"] not in native]
             else:
                 assert not selected.exists()
         elif languages is not None:
@@ -540,10 +542,10 @@ compare_rules(None)
 (tiny / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = false }\n')
 assert "docker-mutable-base" in compare_rules({"dockerfile", "terraform"})
 script = tiny / "script"
-script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n")
+script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n(cursor.execute)(request.GET['q'])\n")
 script.chmod(0o755)
 all_languages = {lang for rule in rules for lang in rule["languages"]}
-assert "python-requests-timeout" in compare_rules(all_languages, jobs=3)
+assert {"python-requests-timeout", "python-sql-injection"} <= compare_rules(all_languages, jobs=3)
 script.unlink()
 (tiny / "main.tf").unlink()
 (tiny / "app.js").write_text("const https = require('https');\nhttps.get(url, {rejectUnauthorized: false}, cb);\n")

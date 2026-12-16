@@ -89,7 +89,10 @@ pub trait Provider: Sync {
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>>;
 }
 
-pub const PROVIDERS: &[&dyn Provider] = &[&crate::scanners::opengrep::javascript::Taint];
+pub const PROVIDERS: &[&dyn Provider] = &[
+    &crate::scanners::opengrep::javascript::Taint,
+    &crate::scanners::opengrep::python::Sql,
+];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
     PROVIDERS.iter().copied().filter(move |p| p.tool() == tool)
@@ -217,7 +220,8 @@ mod tests {
             ("app.min.js", route),
             ("node_modules/x/app.js", route),
             ("tests/app.js", route),
-            ("app.py", route),
+            ("app.py", "import os\n"),
+            ("db.py", "cursor.execute(sql)\n"),
         ] {
             std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
             std::fs::write(root.join(path), src).unwrap();
@@ -225,11 +229,12 @@ mod tests {
         std::os::unix::fs::symlink(root.join("app.js"), root.join("link.js")).unwrap();
         let providers: Vec<_> = providers(Tool::Opengrep).collect();
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        let [complete] = analyse(root, Tool::Opengrep, &providers, 2, deadline)
+        let [complete, python] = analyse(root, Tool::Opengrep, &providers, 2, deadline)
             .try_into()
             .unwrap();
         let files: Vec<_> = complete.keys().filter_map(|p| p.to_str()).collect();
         assert_eq!(files, ["app.js", "empty.ts"]);
+        assert_eq!(python.keys().collect::<Vec<_>>(), [Path::new("app.py")]);
         assert_eq!(complete[Path::new("app.js")][0].rule, "node-reflected-xss");
     }
 
@@ -243,7 +248,7 @@ mod tests {
         std::fs::write(root.join("ok.js"), "const s = 1;\n").unwrap();
         let providers: Vec<_> = providers(Tool::Opengrep).collect();
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        let [complete] = analyse(root, Tool::Opengrep, &providers, 1, deadline)
+        let [complete, _] = analyse(root, Tool::Opengrep, &providers, 1, deadline)
             .try_into()
             .unwrap();
         assert_eq!(complete.keys().collect::<Vec<_>>(), [Path::new("ok.js")]);

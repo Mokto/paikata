@@ -29,8 +29,14 @@ fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/sast")
 }
 
+fn javascript() -> &'static dyn providers::Provider {
+    providers::providers(Tool::Opengrep)
+        .find(|p| p.selects(Path::new("app.js")))
+        .unwrap()
+}
+
 fn analyse(root: &Path, threads: usize) -> Complete {
-    let providers: Vec<_> = providers::providers(Tool::Opengrep).collect();
+    let providers = [javascript()];
     let deadline = Instant::now() + Duration::from_secs(600);
     let [complete] = providers::analyse(root, Tool::Opengrep, &providers, threads, deadline)
         .try_into()
@@ -60,12 +66,7 @@ fn sources(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn provider_answers_exactly_the_javascript_taint_policies() {
-    let providers: Vec<_> = providers::providers(Tool::Opengrep).collect();
-    let policies: BTreeSet<_> = providers
-        .iter()
-        .flat_map(|p| p.policies())
-        .copied()
-        .collect();
+    let policies: BTreeSet<_> = javascript().policies().iter().copied().collect();
     assert_eq!(policies, BTreeSet::from(NATIVE));
 }
 
@@ -209,7 +210,7 @@ fn matches_are_sorted_and_inside_the_file() {
 
 #[test]
 fn truncated_and_damaged_files_never_panic() {
-    let provider = providers::providers(Tool::Opengrep).next().unwrap();
+    let provider = javascript();
     let deadline = Instant::now() + Duration::from_secs(600);
     let mut files = sources(&corpus());
     files.extend(sources(&fixtures()));

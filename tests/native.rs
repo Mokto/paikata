@@ -214,6 +214,38 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
 }
 
 #[test]
+fn python_sql_sinks_stay_with_opengrep() {
+    let db = ("db.py", "cursor.execute(request.GET['q'])\n");
+    let matches = |root: &Path| vec![row(&root.join(db.0), "python-sql-injection", 1, 15, 31)];
+    let small = scan(&[db], matches, |_| vec![]);
+    assert_eq!(small.calls.len(), 1);
+    assert!(ids(&small.calls[0].0).contains(&"python-sql-injection"));
+
+    let padding = "# context\n".repeat(7000);
+    let run = scan(
+        &[
+            db,
+            ("safe.py", "value = request.GET['q']\n"),
+            ("large.py", &padding),
+        ],
+        |_| vec![],
+        matches,
+    );
+    let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
+        panic!("two Opengrep calls expected: {:?}", run.calls.len());
+    };
+    assert!(!ids(main).contains(&"python-sql-injection"));
+    assert_eq!(main_targets, &[""]);
+    assert_eq!(ids(fallback), ["python-sql-injection"]);
+    assert_eq!(targets, &["/db.py"]);
+    assert_eq!(run.report["findings"], small.report["findings"]);
+    assert_eq!(
+        sast(&run.report),
+        [("python-sql-injection".into(), "db.py".into(), 1)]
+    );
+}
+
+#[test]
 fn a_root_ignore_file_keeps_every_policy_in_opengrep() {
     let run = scan(
         &[("app.js", ROUTE), (".semgrepignore", "vendor/\n")],
