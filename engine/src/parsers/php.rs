@@ -3,6 +3,10 @@ use std::collections::HashMap;
 use std::time::Instant;
 use tree_sitter::Node;
 
+pub(super) fn language() -> tree_sitter::Language {
+    tree_sitter_php::LANGUAGE_PHP.into()
+}
+
 /// A class or function name resolved by PHP's compile-time rules, lowercased.
 pub struct Name {
     pub fqn: String,
@@ -24,7 +28,7 @@ struct Walk<'a> {
 }
 
 pub fn names(src: &str, deadline: Instant) -> Result<Vec<Name>> {
-    let tree = super::syntax::tree(src, "php", deadline)?;
+    let tree = super::tree(src, "php", deadline)?;
     let mut walk = Walk {
         src,
         scope: Scope::default(),

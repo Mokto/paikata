@@ -1,4 +1,5 @@
-use crate::{Context, Finding, Report, Severity, iac, tool};
+use crate::scanners::trivy as iac;
+use crate::{Context, Finding, Report, Severity, tool};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize)]

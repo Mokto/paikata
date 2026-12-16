@@ -1,16 +1,15 @@
 //! Native Perl policies: Opengrep has no Perl parser. Request taint is local to a file and to each
 //! subroutine plus the file scope, and follows assignments, loops, interpolation and expressions.
-use super::{ConfigurationIssue, Context, Finding, Severity};
 use crate::Reason;
-use anyhow::{Context as _, Result, ensure};
+use crate::{Context, Finding, Severity, scanners::trivy::ConfigurationIssue};
+use anyhow::{Result, ensure};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    ops::ControlFlow,
     path::{Path, PathBuf},
     time::Instant,
 };
-use tree_sitter::{Node, ParseOptions, Parser};
+use tree_sitter::Node;
 
 const POLICIES: &str = include_str!("perl.json");
 const EXTENSIONS: &[&str] = &["pl", "pm", "cgi", "psgi", "fcgi"];
@@ -286,22 +285,7 @@ type Match = (u64, &'static str);
 fn analyze(path: &Path, deadline: Instant) -> Result<(Vec<Match>, bool)> {
     let bytes = crate::evidence(path, MAX_BYTES)?;
     let src = std::str::from_utf8(&bytes)?;
-    let mut parser = Parser::new();
-    parser.set_language(&ts_parser_perl::LANGUAGE.into())?;
-    let mut cancel = |_: &tree_sitter::ParseState| {
-        if Instant::now() >= deadline {
-            ControlFlow::Break(())
-        } else {
-            ControlFlow::Continue(())
-        }
-    };
-    let tree = parser
-        .parse_with_options(
-            &mut |offset, _| &src.as_bytes()[offset..],
-            None,
-            Some(ParseOptions::new().progress_callback(&mut cancel)),
-        )
-        .context("parse cancelled")?;
+    let tree = crate::parsers::perl::parse(src, deadline)?;
     let root = tree.root_node();
     let mut file = File::new(src, root)?;
     file.propagate();

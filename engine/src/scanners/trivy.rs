@@ -8,7 +8,7 @@ use crate::{
     Context, Finding, Report, Severity,
     deps::{list, results, trivy},
     report::required,
-    sast::Sast,
+    scanners::opengrep::Sast,
     tool,
 };
 use anyhow::{Result, ensure};
@@ -58,7 +58,7 @@ fn literal(path: &str) -> bool {
 }
 
 // Keep this a superset of the pinned Trivy config analyzers. Uncertain inputs take the full scan.
-pub(super) enum Plan {
+pub(crate) enum Plan {
     Skip,
     Native {
         paths: Vec<String>,
@@ -77,7 +77,7 @@ fn plan(root: &Path) -> Result<Plan> {
     discover(root).map(|(plan, _)| plan)
 }
 
-pub(super) fn discover(root: &Path) -> Result<(Plan, Sast)> {
+pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut sast = Sast::default();
     let mut links = false;
     let mut paths = Vec::new();
@@ -261,7 +261,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     let lock = dir.join("package-lock.json");
     fs::write(
         &lock,
-        include_bytes!("../../fixtures/transitive/package-lock.json"),
+        include_bytes!("../../../fixtures/transitive/package-lock.json"),
     )
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
@@ -524,7 +524,7 @@ fn evaluate(
     Ok((findings, handled, reviewed))
 }
 
-pub(super) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
+pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
     let (paths, mixed, manifests) = match plan {
         Plan::Skip => return Ok(()),
         Plan::Native {
@@ -753,7 +753,7 @@ fn finding(
 
 #[test]
 fn parses_dockerfile_checks() {
-    let v = serde_json::from_str(include_str!("../../fixtures/json/iac.json")).unwrap();
+    let v = serde_json::from_str(include_str!("../../../fixtures/json/iac.json")).unwrap();
     let f = parse(&crate::fixture(), &v).unwrap();
     assert_eq!(f[0].rule_id, "DS-0002");
     assert_eq!(f[0].line, Some(2));
@@ -762,7 +762,8 @@ fn parses_dockerfile_checks() {
 
 #[test]
 fn repeated_checks_keep_the_same_locations_when_trivy_reorders_them() {
-    let mut v: Value = serde_json::from_str(include_str!("../../fixtures/json/iac.json")).unwrap();
+    let mut v: Value =
+        serde_json::from_str(include_str!("../../../fixtures/json/iac.json")).unwrap();
     let checks = v["Results"][0]["Misconfigurations"].as_array_mut().unwrap();
     checks[1] = checks[0].clone();
     checks[0]["CauseMetadata"]["StartLine"] = 12.into();
@@ -779,7 +780,8 @@ fn repeated_checks_keep_the_same_locations_when_trivy_reorders_them() {
 
 #[test]
 fn repeated_resources_keep_the_first_identity_and_do_not_depend_on_line_numbers() {
-    let mut v: Value = serde_json::from_str(include_str!("../../fixtures/json/iac.json")).unwrap();
+    let mut v: Value =
+        serde_json::from_str(include_str!("../../../fixtures/json/iac.json")).unwrap();
     let scan = |v: &Value| {
         parse(&crate::fixture(), v)
             .unwrap()

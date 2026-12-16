@@ -81,7 +81,7 @@ jobs:
             diff -qr "$PINNED_CHECKS/../../$folder" "$LATEST_CHECKS/../../$folder"
           done
           status=0
-          cargo test --locked -p paikata-engine --lib iac::nightly::terraform_parity -- --ignored --exact --nocapture || status=$?
+          cargo test --locked -p paikata-engine --lib scanners::trivy::nightly::terraform_parity -- --ignored --exact --nocapture || status=$?
           jq -er .body "$TERRAFORM_REPORT" >> "$GITHUB_STEP_SUMMARY"
           echo "report=$(jq -c . "$TERRAFORM_REPORT")" >> "$GITHUB_OUTPUT"
           exit "$status"
@@ -96,7 +96,7 @@ jobs:
         env:
           PAIKATA_TRIVY_BIN: ${{ runner.temp }}/paikata-trivy
         run: |
-          if ! cargo test --locked -p paikata-engine --lib iac::nightly::docker_and_terraform -- --ignored --exact --nocapture; then
+          if ! cargo test --locked -p paikata-engine --lib scanners::trivy::nightly::docker_and_terraform -- --ignored --exact --nocapture; then
             echo "::warning::Dockerfile or Terraform audit failed; check the parity log."
             echo "Dockerfile and Terraform parity: **drift or incomplete audit**." >> "$GITHUB_STEP_SUMMARY"
             exit 1
@@ -109,7 +109,7 @@ jobs:
           PAIKATA_TRIVY_BIN: ${{ runner.temp }}/paikata-trivy
           FALLBACK_REPORT: ${{ runner.temp }}/fallbacks.json
         run: |
-          cargo test --locked -p paikata-engine --lib iac::nightly::kubernetes_fallbacks -- --ignored --exact
+          cargo test --locked -p paikata-engine --lib scanners::trivy::nightly::kubernetes_fallbacks -- --ignored --exact
       - name: Export coverage and drift even on a pinned parity failure
         if: ${{ !cancelled() }}
         id: audit

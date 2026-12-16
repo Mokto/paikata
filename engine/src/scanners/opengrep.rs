@@ -1,6 +1,7 @@
-use crate::native::Tool;
+use crate::scanners::providers::Tool;
 use crate::{
-    Analysis, Context, Finding, Severity, iac::ConfigurationIssue, report::required, tool,
+    Analysis, Context, Finding, Severity, report::required, scanners::trivy::ConfigurationIssue,
+    tool,
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
@@ -11,11 +12,11 @@ use std::{
 };
 
 pub(crate) mod javascript;
-mod perl;
+use super::perl;
 
 const JS: &str = "javascript, typescript";
 const JVM: &str = "java, kotlin";
-const RULES: &str = include_str!("../../rules.yaml");
+const RULES: &str = include_str!("../../../rules.yaml");
 
 // Superset of Opengrep 2.1's extensions and special filenames for our embedded rules.
 const GROUPS: &[(&str, &[&str])] = &[
@@ -189,10 +190,11 @@ impl Sast {
         }
         // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
         // the rules instead of falling back for each file the walk skipped.
-        let providers: Vec<&dyn crate::native::Provider> = crate::native::providers(Tool::Opengrep)
-            .filter(|_| selected.is_some() && !self.custom_ignore)
-            .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
-            .collect();
+        let providers: Vec<&dyn crate::scanners::providers::Provider> =
+            crate::scanners::providers::providers(Tool::Opengrep)
+                .filter(|_| selected.is_some() && !self.custom_ignore)
+                .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
+                .collect();
         let native: BTreeSet<&str> = providers
             .iter()
             .flat_map(|p| p.policies().iter().copied())
@@ -215,7 +217,13 @@ impl Sast {
             let analysis = (!providers.is_empty()).then(|| {
                 s.spawn(|| {
                     let threads = tool::parallelism();
-                    crate::native::analyse(root, Tool::Opengrep, &providers, threads, deadline)
+                    crate::scanners::providers::analyse(
+                        root,
+                        Tool::Opengrep,
+                        &providers,
+                        threads,
+                        deadline,
+                    )
                 })
             });
             let data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES);
@@ -375,10 +383,10 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
 
 /// Native analysis of some of the selected policies.
 struct Native<'a> {
-    providers: &'a [&'a dyn crate::native::Provider],
+    providers: &'a [&'a dyn crate::scanners::providers::Provider],
     /// The selected policies the providers answer.
     policies: &'a BTreeSet<&'a str>,
-    analysis: &'a [crate::native::Complete],
+    analysis: &'a [crate::scanners::providers::Complete],
 }
 
 impl Native<'_> {
@@ -795,7 +803,7 @@ fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::Name
     } else {
         let typed = import_types(src);
         let base = typed.as_deref().unwrap_or(src);
-        let fixed = match crate::syntax::overloads(base, deadline) {
+        let fixed = match crate::parsers::overloads(base, deadline) {
             Ok((fixed, _)) => fixed,
             Err(_) if typed.is_some() => base.to_owned(),
             Err(e) => return Err(e),
@@ -928,7 +936,7 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
 #[test]
 fn sizes_opengrep_jobs() -> Result<()> {
     let repo = tempfile::tempdir()?;
-    let discover = || crate::iac::discover(repo.path()).unwrap().1;
+    let discover = || crate::scanners::trivy::discover(repo.path()).unwrap().1;
     for name in ["a.py", "b.py", "c.py", "file.ts"] {
         std::fs::write(repo.path().join(name), vec![b' '; 16 * 1024])?;
     }
@@ -955,7 +963,7 @@ fn selects_complete_language_groups() -> Result<()> {
 
     let repo = tempfile::tempdir()?;
     let select = || {
-        crate::iac::discover(repo.path())
+        crate::scanners::trivy::discover(repo.path())
             .unwrap()
             .1
             .selected()
@@ -1029,7 +1037,7 @@ fn selected_rules_parse_and_cover_each_group() {
 
 #[test]
 fn native_policies_come_from_the_embedded_rules() {
-    let all: BTreeSet<&str> = crate::native::providers(Tool::Opengrep)
+    let all: BTreeSet<&str> = crate::scanners::providers::providers(Tool::Opengrep)
         .flat_map(|p| p.policies().iter().copied())
         .collect();
     let native = policies(RULES, |id| all.contains(id));
@@ -1088,7 +1096,7 @@ fn native_policies_come_from_the_embedded_rules() {
 
 #[test]
 fn detects_both_interpolation_contexts() {
-    let v = serde_json::from_str(include_str!("../../fixtures/json/sast.json")).unwrap();
+    let v = serde_json::from_str(include_str!("../../../fixtures/json/sast.json")).unwrap();
     let f = parse(&crate::fixture(), &v).unwrap();
     assert_eq!(f.len(), 2);
     assert_eq!(f[0].severity, Severity::High);

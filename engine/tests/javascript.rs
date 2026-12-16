@@ -1,7 +1,7 @@
 //! The JavaScript taint provider against Opengrep's results. `javascript/expected.tsv` holds
 //! Opengrep's matches for the corpus under `javascript/`; refresh it, after checking the corpus
 //! still agrees, with `RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`.
-use engine::native::{self, Complete, Match, Tool};
+use engine::scanners::providers::{self, Complete, Match, Tool};
 use std::{
     collections::BTreeSet,
     path::{Path, PathBuf},
@@ -30,9 +30,9 @@ fn fixtures() -> PathBuf {
 }
 
 fn analyse(root: &Path, threads: usize) -> Complete {
-    let providers: Vec<_> = native::providers(Tool::Opengrep).collect();
+    let providers: Vec<_> = providers::providers(Tool::Opengrep).collect();
     let deadline = Instant::now() + Duration::from_secs(600);
-    let [complete] = native::analyse(root, Tool::Opengrep, &providers, threads, deadline)
+    let [complete] = providers::analyse(root, Tool::Opengrep, &providers, threads, deadline)
         .try_into()
         .unwrap();
     complete
@@ -60,7 +60,7 @@ fn sources(root: &Path) -> Vec<PathBuf> {
 
 #[test]
 fn provider_answers_exactly_the_javascript_taint_policies() {
-    let providers: Vec<_> = native::providers(Tool::Opengrep).collect();
+    let providers: Vec<_> = providers::providers(Tool::Opengrep).collect();
     let policies: BTreeSet<_> = providers
         .iter()
         .flat_map(|p| p.policies())
@@ -209,7 +209,7 @@ fn matches_are_sorted_and_inside_the_file() {
 
 #[test]
 fn truncated_and_damaged_files_never_panic() {
-    let provider = native::providers(Tool::Opengrep).next().unwrap();
+    let provider = providers::providers(Tool::Opengrep).next().unwrap();
     let deadline = Instant::now() + Duration::from_secs(600);
     let mut files = sources(&corpus());
     files.extend(sources(&fixtures()));
@@ -235,8 +235,8 @@ fn truncated_and_damaged_files_never_panic() {
 
 #[test]
 fn an_expired_deadline_leaves_every_file_to_the_tool() {
-    let providers: Vec<_> = native::providers(Tool::Opengrep).collect();
+    let providers: Vec<_> = providers::providers(Tool::Opengrep).collect();
     let past = Instant::now();
-    let analysis = native::analyse(&corpus(), Tool::Opengrep, &providers, 4, past);
+    let analysis = providers::analyse(&corpus(), Tool::Opengrep, &providers, 4, past);
     assert!(analysis.iter().all(|c| c.is_empty()));
 }

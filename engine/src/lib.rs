@@ -7,18 +7,14 @@ mod deps;
 mod enrich;
 mod eol;
 mod history;
-mod iac;
 mod metrics;
-pub mod native;
-mod osv;
+mod parsers;
 mod psa;
 mod reachability;
 mod report;
 mod runner;
-mod sast;
 mod sbom;
-mod secrets;
-mod syntax;
+pub mod scanners;
 mod tool;
 mod upgrade;
 mod verify;
@@ -172,7 +168,7 @@ trait Analysis {
     fn prefixes(&self) -> &'static [&'static str];
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()>;
     /// Files behind an incomplete result, reported whether or not `run` failed.
-    fn issues(&self) -> Vec<iac::ConfigurationIssue> {
+    fn issues(&self) -> Vec<scanners::trivy::ConfigurationIssue> {
         Vec::new()
     }
 }
@@ -191,8 +187,13 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
 
 const DEPENDENCIES: [&str; 6] = ["deps", "license", "malware", "sbom", "remediation", "eol"];
 
-fn discover(root: &str) -> (iac::Plan, sast::Sast) {
-    iac::discover(Path::new(root)).unwrap_or_else(|_| (iac::Plan::Trivy, sast::Sast::all()))
+fn discover(root: &str) -> (scanners::trivy::Plan, scanners::opengrep::Sast) {
+    scanners::trivy::discover(Path::new(root)).unwrap_or_else(|_| {
+        (
+            scanners::trivy::Plan::Trivy,
+            scanners::opengrep::Sast::all(),
+        )
+    })
 }
 
 /// Selects the checks a pull request's changed paths can affect. Any unexpected diff takes the full scan.
@@ -208,7 +209,12 @@ fn changes(ctx: &Context, merge_base: &str) -> Option<runner::Diff> {
     if diff.custom_ignore || diff.paths.iter().any(|(p, _)| ignore(p)) {
         full.push("sast");
     }
-    let skip = |root: &Path| matches!(iac::discover(root), Ok((iac::Plan::Skip, _)));
+    let skip = |root: &Path| {
+        matches!(
+            scanners::trivy::discover(root),
+            Ok((scanners::trivy::Plan::Skip, _))
+        )
+    };
     if !skip(diff.tree.path()) || !skip(diff.removed.path()) {
         full.push("iac");
     }
@@ -263,7 +269,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         // Release the lock before scanning so the other thread can continue immediately.
         let next = pending_tree.lock().unwrap().take();
         if let Some(tree) = next {
-            check(&secrets::Tree, files, tree);
+            check(&scanners::gitleaks::Tree, files, tree);
         }
     };
     let mut code = Report::new();
@@ -274,7 +280,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             let (plan, sast) = ctx.cli.timed("iac", || {
                 let (plan, sast) = discover(&code_root.input);
                 if !runs("iac") {
-                    (iac::Plan::Skip, sast)
+                    (scanners::trivy::Plan::Skip, sast)
                 } else if std::ptr::eq(code_root, ctx) {
                     (plan, sast)
                 } else {
@@ -283,7 +289,10 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             });
             std::thread::scope(|scope| {
                 scope.spawn(|| check(&sast, code_root, &mut code));
-                if let Err(error) = ctx.cli.timed("iac", || iac::scan(ctx, &mut iac, plan)) {
+                if let Err(error) = ctx
+                    .cli
+                    .timed("iac", || scanners::trivy::scan(ctx, &mut iac, plan))
+                {
                     eprintln!("infrastructure as code: incomplete");
                     iac.fail(ctx.scope("iac"), Reason::classify(&error));
                 }
@@ -292,8 +301,8 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 check(&agent::Agent, ctx, &mut code);
             }
         });
-        let packages =
-            dependencies.then(|| scope.spawn(|| ctx.cli.timed("osv_source", || osv::source(ctx))));
+        let packages = dependencies
+            .then(|| scope.spawn(|| ctx.cli.timed("osv_source", || scanners::osv::source(ctx))));
         let history_check = scope.spawn(|| {
             check(&history::History(merge_base.as_deref()), ctx, &mut history);
             check_tree();
@@ -362,7 +371,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             .into_iter()
             .flatten(),
     );
-    iac::ConfigurationIssue::dedup(&mut report.configuration_issues);
+    scanners::trivy::ConfigurationIssue::dedup(&mut report.configuration_issues);
     report.diagnostics.splice(
         failures..failures,
         [

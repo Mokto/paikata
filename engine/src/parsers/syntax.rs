@@ -4,7 +4,9 @@ use std::ops::ControlFlow;
 use std::time::Instant;
 use tree_sitter::{Node, ParseOptions, Parser, Point};
 
-pub struct Usage<'a> {
+use super::{go, js, php, py, rust, ts};
+
+pub(crate) struct Usage<'a> {
     pub module: &'a str,
     pub call: Option<&'a str>,
     pub line: usize,
@@ -530,7 +532,7 @@ impl<'a> File<'a> {
     }
 }
 
-pub fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub(crate) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let tree = raw(src, ext, deadline)?;
     ensure!(!tree.root_node().has_error() || typed_tags(tree.root_node()));
     Ok(tree)
@@ -562,18 +564,17 @@ fn typed_tags(node: Node) -> bool {
             .all(typed_tags)
 }
 
-fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub(super) fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut parser = Parser::new();
     let language = match ext {
-        "go" => tree_sitter_go::LANGUAGE,
-        "py" => tree_sitter_python::LANGUAGE,
-        "php" => tree_sitter_php::LANGUAGE_PHP,
-        "rs" => tree_sitter_rust::LANGUAGE,
-        "ts" | "cts" | "mts" => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
-        "tsx" => tree_sitter_typescript::LANGUAGE_TSX,
-        _ => tree_sitter_javascript::LANGUAGE,
+        "go" => go::language(),
+        "py" => py::language(),
+        "php" => php::language(),
+        "rs" => rust::language(),
+        "ts" | "tsx" | "cts" | "mts" => ts::language(ext),
+        _ => js::language(),
     };
-    parser.set_language(&language.into())?;
+    parser.set_language(&language)?;
     let mut cancel = |_: &tree_sitter::ParseState| {
         if Instant::now() >= deadline {
             ControlFlow::Break(())
@@ -593,7 +594,7 @@ fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
 
 // tree-sitter-go 0.25 accepts only a type in `new(...)`, but Go 1.26 also allows an expression,
 // as in `new("x")`. Rename such a `new` to `n3w` in place, which keeps every byte offset.
-fn go_new(src: &str, deadline: Instant) -> Result<String> {
+pub(super) fn go_new(src: &str, deadline: Instant) -> Result<String> {
     let bytes = src.as_bytes();
     let mut out = bytes.to_vec();
     let mut from = 0;
@@ -657,7 +658,7 @@ fn go_close(bytes: &[u8], open: usize) -> Option<usize> {
 
 // Both TypeScript parsers can miss automatic semicolons before generic overloads.
 // Replace indentation, not source tokens, to preserve every byte offset and line.
-pub fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_sitter::Tree)> {
+pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_sitter::Tree)> {
     ensure!(Instant::now() < deadline);
     let mut bytes = src.as_bytes().to_vec();
     let mut positions = Vec::new();
@@ -745,7 +746,7 @@ const RESERVED: &[&str] = &[
 // no character reference (`href="/?a=1&b=2"`, `Terms & Conditions`). Where the first parse
 // failed, capitalise such attribute names and replace such `&` with `_`, keeping every
 // offset. Accept the result only if each edit lands in a JSX attribute name, string or text.
-fn jsx(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub(super) fn jsx(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let mut bytes = src.as_bytes().to_vec();
     let mut edits = Vec::new();
     // Error recovery can misread text after a rejected attribute, so repeat on the new errors.
@@ -978,11 +979,11 @@ fn type_only(src: &str) -> Option<String> {
 
 /// Parses JavaScript, TypeScript, Python, Go, Rust or PHP without syntax errors, repairing what
 /// the grammars reject in valid code. Repairs keep every byte offset of `src`.
-pub fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub(crate) fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let repair = |src: &str| match ext {
-        "ts" | "cts" | "mts" => Ok(overloads(src, deadline)?.1),
-        "js" | "jsx" | "mjs" | "cjs" | "tsx" => jsx(src, ext, deadline),
-        "go" => tree(&go_new(src, deadline)?, ext, deadline),
+        "ts" | "tsx" | "cts" | "mts" => ts::repair(src, ext, deadline),
+        "js" | "jsx" | "mjs" | "cjs" => js::repair(src, ext, deadline),
+        "go" => tree(&go::repair(src, deadline)?, ext, deadline),
         _ => tree(src, ext, deadline),
     };
     // Tree-sitter lexers read a NUL byte, which can only appear inside a string or comment, as
@@ -1005,7 +1006,7 @@ pub fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::
     Ok(tree)
 }
 
-pub fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
+pub(crate) fn parse<'a>(src: &'a str, ext: &str, deadline: Instant) -> Result<Vec<Usage<'a>>> {
     let tree = repaired(src, ext, deadline)?;
     let mut file = File::default();
     file.visit(tree.root_node(), src, 0)?;

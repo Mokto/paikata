@@ -89,7 +89,7 @@ pub trait Provider: Sync {
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>>;
 }
 
-pub const PROVIDERS: &[&dyn Provider] = &[&crate::sast::javascript::Taint];
+pub const PROVIDERS: &[&dyn Provider] = &[&crate::scanners::opengrep::javascript::Taint];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
     PROVIDERS.iter().copied().filter(move |p| p.tool() == tool)

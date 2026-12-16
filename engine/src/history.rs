@@ -1,4 +1,5 @@
-use crate::{Analysis, Context, Finding, secrets, tool};
+use crate::scanners::gitleaks as secrets;
+use crate::{Analysis, Context, Finding, tool};
 use anyhow::{Result, ensure};
 use std::path::Path;
 

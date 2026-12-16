@@ -1,4 +1,5 @@
-use crate::{Analysis, Context, Finding, deps::trivy, iac, report::required, tool};
+use crate::scanners::trivy as iac;
+use crate::{Analysis, Context, Finding, deps::trivy, report::required, tool};
 use anyhow::{Context as _, Result};
 use serde_json::Value;
 

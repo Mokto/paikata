@@ -702,7 +702,7 @@ level/version. For rule-based findings the issue groups violations of the
 same rule, not proven instances of the same root cause or the same secret.
 Neither identifier uses a credential value or a digest of one.
 
-Package coordinates use [OSV ecosystem names](engine/src/osv.rs) where mapped,
+Package coordinates use [OSV ecosystem names](engine/src/scanners/osv.rs) where mapped,
 otherwise the reported package type or an empty string. Go drops a leading
 `v` from versions, PyPI names are lowercased with `_` and `.` mapped to
 `-`, NuGet names are lowercased and Debian uses its major suite from 7 on.
@@ -1012,7 +1012,7 @@ Older lockfile versions are left as Trivy reports them.
 #### Declarations, inventories and coverage gaps
 
 `scan`, `run`, `worker` and directory `sbom` read additional manifests
-[without executing them](engine/src/osv/manifests.rs). A companion lockfile or
+[without executing them](engine/src/scanners/osv/manifests.rs). A companion lockfile or
 installed inventory with extracted packages takes precedence in the same
 directory. Workspace members share the root lockfile when the root lists
 them: Cargo `[workspace]` members, `package.json` `workspaces` for npm, Yarn
@@ -1609,7 +1609,7 @@ The image contains the unmodified JSON and Artistic License 2.0 from
 under `/usr/share/cpansa/`. No Perl code from the archive runs. For a local
 binary, install the same `cpan-security-advisory.json` there. To refresh,
 update the archive SHA-256 in `Dockerfile` and the JSON digest in
-[`engine/src/osv/cpan.rs`](engine/src/osv/cpan.rs) together, then rerun the package
+[`engine/src/scanners/osv/cpan.rs`](engine/src/scanners/osv/cpan.rs) together, then rerun the package
 manager controls. Scanning never downloads this database.
 
 The image builds Gitleaks from its pinned Go module with the upstream native
@@ -1663,7 +1663,7 @@ Opengrep, with Opengrep's results: the same matches, fingerprints and
 Opengrep still applies them to files it scans that the native pass can't
 parse or finish, and to every file when a root ignore file is present.
 A change to one of these policies needs the same change in
-[their provider](engine/src/sast/javascript/taint.rs); a test pins their text.
+[their provider](engine/src/scanners/opengrep/javascript/taint.rs); a test pins their text.
 
 #### Native analysis engine
 
@@ -1672,9 +1672,23 @@ All analysis lives in the `paikata-engine` library under
 hosted checkout and the worker. The `paikata` executable in
 [src/bin/paikata.rs](src/bin/paikata.rs) only calls `engine::main`.
 
-[engine/src/native.rs](engine/src/native.rs) moves legacy tools' policies
+```text
+engine/src/parsers/       grammars, syntax trees and source repairs by language
+engine/src/scanners/      external scanners and native providers by tool
+engine/src/reachability/  dependency usage analysis over those parsers
+```
+
+`parsers/js.rs`, `ts.rs`, `py.rs`, `go.rs`, `php.rs`, `perl.rs` and
+`rust.rs` own each language's grammar and repair entry point. Shared tree
+walks and byte-preserving recovery stay in `parsers/syntax.rs`, so the
+JavaScript and TypeScript paths use the same implementation where their
+grammars overlap. `scanners/opengrep/`, `trivy/`, `osv/` and `gitleaks.rs`
+hold tool-backed analysis; native checks without a legacy tool remain
+top-level analysis modules.
+
+[engine/src/scanners/providers.rs](engine/src/scanners/providers.rs) moves legacy tools' policies
 to Rust. A provider answers some of a tool's policies, one file at a time,
-with the tool's own results. `native::analyse` walks the files the tool
+with the tool's own results. `providers::analyse` walks the files the tool
 would scan, reads each once and runs every provider that selects it. The
 scanner keeps a provider's matches for the files the tool scanned, runs the
 tool without the provider's policies, and hands the tool those policies only
@@ -1717,7 +1731,7 @@ our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Extensionless executables, links, uncertain
 discovery and unrecognized rule layouts keep the full rule set.
 When upgrading Opengrep, check its filename and interpreter matching against
-`GROUPS` in [src/sast.rs](engine/src/sast.rs).
+`GROUPS` in [engine/src/scanners/opengrep.rs](engine/src/scanners/opengrep.rs).
 
 Without a root `.semgrepignore` or `.opengrepignore`, static analysis
 leaves out version-control folders, `build/`, `dist/`, `vendor/`,

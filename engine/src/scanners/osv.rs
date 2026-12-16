@@ -1344,11 +1344,11 @@ pub fn merge(
         report.fail(ctx.scope("deps"), Reason::classify(&error));
     }
     if native {
-        report.configuration_issues.extend(
-            scan.gap_files
-                .iter()
-                .map(|(file, reason)| crate::iac::ConfigurationIssue::dependency(file, *reason)),
-        );
+        report
+            .configuration_issues
+            .extend(scan.gap_files.iter().map(|(file, reason)| {
+                crate::scanners::trivy::ConfigurationIssue::dependency(file, *reason)
+            }));
     }
     if native && (scan.perl || !scan.cpan.is_empty()) {
         report.fail(ctx.scope("malware"), Reason::UnsupportedInput);
@@ -1672,7 +1672,7 @@ mod tests {
     #[test]
     fn aliases_preserve_identity_and_never_cross_manifests_or_ecosystems() {
         let ctx = crate::fixture();
-        let data = serde_json::from_str(include_str!("../../fixtures/json/deps.json")).unwrap();
+        let data = serde_json::from_str(include_str!("../../../fixtures/json/deps.json")).unwrap();
         let rows = crate::deps::parse(&ctx, data, "deps").unwrap();
         let before = rows[0].fingerprint.clone();
         let mut scan = Scan::default();

@@ -22,8 +22,10 @@ for tree in "$@"; do
         --verbose --json --exclude=.pnp.cjs --exclude=.pnp.js --exclude=.pnp.loader.mjs \
         --max-target-bytes=1000000 /tree > "$out/report.json" 2> /dev/null
     echo "== $tree"
-    record=()
-    [ -z "${RECORD:-}" ] || record=(--record "$tree/expected.tsv")
-    "$repo/target/release/examples/parity" "${record[@]}" "$out/report.json" "$tree" /tree || status=1
+    if [ -z "${RECORD:-}" ]; then
+        "$repo/target/release/examples/parity" "$out/report.json" "$tree" /tree || status=1
+    else
+        "$repo/target/release/examples/parity" --record "$tree/expected.tsv" "$out/report.json" "$tree" /tree || status=1
+    fi
 done
 exit $status

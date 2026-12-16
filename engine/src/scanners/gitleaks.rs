@@ -16,7 +16,10 @@ pub fn scan(ctx: &Context, mode: &str, kind: &str, base: Option<&str>) -> Result
         .env("GIT_CONFIG_KEY_0", "safe.directory")
         .env("GIT_CONFIG_VALUE_0", &ctx.input)
         .env_remove("GITLEAKS_CONFIG")
-        .env("GITLEAKS_CONFIG_TOML", include_str!("../../gitleaks.toml"))
+        .env(
+            "GITLEAKS_CONFIG_TOML",
+            include_str!("../../../gitleaks.toml"),
+        )
         .args([
             mode,
             "--redact",
@@ -103,7 +106,8 @@ fn parallel_matches_on_the_same_line_have_stable_order() {
 
 #[test]
 fn raw_matches_never_reach_output() {
-    let mut v: Value = serde_json::from_str(include_str!("../../fixtures/json/dir.json")).unwrap();
+    let mut v: Value =
+        serde_json::from_str(include_str!("../../../fixtures/json/dir.json")).unwrap();
     for key in ["Secret", "Match", "Message", "Description", "Author"] {
         v[0][key] = "SENTINEL".into();
     }

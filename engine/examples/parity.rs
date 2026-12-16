@@ -7,7 +7,7 @@
 //! and files a provider leaves to the tool are listed, not compared. Exits 1 on any difference.
 //! `--record` writes the tool's matches in the compared files as the expectations of a corpus test
 //! such as `engine/tests/javascript.rs`.
-use engine::native::{self, Match, Tool};
+use engine::scanners::providers::{self, Match, Tool};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -51,11 +51,11 @@ fn main() -> ExitCode {
         .filter_map(|e| rel(&e["path"]))
         .collect();
 
-    let providers: Vec<_> = native::providers(Tool::Opengrep).collect();
+    let providers: Vec<_> = providers::providers(Tool::Opengrep).collect();
     let start = Instant::now();
     let deadline = start + Duration::from_secs(3600);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-    let analysis = native::analyse(root, Tool::Opengrep, &providers, threads, deadline);
+    let analysis = providers::analyse(root, Tool::Opengrep, &providers, threads, deadline);
     let elapsed = start.elapsed();
 
     let mut native = BTreeSet::new();

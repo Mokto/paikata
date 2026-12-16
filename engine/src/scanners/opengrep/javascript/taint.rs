@@ -1,7 +1,7 @@
 //! Intrafile taint analysis for the JavaScript and TypeScript taint policies in rules.yaml, with
 //! Opengrep 2.1's results for them: field-sensitive variables, local function summaries, closures,
 //! sanitizer ranges and import-scoped sinks.
-use crate::native::Match;
+use crate::scanners::providers::Match;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap, HashSet},

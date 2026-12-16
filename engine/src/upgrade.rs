@@ -334,7 +334,7 @@ fn fill<K: Ord + Clone, V>(
 pub fn apply(
     ctx: &Context,
     rows: &mut [Finding],
-    mut confirmed: crate::osv::Matches,
+    mut confirmed: crate::scanners::osv::Matches,
 ) -> Result<()> {
     let mut ahead = BTreeMap::<Release, Checked>::new();
     let mut first = ctx.cli.cached_databases();
@@ -365,13 +365,13 @@ pub fn apply(
         let keys: BTreeMap<_, _> = batch
             .iter()
             .map(|k| {
-                let pkg = crate::osv::Package::new(k.eco, &k.name, &k.number())
+                let pkg = crate::scanners::osv::Package::new(k.eco, &k.name, &k.number())
                     .ok_or_else(|| anyhow::anyhow!("unknown ecosystem"))?;
                 Ok((k, pkg))
             })
             .collect::<Result<_>>()?;
         let hints = if std::mem::take(&mut first) {
-            crate::osv::forecast(batch)
+            crate::scanners::osv::forecast(batch)
         } else {
             BTreeSet::new()
         };
@@ -392,12 +392,12 @@ pub fn apply(
         let mut check_osv = || {
             let predicted = hints
                 .iter()
-                .filter_map(|k| crate::osv::Package::new(k.eco, &k.name, &k.number()));
+                .filter_map(|k| crate::scanners::osv::Package::new(k.eco, &k.name, &k.number()));
             fill(
                 &mut confirmed,
                 &keys.values().cloned().collect(),
                 predicted,
-                |batch| crate::osv::verify(ctx, batch),
+                |batch| crate::scanners::osv::verify(ctx, batch),
             )
         };
         let both = osv_findings || trivy.len() != batch.len();
@@ -487,7 +487,7 @@ fn plan(
                 let advisories = group
                     .rows
                     .iter()
-                    .map(|&i| crate::osv::advisory(&rows[i].rule_id, &rows[i].ids))
+                    .map(|&i| crate::scanners::osv::advisory(&rows[i].rule_id, &rows[i].ids))
                     .collect::<BTreeSet<_>>()
                     .len();
                 for &i in &group.rows {

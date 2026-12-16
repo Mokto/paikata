@@ -1,6 +1,6 @@
 use crate::{
-    Analysis, Context, Finding, Mode, Report, check, dependency, deps, eol, osv,
-    report::write_json, tool,
+    Analysis, Context, Finding, Mode, Report, check, dependency, deps, eol, report::write_json,
+    scanners::osv, tool,
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
@@ -184,7 +184,7 @@ impl Analysis for Inventory<'_> {
             let needs_labels = v["components"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
-            metadata = crate::osv::inventory(ctx, &mut v).and_then(|_| {
+            metadata = crate::scanners::osv::inventory(ctx, &mut v).and_then(|_| {
                 ensure!(
                     standalone.is_some() || !needs_labels,
                     crate::Reason::ExtractionFailed

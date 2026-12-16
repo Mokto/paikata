@@ -1,8 +1,8 @@
-mod php;
-use crate::syntax;
+use crate::parsers::{self, php};
 
 use crate::{
-    Analysis, Context, Finding, Reason, dependency::Kind, evidence, iac::ConfigurationIssue,
+    Analysis, Context, Finding, Reason, dependency::Kind, evidence,
+    scanners::trivy::ConfigurationIssue,
 };
 use anyhow::{Result, ensure};
 use serde::Serialize;
@@ -192,7 +192,7 @@ fn npm_symbol(package: &str, symbol: &str, ids: &[String]) -> bool {
 
 type Packages = BTreeMap<String, Vec<usize>>;
 
-fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: syntax::Usage) {
+fn record(rows: &mut [Finding], packages: &Packages, file: &Path, usage: parsers::Usage) {
     let path = usage.module;
     if path.split('/').any(|p| matches!(p, "" | "." | "..")) {
         return;
@@ -618,7 +618,7 @@ impl Analysis for Usage {
                     if let Some((_, table)) = php.filter(|_| ext == "php") {
                         for name in php::names(std::str::from_utf8(&bytes)?, deadline)? {
                             if let Some(package) = owner(table, &name.fqn) {
-                                let usage = syntax::Usage {
+                                let usage = parsers::Usage {
                                     module: package,
                                     call: name.call.then_some(""),
                                     line: name.line,
@@ -629,7 +629,7 @@ impl Analysis for Usage {
                         }
                         return Ok(());
                     }
-                    for usage in syntax::parse(std::str::from_utf8(&bytes)?, ext, deadline)? {
+                    for usage in parsers::parse(std::str::from_utf8(&bytes)?, ext, deadline)? {
                         if ext == "py" {
                             let name = usage.module.split('.').next().unwrap();
                             if has(name) || has(&format!("{name}.py")) {

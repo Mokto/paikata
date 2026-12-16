@@ -212,8 +212,8 @@ impl Finding {
                 } else {
                     "vulnerability"
                 };
-                let coordinate = crate::osv::Package::identity(self);
-                let advisory = crate::osv::advisory(&self.rule_id, &self.ids);
+                let coordinate = crate::scanners::osv::Package::identity(self);
+                let advisory = crate::scanners::osv::advisory(&self.rule_id, &self.ids);
                 json!([category, coordinate, advisory])
             }
             "license" => json!([
@@ -371,7 +371,7 @@ pub struct Report {
     pub failed_scopes: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub configuration_issues: Vec<crate::iac::ConfigurationIssue>,
+    pub configuration_issues: Vec<crate::scanners::trivy::ConfigurationIssue>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub deployments: BTreeMap<String, BTreeSet<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
