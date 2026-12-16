@@ -6586,26 +6586,238 @@ rules:
                 - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$
           - pattern-not-inside:
               pattern-either:
-                - pattern-inside: |
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
                     if $LIST.include?($X)
                       ...
                     end
-                - pattern-inside: |
-                    $GUARD unless $LIST.include?($X)
-                    ...
-                - pattern-inside: |
-                    $GUARD if !$LIST.include?($X)
-                    ...
-                - pattern-inside: |
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
                     unless $LIST.include?($X)
                       ...
                     end
-                    ...
-                - pattern-inside: |
-                    if !$LIST.include?($X)
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
                       ...
                     end
-                    ...
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
       - label: BUILT
         patterns:
           - pattern-either:
@@ -6652,26 +6864,238 @@ rules:
                 - pattern-not-regex: ^[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$
           - pattern-not-inside:
               pattern-either:
-                - pattern-inside: |
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
                     if $LIST.include?($X)
                       ...
                     end
-                - pattern-inside: |
-                    $GUARD unless $LIST.include?($X)
-                    ...
-                - pattern-inside: |
-                    $GUARD if !$LIST.include?($X)
-                    ...
-                - pattern-inside: |
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
                     unless $LIST.include?($X)
                       ...
                     end
-                    ...
-                - pattern-inside: |
-                    if !$LIST.include?($X)
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
                       ...
                     end
-                    ...
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
     pattern-propagators:
       - pattern: $TO << $FROM
         from: $FROM
@@ -6733,41 +7157,240 @@ rules:
           - pattern: $C.literal(...)
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if $LIST.include?($X)
-                    ...
-                  end
-              - pattern: $X
-          - patterns:
-              - pattern-inside: |
-                  unless $LIST.include?($X)
-                    ...
-                  else
-                    ...
-                  end
-              - pattern-inside: |
-                  else
-                    ...
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      $GUARD unless $LIST.include?($X)
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
                       ...
                   - pattern-inside: |
-                      $GUARD if !$LIST.include?($X)
+                      $LAST if $LIST.include?($X)
                       ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
                       unless $LIST.include?($X)
                         ...
+                        $LAST
                       end
                       ...
                   - pattern-inside: |
-                      if !$LIST.include?($X)
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
                         ...
+                        $X = $E
                       end
                       ...
-              - pattern: $X
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
+            - pattern: $X
     pattern-sinks:
       - requires: REQUEST or BUILT
         patterns:
@@ -6969,26 +7592,238 @@ rules:
                 - pattern-not: Rails.root
           - pattern-not-inside:
               pattern-either:
-                - pattern-inside: |
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
                     if $LIST.include?($X)
                       ...
                     end
-                - pattern-inside: |
-                    $GUARD unless $LIST.include?($X)
-                    ...
-                - pattern-inside: |
-                    $GUARD if !$LIST.include?($X)
-                    ...
-                - pattern-inside: |
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
                     unless $LIST.include?($X)
                       ...
                     end
-                    ...
-                - pattern-inside: |
-                    if !$LIST.include?($X)
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
                       ...
                     end
-                    ...
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
           - pattern-not-inside: |
               $X = Shellwords.$ESCAPE(...)
               ...
@@ -7034,41 +7869,240 @@ rules:
           - pattern: $X.shelljoin
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if $LIST.include?($X)
-                    ...
-                  end
-              - pattern: $X
-          - patterns:
-              - pattern-inside: |
-                  unless $LIST.include?($X)
-                    ...
-                  else
-                    ...
-                  end
-              - pattern-inside: |
-                  else
-                    ...
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      $GUARD unless $LIST.include?($X)
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
                       ...
                   - pattern-inside: |
-                      $GUARD if !$LIST.include?($X)
+                      $LAST if $LIST.include?($X)
                       ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
                       unless $LIST.include?($X)
                         ...
+                        $LAST
                       end
                       ...
                   - pattern-inside: |
-                      if !$LIST.include?($X)
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
                         ...
+                        $X = $E
                       end
                       ...
-              - pattern: $X
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
+            - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -7277,41 +8311,240 @@ rules:
           - pattern: params["controller"]
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if $LIST.include?($X)
-                    ...
-                  end
-              - pattern: $X
-          - patterns:
-              - pattern-inside: |
-                  unless $LIST.include?($X)
-                    ...
-                  else
-                    ...
-                  end
-              - pattern-inside: |
-                  else
-                    ...
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      $GUARD unless $LIST.include?($X)
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
                       ...
                   - pattern-inside: |
-                      $GUARD if !$LIST.include?($X)
+                      $LAST if $LIST.include?($X)
                       ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
                       unless $LIST.include?($X)
                         ...
+                        $LAST
                       end
                       ...
                   - pattern-inside: |
-                      if !$LIST.include?($X)
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
                         ...
+                        $X = $E
                       end
                       ...
-              - pattern: $X
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
+            - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -7401,41 +8634,240 @@ rules:
           - pattern: params[$K].path
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if $LIST.include?($X)
-                    ...
-                  end
-              - pattern: $X
-          - patterns:
-              - pattern-inside: |
-                  unless $LIST.include?($X)
-                    ...
-                  else
-                    ...
-                  end
-              - pattern-inside: |
-                  else
-                    ...
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      $GUARD unless $LIST.include?($X)
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
                       ...
                   - pattern-inside: |
-                      $GUARD if !$LIST.include?($X)
+                      $LAST if $LIST.include?($X)
                       ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
                       unless $LIST.include?($X)
                         ...
+                        $LAST
                       end
                       ...
                   - pattern-inside: |
-                      if !$LIST.include?($X)
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
                         ...
+                        $X = $E
                       end
                       ...
-              - pattern: $X
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
+            - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -7558,41 +8990,240 @@ rules:
               regex: ^"https?://[^/"#]+/
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if $LIST.include?($X)
-                    ...
-                  end
-              - pattern: $X
-          - patterns:
-              - pattern-inside: |
-                  unless $LIST.include?($X)
-                    ...
-                  else
-                    ...
-                  end
-              - pattern-inside: |
-                  else
-                    ...
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      $GUARD unless $LIST.include?($X)
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
                       ...
                   - pattern-inside: |
-                      $GUARD if !$LIST.include?($X)
+                      $LAST if $LIST.include?($X)
                       ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
                       unless $LIST.include?($X)
                         ...
+                        $LAST
                       end
                       ...
                   - pattern-inside: |
-                      if !$LIST.include?($X)
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
                         ...
+                        $X = $E
                       end
                       ...
-              - pattern: $X
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
+            - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -7705,41 +9336,240 @@ rules:
               regex: ^(find|find_by|find_by!|find_by_\w+|where|find_or_create_by|find_or_create_by!|create|create!|new)$
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if $LIST.include?($X)
-                    ...
-                  end
-              - pattern: $X
-          - patterns:
-              - pattern-inside: |
-                  unless $LIST.include?($X)
-                    ...
-                  else
-                    ...
-                  end
-              - pattern-inside: |
-                  else
-                    ...
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.include?($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $A && $LIST.include?($X)
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      if $LIST.include?($X) && $A
+                        $...THEN
+                      end
+                  - focus-metavariable: $...THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      $GUARD unless $LIST.include?($X)
+                      if $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
                       ...
                   - pattern-inside: |
-                      $GUARD if !$LIST.include?($X)
+                      $LAST if $LIST.include?($X)
                       ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $A || $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $A || $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $A || $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    if $A || $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST if $LIST.include?($X) || $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if $LIST.include?($X) || $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E if $LIST.include?($X) || $A
+                      ...
+                - pattern-not-inside: |
+                    if $LIST.include?($X) || $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
                       unless $LIST.include?($X)
                         ...
+                        $LAST
                       end
                       ...
                   - pattern-inside: |
-                      if !$LIST.include?($X)
+                      $LAST unless $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X)
                         ...
+                        $X = $E
                       end
                       ...
-              - pattern: $X
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $A && $LIST.include?($X)
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $A && $LIST.include?($X)
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $A && $LIST.include?($X)
+                      ...
+                - pattern-not-inside: |
+                    unless $A && $LIST.include?($X)
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $LAST
+                      end
+                      ...
+                  - pattern-inside: |
+                      $LAST unless $LIST.include?($X) && $A
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|raise|fail|next|break)\b|^.*\b(and|or)\s+return\b
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      unless $LIST.include?($X) && $A
+                        ...
+                        $X = $E
+                      end
+                      ...
+                  - pattern-inside: |
+                      $X = $E unless $LIST.include?($X) && $A
+                      ...
+                - pattern-not-inside: |
+                    unless $LIST.include?($X) && $A
+                      ...
+                    end
+              - pattern-inside:
+                  patterns:
+                  - pattern: |
+                      unless $LIST.include?($X)
+                        ...
+                      else
+                        $...ELSE
+                      end
+                  - focus-metavariable: $...ELSE
+            - pattern: $X
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -8546,14 +10376,103 @@ rules:
                 - pattern-not-regex: ^\d+$
           - pattern-not-inside:
               pattern-either:
-                - pattern-inside: |
-                    if (<... $LIST.Contains($X) ...>) { ... }
-                - pattern-inside: |
-                    if (!$LIST.Contains($X)) $STMT;
-                    ...
-                - pattern-inside: |
-                    if (!$LIST.Contains($X)) { ... }
-                    ...
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
           - pattern-not-inside:
               pattern-either:
                 - pattern-inside: |
@@ -8617,27 +10536,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern-either:
           - pattern: $B.QuoteIdentifier(...)
           - pattern: new SqlParameter(...)
@@ -8828,14 +10836,103 @@ rules:
                 - pattern-not-regex: ^\d+$
           - pattern-not-inside:
               pattern-either:
-                - pattern-inside: |
-                    if (<... $LIST.Contains($X) ...>) { ... }
-                - pattern-inside: |
-                    if (!$LIST.Contains($X)) $STMT;
-                    ...
-                - pattern-inside: |
-                    if (!$LIST.Contains($X)) { ... }
-                    ...
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
           - pattern-not-inside:
               pattern-either:
                 - pattern-inside: |
@@ -8899,27 +10996,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -9087,27 +11273,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -9219,27 +11494,116 @@ rules:
     pattern-sanitizers:
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -9398,27 +11762,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern-either:
           - pattern: Path.GetFileName(...)
           - pattern: Path.GetFileNameWithoutExtension(...)
@@ -9429,21 +11882,108 @@ rules:
           - pattern: Path.GetTempFileName()
           - pattern: Guid.NewGuid()
           - patterns:
-              - pattern-inside: |
-                  if (<... $Y.StartsWith(...) ...>) { ... }
-              - pattern: $Z
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($Y.StartsWith(...)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$Y.StartsWith(...) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $Y.StartsWith(...)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($Y.StartsWith(...) && $A) $THEN
+                  - focus-metavariable: $THEN
+            - pattern: $Z
           - patterns:
-              - pattern-either:
+            - pattern-either:
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$Y.StartsWith(...)) $S;
+                      if (!$Y.StartsWith(...)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$Y.StartsWith(...)) { ... }
+                      if (!$Y.StartsWith(...)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$Y.StartsWith(...)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...)) {
+                        ...
+                        $X = $E;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$Y.StartsWith(..., $CMP)) $S;
+                      if (!$Y.StartsWith(...)) $X = $E;
                       ...
-              - pattern: $Y
+                - pattern-not-inside: if (!$Y.StartsWith(...)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$Y.StartsWith(...)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$Y.StartsWith(...)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$Y.StartsWith(...)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$Y.StartsWith(...)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$Y.StartsWith(...)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$Y.StartsWith(...)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$Y.StartsWith(...) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$Y.StartsWith(...) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$Y.StartsWith(...) || $A) $S
+            - pattern: $Y
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -9623,27 +12163,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern-either:
           - pattern: Uri.EscapeDataString(...)
           - pattern: HttpUtility.UrlEncode(...)
@@ -9820,27 +12449,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern-either:
           - pattern: Url.Action(...)
           - pattern: Url.RouteUrl(...)
@@ -9849,18 +12567,105 @@ rules:
           - pattern: HttpUtility.UrlEncode(...)
           - pattern: WebUtility.UrlEncode(...)
           - patterns:
-              - pattern-inside: |
-                  if (<... $U.IsLocalUrl($X) ...>) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($U.IsLocalUrl($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$U.IsLocalUrl($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $U.IsLocalUrl($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($U.IsLocalUrl($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$U.IsLocalUrl($X)) $S;
+                      if (!$U.IsLocalUrl($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$U.IsLocalUrl($X)) { ... }
+                      if (!$U.IsLocalUrl($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$U.IsLocalUrl($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$U.IsLocalUrl($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$U.IsLocalUrl($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$U.IsLocalUrl($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$U.IsLocalUrl($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$U.IsLocalUrl($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$U.IsLocalUrl($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$U.IsLocalUrl($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$U.IsLocalUrl($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$U.IsLocalUrl($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$U.IsLocalUrl($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $STR
               - pattern-either:
@@ -10023,27 +12828,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern-either:
           - pattern: HtmlEncoder.Default.Encode(...)
           - pattern: $E.HtmlEncode(...)
@@ -10227,27 +13121,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - patterns:
           - pattern: $E($X)
           - metavariable-regex:
@@ -10404,27 +13387,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern-either:
           - pattern: SecurityElement.Escape(...)
           - pattern: System.Security.SecurityElement.Escape(...)
@@ -10585,27 +13657,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
       - pattern: Regex.Escape(...)
     pattern-sinks:
       - patterns:
@@ -10721,27 +13882,116 @@ rules:
     pattern-sanitizers:
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
     pattern-sinks:
       - patterns:
           - pattern-either:
@@ -10890,27 +14140,116 @@ rules:
           - pattern: $X.GetHashCode()
       - pattern-either:
           - patterns:
-              - pattern-inside: |
-                  if ($LIST.Contains($X)) { ... }
-              - pattern: $X
-          - patterns:
-              - pattern-either:
+            - pattern-either:
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: '$LIST.Contains($X) ? $THEN : $D'
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($A && $LIST.Contains($X)) $THEN
+                  - focus-metavariable: $THEN
+              - pattern-inside:
+                  patterns:
+                  - pattern: if ($LIST.Contains($X) && $A) $THEN
+                  - focus-metavariable: $THEN
+              - patterns:
+                - pattern-either:
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) { ... }
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
                       ...
                   - pattern-inside: |
-                      if (!$LIST.Contains($X)) $STMT;
+                      if (!$LIST.Contains($X)) $LAST;
                       ...
-              - pattern: $X
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if ($A || !$LIST.Contains($X)) $X = $E;
+                      ...
+                - pattern-not-inside: if ($A || !$LIST.Contains($X)) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $LAST;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $LAST;
+                      ...
+                - metavariable-regex:
+                    metavariable: $LAST
+                    regex: ^(return|throw|continue|break)\b
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+              - patterns:
+                - pattern-either:
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) {
+                        ...
+                        $X = $E;
+                      }
+                      ...
+                  - pattern-inside: |
+                      if (!$LIST.Contains($X) || $A) $X = $E;
+                      ...
+                - pattern-not-inside: if (!$LIST.Contains($X) || $A) $S
+            - pattern: $X
           - patterns:
               - pattern: $DICT[$X]
               - metavariable-regex:
                   metavariable: $DICT
                   regex: ^(?!(Request|Params|Form|Query|QueryString|Headers|Cookies|Session|ServerVariables|RouteData|RouteValues|Files)$)[A-Z_][A-Za-z0-9_]*$
           - patterns:
-              - pattern-inside: |
-                  if ($DICT.TryGetValue($X, out $T $V)) { ... }
-              - pattern: $V
+            - pattern-inside:
+                patterns:
+                - pattern: if ($DICT.TryGetValue($X, out $T $V)) $THEN
+                - focus-metavariable: $THEN
+            - pattern: $V
     pattern-sinks:
       - patterns:
           - pattern-either:

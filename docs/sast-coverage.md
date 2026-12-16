@@ -861,8 +861,8 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | csharp | cryptography | 4 | 9 | 7 | 0 | 0 |
 | csharp | deserialization | 2 | 4 | 5 | 0 | 0 |
 | csharp | file-handling | 1 | 6 | 6 | 1 | 0 |
-| csharp | injection | 10 | 31 | 34 | 0 | 1 |
-| csharp | input-validation | 3 | 9 | 8 | 0 | 0 |
+| csharp | injection | 10 | 32 | 34 | 0 | 1 |
+| csharp | input-validation | 3 | 10 | 8 | 0 | 0 |
 | csharp | output-encoding | 2 | 5 | 6 | 0 | 0 |
 | csharp | secrets | 1 | 3 | 3 | 0 | 0 |
 | csharp | secure-configuration | 1 | 2 | 2 | 0 | 0 |
@@ -952,7 +952,7 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | ruby | cryptography | 3 | 7 | 5 | 0 | 0 |
 | ruby | deserialization | 2 | 6 | 6 | 0 | 0 |
 | ruby | file-handling | 1 | 8 | 7 | 0 | 0 |
-| ruby | injection | 6 | 49 | 46 | 0 | 0 |
+| ruby | injection | 6 | 51 | 48 | 0 | 0 |
 | ruby | input-validation | 3 | 9 | 12 | 0 | 0 |
 | ruby | output-encoding | 2 | 6 | 9 | 0 | 0 |
 | ruby | secrets | 1 | 2 | 2 | 0 | 0 |

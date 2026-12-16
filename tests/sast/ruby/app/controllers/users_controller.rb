@@ -195,4 +195,21 @@ class UsersController < ApplicationController
     @user.update(params.to_unsafe_h)
     @user.save
   end
+
+  def sorted
+    sort = params[:sort]
+    if ALLOWED_SORTS.include?(sort)
+      # ok: ruby-sql-injection
+      @users = User.order(sort)
+    else
+      # ruleid: ruby-sql-injection
+      @users = User.order(sort)
+    end
+    logger.warn("unknown sort") unless ALLOWED_SORTS.include?(sort)
+    # ruleid: ruby-sql-injection
+    @users = User.order(sort)
+    return head(:bad_request) unless ALLOWED_SORTS.include?(sort)
+    # ok: ruby-sql-injection
+    @users = User.order(sort)
+  end
 end

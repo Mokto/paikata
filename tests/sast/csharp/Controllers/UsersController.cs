@@ -34,6 +34,11 @@ public class UsersController : Controller
             // ok: csharp-sql-injection
             cmd.CommandText = $"SELECT * FROM users ORDER BY {sort}";
         }
+        else
+        {
+            // ruleid: csharp-sql-injection
+            cmd.CommandText = $"SELECT * FROM users ORDER BY {sort} DESC";
+        }
         // ruleid: csharp-sql-injection
         var users = _db.Users.FromSqlRaw("SELECT * FROM users WHERE name = '" + name + "'").ToList();
         // ok: csharp-sql-injection
@@ -110,6 +115,16 @@ public class UsersController : Controller
         }
         // ok: csharp-open-redirect
         return LocalRedirect(returnUrl);
+    }
+
+    public IActionResult LoginLogged(string returnUrl)
+    {
+        if (!Url.IsLocalUrl(returnUrl))
+        {
+            Console.WriteLine("external redirect");
+        }
+        // ruleid: csharp-open-redirect
+        return Redirect(returnUrl);
     }
 
     public IActionResult Next(string returnUrl, string orderId)
