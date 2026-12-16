@@ -43,6 +43,11 @@ flows.py	python-sensitive-logging	664	705
 flows.py	python-sensitive-logging	710	751
 flows.py	python-sql-injection	126	131
 flows.py	python-template-injection	354	358
+panel.py	python-pickle-deserialization	228	248
+panel.py	python-sensitive-logging	90	100
+panel.py	python-sensitive-logging	113	146
+panel.py	python-sql-injection	316	334
+panel.py	python-torch-unsafe-load	161	193
 queries.py	python-sql-injection	321	352
 requests_flow.py	python-code-injection	136	156
 requests_flow.py	python-command-injection	71	91

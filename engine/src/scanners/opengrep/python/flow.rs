@@ -344,6 +344,27 @@ impl<'a> Flows<'a> {
             remaining: &mut self.remaining,
             called: &self.called,
         };
+        // Opengrep carries constructor writes into other methods, even without an explicit call.
+        if parent.kind() == "block" && file.functions.contains_key("__init__") {
+            for stmt in parent.named_children(&mut parent.walk()) {
+                *flow.remaining = flow.remaining.checked_sub(1)?;
+                let method = stmt.child_by_field_name("definition").unwrap_or(stmt);
+                if method.kind() == "function_definition"
+                    && file.text(method.child_by_field_name("name")?) == "__init__"
+                {
+                    let init = file.text(method);
+                    *flow.remaining = flow.remaining.checked_sub(init.len() / 16)?;
+                    if rule == SQL
+                        || stmt != method
+                        || init.contains("req")
+                        || init.contains("event")
+                        || init.contains("evt")
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
         let tainted = flow.value(arg, 0).or_else(|| {
             if !matches!(rule, REDIRECT | RESPONSE)
                 || !scope.parameters.contains("self")

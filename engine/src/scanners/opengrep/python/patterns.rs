@@ -144,6 +144,9 @@ impl<'a> File<'a> {
             if function.start_byte() < offset {
                 return None;
             }
+            if imported.is_empty() {
+                return Some(Cow::Owned(format!("{module}{}", &name[head.len()..])));
+            }
             return Some(Cow::Owned(format!(
                 "{module}.{imported}{}",
                 &name[head.len()..]
