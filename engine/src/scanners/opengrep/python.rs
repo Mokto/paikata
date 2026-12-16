@@ -171,14 +171,13 @@ impl Python<'_> {
             cors: false,
             allow_all: Vec::new(),
         };
-        file.collect(tree.root_node(), 0, deadline)?;
+        file.collect(&mut tree.walk(), 0, deadline)?;
         let mut matches = std::mem::take(&mut file.matches);
         let mut flows = flow::Flows::new();
-        for &call in &file.calls {
+        for &(call, function) in &file.calls {
             if Instant::now() >= deadline {
                 return None;
             }
-            let function = call.child_by_field_name("function")?;
             let method = file.text(
                 function
                     .child_by_field_name("attribute")
@@ -294,7 +293,7 @@ struct File<'a> {
     path: &'a Path,
     imports: HashMap<&'a str, (&'a str, &'a str, usize)>,
     functions: HashMap<&'a str, Option<Node<'a>>>,
-    calls: Vec<Node<'a>>,
+    calls: Vec<(Node<'a>, Node<'a>)>,
     matches: Vec<Match>,
     cors: bool,
     allow_all: Vec<Node<'a>>,
@@ -305,7 +304,13 @@ impl<'a> File<'a> {
         &self.src[node.byte_range()]
     }
 
-    fn collect(&mut self, node: Node<'a>, depth: usize, deadline: Instant) -> Option<()> {
+    fn collect(
+        &mut self,
+        cursor: &mut tree_sitter::TreeCursor<'a>,
+        depth: usize,
+        deadline: Instant,
+    ) -> Option<()> {
+        let node = cursor.node();
         if depth > 192 || self.calls.len() > 4096 || (depth == 1 && Instant::now() >= deadline) {
             return None;
         }
@@ -447,15 +452,21 @@ impl<'a> File<'a> {
                     return None;
                 }
                 if matches!(function.kind(), "attribute" | "identifier") {
-                    self.calls.push(node);
+                    self.calls.push((node, function));
                 }
             }
             _ => {}
         }
-        if node.named_child_count() != 0 {
-            for child in node.named_children(&mut node.walk()) {
-                self.collect(child, depth + 1, deadline)?;
+        if node.named_child_count() != 0 && cursor.goto_first_child() {
+            loop {
+                if cursor.node().is_named() {
+                    self.collect(cursor, depth + 1, deadline)?;
+                }
+                if !cursor.goto_next_sibling() {
+                    break;
+                }
             }
+            cursor.goto_parent();
         }
         Some(())
     }
@@ -566,6 +577,17 @@ impl<'a> File<'a> {
             if flows.formatted_query(self, call, arg)? {
                 return Some(Some(arg));
             }
+            if !self.request && flows.check(self, call, arg, rule) == Some(false) {
+                return Some(None);
+            }
+        }
+        if rule == TEMPLATE
+            && name == "django.template.Template"
+            && arg.kind() == "attribute"
+            && self.text(arg.child_by_field_name("object")?) == "self"
+            && !flows.check(self, call, arg, rule)?
+        {
+            return Some(None);
         }
         match name {
             _ if matches!(rule, COMMAND | CODE | SSRF | SQL) => {}
@@ -890,9 +912,11 @@ mod tests {
         let mut actual = String::new();
         let mut covered = std::collections::BTreeSet::new();
         for path in [
+            "branches.py",
             "checks.py",
             "expressions.py",
             "flows.py",
+            "queries.py",
             "requests_flow.py",
             "selection.py",
             "settings/production.py",
@@ -974,6 +998,11 @@ mod tests {
             "def f(request):\n    x = request.path\n    if enabled:\n        x = '/'\n    return flask.redirect(x)\n",
             "def f(request):\n    items = []\n    items.append(request.path)\n    return flask.redirect(items)\n",
             "def f(request):\n    if False:\n        return flask.redirect(request.path)\n",
+            "def f(request):\n    u=request.path\n    enabled=True\n    if enabled:\n        u=reverse('home')\n    return flask.redirect(u)\n",
+            "def f(request):\n    u=request.path\n    if check(u):\n        u=clean()\n    else:\n        u=home()\n    return flask.redirect(u)\n",
+            "class C:\n    def fill(self,v):\n        self.tpl=v\n    def render(self,request):\n        self.fill(request.GET)\n        return django.template.Template(self.tpl)\n",
+            "class C:\n    def f(self,request):\n        self.go(request.GET,request)\n    def go(self,obj,request):\n        return flask.redirect(obj.get_absolute_url())\n",
+            "def f(x):\n    queries=[]\n    queries.append(f'select {x}')\n    for query in queries:\n        cursor.execute(query)\n",
             "def f(request):\n    return None\n    return flask.redirect(request.path)\n",
             "def f(request, x):\n    return flask.redirect(x)\ndef g(request):\n    return f(request, request.path)\n",
             "def f(request, event):\n    return flask.redirect(event['body'])\n",

@@ -1,4 +1,4 @@
-use super::{File, Node, REDIRECT, RESPONSE, literal, request_field};
+use super::{File, Node, REDIRECT, RESPONSE, SQL, literal, request_field};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
@@ -6,6 +6,7 @@ struct Scope<'a> {
     parameters: HashSet<&'a str>,
     writes: HashMap<&'a str, Vec<Node<'a>>>,
     guards: Vec<Node<'a>>,
+    returns: Vec<Node<'a>>,
 }
 
 pub(super) struct Flows<'a> {
@@ -106,6 +107,7 @@ impl<'a> Flows<'a> {
                     dynamic = true
                 }
                 "string" if dynamic && write.kind() == "assignment" => {}
+                "identifier" if dynamic && write.kind() == "augmented_assignment" => {}
                 "identifier"
                     if write.kind() == "augmented_assignment"
                         && write.parent()?.parent()?.parent()?.kind() == "for_statement" =>
@@ -285,20 +287,32 @@ impl<'a> Flows<'a> {
                     | "try_statement"
                     | "except_clause"
                     | "with_statement"
+                    | "for_statement"
             ) {
                 return None;
             }
             function = function.parent()?;
         }
-        let parent = function.parent()?;
+        let mut parent = function.parent()?;
+        if parent.kind() == "decorated_definition" {
+            for decorator in parent
+                .named_children(&mut parent.walk())
+                .filter(|n| n.kind() == "decorator")
+            {
+                let func = decorator.named_child(0)?.child_by_field_name("function")?;
+                if func.kind() != "identifier" {
+                    return None;
+                }
+            }
+            parent = parent.parent()?;
+        }
         if parent.kind() != "module"
             && !(parent.kind() == "block" && parent.parent()?.kind() == "class_definition")
         {
             return None;
         }
         if self.scopes.is_empty() {
-            for call in &file.calls {
-                let called = call.child_by_field_name("function")?;
+            for &(_, called) in &file.calls {
                 if let Some(receiver) = called.child_by_field_name("object") {
                     if matches!(file.text(receiver), "self" | "cls") {
                         self.called
@@ -311,44 +325,58 @@ impl<'a> Flows<'a> {
         }
         let key = function.start_byte();
         if let std::collections::hash_map::Entry::Vacant(slot) = self.scopes.entry(key) {
-            let mut scope = Scope::default();
-            let params = function.child_by_field_name("parameters")?;
-            for param in params.named_children(&mut params.walk()) {
-                if param.kind() == "identifier" {
-                    scope.parameters.insert(file.text(param));
-                } else if matches!(
-                    param.kind(),
-                    "dictionary_splat_pattern" | "list_splat_pattern"
-                ) {
-                    scope.parameters.insert(file.text(param.named_child(0)?));
-                }
-            }
-            if !scope.parameters.contains("request") && !scope.parameters.contains("req") {
-                return None;
-            }
-            // Opengrep can propagate taint from callers into otherwise clean parameters.
-            if self
-                .called
-                .contains(file.text(function.child_by_field_name("name")?))
-            {
-                scope.parameters.retain(|name| *name == "self");
-            }
-            scope.index(
-                file,
-                function.child_by_field_name("body")?,
-                &mut self.remaining,
-            )?;
+            let scope = Scope::function(file, function, &self.called, &mut self.remaining)?;
             slot.insert(scope);
         }
         let scope = &self.scopes[&key];
+        if !scope.parameters.contains("request")
+            && !scope.parameters.contains("req")
+            && !scope.parameters.contains("self")
+            && rule != SQL
+        {
+            return None;
+        }
         let mut flow = Flow {
             file,
             scope,
             function,
             rule,
             remaining: &mut self.remaining,
+            called: &self.called,
         };
-        let tainted = flow.value(arg, 0)?;
+        let tainted = flow.value(arg, 0).or_else(|| {
+            if !matches!(rule, REDIRECT | RESPONSE)
+                || !scope.parameters.contains("self")
+                || self
+                    .called
+                    .contains(file.text(function.child_by_field_name("name")?))
+            {
+                return None;
+            }
+            flow.no_sources(function.child_by_field_name("body")?, Some(call.end_byte()))?;
+            let mut parent = Some(function);
+            while let Some(node) = parent {
+                parent = node.parent();
+                if !matches!(node.kind(), "block" | "module") {
+                    continue;
+                }
+                for stmt in node.named_children(&mut node.walk()) {
+                    *flow.remaining = flow.remaining.checked_sub(1)?;
+                    if !matches!(
+                        stmt.kind(),
+                        "function_definition"
+                            | "class_definition"
+                            | "decorated_definition"
+                            | "import_from_statement"
+                            | "import_statement"
+                            | "comment"
+                    ) {
+                        flow.no_sources(stmt, None)?;
+                    }
+                }
+            }
+            Some(false)
+        })?;
         if tainted
             && scope
                 .guards
@@ -362,6 +390,49 @@ impl<'a> Flows<'a> {
 }
 
 impl<'a> Scope<'a> {
+    fn function(
+        file: &File<'a>,
+        function: Node<'a>,
+        called: &HashSet<&str>,
+        remaining: &mut usize,
+    ) -> Option<Self> {
+        let mut scope = Scope::default();
+        let params = function.child_by_field_name("parameters")?;
+        for param in params.named_children(&mut params.walk()) {
+            if param.kind() == "identifier" {
+                scope.parameters.insert(file.text(param));
+            } else if matches!(
+                param.kind(),
+                "dictionary_splat_pattern" | "list_splat_pattern"
+            ) {
+                scope.parameters.insert(file.text(param.named_child(0)?));
+            }
+        }
+
+        if called.contains(file.text(function.child_by_field_name("name")?)) {
+            scope.parameters.retain(|name| *name == "self");
+        }
+        scope.index(file, function.child_by_field_name("body")?, remaining)?;
+        Some(scope)
+    }
+
+    fn record(&mut self, file: &File<'a>, target: Node<'a>, write: Node<'a>) -> Option<()> {
+        match target.kind() {
+            "identifier" => self
+                .writes
+                .entry(file.text(target))
+                .or_default()
+                .push(write),
+            "pattern_list" | "tuple_pattern" | "list_pattern" => {
+                for part in target.named_children(&mut target.walk()) {
+                    self.record(file, part, write)?;
+                }
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
     fn index(&mut self, file: &File<'a>, node: Node<'a>, remaining: &mut usize) -> Option<()> {
         *remaining = remaining.checked_sub(1)?;
         match node.kind() {
@@ -371,6 +442,7 @@ impl<'a> Scope<'a> {
             | "match_statement"
             | "global_statement"
             | "nonlocal_statement" => return None,
+            "return_statement" => self.returns.push(node),
             "as_pattern_target" => {
                 self.writes.entry(file.text(node)).or_default().push(node);
             }
@@ -397,21 +469,7 @@ impl<'a> Scope<'a> {
                     node.child_by_field_name("left")
                         .or_else(|| node.child_by_field_name("name"))?,
                 )?;
-                if target.kind() == "identifier" {
-                    self.writes.entry(file.text(target)).or_default().push(node);
-                } else if matches!(
-                    target.kind(),
-                    "pattern_list" | "tuple_pattern" | "list_pattern"
-                ) {
-                    for part in target.named_children(&mut target.walk()) {
-                        if part.kind() != "identifier" {
-                            return None;
-                        }
-                        self.writes.entry(file.text(part)).or_default().push(node);
-                    }
-                } else {
-                    return None;
-                }
+                self.record(file, target, node)?;
             }
             "comparison_operator"
                 if !literal(node.named_child(0)?)
@@ -453,6 +511,7 @@ struct Flow<'a, 'b> {
     function: Node<'a>,
     rule: &'b str,
     remaining: &'b mut usize,
+    called: &'b HashSet<&'a str>,
 }
 
 impl<'a> Flow<'a, '_> {
@@ -465,6 +524,7 @@ impl<'a> Flow<'a, '_> {
             "integer" | "float" | "true" | "false" | "none" | "string_start" | "string_end"
             | "string_content" | "comment" => Some(false),
             "identifier" => self.binding(node, depth + 1),
+            "string" if self.rule == SQL && !literal(node) => None,
             "attribute" => {
                 if self.source(node)? {
                     return Some(true);
@@ -508,28 +568,67 @@ impl<'a> Flow<'a, '_> {
                 {
                     return None;
                 }
+                if self.rule == SQL && self.file.text(method) == "format" {
+                    return None;
+                }
+                let receiver = function.child_by_field_name("object");
+                let method = self.file.text(method);
+                if method == "get"
+                    && let Some(obj) = receiver
+                    && obj.kind() == "identifier"
+                    && let Some([write]) = self
+                        .scope
+                        .writes
+                        .get(self.file.text(obj))
+                        .map(Vec::as_slice)
+                    && write.kind() == "assignment"
+                    && self.file.text(write.child_by_field_name("left")?) == self.file.text(obj)
+                    && write.child_by_field_name("right")?.kind() == "conditional_expression"
+                    && node.child_by_field_name("arguments")?.named_child_count() == 2
+                    && self.value(obj, depth + 1) == Some(true)
+                {
+                    return Some(true);
+                }
                 let arguments = self.value(node.child_by_field_name("arguments")?, depth + 1)?;
-                if let Some(definition) = self.file.functions.get(self.file.text(method)) {
+                if method == "get"
+                    && let Some(obj) = receiver
+                    && (obj.kind() == "attribute" || self.file.text(obj) == "kwargs")
+                    && node
+                        .child_by_field_name("arguments")?
+                        .named_child(0)?
+                        .kind()
+                        != "keyword_argument"
+                    && !arguments
+                    && node.child_by_field_name("arguments")?.named_child_count() == 1
+                {
+                    return self.value(obj, depth + 1);
+                }
+                if let Some(definition) = self.file.functions.get(method) {
                     let definition = definition.as_ref()?;
                     if arguments
-                        || self.file.text(function.child_by_field_name("object")?) != "self"
-                        || definition.parent()? != self.function.parent()?
+                        || self.file.text(receiver?) != "self"
                         || definition.parent()?.kind() != "block"
                     {
                         return None;
                     }
-                    self.source_free(definition.child_by_field_name("body")?)?;
+                    self.no_sources(definition.child_by_field_name("body")?, None)?;
                 }
                 if arguments {
-                    if matches!(self.file.text(method), "get" | "filter") {
+                    if matches!(method, "get" | "filter") {
                         return None;
                     }
                     return Some(true);
                 }
-                match function.child_by_field_name("object") {
+                match receiver {
                     Some(receiver) => self.value(receiver, depth + 1),
                     None => Some(false),
                 }
+            }
+            "parenthesized_expression"
+                if node.named_child_count() == 1
+                    && node.named_child(0)?.kind() == "boolean_operator" =>
+            {
+                self.value(node.named_child(0)?, depth + 1)
             }
             "conditional_expression" if node.named_child_count() == 3 => {
                 let a = self.value(node.named_child(0)?, depth + 1)?;
@@ -542,6 +641,11 @@ impl<'a> Flow<'a, '_> {
             }
             "string" if literal(node) => Some(false),
             "subscript" if node.child_by_field_name("value")?.kind() == "dictionary" => None,
+            "subscript"
+                if self.rule == RESPONSE && self.returned_field(node, depth + 1) == Some(true) =>
+            {
+                Some(true)
+            }
             "string" | "subscript" | "argument_list" | "boolean_operator" | "list" | "tuple"
             | "set" | "dictionary" | "pair" | "dictionary_splat" | "list_splat" => {
                 let mut result = Some(false);
@@ -558,6 +662,74 @@ impl<'a> Flow<'a, '_> {
         }
     }
 
+    fn class_method(&mut self, name: &str) -> Option<Node<'a>> {
+        let class = self.function.parent()?;
+        if class.kind() != "block" {
+            return None;
+        }
+        let mut helper = None;
+        for child in class.named_children(&mut class.walk()) {
+            *self.remaining = self.remaining.checked_sub(1)?;
+            if child.kind() == "function_definition"
+                && self.file.text(child.child_by_field_name("name")?) == name
+                && helper.replace(child).is_some()
+            {
+                return None;
+            }
+        }
+        helper
+    }
+
+    fn returned_field(&mut self, node: Node<'a>, depth: usize) -> Option<bool> {
+        let key =
+            super::patterns::simple_string(self.file.text(node.child_by_field_name("subscript")?))?;
+        let obj = node.child_by_field_name("value")?;
+        let [write] = self.scope.writes.get(self.file.text(obj))?.as_slice() else {
+            return None;
+        };
+        if write.kind() != "assignment"
+            || write.end_byte() > node.start_byte()
+            || write.parent()?.parent()?.end_byte() < node.end_byte()
+            || write.child_by_field_name("left")?.kind() != "identifier"
+        {
+            return None;
+        }
+        let method = write
+            .child_by_field_name("right")?
+            .child_by_field_name("function")?;
+        if self.file.text(method.child_by_field_name("object")?) != "self" {
+            return None;
+        }
+        let name = self.file.text(method.child_by_field_name("attribute")?);
+        let function = self.class_method(name)?;
+        let scope = Scope::function(self.file, function, self.called, self.remaining)?;
+        let [ret] = scope.returns.as_slice() else {
+            return None;
+        };
+        if ret.parent()? != function.child_by_field_name("body")? || !scope.guards.is_empty() {
+            return None;
+        }
+        let dict = ret.named_child(0)?;
+        if dict.kind() != "dictionary" {
+            return None;
+        }
+        let mut field = None;
+        for pair in dict.named_children(&mut dict.walk()) {
+            let k =
+                super::patterns::simple_string(self.file.text(pair.child_by_field_name("key")?))?;
+            if k == key && field.replace(pair.child_by_field_name("value")?).is_some() {
+                return None;
+            }
+        }
+        Flow {
+            scope: &scope,
+            function,
+            remaining: self.remaining,
+            ..*self
+        }
+        .value(field?, depth + 1)
+    }
+
     fn source(&self, node: Node) -> Option<bool> {
         if !request_field(self.file.text(node.child_by_field_name("attribute")?)) {
             return Some(false);
@@ -572,33 +744,234 @@ impl<'a> Flow<'a, '_> {
                 }
                 _ => false,
             },
+            _ if self.file.text(receiver).contains("req") => return None,
             _ => false,
         })
     }
 
-    fn source_free(&mut self, node: Node<'a>) -> Option<()> {
+    // For an uncalled view, a source used only to choose a branch isn't a value in the response.
+    fn no_sources(&mut self, node: Node<'a>, end: Option<usize>) -> Option<()> {
+        if end.is_some_and(|stop| node.start_byte() >= stop) {
+            return Some(());
+        }
         *self.remaining = self.remaining.checked_sub(1)?;
         match node.kind() {
-            "function_definition" | "class_definition" | "lambda" => return None,
+            "raise_statement" if self.rule == SQL => return Some(()),
+            "binary_operator" | "interpolation" if self.rule == SQL => return None,
+            "function_definition" | "lambda" if self.rule != SQL => return None,
+            "named_expression" if end.is_some() => return None,
+            "class_definition" | "global_statement" | "nonlocal_statement" => {
+                return None;
+            }
             "identifier" if matches!(self.file.text(node), "event" | "evt") => return None,
-            "attribute" if self.source(node)? => return None,
+            "attribute" if self.source(node)? => {
+                let mut value = node;
+                if value.parent()?.kind() == "attribute"
+                    && value.parent()?.parent()?.kind() == "call"
+                {
+                    value = value.parent()?.parent()?;
+                }
+                let parent = value.parent()?;
+                if end.is_none()
+                    || parent.kind() != "comparison_operator"
+                    || parent.parent()?.kind() != "if_statement"
+                {
+                    return None;
+                }
+            }
             "call" => {
                 let function = node.child_by_field_name("function")?;
+                if self.file.text(function) == "int" && end.is_some() {
+                    return Some(());
+                }
                 let method = function
                     .child_by_field_name("attribute")
                     .unwrap_or(function);
-                if method.kind() != "identifier"
-                    || self.file.functions.contains_key(self.file.text(method))
-                {
+                let name = self.file.text(method);
+                if method.kind() != "identifier" || (self.rule == SQL && name == "format") {
                     return None;
+                }
+                if let Some(definition) = self.file.functions.get(name) {
+                    let definition = definition.as_ref()?;
+                    let nested = self.rule == SQL
+                        && definition.parent()?.parent()?.kind() == "function_definition";
+                    let delegated = function
+                        .child_by_field_name("object")
+                        .is_some_and(|obj| self.file.text(obj) == "super()")
+                        && definition.byte_range().contains(&node.start_byte());
+                    if !nested && !delegated {
+                        if end.is_none()
+                            || definition.parent()? != self.function.parent()?
+                            || self.file.text(function.child_by_field_name("object")?) != "self"
+                        {
+                            return None;
+                        }
+                        self.no_sources(definition.child_by_field_name("body")?, None)?;
+                    }
                 }
             }
             _ => {}
         }
         for child in node.named_children(&mut node.walk()) {
-            self.source_free(child)?;
+            self.no_sources(child, end)?;
         }
         Some(())
+    }
+
+    // A previous source can reach the read if every subsequent overwrite can be bypassed.
+    fn optional_write(
+        &mut self,
+        mut block: Node<'a>,
+        read: Node<'a>,
+        writes: &[Node<'a>],
+    ) -> Option<()> {
+        while block.end_byte() < read.end_byte() {
+            let mut branch = block.parent()?;
+            if self.rule == RESPONSE
+                && branch.kind() == "except_clause"
+                && branch.parent()?.kind() == "try_statement"
+            {
+                let t = branch.parent()?;
+                if t.named_children(&mut t.walk())
+                    .any(|n| matches!(n.kind(), "finally_clause" | "else_clause"))
+                {
+                    return None;
+                }
+                block = t.parent()?;
+                continue;
+            }
+            if branch.kind() == "else_clause" {
+                branch = branch.parent()?;
+            }
+            if branch.kind() != "if_statement" || branch.end_byte() > read.start_byte() {
+                return None;
+            }
+            let condition = branch.child_by_field_name("condition")?;
+            match condition.kind() {
+                "identifier"
+                    if self
+                        .scope
+                        .writes
+                        .get(self.file.text(condition))
+                        .is_none_or(|defs| {
+                            let mut dynamic = false;
+                            for &write in defs {
+                                if write.start_byte() >= condition.start_byte() {
+                                    continue;
+                                }
+                                match write.child_by_field_name("right").map(|v| v.kind()) {
+                                    Some("call") => dynamic = true,
+                                    Some("none" | "identifier") | None => {}
+                                    _ => return false,
+                                }
+                            }
+                            dynamic
+                        }) => {}
+                "not_operator" | "boolean_operator"
+                    if condition
+                        .named_children(&mut condition.walk())
+                        .any(|n| n.kind() == "call") => {}
+                "call" | "named_expression" => {}
+                _ => return None,
+            }
+            if let Some(alt) = branch.child_by_field_name("alternative") {
+                if alt.kind() != "else_clause" {
+                    return None;
+                }
+                let other = if alt.byte_range().contains(&block.start_byte()) {
+                    branch.child_by_field_name("consequence")?
+                } else {
+                    alt.named_child(0)?
+                };
+                for &write in writes {
+                    *self.remaining = self.remaining.checked_sub(1)?;
+                    if other.byte_range().contains(&write.start_byte()) {
+                        return None;
+                    }
+                }
+                for statement in other.named_children(&mut other.walk()) {
+                    *self.remaining = self.remaining.checked_sub(1)?;
+                    if !matches!(
+                        statement.kind(),
+                        "expression_statement" | "comment" | "pass_statement"
+                    ) {
+                        return None;
+                    }
+                }
+            }
+            block = branch.parent()?;
+        }
+        Some(())
+    }
+
+    fn clean_argument(&mut self, name: &str, depth: usize) -> Option<bool> {
+        let method = self.file.text(self.function.child_by_field_name("name")?);
+        if !matches!(self.rule, SQL | REDIRECT)
+            || !self.called.contains(method)
+            || self.file.functions.get(method) != Some(&Some(self.function))
+        {
+            return None;
+        }
+        let params = self.function.child_by_field_name("parameters")?;
+        if self.file.text(params.named_child(0)?) != "self"
+            || !params
+                .named_children(&mut params.walk())
+                .all(|n| n.kind() == "identifier")
+        {
+            return None;
+        }
+        let i = params
+            .named_children(&mut params.walk())
+            .skip(1)
+            .position(|p| self.file.text(p) == name)?;
+        let mut found = false;
+        for &(call, callee) in &self.file.calls {
+            *self.remaining = self.remaining.checked_sub(1)?;
+            if self
+                .file
+                .text(callee.child_by_field_name("attribute").unwrap_or(callee))
+                != method
+            {
+                continue;
+            }
+            if self.file.text(callee.child_by_field_name("object")?) != "self" {
+                return None;
+            }
+            let mut caller = call.parent()?;
+            while caller.kind() != "function_definition" {
+                caller = caller.parent()?;
+            }
+            if caller.parent()? != self.function.parent()?
+                || self
+                    .called
+                    .contains(self.file.text(caller.child_by_field_name("name")?))
+            {
+                return None;
+            }
+            let args = call.child_by_field_name("arguments")?;
+            if args.named_children(&mut args.walk()).any(|n| {
+                matches!(
+                    n.kind(),
+                    "comment" | "keyword_argument" | "dictionary_splat" | "list_splat"
+                )
+            }) {
+                return None;
+            }
+            let scope = Scope::function(self.file, caller, self.called, self.remaining)?;
+            let mut incoming = Flow {
+                function: caller,
+                scope: &scope,
+                file: self.file,
+                rule: self.rule,
+                remaining: self.remaining,
+                called: self.called,
+            };
+            if incoming.value(args.named_child(i as u32)?, depth + 1)? {
+                return None;
+            }
+            found = true;
+        }
+        found.then_some(false)
     }
 
     fn binding(&mut self, node: Node<'a>, depth: usize) -> Option<bool> {
@@ -606,13 +979,64 @@ impl<'a> Flow<'a, '_> {
         if matches!(name, "event" | "evt") {
             return None;
         }
+        if name == "self"
+            && let Some(attr) = node.parent()?.child_by_field_name("attribute")
+        {
+            for &(call, function) in &self.file.calls {
+                *self.remaining = self.remaining.checked_sub(1)?;
+                if call.start_byte() < self.function.start_byte()
+                    || call.end_byte() > node.start_byte()
+                {
+                    continue;
+                }
+                let Some(method) = function.child_by_field_name("attribute") else {
+                    continue;
+                };
+                if self.file.text(function.child_by_field_name("object")?) == "self"
+                    && let Some(def) = self.file.functions.get(self.file.text(method))
+                {
+                    let def = match def {
+                        Some(def) => *def,
+                        None => self.class_method(self.file.text(method))?,
+                    };
+                    *self.remaining = self.remaining.checked_sub(def.byte_range().len() / 16)?;
+                    if self.file.text(def).contains(self.file.text(attr)) {
+                        return None;
+                    }
+                }
+            }
+        }
         if let Some(writes) = self.scope.writes.get(name) {
             let mut fields = HashSet::new();
+            let mut optional = false;
 
             for &write in writes.iter().rev() {
                 *self.remaining = self.remaining.checked_sub(1)?;
+                if self.rule == SQL
+                    && matches!(write.kind(), "for_statement" | "for_in_clause")
+                    && write.child_by_field_name("left")?.kind() == "identifier"
+                    && (if write.kind() == "for_statement" {
+                        write.child_by_field_name("body")?
+                    } else {
+                        write.parent()?
+                    })
+                    .byte_range()
+                    .contains(&node.start_byte())
+                {
+                    return self.value(write.child_by_field_name("right")?, depth + 1);
+                }
                 if write.end_byte() > node.start_byte() {
                     continue;
+                }
+                if write.kind() == "named_expression"
+                    && write.parent()?.kind() == "if_statement"
+                    && write
+                        .parent()?
+                        .child_by_field_name("consequence")?
+                        .byte_range()
+                        .contains(&node.start_byte())
+                {
+                    return self.value(write.child_by_field_name("value")?, depth + 1);
                 }
                 let target = write.child_by_field_name("left")?;
                 if target.kind() == "attribute" {
@@ -643,13 +1067,39 @@ impl<'a> Flow<'a, '_> {
                         continue;
                     }
                 }
-                if write.kind() != "assignment" || write.parent()?.kind() != "expression_statement"
-                {
+                if write.parent()?.kind() != "expression_statement" {
                     return None;
                 }
-                let block = write.parent()?.parent()?;
-                // A write in a sibling branch need not reach this read.
-                if block.kind() != "block" || block.end_byte() < node.end_byte() {
+                let mut block = write.parent()?.parent()?;
+                if block.kind() != "block" {
+                    return None;
+                }
+                if block.parent()?.kind() == "with_statement"
+                    && block.parent()?.end_byte() < node.start_byte()
+                {
+                    block = block.parent()?.parent()?;
+                }
+                if block.end_byte() < node.end_byte() {
+                    if !matches!(self.rule, REDIRECT | RESPONSE) || target.kind() != "identifier" {
+                        return None;
+                    }
+                    if write.kind() != "augmented_assignment"
+                        && write.child_by_field_name("right")?.kind() != "call"
+                    {
+                        return None;
+                    }
+                    self.optional_write(block, node, writes)?;
+                    if self.rule == RESPONSE
+                        && write.kind() == "assignment"
+                        && block.parent()?.kind() == "except_clause"
+                        && self.value(write.child_by_field_name("right")?, depth + 1) == Some(true)
+                    {
+                        return Some(true);
+                    }
+                    optional = true;
+                    continue;
+                }
+                if write.kind() != "assignment" {
                     return None;
                 }
                 let value = write.child_by_field_name("right")?;
@@ -658,7 +1108,7 @@ impl<'a> Flow<'a, '_> {
                 }
                 let tainted = self.value(value, depth + 1)?;
                 if target.kind() == "identifier" {
-                    return Some(tainted);
+                    return (tainted || !optional).then_some(tainted);
                 }
                 if target.kind() != "attribute"
                     || target.child_by_field_name("object")?.kind() != "identifier"
@@ -670,6 +1120,33 @@ impl<'a> Flow<'a, '_> {
                     return Some(true);
                 }
             }
+            if optional {
+                return None;
+            }
+        }
+        if self.rule == SQL
+            && !self.scope.parameters.contains(name)
+            && !self
+                .called
+                .contains(self.file.text(self.function.child_by_field_name("name")?))
+        {
+            let mut root = self.function;
+            while let Some(p) = root.parent() {
+                root = p;
+            }
+            for stmt in root.named_children(&mut root.walk()) {
+                *self.remaining = self.remaining.checked_sub(1)?;
+                if stmt.start_byte() > self.function.start_byte() {
+                    break;
+                }
+                if stmt.kind() == "import_from_statement"
+                    && stmt
+                        .children_by_field_name("name", &mut stmt.walk())
+                        .any(|child| self.file.text(child) == name)
+                {
+                    return Some(false);
+                }
+            }
         }
         (self.scope.parameters.contains(name)
             || self
@@ -678,5 +1155,6 @@ impl<'a> Flow<'a, '_> {
                 .get(name)
                 .is_some_and(|(_, _, offset)| *offset < node.start_byte()))
         .then_some(false)
+        .or_else(|| self.clean_argument(name, depth))
     }
 }

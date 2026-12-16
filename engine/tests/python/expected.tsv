@@ -1,3 +1,7 @@
+branches.py	python-open-redirect	344	350
+branches.py	python-reflected-xss	718	736
+branches.py	python-reflected-xss	824	855
+branches.py	python-unsafe-markup	1100	1139
 checks.py	flask-debug-enabled	1082	1101
 checks.py	flask-hardcoded-secret-key	1035	1061
 checks.py	flask-session-cookie-httponly	901	946
@@ -39,6 +43,7 @@ flows.py	python-sensitive-logging	664	705
 flows.py	python-sensitive-logging	710	751
 flows.py	python-sql-injection	126	131
 flows.py	python-template-injection	354	358
+queries.py	python-sql-injection	321	352
 requests_flow.py	python-code-injection	136	156
 requests_flow.py	python-command-injection	71	91
 requests_flow.py	python-ssrf	203	223

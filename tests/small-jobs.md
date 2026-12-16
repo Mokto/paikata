@@ -1357,3 +1357,52 @@ wall was 135 / 107 / 106 ms and CPU 249 / 236 / 164 ms. Removing the last
 Opengrep process saved CPU but barely changed wall time versus `7827acd`.
 Cgroup peaks were 198–460 / 199–221 / 184–213 MiB, sampled anonymous peaks
 184–199 / 185–206 / 173–206 MiB.
+
+## Python without fallback on the benchmark
+
+On the single-commit NetBox Python snapshot, Rust finished all 45 policies
+on all 1,104 files, up from 1,095 at `a277d94`. A wrapper around the actual
+Opengrep executable recorded **zero calls** with one, two and four CPUs.
+Each offline scan had 68 findings, no failed scopes and byte-identical JSON
+and SARIF to main. The complete hosted bundle reports also matched. Full
+NetBox still had incomplete scopes and is not included in the timings.
+
+The nine files needed more than target selection. They included redirects
+with conditional rewrites, an XSS finding in a dictionary returned by a view
+helper, template fields and SQL built from loop variables. A conditional
+write does not necessarily replace an earlier request value. Conversely,
+taint on one dictionary field does not imply taint on every field. Rust
+leaves uncertain cases to the original rules.
+
+The 26 JSON/SARIF comparisons included four new development sets covering
+5,103 synthetic variations. Rust completed 2,062 of those files and deferred
+3,041. The complete scanner matched main on all four sets, including the
+fallback results. All 1,105 ordered findings, failed scopes, diagnostics and
+SARIF results also matched across the 16-tree SAST comparison. These are
+regression checks, not independent estimates of detection accuracy. The
+held-out scorecards were byte-identical to main.
+
+Rough local results on a shared host (load average 2.8–3.2), offline,
+two CPUs and 2 GiB. Three rotating batches of five complete warm jobs per
+build, median of batch medians. Startup was 0.25–0.29 s, separate from job
+latency. Memory ranges are cgroup peaks including file cache and sampled
+anonymous peaks, not process RSS.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.642 | 4.725 | 8.763 | 304–339 | 283–304 |
+| Native selection `a277d94` | 0.769 | 0.861 | 1.610 | 295–622 | 273–281 |
+| All files native | 0.476 | 0.584 | 1.077 | 246–372 | 218–255 |
+
+The three SAST medians were 476, 476 and 499 ms, not an upper bound on
+individual jobs. In seven additional instrumented jobs SAST took 483 ms
+wall. Parsing used 333 of 459 native CPU ms. Reusing the parser across
+files did not consistently help in two seven-job trials, so each new parse
+still gets a fresh parser. Traversal now reuses the tree cursor and retains
+call targets. Its effect was small compared with eliminating fallback.
+
+On the one-file bundle (three batches of 17 complete warm jobs per build,
+same build order), SAST was 77 / 1.4 / 1.4 ms, wall 111 / 110 / 110 ms and
+CPU 232 / 158 / 158 ms. Cgroup peaks were 200–206 / 183–207 / 177–192 MiB.
+Sampled anonymous peaks were 175–191 / 160–170 / 153–177 MiB: the highest
+sample increased by 7 MiB versus `a277d94`.

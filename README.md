@@ -1721,9 +1721,11 @@ ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs
 shares one parse across all 45 Python policies. Eight follow simple request
 values through consecutive local assignments. Redirect and reflected XSS
 checks also [trace values in view methods](engine/src/scanners/opengrep/python/flow.rs)
-through intervening statements, calls, fields and formatted strings. They
-defer ambiguous branch joins, caller-supplied values and unresolved helpers
-to Opengrep. The other 37 check calls, arguments, configuration and names.
+through intervening statements, conditional writes and fields returned by
+view helpers. For redirects and SQL queries the provider can check simple
+positional arguments at every local call to a method. Ambiguous branches,
+mutations and unresolved calls still go to Opengrep. The other 37 policies
+check calls, arguments, configuration and names.
 Rust selects `.py` and `.pyi` targets using Opengrep's default exclusions.
 A Python-only scan needs no Opengrep process when discovery and all checks
 finish natively. Executable scripts without extensions, oversized Python
@@ -1735,7 +1737,7 @@ files. Ambiguous imports, incomplete parses and uncertain static checks
 still get all Python rules. Both batches share the scan's CPU budget. A
 missing target or failed batch makes coverage incomplete without dropping
 other results. Custom ignore files keep the original policies in the main
-run. See the [Python measurements](tests/small-jobs.md#native-python-target-selection).
+run. See the [Python measurements](tests/small-jobs.md#python-without-fallback-on-the-benchmark).
 
 When a Python dependency manifest is present, SAST and PyPI reachability can
 reuse a syntax tree for identical bytes within the same job. The second
