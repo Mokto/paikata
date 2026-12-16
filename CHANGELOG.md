@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.11.0](https://github.com/Mokto/paikata/compare/v0.10.0...v0.11.0) (2026-12-16)
+
+
+### Features
+
+* accept shallow pull request bundles that reach the merge base ([#128](https://github.com/Mokto/paikata/issues/128)) ([b7d31b6](https://github.com/Mokto/paikata/commit/b7d31b6912876bf69ab1e4055a396c5d37b22954))
+* follow C# request data through methods in the same file ([614f8f7](https://github.com/Mokto/paikata/commit/614f8f710889c18f574196a77c4b0e5e91ac2242))
+
+
+### Bug Fixes
+
+* **deps:** keep pnpm npm aliases and optional importer dependencies direct and linked ([f782c83](https://github.com/Mokto/paikata/commit/f782c83c406154b7d199e7b2568a05419c01ee2c))
+* **deps:** report Cabal packages without a freeze file as unlocked ([4fc776b](https://github.com/Mokto/paikata/commit/4fc776bc409332b7a96ec3bbfd7fd35a861b28ea))
+* **deps:** report Git-sourced packages as unsupported, not missing advisory data ([2412c58](https://github.com/Mokto/paikata/commit/2412c58e933e535b096ebecef3f57b3c5ea39f18))
+* **deps:** report LuaRocks rockspecs and Apache Ivy files instead of skipping them ([3cb56e1](https://github.com/Mokto/paikata/commit/3cb56e1b089122f7e2b75f3281a6cdeed4bafa2f))
+* **deps:** report unlocked Elixir, Erlang, Swift, Dart, Julia, Crystal, Mill and Bower declarations instead of skipping them ([538b607](https://github.com/Mokto/paikata/commit/538b6077798fbcd3a07c398514a820dae28cd3b9))
+* **deps:** skip local editable projects in pip requirements files ([075fd39](https://github.com/Mokto/paikata/commit/075fd39714afecd5c1ec2b5c90099ab9568d50ed))
+* **deps:** treat bun.lock file: and link: entries inside the repository as project code ([8fb9deb](https://github.com/Mokto/paikata/commit/8fb9deb3e13adffa73a4cfbaf584fc1aa2b348e5))
+* **reachability:** parse NUL bytes in strings and import types after as or satisfies ([1477c6e](https://github.com/Mokto/paikata/commit/1477c6ec82d15d99df936d7b03a1dcffe115b6cc))
+
+
+### Performance Improvements
+
+* **sast:** evaluate the JavaScript taint policies natively with Opengrep's results ([#129](https://github.com/Mokto/paikata/issues/129)) ([d5fede2](https://github.com/Mokto/paikata/commit/d5fede296a8dbb45b3269cacc8ee95f60b7149fe))
+
 ## [0.10.0](https://github.com/Mokto/paikata/compare/v0.9.0...v0.10.0) (2026-12-15)
 
 
