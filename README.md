@@ -1727,10 +1727,14 @@ defer ambiguous branch joins, caller-supplied values and unresolved helpers
 to Opengrep. The other 37 check calls, arguments, configuration and names.
 The main Opengrep run uses a Python
 rule that never matches to preserve its file selection and skip diagnostics.
-If a file needs more context, such as a guard or an ambiguous import, Opengrep
-runs the original Python rules on that file. A missing fallback target makes
-coverage incomplete. Small scans and custom ignore files keep the original
-policies in the main run. See the [Python measurements](tests/small-jobs.md#python-expressions).
+When only data flow remains unresolved, Opengrep can check those files in
+a separate batch with the original rules for every uncertain or positive
+flow in the batch. Rust must have ruled out all other findings on those
+files. Ambiguous imports, incomplete parses and uncertain static checks
+still get all Python rules. Both batches share the scan's CPU budget. A
+missing target or failed batch makes coverage incomplete without dropping
+other results. Small scans and custom ignore files keep the original
+policies in the main run. See the [Python measurements](tests/small-jobs.md#python-fallback-batches).
 
 When a Python dependency manifest is present, SAST and PyPI reachability can
 reuse a syntax tree for identical bytes within the same job. The second

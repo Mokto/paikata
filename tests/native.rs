@@ -75,10 +75,11 @@ fn scan(
         &stub,
         format!(
             r#"#!/bin/sh
-n=$(ls "{calls}" | wc -l | tr -d ' ')
-mkdir -p "{calls}/$n"
+n=0
+while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 1; done
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
+for arg do case "$arg" in */failed.py) exit 2 ;; esac; done
 if [ "$n" = 0 ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
 "#,
             calls = calls.display(),
@@ -92,6 +93,7 @@ if [ "$n" = 0 ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
     let status = Command::new(env!("CARGO_BIN_EXE_paikata"))
         .env_clear()
         .env("OPENGREP_BIN", &stub)
+        .env("PAIKATA_WORKER_CPUS", "2")
         .env("PATH", "/usr/bin:/bin")
         .args(["scan", "--offline", "--target", "test", "--out"])
         .arg(&out)
@@ -315,6 +317,66 @@ fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
             .iter()
             .any(|scope| scope == "sast:test")
     );
+}
+
+#[test]
+fn python_flow_batch_rechecks_positives_and_keeps_independent_results() {
+    let padding = "# context\n".repeat(7000);
+    let flows = format!("def f(request):\n    open(request.path)\ncursor.execute(sql)\n{padding}");
+    let mixed = format!("cursor.execute(sql)\nrequests.get(url)\n{padding}");
+    for other in ["mixed.py", "omitted.py", "failed.py"] {
+        let run = scan(
+            &[
+                ("flows.py", &flows),
+                (other, &mixed),
+                ("local.py", "requests.get(url)\n"),
+            ],
+            |_| vec![],
+            |root| {
+                let mut hits = vec![row(
+                    &root.join("flows.py"),
+                    "python-path-traversal",
+                    2,
+                    25,
+                    37,
+                )];
+                if other == "mixed.py" {
+                    hits.push(row(&root.join(other), "python-requests-timeout", 2, 20, 37));
+                }
+                hits
+            },
+        );
+        assert_eq!(run.calls.len(), 3);
+        for (config, targets) in &run.calls[1..] {
+            if targets == &["/flows.py"] {
+                assert_eq!(
+                    ids(config),
+                    ["python-sql-injection", "python-path-traversal"]
+                );
+            } else {
+                assert_eq!(targets, &[format!("/{other}")]);
+                assert_eq!(ids(config).len(), 45);
+            }
+        }
+        let hits = sast(&run.report);
+        assert_eq!(hits.len(), if other == "mixed.py" { 3 } else { 2 });
+        assert_eq!(
+            hits[0],
+            ("python-path-traversal".into(), "flows.py".into(), 2)
+        );
+        assert_eq!(
+            hits[1],
+            ("python-requests-timeout".into(), "local.py".into(), 1)
+        );
+        assert_eq!(
+            run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|scope| scope == "sast:test"),
+            other != "mixed.py"
+        );
+    }
 }
 
 #[test]

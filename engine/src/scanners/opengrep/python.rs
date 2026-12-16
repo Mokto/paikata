@@ -1,14 +1,20 @@
+use crate::parsers::py::Trees;
 use crate::scanners::providers::{Match, Provider, Tool};
-use std::{path::Path, time::Instant};
+use std::{
+    collections::{BTreeSet, HashMap},
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Instant,
+};
 use tree_sitter::Node;
 
 mod flow;
 mod patterns;
 use patterns::http_method;
 
-use crate::parsers::py::Trees;
-use std::collections::HashMap;
-pub(crate) struct Python<'a>(pub Option<&'a Trees>);
+// An empty set means the whole policy group is unresolved, never that the file is clean.
+pub(super) type Pending = HashMap<PathBuf, (usize, BTreeSet<&'static str>)>;
+pub(crate) struct Python<'a>(pub Option<(&'a Trees, &'a Mutex<Pending>)>);
 
 const COMMAND: &str = "python-command-injection";
 const CODE: &str = "python-code-injection";
@@ -83,6 +89,31 @@ impl Provider for Python<'_> {
     }
 
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
+        let mut pending = BTreeSet::new();
+        let result = self.evaluate(path, src, deadline, &mut pending);
+        if result.is_some() && pending.is_empty() {
+            return result;
+        }
+        let (_, fallback) = self.0?;
+        let mut files = fallback.lock().ok()?;
+        if files.len() < super::MAX_EXPLICIT_TARGETS {
+            if result.is_none() {
+                pending.clear();
+            }
+            files.insert(path.to_owned(), (src.len(), pending));
+        }
+        None
+    }
+}
+
+impl Python<'_> {
+    fn evaluate(
+        &self,
+        path: &Path,
+        src: &[u8],
+        deadline: Instant,
+        pending: &mut BTreeSet<&'static str>,
+    ) -> Option<Vec<Match>> {
         if path.extension().is_none()
             && !matches!(path.file_name()?.to_str()?, ".py" | ".pyi")
             && !(src.starts_with(b"#!")
@@ -99,7 +130,7 @@ impl Provider for Python<'_> {
             return None;
         }
         let tree = match self.0 {
-            Some(trees) => trees.parse(src, deadline),
+            Some((trees, _)) => trees.parse(src, deadline),
             None => crate::parsers::tree(src, "py", deadline),
         }
         .ok()?;
@@ -135,9 +166,15 @@ impl Provider for Python<'_> {
             file.patterns(call, name, method, args, &mut matches)?;
             if let Some(rule) = policy(name, method)
                 && (file.request || matches!(rule, SQL | LOG))
-                && let Some(node) = file.check(call, name, rule, &mut flows)?
             {
-                matches.push(finding(node, rule));
+                match file.check(call, name, rule, &mut flows) {
+                    Some(Some(node)) => matches.push(finding(node, rule)),
+                    Some(None) => (),
+                    None if self.0.is_some() && rule != LOG => {
+                        pending.insert(rule);
+                    }
+                    None => return None,
+                }
             }
             if matches.len() != before && call.parent()?.kind() == "parenthesized_expression" {
                 return None;
@@ -150,8 +187,21 @@ impl Provider for Python<'_> {
                     .map(|n| finding(n, "python-cors-any-origin-credentials")),
             );
         }
-        matches.sort_unstable();
-        matches.dedup();
+        if !pending.is_empty() {
+            // Never mix native and fallback matches in one file. Recheck positive flows too.
+            for m in &matches {
+                if !matches!(
+                    m.rule,
+                    COMMAND | CODE | SSRF | SQL | PATH | TEMPLATE | RESPONSE | REDIRECT
+                ) {
+                    return None;
+                }
+                pending.insert(m.rule);
+            }
+        } else {
+            matches.sort_unstable();
+            matches.dedup();
+        }
         Some(matches)
     }
 }
@@ -234,6 +284,7 @@ impl<'a> File<'a> {
             return None;
         }
         match node.kind() {
+            "string" if !self.text(node).contains('{') => return Some(()),
             "import_from_statement" => {
                 let module = self.text(node.child_by_field_name("module_name")?);
                 if module.bytes().any(|b| b.is_ascii_whitespace()) {

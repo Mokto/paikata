@@ -42,6 +42,7 @@ const GROUPS: &[(&str, &[&str])] = &[
     ("yaml", &["yaml", "yml"]),
 ];
 
+const MAX_EXPLICIT_TARGETS: usize = 256;
 const SERIAL_FILES: usize = 192;
 const SERIAL_BYTES: u64 = 64 * 1024;
 
@@ -196,7 +197,8 @@ impl Sast {
         }
         // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
         // the rules instead of falling back for each file the walk skipped.
-        let python = python::Python(Some(&ctx.python));
+        let pending = std::sync::Mutex::default();
+        let python = python::Python(Some((&ctx.python, &pending)));
         let providers: Vec<&dyn crate::scanners::providers::Provider> =
             crate::scanners::providers::providers(Tool::Opengrep)
                 .filter(|_| selected.is_some() && !self.custom_ignore)
@@ -216,11 +218,12 @@ impl Sast {
             .flat_map(|p| p.policies().iter().copied())
             .filter(|id| has_rule(all, id))
             .collect();
+        let native_python = providers.iter().any(|p| p.policies() == python::RULES);
         let rules = config_file(&if native.is_empty() {
             all.to_owned()
         } else {
             let mut config = policies(all, |id| !native.contains(id));
-            if providers.iter().any(|p| p.policies() == python::RULES) {
+            if native_python {
                 if self.python_dependencies {
                     ctx.python.enable();
                 }
@@ -242,6 +245,11 @@ impl Sast {
         } else {
             tool::parallelism().min(16)
         };
+        let main_jobs = if self.languages.len() == 1 && native_python {
+            1
+        } else {
+            jobs
+        };
         let root = Path::new(&ctx.input);
         let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
         let (data, analysis) = std::thread::scope(|s| {
@@ -257,18 +265,20 @@ impl Sast {
                     )
                 })
             });
-            let data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES);
+            let data = scan(rules.path(), [root], ctx.cli.timeout, main_jobs, MAX_BYTES);
             (data, analysis.map(|a| a.join().unwrap_or_default()))
         });
         let mut data = data?;
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
+        let mut fallback = Ok(());
         if let Some(analysis) = analysis {
             let native = Native {
                 providers: &providers,
                 policies: &native,
                 analysis: &analysis,
+                pending: &pending.lock().unwrap_or_else(|e| e.into_inner()),
             };
-            native.merge(ctx, &mut data, &mut status, jobs, deadline)?;
+            fallback = native.merge(ctx, &mut data, &mut status, jobs, deadline);
         }
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
@@ -357,6 +367,7 @@ impl Sast {
             .unwrap()
             .extend(unanalysed_files(ctx, errors.chain(skipped.iter().copied())));
         findings.extend(parse(ctx, &data)?);
+        fallback?;
         ensure!(
             status.is_array() && unexplained.is_empty(),
             crate::Reason::ExtractionFailed
@@ -418,9 +429,86 @@ struct Native<'a> {
     /// The selected policies the providers answer.
     policies: &'a BTreeSet<&'a str>,
     analysis: &'a [crate::scanners::providers::Complete],
+    pending: &'a python::Pending,
 }
 
 impl Native<'_> {
+    fn split<'a>(
+        &self,
+        root: &Path,
+        files: &mut BTreeSet<&'a str>,
+    ) -> Option<(BTreeSet<&'a str>, BTreeSet<&'static str>)> {
+        if self.pending.is_empty()
+            || self.pending.len() >= MAX_EXPLICIT_TARGETS
+            || self.analysis.len() != self.providers.len()
+        {
+            return None;
+        }
+        let mut bytes = 0;
+        let mut candidates = Vec::new();
+        for &path in files.iter() {
+            let (size, ids) = self.pending.get(Path::new(path).strip_prefix(root).ok()?)?;
+            bytes += size;
+            if !ids.is_empty() {
+                candidates.push((*size, path, ids));
+            }
+        }
+        // A second process only pays off when both batches have substantial work.
+        candidates.sort_by_key(|v| std::cmp::Reverse(v.0));
+        let mut subset = BTreeSet::new();
+        let mut rules = BTreeSet::new();
+        let mut used = 0;
+        for (size, path, ids) in candidates {
+            if used >= bytes / 2 {
+                break;
+            }
+            used += size;
+            subset.insert(path);
+            rules.extend(ids);
+        }
+        if used < SERIAL_BYTES as usize || used < bytes / 3 || used > bytes * 2 / 3 {
+            return None;
+        }
+        files.retain(|p| !subset.contains(p));
+        Some((subset, rules))
+    }
+
+    fn fallback<'a>(
+        &self,
+        root: &Path,
+        rules: &Path,
+        mut files: BTreeSet<&'a str>,
+        jobs: usize,
+        seconds: u64,
+    ) -> Result<Vec<(BTreeSet<&'a str>, Result<Value>)>> {
+        let jobs = jobs.min(files.len());
+        if files.len() > MAX_EXPLICIT_TARGETS {
+            return Ok(vec![(files, scan(rules, [root], seconds, jobs, MAX_BYTES))]);
+        }
+        let run = |rules: &Path, files: &BTreeSet<&str>, workers: usize| {
+            scan(
+                rules,
+                files.iter().map(Path::new),
+                seconds,
+                workers.min(files.len()),
+                MAX_BYTES,
+            )
+        };
+        if jobs >= 2
+            && let Some((subset, ids)) = self.split(root, &mut files)
+        {
+            let reduced = config_file(&policies(RULES, |id| ids.contains(id)))?;
+            let (flows, full) = std::thread::scope(|s| {
+                let flows = s.spawn(|| run(reduced.path(), &subset, jobs / 2));
+                let full = run(rules, &files, jobs - jobs / 2);
+                (flows.join().unwrap(), full)
+            });
+            return Ok(vec![(subset, flows), (files, full)]);
+        }
+        let report = run(rules, &files, jobs);
+        Ok(vec![(files, report)])
+    }
+
     /// Adds the native matches of the files Opengrep scanned, in Opengrep's result order. Scanned
     /// files a provider did not complete get its policies from Opengrep, whose errors join the main
     /// run's.
@@ -441,6 +529,7 @@ impl Native<'_> {
             .map(String::from)
             .collect();
         let mut rows = Vec::new();
+        let mut outcome = Ok(());
         // The scanned files each provider left to Opengrep.
         let mut fallback = vec![BTreeSet::new(); self.providers.len()];
         for path in &scanned {
@@ -480,61 +569,55 @@ impl Native<'_> {
             }))?;
             let remaining = deadline.saturating_duration_since(Instant::now());
             ensure!(!remaining.is_zero(), crate::Reason::Timeout);
-            let jobs = jobs.min(files.len());
-            // Past a few hundred files one walk is cheaper than a long argument list.
-            let mut report = if files.len() <= 256 {
-                scan(
-                    rules.path(),
-                    files.iter().map(Path::new),
-                    remaining.as_secs().max(1),
-                    jobs,
-                    MAX_BYTES,
-                )?
-            } else {
-                scan(
-                    rules.path(),
-                    [root],
-                    remaining.as_secs().max(1),
-                    jobs,
-                    MAX_BYTES,
-                )?
-            };
-            let Value::Array(found) = report["results"].take() else {
-                anyhow::bail!("missing fallback matches");
-            };
-            rows.extend(found.into_iter().filter(|r| {
-                let rule = r["check_id"].as_str().and_then(owner);
-                r["path"]
-                    .as_str()
-                    .is_some_and(|p| rule.is_some_and(|i| fallback[i].contains(p)))
-            }));
-            match (status, report["errors"].take()) {
-                (Value::Array(status), Value::Array(errors)) => {
-                    let mut missing = files;
-                    for path in report["paths"]["scanned"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                    {
-                        missing.remove(path);
+            let reports =
+                self.fallback(root, rules.path(), files, jobs, remaining.as_secs().max(1))?;
+            for (mut missing, report) in reports {
+                let mut report = match report {
+                    Ok(report) => report,
+                    Err(error) => {
+                        outcome = Err(error);
+                        continue;
                     }
-                    for error in errors {
-                        if let Some(path) = error["path"].as_str() {
-                            if !fallback.iter().any(|paths| paths.contains(path)) {
-                                continue;
-                            }
-                            missing.remove(path);
-                        }
-                        status.push(error);
-                    }
-                    status.extend(
-                        missing
-                            .into_iter()
-                            .map(|path| serde_json::json!({"path":path,"type":"MissingTarget"})),
-                    );
+                };
+                if let Value::Array(found) = report["results"].take() {
+                    rows.extend(found.into_iter().filter(|r| {
+                        let rule = r["check_id"].as_str().and_then(owner);
+                        r["path"].as_str().is_some_and(|p| {
+                            missing.contains(p) && rule.is_some_and(|i| fallback[i].contains(p))
+                        })
+                    }));
+                } else {
+                    outcome = Err(crate::Reason::ExtractionFailed.into());
                 }
-                (status, _) => *status = Value::Null,
+                let (Value::Array(status), Value::Array(errors)) =
+                    (&mut *status, report["errors"].take())
+                else {
+                    outcome = Err(crate::Reason::ExtractionFailed.into());
+                    continue;
+                };
+                let previous = status.len();
+                for error in errors {
+                    if let Some(path) = error["path"].as_str()
+                        && !missing.contains(path)
+                    {
+                        continue;
+                    }
+                    status.push(error);
+                }
+                for path in report["paths"]["scanned"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .chain(status[previous..].iter().filter_map(|e| e["path"].as_str()))
+                {
+                    missing.remove(path);
+                }
+                status.extend(
+                    missing
+                        .into_iter()
+                        .map(|path| serde_json::json!({"path":path,"type":"MissingTarget"})),
+                );
             }
         }
         let results = data["results"].as_array_mut().context("missing matches")?;
@@ -548,7 +631,7 @@ impl Native<'_> {
             )
         };
         results.sort_by_cached_key(order);
-        Ok(())
+        outcome
     }
 }
 
@@ -919,7 +1002,8 @@ fn scan<'a>(
     max_bytes: u64,
 ) -> Result<Value> {
     let mut cmd = tool::binary("opengrep");
-    if jobs > 1
+    let inputs = inputs.into_iter();
+    if (jobs > 1 || (max_bytes == MAX_BYTES && inputs.size_hint().0 > 1))
         && std::env::var_os("OCAMLRUNPARAM").is_none()
         && std::env::var_os("CAMLRUNPARAM").is_none()
     {

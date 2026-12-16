@@ -1263,3 +1263,53 @@ timings. The new cases exposed one false positive in `f48c2fe`: Python's
 `False` is not a match for the HSTS policy's literal `0` in Opengrep. The
 [recorded corpus](../engine/tests/python/) now checks that distinction and
 57 native matches. Held-out scorecards were byte-identical to main.
+
+## Python fallback batches
+
+The same 34 files still need Opengrep. Ten now run together with four
+original rules (SQL injection, path traversal, open redirect and reflected
+XSS) instead of all 45. The provider finished every other check on those
+files without a match. The batch includes rules with positive flows as well
+as unresolved ones: a file gets its findings from one engine, not both. The
+remaining 24 files still get all 45 rules. The two processes share the job
+budget. The scanner keeps a single fallback run if it cannot form two
+roughly balanced batches, and uses one job for Python-only target selection.
+
+On the single-commit NetBox Python bundle the three SAST batch medians were
+0.996, 0.964 and 0.990 s. All three are below a second, but the margin is
+small and the whole job took longer. Rough local results on a shared host
+(load average 4–7), offline, two CPUs, 2 GiB. Three rotating batches of five
+complete warm jobs per build, median of batch medians. Worker startup
+(0.25–0.31 s) is outside job wall time. Memory ranges are container peaks
+across batches, not process RSS. Cgroup peaks include file cache; sampled
+anonymous peaks increased compared with `a07a64a`.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.754 | 4.833 | 8.943 | 312–571 | 288–293 |
+| Expressions `a07a64a` | 1.116 | 1.223 | 2.088 | 283–292 | 244–255 |
+| Fallback batches | 0.990 | 1.082 | 2.032 | 309–807 | 264–285 |
+
+On the one-file bundle (three batches of 17 complete warm jobs per build),
+median job wall was 111 / 108 / 112 ms, CPU 237 / 238 / 237 ms and worst
+batch p95 wall 171 / 171 / 173 ms. Cgroup peaks were 216–288 / 207–214 /
+200–220 MiB and sampled anonymous peaks 178–199 / 192–206 / 178–206 MiB.
+This path still makes one Opengrep call; no small-job speedup.
+
+Seven separate complete instrumented jobs gave a median 0.985 s SAST wall.
+Native analysis took 0.538 s wall (0.469 CPU seconds, 0.338 parsing),
+overlapping 0.236 s of target selection. Fallback and merging took 0.450 s.
+This bundle has no PyPI reachability work.
+
+A separate development check paired 710 synthetic flow cases with 710
+ambiguous import controls across 30 trees, padding them with comments to
+exercise the split. All 30 used both batches. Opengrep received 708 files
+in reduced batches. JSON and SARIF were byte-identical to main, with 437
+SAST findings and no failed SAST scopes. These are not held-out scores.
+
+A probe confirmed one 34-file fallback at one CPU and the 10/24 split at
+two and four CPUs, with byte-identical JSON and SARIF in each case. The
+instrumented and ordinary hosted runs also matched. All 1,105 SAST records,
+failed scopes, diagnostics and SARIF results matched main in order on the
+same 16 trees. Full reports matched byte for byte on the 16 comparison
+inputs, including full NetBox, which remained incomplete and was not timed.
