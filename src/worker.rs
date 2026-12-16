@@ -239,7 +239,9 @@ impl Worker {
         if cli.metrics {
             cmd.arg("--metrics");
         }
+        let monitor = cli.metrics.then(metrics::Monitor::start).flatten();
         let result = cmd.output().context("worker subprocess failed")?;
+        let memory = monitor.map(metrics::Monitor::stop);
         work.close()?;
         if !result.status.success() {
             fs::remove_dir_all(dest)?;
@@ -249,7 +251,15 @@ impl Worker {
         if done.metrics_error {
             eprintln!("could not write job metrics");
         }
-        if let Some(stats) = done.metrics {
+        if let Some(mut stats) = done.metrics {
+            if let Some(memory) = memory {
+                stats.memory = Some(memory);
+                if !done.metrics_error
+                    && metrics::write_job_memory(&dest.join("metrics.prom"), memory).is_err()
+                {
+                    eprintln!("could not write job memory metrics");
+                }
+            }
             totals.add(stats);
         }
         Ok((
