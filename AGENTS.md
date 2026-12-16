@@ -9,9 +9,9 @@
 
 ## Repository boundary
 
-- This is the public, MIT-licensed analysis engine. The product and executable are `paikata`; the code is in the `paikata-engine` library under `engine/`, and `src/bin/paikata.rs` only calls it. Check the repository and branch before editing. The private platform is a separate project.
+- This is the public, MIT-licensed analysis engine. The product and executable are `paikata`; our Rust scanner code is in the `paikata-engine` library under `engine/`, and `src/bin/paikata.rs` only calls it. First-party Go helpers remain under `trivy/` and `psa/`. Check the repository and branch before editing. The private platform is a separate project.
 - Keep reusable detection, evidence, remediation, local reports and isolated scanner execution here. Leave installation authorization, credential issuance, scheduling, persistence, cross-scan reconciliation, ignore policies, billing and dashboards to the platform. Hosted scanning must not require a customer CI workflow.
-- Keep analysis and coordination in Rust. Invoke third-party scanners as separate executables. Use the existing Go helpers for upstream libraries that need them. Check [third-party software](README.md#checks-and-third-party-software) before adding a tool, rule set or data source; retain licences and attribution.
+- Keep new analysis and coordination in Rust unless an upstream library requires a Go helper. Invoke third-party scanners as separate executables. `engine/` does not contain their implementations: Opengrep is OCaml, ZAP is Java, and native dependencies include C and C++ such as Tree-sitter grammars and RE2. Native providers replace a tool's policies incrementally, not the tool itself. Check [third-party software](README.md#checks-and-third-party-software) before adding a tool, rule set or data source; retain licences and attribution.
 - Write original policies. Do not copy proprietary implementations, configuration or curated rule lists. Do not use `semgrep/semgrep-rules`, TruffleHog or CodeQL. <!-- not-in-code: semgrep/semgrep-rules, TruffleHog, CodeQL -->
 
 ## Treat inputs as untrusted
