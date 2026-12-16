@@ -116,11 +116,12 @@ constant propagation and taint tracking. Paikata uses it as follows:
   `String.format`; Kotlin also treats string templates (including raw
   strings) that interpolate into SQL text as a source, so a numeric value in
   such a template is a known false positive.
-- **Validation guards**: an allowlist check clears the checked value in the
+- **Validation guards**: outside JavaScript and TypeScript, whose taint
+  policies run in a native engine that does not evaluate guards yet, an
+  allowlist check clears the checked value in the
   branch it guards, and after a negated check whose body ends by returning,
   raising, leaving a loop or reassigning the value. Membership tests count
-  (`in` in Python and Kotlin, `includes`, `has` and `indexOf` in JavaScript,
-  `contains` and `containsKey` in Java and Kotlin, `slices.Contains` and map
+  (`in` in Python and Kotlin, `contains` and `containsKey` in Java and Kotlin, `slices.Contains` and map
   lookups in Go, `in_array`, `array_key_exists` and `isset` in PHP,
   `Contains` in C#, `include?` in Ruby) when the collection is not a string
   literal, alone or joined to other conditions by `and` (guarded branch) or
@@ -128,7 +129,7 @@ constant propagation and taint tracking. Paikata uses it as follows:
   (`startswith`, `is_relative_to`, `commonpath`, `startsWith`,
   `strings.HasPrefix`, `str_starts_with`, `strpos(...) === 0`) on a path
   normalized earlier (`realpath`, `abspath`, `normpath`, `Path.resolve`,
-  Node's `path.resolve`, `join` and `normalize`, Go's `filepath.Join`,
+  Go's `filepath.Join`,
   `Clean` and `Abs`, `normalize()`, `toRealPath`, `getCanonicalPath`), and
   Go's `filepath.IsLocal`; a Java or Kotlin path constructed into a variable
   that such a check covers is not reported. Python redirects accept Django's
@@ -139,9 +140,8 @@ constant propagation and taint tracking. Paikata uses it as follows:
   inside nested blocks, so an exit nested in another condition or a callback
   at the end of the guard body still counts (a `todoruleid` fixture); PHP's
   guarded branch is not cleared when the `if` also has an `else`; and checks
-  wrapped in a helper function, such as Juice Shop's `isRedirectAllowed`,
-  are not recognised. A noise check on NetBox, Wagtail, Ghost, outline,
-  phpMyAdmin, koel, WordPress, spring-petclinic, mall, Halo, chi,
+  wrapped in a helper function are not recognised. A noise check on
+  NetBox, Wagtail, phpMyAdmin, koel, WordPress, spring-petclinic, mall, Halo, chi,
   gin-gonic/examples, golang-gin-realworld-example-app, ktor-samples and
   spring-petclinic-kotlin removed five findings and added none, all false
   positives: two Wagtail redirects validated with
@@ -861,7 +861,8 @@ measurement where a labelled corpus exists, and an update to this file.
 1. **Cross-cutting**: inter-method flow for Ruby (with Opengrep 2.1,
    `taint_intrafile` cost 1 to 47% more time on the five Ruby noise-check
    projects but added 74 and removed 5 Discourse findings, mostly built SQL
-   in models, which need review first), type checks as guards
+   in models, which need review first), validation guards in the native
+   JavaScript taint engine, type checks as guards
    (`is_numeric`, `typeof` on request fields), destructured request sources,
    Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
    C network sources (`recv`, CGI variables) for taint policies,
@@ -926,9 +927,9 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | javascript/typescript | browser-security | 3 | 4 | 4 | 0 | 0 |
 | javascript/typescript | cryptography | 4 | 10 | 5 | 0 | 0 |
 | javascript/typescript | deserialization | 2 | 2 | 2 | 0 | 0 |
-| javascript/typescript | file-handling | 1 | 8 | 7 | 0 | 0 |
-| javascript/typescript | injection | 6 | 30 | 29 | 1 | 1 |
-| javascript/typescript | input-validation | 2 | 4 | 5 | 0 | 0 |
+| javascript/typescript | file-handling | 1 | 8 | 4 | 0 | 3 |
+| javascript/typescript | injection | 6 | 30 | 28 | 0 | 2 |
+| javascript/typescript | input-validation | 2 | 4 | 4 | 0 | 1 |
 | javascript/typescript | output-encoding | 4 | 9 | 11 | 0 | 0 |
 | javascript/typescript | secrets | 2 | 3 | 2 | 0 | 0 |
 | javascript/typescript | secure-configuration | 1 | 1 | 1 | 0 | 0 |
@@ -968,7 +969,7 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | python | cryptography | 4 | 9 | 6 | 0 | 0 |
 | python | deserialization | 4 | 6 | 7 | 0 | 0 |
 | python | file-handling | 2 | 4 | 4 | 0 | 0 |
-| python | injection | 5 | 17 | 16 | 0 | 1 |
+| python | injection | 5 | 17 | 16 | 1 | 1 |
 | python | input-validation | 1 | 4 | 2 | 0 | 0 |
 | python | output-encoding | 3 | 5 | 8 | 0 | 0 |
 | python | resource-handling | 2 | 3 | 3 | 0 | 0 |

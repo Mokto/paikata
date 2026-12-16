@@ -37,6 +37,12 @@ def tools():
         app.logger.warning("unknown tool")
     # ruleid: python-command-injection
     subprocess.run("run " + tool, shell=True)
+    if tool not in TOOLS:
+        if request.args.get("strict"):
+            abort(400)
+    # Opengrep matches the exit nested in the inner if as the guard's last statement.
+    # todoruleid: python-command-injection
+    subprocess.run("run " + tool, shell=True)
     if not tool or tool not in TOOLS:
         tool = "identify"
     # ok: python-command-injection
