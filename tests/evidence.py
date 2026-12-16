@@ -16,7 +16,7 @@ def run(*args, code=0, failed=None, **env):
     sarif = Path("out/findings.sarif").read_bytes()
     metrics = Path("out/metrics.prom").read_bytes()
     output = result.stdout + result.stderr + report + sarif + metrics
-    assert b"SENTINEL" not in output and b"9007199254740991" not in output
+    assert all(value not in output for value in (b"SENTINEL", b"9007199254740991", b"192.0.2.1", b"2001:db8::"))
     doc = json.loads(report)
     sarif_run = json.loads(sarif)["runs"][0]
     assert doc["failed_scopes"] == sarif_run["properties"]["failed_scopes"] == ([failed] if failed else [])
@@ -132,28 +132,41 @@ def exports():
 
 def hetzner():
     page = dict(page=1, per_page=25, previous_page=None, next_page=None, last_page=1, total_entries=2)
-    for kind, field, settings in [
-        ("hetzner-server", "servers", {"delete": "deletion", "rebuild": "rebuild"}),
-        ("hetzner-volume", "volumes", {"delete": "deletion"}),
-        ("hetzner-load-balancer", "load_balancers", {"delete": "deletion"}),
+    private = {"ipv4": None, "ipv6": None}
+    ipv4 = {"ip": "192.0.2.1", "dns_ptr": "SENTINEL"}
+    ipv6 = {"ip": "2001:db8::/64"}
+    server = {"public_net": private, "backup_window": "22-02"}
+    balancer = {"public_net": {"enabled": False}, "services": [{"protocol": "http", "listen_port": 80}]}
+    for kind, field, good, bad, evidence in [
+        ("hetzner-server", "servers", server,
+         {"public_net": {"ipv4": ipv4, "ipv6": ipv6}, "backup_window": None},
+         {"deletion": "/protection/delete is false.", "rebuild": "/protection/rebuild is false.",
+          "backups": "/backup_window is null (automatic backups disabled).",
+          "public-address": "/public_net is configured with Primary IPv4 and IPv6 addresses."}),
+        ("hetzner-volume", "volumes", {}, {}, {"deletion": "/protection/delete is false."}),
+        ("hetzner-load-balancer", "load_balancers", balancer, balancer | {"public_net": {"enabled": True}},
+         {"deletion": "/protection/delete is false.", "public-interface": "/public_net/enabled is true.",
+          "public-http": "/services/0/protocol is http while public_net.enabled is true."}),
     ]:
-        good = dict(id=1, protection=dict.fromkeys(settings, True))
-        bad = dict(id=9007199254740991, name="SENTINEL", protection=dict.fromkeys(settings, False))
+        settings = {"delete": True} | ({"rebuild": True} if field == "servers" else {})
+        good = dict(good, id=1, protection=settings)
+        bad = dict(bad, id=9007199254740991, name="SENTINEL", protection=dict.fromkeys(settings, False))
         meta = {"pagination": page}
         doc = cloud(kind, {field: [good, bad], "meta": meta})
-        assert doc["cloud"] == {"kind": kind, "resources": 2, "checks": 2 * len(settings)}
-        for finding, (setting, suffix) in zip(doc["findings"], settings.items(), strict=True):
-            assert finding["rule_id"] == f"{kind}-{suffix}"
-            assert finding["detail"].startswith(f"/{field}/1/protection/{setting} is false.")
+        assert doc["cloud"] == {"kind": kind, "resources": 2, "checks": 2 * len(evidence)}
+        assert [f["rule_id"] for f in doc["findings"]] == [f"{kind}-{suffix}" for suffix in evidence]
+        for finding, detail in zip(doc["findings"], evidence.values(), strict=True):
+            assert finding["detail"].startswith(f"/{field}/1{detail}") and finding["severity"] == "MEDIUM"
+        count = len(evidence)
         pair = cloud(kind, {field: [bad, bad | {"id": 1}], "meta": meta})["findings"]
-        assert len({f["fingerprint"] for f in pair}) == 2 * len(settings)
-        assert len({f["issue_id"] for f in pair}) == len(settings)
-        assert [f["fingerprint"] for f in pair[:len(settings)]] == [f["fingerprint"] for f in doc["findings"]]
+        assert len({f["fingerprint"] for f in pair}) == 2 * count
+        assert len({f["issue_id"] for f in pair}) == count
+        assert [f["fingerprint"] for f in pair[:count]] == [f["fingerprint"] for f in doc["findings"]]
         duplicate = cloud(kind, {field: [bad, bad], "meta": meta}, failed=f"cloud-{kind}:fixture")
-        assert duplicate["findings"] == pair[:len(settings)]
+        assert duplicate["findings"] == pair[:count]
 
     scope = "cloud-hetzner-server:fixture"
-    rows = [{"id": 1, "protection": {"delete": False, "rebuild": True}}]
+    rows = [dict(server, id=1, protection={"delete": False, "rebuild": True})]
     page["total_entries"] = 1
     unknown_totals = dict(page, last_page=None, total_entries=None)
     expected = cloud("hetzner-server", {"servers": rows, "meta": {"pagination": unknown_totals}})["findings"]
@@ -165,14 +178,59 @@ def hetzner():
         doc = cloud("hetzner-server", {"servers": rows, "meta": {"pagination": pagination}}, failed=scope)
         assert doc["findings"] == expected
     for protection in [{"delete": False}, {"delete": False, "rebuild": "false"}]:
-        doc = cloud("hetzner-server", {"servers": [{"id": 1, "protection": protection}],
+        doc = cloud("hetzner-server", {"servers": [rows[0] | {"protection": protection}],
                                       "meta": {"pagination": page}}, failed=scope)
-        assert doc["cloud"]["checks"] == 1 and doc["findings"] == expected
+        assert doc["cloud"]["checks"] == 3 and doc["findings"] == expected
     for invalid in [None, "1", True, 0, -1, 1.5, 9007199254740992]:
         doc = cloud("hetzner-server", {"servers": [rows[0] | {"id": invalid}],
                                       "meta": {"pagination": page}}, failed=scope)
         assert doc["cloud"]["resources"] == 0 and not doc["findings"]
-    print("Hetzner Cloud: four paired controls, numeric identities, partial settings and pagination")
+
+    def check(field, kind, row, checks, rules, partial=False):
+        doc = cloud(kind, {field: [dict(row, id=1)], "meta": {"pagination": page}},
+                    failed=f"cloud-{kind}:fixture" if partial else None)
+        assert doc["cloud"] == {"kind": kind, "resources": 1, "checks": checks}
+        assert [f["rule_id"] for f in doc["findings"]] == [f"{kind}-{rule}" for rule in rules]
+        return doc["findings"]
+
+    def check_server(row, checks, *rules, partial=False):
+        return check("servers", "hetzner-server", row | {"protection": rows[0]["protection"]},
+                     checks, ("deletion", *rules), partial)
+
+    for window in [{}, *({"backup_window": v} for v in [True, "", "SENTINEL", "22-25", "2-06"])]:
+        assert check_server({"public_net": private} | window, 3, partial=True) == expected
+    for network in [{}, *({"public_net": n} for n in [None, "SENTINEL", {"ipv6": None},
+                    {"ipv4": None}, private | {"ipv4": {"ip": "SENTINEL"}},
+                    private | {"ipv6": {"ip": "2001:db8::/129"}}])]:
+        assert check_server({"backup_window": "02-06"} | network, 3, partial=True) == expected
+    for family, address in [("ipv4", ipv4), ("ipv6", ipv6)]:
+        configured = {"public_net": private | {family: address}, "backup_window": "22-02"}
+        full = check_server(configured, 4, "public-address")
+        assert check_server(configured | {"public_net": {family: address}}, 4,
+                            "public-address", partial=True) == full
+
+    def check_balancer(row, checks, *rules, partial=False):
+        return check("load_balancers", "hetzner-load-balancer", row | {"protection": {"delete": True}},
+                     checks, rules, partial)
+
+    for public in [{}, {"public_net": {}}, {"public_net": {"enabled": "true"}}]:
+        check_balancer({"services": balancer["services"]} | public, 1, partial=True)
+    public = {"public_net": {"enabled": True}}
+    for services in [[], [{"protocol": "https", "http": {"redirect_http": True}}, {"protocol": "tcp"}]]:
+        check_balancer(public | {"services": services}, 3, "public-interface")
+    for settings in [{}, *({"services": v} for v in [None, {}, [{}], [{"protocol": False}],
+                     [{"protocol": "SENTINEL"}]])]:
+        check_balancer(public | settings, 2, "public-interface", partial=True)
+    public_http = public | {"services": balancer["services"]}
+    full = check_balancer(public_http, 3, "public-interface", "public-http")
+    assert check_balancer(public | {"services": [*balancer["services"], {}, {"protocol": "http", "listen_port": 8080}]},
+                          3, "public-interface", "public-http", partial=True) == full
+    moved = check_balancer(public | {"services": [{"protocol": "https"}, *balancer["services"]]},
+                           3, "public-interface", "public-http")
+    assert moved[-1] == full[-1] | {
+        k: full[-1][k].replace("/services/0/", "/services/1/") for k in ("detail", "remediation")
+    }
+    print("Hetzner Cloud: eight paired controls, numeric identities, partial settings and pagination")
 
 
 def provenance():
