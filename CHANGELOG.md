@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/Mokto/paikata/compare/v0.12.0...v0.13.0) (2026-12-16)
+
+
+### Features
+
+* move the scanner into an engine crate with native providers, a parity harness and an Opengrep-checked JS corpus ([#131](https://github.com/Mokto/paikata/issues/131)) ([2ab1d35](https://github.com/Mokto/paikata/commit/2ab1d35fe0e67b0c21c8b2bcd46d1b77ad2d2715))
+
 ## [0.12.0](https://github.com/Mokto/paikata/compare/v0.11.0...v0.12.0) (2026-12-16)
 
 
