@@ -104,6 +104,17 @@ impl Package {
         }
         if self.ecosystem == "NuGet" {
             self.name.make_ascii_lowercase();
+            // `[1.2.3]` and `[1.2.3, 1.2.3]` are NuGet's exact-version ranges.
+            if let Some(range) = self
+                .version
+                .strip_prefix('[')
+                .and_then(|v| v.strip_suffix(']'))
+            {
+                let (low, high) = range.split_once(',').unwrap_or((range, range));
+                if low.trim() == high.trim() && !low.trim().is_empty() {
+                    self.version = low.trim().to_owned();
+                }
+            }
         }
         self
     }
@@ -424,6 +435,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     let mut versionless = Vec::new();
     let mut bun_locks = BTreeMap::new();
     let mut uv_locks = BTreeMap::new();
+    let mut nuget_locks = BTreeMap::new();
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
@@ -468,6 +480,25 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 {
                     versionless.push((file.clone(), key.name));
                 }
+                continue;
+            }
+            // A NuGet lockfile's project references are project code, and the packages it resolves
+            // take precedence over the version expressions in the project file beside it.
+            if key.ecosystem == "NuGet"
+                && let Some(file) = file.as_deref()
+                && let name = file.rsplit('/').next().unwrap_or(file)
+                && let project = name == "packages.lock.json"
+                && (project && key.version.is_empty() || manifests::project(name) && !key.valid())
+                && let Some(lock) = std::path::Path::new(file)
+                    .with_file_name("packages.lock.json")
+                    .to_str()
+                    .map(str::to_owned)
+                && nuget_locks
+                    .entry(lock.clone())
+                    .or_insert_with(|| nuget_lock(ctx, &lock))
+                    .get(&key.name)
+                    == Some(&project)
+            {
                 continue;
             }
             if key.ecosystem == "npm"
@@ -680,6 +711,41 @@ fn uv_members(ctx: &Context, file: &str) -> BTreeSet<String> {
         })
         .filter_map(|p| Package::new("pypi", p["name"].as_str()?, "").map(|p| p.name))
         .collect()
+}
+
+/// Package names in a `packages.lock.json`: `true` for a project reference without a version,
+/// `false` for a package resolved to a version in every target framework.
+fn nuget_lock(ctx: &Context, file: &str) -> BTreeMap<String, bool> {
+    let Some(lock) = crate::evidence(&std::path::Path::new(&ctx.input).join(file), 64 << 20)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    else {
+        return BTreeMap::new();
+    };
+    let mut names = BTreeMap::new();
+    let mut mixed = BTreeSet::new();
+    for (name, entry) in lock["dependencies"]
+        .as_object()
+        .into_iter()
+        .flat_map(|targets| targets.values())
+        .filter_map(Value::as_object)
+        .flatten()
+    {
+        let name = name.to_ascii_lowercase();
+        let project = match (entry["type"].as_str(), entry["resolved"].as_str()) {
+            (Some("Project"), None) => true,
+            (Some(_), Some(version)) if !version.is_empty() => false,
+            _ => {
+                mixed.insert(name);
+                continue;
+            }
+        };
+        if *names.entry(name.clone()).or_insert(project) != project {
+            mixed.insert(name);
+        }
+    }
+    names.retain(|name, _| !mixed.contains(name));
+    names
 }
 
 fn bun_path(file: &str, text: &Option<String>, name: &str) -> bool {

@@ -771,6 +771,27 @@ with tempfile.TemporaryDirectory() as work:
         assert codes == ({"unresolved_dependency"} if gap else set()), (name, codes)
         assert any(f.get("package") in ("lodash", "requests") for f in report["findings"]), name
     print("Workspace members: npm, bun, pnpm and uv members locked by the root lockfile, with negated and unlisted controls")
+    nuget_lock = json.dumps({"version": 1, "dependencies": {"net8.0": {
+        "Newtonsoft.Json": {"type": "Direct", "requested": "[12.0.1, 12.0.1]", "resolved": "12.0.1", "contentHash": "x"},
+        "core": {"type": "Project", "dependencies": {"Newtonsoft.Json": "[12.0.1, )"}}}}})
+    csproj = '<Project Sdk="Microsoft.NET.Sdk"><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="{}"/>' \
+             '<ProjectReference Include="../Core/Core.csproj"/></ItemGroup></Project>'
+    core = '<Project Sdk="Microsoft.NET.Sdk"></Project>'
+    nuget = case("nuget-project-references", {"Api/packages.lock.json": nuget_lock, "Api/Api.csproj": csproj.format("[12.0.1]"),
+                                              "Core/Core.csproj": core}, failed=())
+    assert {(f["file"], f["installed_version"]) for f in nuget["findings"] if f.get("package", "").lower() == "newtonsoft.json"} \
+        == {("Api/packages.lock.json", "12.0.1"), ("Api/Api.csproj", "12.0.1")}, nuget["findings"]
+    variable = case("nuget-variable-locked", {"Api/packages.lock.json": nuget_lock, "Api/Api.csproj": csproj.format("$(JsonVersion)"),
+                                              "Core/Core.csproj": core}, failed=())
+    assert any(f["file"] == "Api/packages.lock.json" for f in variable["findings"] if f["scope"].startswith("deps"))
+    for name, files in [("range", {"Api/Api.csproj": csproj.format("[12.0.1, 13.0.0]"), "Core/Core.csproj": core}),
+                        ("variable-unlocked", {"Api/packages.lock.json": nuget_lock.replace("Newtonsoft.Json", "Other.Package"),
+                                               "Api/Api.csproj": csproj.format("$(JsonVersion)"), "Core/Core.csproj": core}),
+                        ("versioned-project", {"Api/packages.lock.json": nuget_lock.replace('"Project"', '"Projekt"'),
+                                               "Api/Api.csproj": csproj.format("12.0.1"), "Core/Core.csproj": core})]:
+        control = case(f"nuget-{name}", files, failed=partial)
+        assert issues(control) and all(f.startswith("Api/") for f, _ in issues(control)), (name, issues(control))
+    print("NuGet: lockfile project references and lock-resolved project file versions; [x] is exact; ranges stay gaps")
     uv_dynamic = ('version = 1\nrevision = 3\nrequires-python = ">=3.11"\n\n[manifest]\nmembers = ["backend", "root"]\n\n'
                   '[[package]]\nname = "root"\nsource = { editable = "." }\ndependencies = [{ name = "backend" }]\n\n'
                   '[[package]]\nname = "backend"\nsource = { editable = "backend" }\ndependencies = [{ name = "requests" }]\n\n'

@@ -1027,6 +1027,12 @@ one that lists its directory as a `PATH` source (relative, without `..`).
 Bundler's `vendor/cache` beside a `Gemfile.lock` holds third-party gem
 sources and is not searched for manifests.
 
+.NET project files are read by OSV-Scanner. A NuGet version written as the
+exact range `[1.2.3]` or `[1.2.3, 1.2.3]` counts as `1.2.3`; other ranges,
+floating versions and `$(Property)` expressions are unsupported unless the
+`packages.lock.json` beside the project file resolves that package. Its
+`Project` entries are project references and are skipped.
+
 Without a lockfile, exact pins can still produce findings. For example,
 `"lodash": "4.17.10"` is checked, but `"^4.17.10"` is not evidence that
 4.17.10 was installed. JSON and SARIF mark these declaration-only findings
