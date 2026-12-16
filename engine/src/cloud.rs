@@ -3,7 +3,12 @@ use anyhow::{Context as _, Result, ensure};
 use clap::ValueEnum;
 use serde::Serialize;
 use serde_json::Value;
-use std::{borrow::Cow, collections::BTreeSet, path::Path};
+use std::{
+    borrow::Cow,
+    collections::BTreeSet,
+    net::{Ipv4Addr, Ipv6Addr},
+    path::Path,
+};
 
 #[derive(Clone, Copy, ValueEnum, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -141,6 +146,18 @@ impl Kind {
                     true,
                     "Enable rebuild protection to prevent accidental replacement of the server disk.",
                 ),
+                (
+                    "hetzner-server-backups",
+                    "/backup_window",
+                    true,
+                    "Enable Hetzner automatic backups for persistent server disks or verify an independent recovery plan. Back up attached volumes separately and test restores.",
+                ),
+                (
+                    "hetzner-server-public-address",
+                    "/public_net",
+                    false,
+                    "Use private networking and unassign public Primary IPs if internet access is not required. Otherwise, restrict ingress with cloud and host firewalls.",
+                ),
             ],
             Self::HetznerVolume => &[(
                 "hetzner-volume-deletion",
@@ -148,12 +165,26 @@ impl Kind {
                 true,
                 "Enable deletion protection for persistent volumes and verify backups separately.",
             )],
-            Self::HetznerLoadBalancer => &[(
-                "hetzner-load-balancer-deletion",
-                "/protection/delete",
-                true,
-                "Enable deletion protection for load balancers that serve production traffic.",
-            )],
+            Self::HetznerLoadBalancer => &[
+                (
+                    "hetzner-load-balancer-deletion",
+                    "/protection/delete",
+                    true,
+                    "Enable deletion protection for load balancers that serve production traffic.",
+                ),
+                (
+                    "hetzner-load-balancer-public-interface",
+                    "/public_net/enabled",
+                    false,
+                    "For internal services, migrate clients and targets to private networking before disabling the public interface.",
+                ),
+                (
+                    "hetzner-load-balancer-public-http",
+                    "/services",
+                    false,
+                    "Serve public web traffic over HTTPS. Remove plaintext HTTP listeners or replace them with a dedicated HTTPS redirect.",
+                ),
+            ],
             Self::GcpSql => &[
                 (
                     "gcp-sql-backups",
@@ -201,6 +232,33 @@ fn single_hetzner_page(page: &Value, count: usize) -> bool {
         && page
             .get("total_entries")
             .is_some_and(|n| n.is_null() || n == count)
+}
+
+fn backup_window(setting: &Value) -> Option<(bool, &'static str)> {
+    if setting.is_null() {
+        return Some((false, "null (automatic backups disabled)"));
+    }
+    let (start, end) = setting.as_str()?.split_once('-')?;
+    [start, end]
+        .into_iter()
+        .all(|hour| hour.len() == 2 && hour.bytes().all(|b| b.is_ascii_digit()) && hour < "24")
+        .then_some((true, "scheduled"))
+}
+
+fn primary_ip(setting: Option<&Value>, ipv6: bool) -> Option<bool> {
+    let setting = setting?;
+    if setting.is_null() {
+        return Some(false);
+    }
+    let ip = setting.get("ip")?.as_str()?;
+    if !ipv6 {
+        return ip.parse::<Ipv4Addr>().ok().map(|_| true);
+    }
+    let (ip, prefix) = ip.split_once('/')?;
+    (ip.parse::<Ipv6Addr>().is_ok()
+        && prefix.bytes().all(|b| b.is_ascii_digit())
+        && prefix.parse::<u8>().is_ok_and(|n| n <= 128))
+    .then_some(true)
 }
 
 fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -> Result<()> {
@@ -252,8 +310,9 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                 continue;
             }
             let setting = row.pointer(field);
-            let observed = if rule == "azure-storage-public-network" {
-                match (
+            let mut evidence_field = Cow::Borrowed(field);
+            let observed = match rule {
+                "azure-storage-public-network" => match (
                     setting.and_then(Value::as_str),
                     row.pointer("/properties/networkAcls/defaultAction")
                         .and_then(Value::as_str),
@@ -265,11 +324,54 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                         Some((true, "Enabled and networkAcls.defaultAction is Allow"))
                     }
                     _ => None,
+                },
+                "hetzner-server-backups" => setting.and_then(backup_window),
+                "hetzner-server-public-address" => {
+                    let ipv4 = primary_ip(row.pointer("/public_net/ipv4"), false);
+                    let ipv6 = primary_ip(row.pointer("/public_net/ipv6"), true);
+                    complete &= ipv4.is_some() && ipv6.is_some();
+                    match (ipv4, ipv6) {
+                        (Some(true), Some(true)) => {
+                            Some((true, "configured with Primary IPv4 and IPv6 addresses"))
+                        }
+                        (Some(true), _) => Some((true, "configured with a Primary IPv4 address")),
+                        (_, Some(true)) => Some((true, "configured with a Primary IPv6 network")),
+                        (Some(false), Some(false)) => {
+                            Some((false, "not configured with a Primary IP"))
+                        }
+                        _ => None,
+                    }
                 }
-            } else {
-                setting
+                "hetzner-load-balancer-public-http" => {
+                    match row.pointer("/public_net/enabled").and_then(Value::as_bool) {
+                        Some(false) => Some((false, "not exposed on the public interface")),
+                        Some(true) => setting.and_then(Value::as_array).and_then(|services| {
+                            let mut http = None;
+                            let mut known = true;
+                            for (i, service) in services.iter().enumerate() {
+                                match service.get("protocol").and_then(Value::as_str) {
+                                    Some("http") => {
+                                        http.get_or_insert(i);
+                                    }
+                                    Some("https" | "tcp") => (),
+                                    _ => known = false,
+                                }
+                            }
+                            complete &= known;
+                            if let Some(i) = http {
+                                evidence_field = Cow::Owned(format!("{field}/{i}/protocol"));
+                            }
+                            (http.is_some() || known).then_some((
+                                http.is_some(),
+                                "http while public_net.enabled is true",
+                            ))
+                        }),
+                        None => None,
+                    }
+                }
+                _ => setting
                     .and_then(Value::as_bool)
-                    .map(|b| (b, if b { "true" } else { "false" }))
+                    .map(|b| (b, if b { "true" } else { "false" })),
             };
             let Some((actual, value)) = observed else {
                 complete = false;
@@ -284,7 +386,7 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                         rule_id: rule.into(),
                         severity: Severity::Medium,
                         title: rule.replace('-', " "),
-                        detail: format!("/{list}/{index}{field} is {value}. {advice}"),
+                        detail: format!("/{list}/{index}{evidence_field} is {value}. {advice}"),
                         ..Default::default()
                     }
                     .identify(&id),

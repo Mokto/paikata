@@ -500,18 +500,43 @@ account data, infer access from IAM or establish what is deployed now.
 | `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection and Azure RBAC |
 | `gcp-bucket` | Cloud Storage JSON API: `items[].selfLink` | Uniform bucket-level access and versioning |
 | `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups, deletion protection and public IPv4 |
-| `hetzner-server` | Hetzner Cloud List Servers: `servers[].id` | Deletion and rebuild protection |
-| `hetzner-volume` | Hetzner Cloud List Volumes: `volumes[].id` | Deletion protection |
-| `hetzner-load-balancer` | Hetzner Cloud List Load Balancers: `load_balancers[].id` | Deletion protection |
+| `hetzner-server` | [List Servers](https://docs.hetzner.cloud/reference/cloud#tag/servers): `servers[].id` | Deletion and rebuild protection, automatic backups, public Primary IPs |
+| `hetzner-volume` | [List Volumes](https://docs.hetzner.cloud/reference/cloud#tag/volumes): `volumes[].id` | Deletion protection |
+| `hetzner-load-balancer` | [List Load Balancers](https://docs.hetzner.cloud/reference/cloud#tag/load-balancers): `load_balancers[].id` | Deletion protection, public interface, public HTTP listeners |
 
 For [Hetzner Cloud](https://docs.hetzner.cloud/reference/cloud), use the raw
-list response, not a CLI array. The scanner checks `protection.delete` and,
-for servers, `protection.rebuild` independently. IDs must be JSON integers
-from 1 through 9007199254740991. A complete review requires a single page
-with `meta.pagination` showing page 1, no previous or next page and a page
-size that covers the collection (at most 50). `last_page` and `total_entries`
-may be null; otherwise they must agree with the response. A partial page
-still yields findings. The scanner never fetches other pages.
+list response, not a CLI array. The eight checks are Paikata hardening
+policies, not a compliance assessment. All findings are MEDIUM.
+
+| Rule ID | Evidence that triggers a finding |
+| --- | --- |
+| `hetzner-server-deletion` | `protection.delete: false` |
+| `hetzner-server-rebuild` | `protection.rebuild: false` |
+| `hetzner-server-backups` | `backup_window: null` explicitly shows that Hetzner automatic backups are disabled; a UTC window such as `22-02` shows they are configured, not that any restore would succeed |
+| `hetzner-server-public-address` | A Primary IPv4 address or IPv6 network in `public_net.ipv4.ip` or `public_net.ipv6.ip`; explicit nulls for both families mean neither is assigned |
+| `hetzner-volume-deletion` | `protection.delete: false` |
+| `hetzner-load-balancer-deletion` | `protection.delete: false` |
+| `hetzner-load-balancer-public-interface` | `public_net.enabled: true`, even when no listeners are configured |
+| `hetzner-load-balancer-public-http` | `services[].protocol: http` with `public_net.enabled: true`; one finding per load balancer, pointing to its first explicit HTTP listener |
+
+Server backups do not cover attached volumes or reveal independent backups.
+List Volumes exposes neither encryption nor backup configuration; neither is
+assessed or inferred from the filesystem format or attachment status. A
+public address or interface is not proof of reachability. The HTTP check
+assesses the client-facing listener, not application redirects, generic TCP
+payloads, certificate validity or backend encryption. A disabled public
+interface makes the public HTTP rule non-matching without inspecting services.
+Firewall rules, separate Floating IP inventories, and guest SSH configuration
+are outside these exports.
+
+IDs must be JSON integers from 1 through 9007199254740991. A complete review
+requires a single page with `meta.pagination` showing page 1, no previous or
+next page and a page size that covers the collection (at most 50). `last_page`
+and `total_entries` may be null; otherwise they must agree with the response.
+A partial page still yields findings. The scanner never fetches other pages.
+An unknown IP family or an unsupported listener on a public load balancer
+marks the scope incomplete without suppressing a finding proved by another
+family or listener.
 
 The following checks flag explicit network settings, not successful access:
 
