@@ -1015,7 +1015,9 @@ members matched by other glob shapes stay unresolved. A Cargo crate outside
 the members is locked too when another `Cargo.toml` names its directory as a
 `path` dependency and the enclosing `Cargo.lock` lists a local package with
 its name and version. This does not validate lockfile freshness. Bun lists workspace members as `workspace:` versions;
-these are project code and are skipped, as are `workspace:` dependencies
+these are project code and are skipped, as are `uv.lock` packages without a
+version whose `editable`, `virtual` or `directory` source is inside the
+repository (uv omits a workspace member's dynamic version), `workspace:` dependencies
 in a `package.json` and `file:`, `link:` or relative path dependencies on a
 directory inside the repository. The same applies to `bun.lock` entries
 that install such a directory, like a Phoenix app's `file:../deps/phoenix`,

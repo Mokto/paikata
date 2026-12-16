@@ -423,6 +423,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     }
     let mut versionless = Vec::new();
     let mut bun_locks = BTreeMap::new();
+    let mut uv_locks = BTreeMap::new();
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
@@ -458,7 +459,13 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                     .split('-')
                     .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
             {
-                if let Some(file) = &file {
+                if let Some(file) = &file
+                    && !(file.rsplit('/').next() == Some("uv.lock")
+                        && uv_locks
+                            .entry(file.clone())
+                            .or_insert_with(|| uv_members(ctx, file))
+                            .contains(&key.name))
+                {
                     versionless.push((file.clone(), key.name));
                 }
                 continue;
@@ -648,6 +655,33 @@ pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<BTreeMap<Packag
 /// Whether every `bun.lock` entry for `name` that is not a registry version installs a `file:` or
 /// `link:` directory inside the repository, like Phoenix's `file:../deps/phoenix`, which
 /// OSV-Scanner lists without a version. Registry versions are listed with theirs.
+/// uv.lock packages built from a directory inside the repository, such as workspace members.
+/// uv omits their version when it is dynamic; they are project code.
+fn uv_members(ctx: &Context, file: &str) -> BTreeSet<String> {
+    let Some(lock) = crate::evidence(&std::path::Path::new(&ctx.input).join(file), 64 << 20)
+        .ok()
+        .and_then(|b| String::from_utf8(b).ok())
+        .and_then(|text| toml::from_str::<Value>(&text).ok())
+    else {
+        return BTreeSet::new();
+    };
+    lock["package"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p.get("version").is_none())
+        .filter(|p| {
+            ["editable", "virtual", "directory"].iter().any(|kind| {
+                p["source"][kind].as_str().is_some_and(|path| {
+                    !path.starts_with(['/', '~', '\\'])
+                        && manifests::local(file, &format!("./{path}"))
+                })
+            })
+        })
+        .filter_map(|p| Package::new("pypi", p["name"].as_str()?, "").map(|p| p.name))
+        .collect()
+}
+
 fn bun_path(file: &str, text: &Option<String>, name: &str) -> bool {
     let Some(text) = text else {
         return false;

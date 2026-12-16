@@ -110,10 +110,17 @@ fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {
     let input = tempfile::NamedTempFile::new()?;
     let mut inventory = serde_json::to_value(&source.inventory)?;
     // Trivy's anonymous root, as in a virtual Cargo workspace, makes `trivy sbom` drop the lockfile path.
+    // uv omits the version of a workspace member with a dynamic version; it is project code.
     for row in inventory["Results"].as_array_mut().into_iter().flatten() {
+        let uv = row["Type"] == "uv";
         if let Some(packages) = row["Packages"].as_array_mut() {
             packages.retain(|p| {
-                p["Relationship"] != "root" || p["Name"].as_str().is_some_and(|n| !n.is_empty())
+                let filled = |key: &str| p[key].as_str().is_some_and(|s| !s.is_empty());
+                match p["Relationship"].as_str() {
+                    Some("root") => filled("Name") && (!uv || filled("Version")),
+                    Some("workspace") if uv => filled("Version"),
+                    _ => true,
+                }
             });
         }
     }

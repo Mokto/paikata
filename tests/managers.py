@@ -771,6 +771,20 @@ with tempfile.TemporaryDirectory() as work:
         assert codes == ({"unresolved_dependency"} if gap else set()), (name, codes)
         assert any(f.get("package") in ("lodash", "requests") for f in report["findings"]), name
     print("Workspace members: npm, bun, pnpm and uv members locked by the root lockfile, with negated and unlisted controls")
+    uv_dynamic = ('version = 1\nrevision = 3\nrequires-python = ">=3.11"\n\n[manifest]\nmembers = ["backend", "root"]\n\n'
+                  '[[package]]\nname = "root"\nsource = { editable = "." }\ndependencies = [{ name = "backend" }]\n\n'
+                  '[[package]]\nname = "backend"\nsource = { editable = "backend" }\ndependencies = [{ name = "requests" }]\n\n'
+                  '[[package]]\nname = "requests"\nversion = "2.21.0"\nsource = { registry = "https://pypi.org/simple" }\n')
+    dynamic_files = {"pyproject.toml": uv_root.replace('version = "0.1.0"', 'dynamic = ["version"]'),
+                     "backend/pyproject.toml": uv_member.replace('version = "0.1.0"', 'dynamic = ["version"]')}
+    dynamic = case("uv-dynamic-members", dynamic_files | {"uv.lock": uv_dynamic}, failed=())
+    assert inventory("uv-dynamic-members") == {"pkg:pypi/requests@2.21.0"}, inventory("uv-dynamic-members")
+    assert any(f.get("package") == "requests" and f["file"] == "uv.lock" for f in dynamic["findings"])
+    for name, lock in [("outside", uv_dynamic.replace('editable = "backend"', 'editable = "../backend"')),
+                       ("registry", uv_dynamic.replace('{ editable = "backend" }', '{ registry = "https://pypi.org/simple" }'))]:
+        control = case(f"uv-versionless-{name}", dynamic_files | {"uv.lock": lock}, failed=partial)
+        assert issues(control) == {("uv.lock", "unlocked_dependencies")}, (name, issues(control))
+    print("uv: dynamic-version workspace members are project code; versionless outside or registry packages stay gaps")
     alias_lock = ("lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      old-lodash:\n"
                   "        specifier: npm:lodash@4.17.10\n        version: lodash@4.17.10\n      wrapper:\n"
                   "        specifier: 1.0.0\n        version: 1.0.0\n\npackages:\n\n"
