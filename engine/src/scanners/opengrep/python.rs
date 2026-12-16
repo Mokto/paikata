@@ -2,6 +2,7 @@ use crate::scanners::providers::{Match, Provider, Tool};
 use std::{path::Path, time::Instant};
 use tree_sitter::Node;
 
+mod flow;
 mod patterns;
 use patterns::http_method;
 
@@ -107,6 +108,7 @@ impl Provider for Python<'_> {
             request: src.contains("evt") || src.contains("event"),
             has_request_name: src.contains("req"),
             imports: HashMap::new(),
+            functions: HashMap::new(),
             path,
             calls: Vec::new(),
             matches: Vec::new(),
@@ -115,6 +117,7 @@ impl Provider for Python<'_> {
         };
         file.collect(tree.root_node(), 0, deadline)?;
         let mut matches = std::mem::take(&mut file.matches);
+        let mut flows = flow::Flows::new();
         for &call in &file.calls {
             if Instant::now() >= deadline {
                 return None;
@@ -132,7 +135,7 @@ impl Provider for Python<'_> {
             file.patterns(call, name, method, args, &mut matches)?;
             if let Some(rule) = policy(name, method)
                 && (file.request || matches!(rule, SQL | LOG))
-                && let Some(node) = file.check(call, name, rule)?
+                && let Some(node) = file.check(call, name, rule, &mut flows)?
             {
                 matches.push(finding(node, rule));
             }
@@ -214,6 +217,7 @@ struct File<'a> {
     has_request_name: bool,
     path: &'a Path,
     imports: HashMap<&'a str, (&'a str, usize)>,
+    functions: HashMap<&'a str, Option<Node<'a>>>,
     calls: Vec<Node<'a>>,
     matches: Vec<Match>,
     cors: bool,
@@ -289,6 +293,12 @@ impl<'a> File<'a> {
                     return None;
                 }
             }
+            "function_definition" => {
+                self.functions
+                    .entry(self.text(node.child_by_field_name("name")?))
+                    .and_modify(|f| *f = None)
+                    .or_insert(Some(node));
+            }
             "assignment" => self.assignment(node)?,
             "default_parameter" | "typed_default_parameter" => self.default_parameter(node)?,
             "decorator" if !self.request => {
@@ -325,7 +335,13 @@ impl<'a> File<'a> {
     }
 
     // None delegates the whole file, including any earlier matches, to Opengrep.
-    fn check(&self, call: Node<'a>, name: &str, rule: &str) -> Option<Option<Node<'a>>> {
+    fn check(
+        &self,
+        call: Node<'a>,
+        name: &str,
+        rule: &str,
+        flows: &mut flow::Flows<'a>,
+    ) -> Option<Option<Node<'a>>> {
         let function = call.child_by_field_name("function")?;
         let args = call.child_by_field_name("arguments")?;
         if args.kind() != "argument_list" {
@@ -340,7 +356,8 @@ impl<'a> File<'a> {
                 .unwrap_or(function),
         );
         match method {
-            "route" | "extra" | "RawSQL" => return None,
+            "route" | "extra" => return None,
+            "RawSQL" if self.keyword(args, "sql").is_some() => return None,
             "copy" | "copyfile" | "move" | "rmtree" if !name.starts_with("shutil.") => {
                 return Some(None);
             }
@@ -406,8 +423,19 @@ impl<'a> File<'a> {
             | "flask.Response"
             | "django.http.HttpResponse"
             | "flask.redirect"
-            | "django.shortcuts.redirect" => {}
+            | "django.shortcuts.redirect"
+            | "django.http.HttpResponseRedirect"
+            | "django.http.HttpResponsePermanentRedirect" => {}
             _ => return None,
+        }
+        if matches!(rule, REDIRECT | RESPONSE) {
+            if arg.kind() == "keyword_argument" {
+                return Some(None);
+            }
+            if name == "flask.redirect" && arg.kind() == "string" {
+                return None;
+            }
+            return Some(flows.check(self, call, arg, rule)?.then_some(arg));
         }
         let statement = call.parent()?;
         if !matches!(
@@ -503,12 +531,25 @@ impl<'a> File<'a> {
                     .named_children(&mut arg.walk())
                     .filter(|n| n.kind() == "interpolation")
                 {
-                    if part.named_child_count() != 1 {
+                    if part.named_child_count() != 1
+                        || part
+                            .children(&mut part.walk())
+                            .any(|child| child.kind() == "=")
+                    {
                         return None;
                     }
                     if self.secret(part.child_by_field_name("expression")?)? {
                         return Some(true);
                     }
+                }
+            } else if arg.kind() == "call" {
+                let function = arg.child_by_field_name("function")?;
+                if function.kind() == "parenthesized_expression"
+                    || function
+                        .child_by_field_name("attribute")
+                        .is_some_and(|attr| self.text(attr) == "format")
+                {
+                    return None;
                 }
             } else if self.secret(arg)? {
                 return Some(true);
@@ -521,7 +562,17 @@ impl<'a> File<'a> {
         let name = self.text(arg);
         if matches!(
             arg.kind(),
-            "subscript" | "integer" | "float" | "true" | "false" | "none"
+            "subscript"
+                | "integer"
+                | "float"
+                | "true"
+                | "false"
+                | "none"
+                | "call"
+                | "list"
+                | "dictionary"
+                | "boolean_operator"
+                | "keyword_argument"
         ) {
             return Some(false);
         }
@@ -612,6 +663,7 @@ mod tests {
             "flows.py",
             "requests_flow.py",
             "settings/production.py",
+            "views.py",
         ] {
             let src = std::fs::read_to_string(
                 Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -684,7 +736,16 @@ mod tests {
             "cursor.execute(request.GET['q']\n",
             "def broken(:\n    pass # text\n",
             "def f(request):\n    if allowed:\n        open(request.GET['file'])\n",
-            "def f(request):\n    return flask.redirect(helper(request.GET['q']))\n",
+            "def helper(x):\n    return 'fixed'\ndef f(request):\n    return flask.redirect(helper(request.GET['q']))\n",
+            "def f(request):\n    x = request.path\n    if x in allowed:\n        return flask.redirect(x)\n",
+            "def f(request):\n    x = request.path\n    if enabled:\n        x = '/'\n    return flask.redirect(x)\n",
+            "def f(request):\n    items = []\n    items.append(request.path)\n    return flask.redirect(items)\n",
+            "def f(request):\n    if False:\n        return flask.redirect(request.path)\n",
+            "def f(request):\n    return None\n    return flask.redirect(request.path)\n",
+            "def f(request, x):\n    return flask.redirect(x)\ndef g(request):\n    return f(request, request.path)\n",
+            "def f(request, event):\n    return flask.redirect(event['body'])\n",
+            "def f(request):\n    x = request.path\n    with conn() as x:\n        return flask.redirect(x)\n",
+            "logger.info(f'{token=}')\n",
             "@app.route('/')\ndef f():\n    return request.args['q']\n",
             "logging.info(user.token)\ncursor.execute(unknown)\n",
             "from flask import redirect as go\ngo(request.args['q'])\n",

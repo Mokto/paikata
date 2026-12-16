@@ -1720,13 +1720,17 @@ tool without the provider's policies, and hands the tool those policies only
 for the files a provider couldn't analyse. The JavaScript provider evaluates
 ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
 shares one parse across all 45 Python policies. Eight follow simple request
-values through consecutive local assignments. The other 37 check calls,
-arguments, configuration and names. The main Opengrep run uses a Python
+values through consecutive local assignments. Redirect and reflected XSS
+checks also [trace values in view methods](engine/src/scanners/opengrep/python/flow.rs)
+through intervening statements, calls, fields and formatted strings. They
+defer ambiguous branch joins, caller-supplied values and unresolved helpers
+to Opengrep. The other 37 check calls, arguments, configuration and names.
+The main Opengrep run uses a Python
 rule that never matches to preserve its file selection and skip diagnostics.
 If a file needs more context, such as a guard or an ambiguous import, Opengrep
 runs the original Python rules on that file. A missing fallback target makes
 coverage incomplete. Small scans and custom ignore files keep the original
-policies in the main run. See the [Python measurements](tests/small-jobs.md#all-python-policies).
+policies in the main run. See the [Python measurements](tests/small-jobs.md#python-view-methods).
 
 When a Python dependency manifest is present, SAST and PyPI reachability can
 reuse a syntax tree for identical bytes within the same job. The second

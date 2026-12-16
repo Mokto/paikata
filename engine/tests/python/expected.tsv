@@ -44,3 +44,9 @@ settings/production.py	django-production-hsts	41	64
 settings/production.py	django-production-redirect	13	40
 settings/production.py	django-session-cookie-httponly	95	126
 settings/production.py	django-session-cookie-secure	65	94
+views.py	python-open-redirect	467	479
+views.py	python-open-redirect	839	845
+views.py	python-reflected-xss	513	532
+views.py	python-reflected-xss	1391	1407
+views.py	python-sensitive-logging	1541	1572
+views.py	python-unsafe-markup	1474	1504

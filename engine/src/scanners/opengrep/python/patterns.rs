@@ -17,6 +17,9 @@ pub(super) fn module(name: &str) -> bool {
             | "django.http"
             | "django.shortcuts"
             | "django.template"
+            | "django.urls"
+            | "django.utils.http"
+            | "html"
             | "django.utils"
             | "django.utils.html"
             | "django.utils.safestring"
@@ -127,7 +130,7 @@ impl<'a> File<'a> {
         Some(Cow::Borrowed(name))
     }
 
-    fn keyword(&self, args: Node<'a>, key: &str) -> Option<Node<'a>> {
+    pub(super) fn keyword(&self, args: Node<'a>, key: &str) -> Option<Node<'a>> {
         args.named_children(&mut args.walk()).find_map(|arg| {
             if arg.kind() == "keyword_argument"
                 && self.text(arg.child_by_field_name("name")?) == key
@@ -326,10 +329,16 @@ impl<'a> File<'a> {
             {
                 let arg = first()?;
                 if !literal(arg) {
+                    if arg.kind() == "binary_operator"
+                        && !arg
+                            .named_children(&mut arg.walk())
+                            .any(|n| n.kind() == "call")
+                    {
+                        return None;
+                    }
                     if matches!(
                         arg.kind(),
                         "identifier"
-                            | "binary_operator"
                             | "conditional_expression"
                             | "parenthesized_expression"
                             | "concatenated_string"

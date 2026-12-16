@@ -1139,8 +1139,10 @@ batch sizes.
 
 ## All Python policies
 
-The provider now checks all 45 policies in one Rust pass. Opengrep selects
-Python targets in parallel without running the original rules on every file.
+The first full provider (`2492938`) checks all 45 policies in one Rust pass.
+The [view-method measurements](#python-view-methods) below supersede these
+results. Opengrep selects Python targets in parallel without running the
+original rules on every file.
 Of the 1,104 Python files, Rust completed 1,015 (11 unsafe-markup findings).
 The other 89 went back to Opengrep for all Python rules, yielding the other
 57 findings. The earlier six-policy version delegated fewer files because it
@@ -1176,5 +1178,47 @@ matched main across the same 14 trees, NetBox and edge cases. The Python and
 one-file bundles, full NetBox, the 1,152-flow matrix, 790 additional development
 cases and a synthetic PyPI package-call fixture had byte-identical JSON and
 SARIF. Full NetBox remained incomplete and is excluded from the timing table.
-The [recorded corpus](../engine/tests/python/) has 46 native matches covering
-all 45 rules. Held-out scorecards were unchanged.
+The [recorded corpus](../engine/tests/python/) at that revision had 46 native
+matches covering all 45 rules. Held-out scorecards were unchanged.
+
+## Python view methods
+
+The native provider now resolves 14 more files: 1,029 of 1,104 files and
+23 of 68 findings (19 unsafe
+markup, four open redirects). Opengrep handles the other 75 files and 45
+findings, including 16 of 20 taint findings. The two most expensive fallback
+files are now native. The [view fixture](../engine/tests/python/views.py)
+checks the same kinds of flows through fields, calls and formatted strings,
+plus escapes, overwrites and a source-free helper.
+
+Fresh local comparison on the same single-commit Python bundle, offline
+snapshots, two CPUs and 2 GiB. Three rotating batches of three complete warm
+jobs per build, median of batch medians. Rough results on a shared host
+(load average 4–5). Startup was 0.26–0.30 s, outside job wall time. Memory
+ranges are per container across batches, including file cache in the cgroup
+peak. Anonymous memory is sampled, not process RSS.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.754 | 4.866 | 9.057 | 311–697 | 289–296 |
+| First full provider `2492938` | 2.357 | 2.469 | 4.181 | 325–336 | 301–310 |
+| View methods | 1.591 | 1.708 | 2.955 | 282–321 | 267–268 |
+
+On the one-file bundle (three batches of 17 complete warm jobs per build),
+median wall time was 112 / 113 / 111 ms, CPU 243 / 239 / 240 ms and the
+worst batch p95 wall 172 / 173 / 173 ms. Sampled anonymous peaks were
+193–200 / 190–206 / 180–221 MiB. No clear small-job speedup.
+
+Five separate complete instrumented jobs put native analysis at 0.605 s wall
+(0.508 CPU seconds, including 0.346 parsing) and overlapping target selection
+at 0.371 s wall. Fallback and merging still took 0.988 s of the 1.600 s SAST
+median. Instrumented and ordinary hosted runs produced byte-identical JSON
+and SARIF. The subsecond target remains unmet.
+
+All 1,105 ordered SAST records, failed scopes, diagnostics and SARIF results
+matched main on the same trees. JSON and SARIF matched byte for byte on the
+previous eight inputs and five additional synthetic development sets (1,031
+files, 663 completed natively). These include ambiguous branch, mutation,
+caller and overwrite cases that must go back to Opengrep. Full NetBox remained
+incomplete and was not timed. The recorded corpus now covers 52 native matches
+and the held-out scorecards were unchanged.
