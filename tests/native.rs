@@ -80,7 +80,7 @@ while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
 for arg do case "$arg" in */failed.py) exit 2 ;; esac; done
-if [ "$n" = 0 ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
+if [ -d "$arg" ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
 "#,
             calls = calls.display(),
             dir = dir.path().display()
@@ -221,10 +221,64 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
 }
 
 #[test]
-fn python_small_and_unresolved_files_stay_with_opengrep() {
-    let db = ("db.py", "cursor.execute(request.GET['q'])\n");
+fn python_only_scans_need_no_opengrep_when_native_analysis_finishes() {
+    for padding in [String::new(), "# context\n".repeat(7000)] {
+        let run = scan(
+            &[
+                ("app.py", "requests.get(url)\n"),
+                ("types.pyi", "requests.get(url)\n"),
+                ("db.py", "cursor.execute(request.GET['q'])\n"),
+                ("large.py", &padding),
+                (".semgrep/example.py", "requests.get(url)\n"),
+                ("tests/example.py", "requests.get(url)\n"),
+                ("app.min.js/example.py", "requests.get(url)\n"),
+                ("foo_test.go/example.py", "requests.get(url)\n"),
+                (".pnp.js/example.py", "requests.get(url)\n"),
+                ("ignored.PY", "requests.get(url)\n"),
+            ],
+            |_| vec![],
+            |_| vec![],
+        );
+        assert!(run.calls.is_empty());
+        assert_eq!(
+            sast(&run.report),
+            [
+                (
+                    "python-requests-timeout".into(),
+                    ".semgrep/example.py".into(),
+                    1
+                ),
+                ("python-requests-timeout".into(), "app.py".into(), 1),
+                ("python-sql-injection".into(), "db.py".into(), 1),
+                ("python-requests-timeout".into(), "types.pyi".into(), 1)
+            ]
+        );
+        assert!(
+            !run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s == "sast:test")
+        );
+    }
+}
+
+#[test]
+fn oversized_python_files_keep_opengrep_target_selection() {
+    let run = scan(
+        &[("big.py", &"#".repeat(1_000_001))],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert_eq!(ids(&run.calls[0].0), ["python-targets"]);
+    assert_eq!(run.calls[0].1, [""]);
+}
+
+#[test]
+fn python_unresolved_files_stay_with_opengrep() {
+    let db = ("db.py", "cursor.execute(unknown_query)\n");
     let matches = |root: &Path| vec![row(&root.join(db.0), "python-sql-injection", 1, 15, 31)];
-    let small = scan(&[db], matches, |_| vec![]);
+    let small = scan(&[db], |_| vec![], matches);
     assert_eq!(small.calls.len(), 1);
     assert!(ids(&small.calls[0].0).contains(&"python-sql-injection"));
 
@@ -238,11 +292,9 @@ fn python_small_and_unresolved_files_stay_with_opengrep() {
         |_| vec![],
         matches,
     );
-    let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
-        panic!("two Opengrep calls expected: {:?}", run.calls.len());
+    let [(fallback, targets)] = run.calls.as_slice() else {
+        panic!("one fallback expected: {:?}", run.calls.len());
     };
-    assert_eq!(main_targets, &[""]);
-    assert_eq!(ids(main), ["python-targets"]);
     let python: Vec<_> = include_str!("../rules.yaml")
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [python]"))
@@ -279,7 +331,7 @@ fn python_flows_and_fallback_share_one_report() {
             )]
         },
     );
-    let [_, (_, targets)] = run.calls.as_slice() else {
+    let [(_, targets)] = run.calls.as_slice() else {
         panic!("expected one fallback")
     };
     assert_eq!(targets, &["/guard.py"]);
@@ -346,8 +398,8 @@ fn python_flow_batch_rechecks_positives_and_keeps_independent_results() {
                 hits
             },
         );
-        assert_eq!(run.calls.len(), 3);
-        for (config, targets) in &run.calls[1..] {
+        assert_eq!(run.calls.len(), 2);
+        for (config, targets) in &run.calls {
             if targets == &["/flows.py"] {
                 assert_eq!(
                     ids(config),

@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 struct Scope<'a> {
     parameters: HashSet<&'a str>,
     writes: HashMap<&'a str, Vec<Node<'a>>>,
-    guard: Option<usize>,
+    guards: Vec<Node<'a>>,
 }
 
 pub(super) struct Flows<'a> {
@@ -21,6 +21,223 @@ impl<'a> Flows<'a> {
             called: HashSet::new(),
             remaining: 100_000,
         }
+    }
+
+    fn module_string(&mut self, file: &File<'a>, name: Node<'a>) -> Option<bool> {
+        if name.kind() != "identifier" {
+            return Some(false);
+        }
+        let mut root = name;
+        while let Some(parent) = root.parent() {
+            root = parent;
+        }
+        for statement in root.named_children(&mut root.walk()) {
+            self.remaining = self.remaining.checked_sub(1)?;
+            if statement.start_byte() >= name.start_byte() {
+                break;
+            }
+            if statement.kind() == "expression_statement"
+                && let Some(write) = statement.named_child(0)
+                && write.kind() == "assignment"
+                && write
+                    .child_by_field_name("left")
+                    .is_some_and(|target| file.text(target) == file.text(name))
+                && write.child_by_field_name("right").is_some_and(literal)
+            {
+                // Restrict constant propagation to one declaration and one use, without shadowing.
+                self.remaining = self.remaining.checked_sub(file.src.len() / 16)?;
+                return Some(file.src.matches(file.text(name)).take(3).count() == 2);
+            }
+        }
+        Some(false)
+    }
+
+    pub(super) fn dynamic_markup(&mut self, file: &File<'a>, arg: Node<'a>) -> Option<bool> {
+        if self.module_string(file, arg)? {
+            return Some(false);
+        }
+        let mut function = arg.parent()?;
+        while function.kind() != "function_definition" {
+            function = function.parent()?;
+        }
+        let mut scope = Scope::default();
+        scope.index(
+            file,
+            function.child_by_field_name("body")?,
+            &mut self.remaining,
+        )?;
+        let mut dynamic = false;
+        for &write in scope.writes.get(file.text(arg))?.iter().rev() {
+            if write.end_byte() > arg.start_byte() {
+                continue;
+            }
+            if !matches!(write.kind(), "assignment" | "augmented_assignment")
+                || file.text(write.child_by_field_name("left")?) != file.text(arg)
+            {
+                return None;
+            }
+            let block = write.parent()?.parent()?;
+            if block.end_byte() < arg.end_byte() {
+                for sibling in block.named_children(&mut block.walk()) {
+                    self.remaining = self.remaining.checked_sub(1)?;
+                    if matches!(
+                        sibling.kind(),
+                        "return_statement"
+                            | "raise_statement"
+                            | "break_statement"
+                            | "continue_statement"
+                    ) {
+                        return None;
+                    }
+                }
+            }
+            let mut rhs = write.child_by_field_name("right")?;
+            while rhs.kind() == "parenthesized_expression" && rhs.named_child_count() == 1 {
+                rhs = rhs.named_child(0)?;
+            }
+            match rhs.kind() {
+                "call" => dynamic = true,
+                "string" if !literal(rhs) => dynamic = true,
+                "concatenated_string"
+                    if rhs
+                        .named_children(&mut rhs.walk())
+                        .any(|part| part.kind() == "string" && !literal(part)) =>
+                {
+                    dynamic = true
+                }
+                "string" if dynamic && write.kind() == "assignment" => {}
+                "identifier"
+                    if write.kind() == "augmented_assignment"
+                        && write.parent()?.parent()?.parent()?.kind() == "for_statement" =>
+                {
+                    dynamic = true
+                }
+                "binary_operator"
+                    if rhs
+                        .named_children(&mut rhs.walk())
+                        .any(|n| n.kind() == "call") =>
+                {
+                    dynamic = true
+                }
+                _ => return None,
+            }
+            if block.end_byte() >= arg.end_byte() {
+                return dynamic.then_some(true);
+            }
+        }
+        None
+    }
+
+    // A formatted string is itself a SQL source, even without request data.
+    pub(super) fn formatted_query(
+        &mut self,
+        file: &File<'a>,
+        call: Node<'a>,
+        arg: Node<'a>,
+    ) -> Option<bool> {
+        let format = if arg.kind() == "call"
+            && let Some(method) = arg.child_by_field_name("function")
+            && method
+                .child_by_field_name("attribute")
+                .is_some_and(|n| file.text(n) == "format")
+            && let Some(receiver) = method.child_by_field_name("object")
+        {
+            literal(receiver) || self.module_string(file, receiver)?
+        } else {
+            false
+        };
+        if !format && !matches!(arg.kind(), "string" | "identifier") {
+            return Some(false);
+        }
+        let mut statement = call;
+        while let Some(parent) = statement.parent() {
+            if matches!(parent.kind(), "module" | "block") {
+                let mut prev = statement.prev_named_sibling();
+                while let Some(sibling) = prev {
+                    self.remaining = self.remaining.checked_sub(1)?;
+                    if matches!(
+                        sibling.kind(),
+                        "return_statement"
+                            | "raise_statement"
+                            | "continue_statement"
+                            | "break_statement"
+                    ) {
+                        return None;
+                    }
+                    prev = sibling.prev_named_sibling();
+                }
+            } else if parent.kind() == "function_definition" {
+                break;
+            } else if format && parent.kind() == "for_statement" {
+                let iterable = parent.child_by_field_name("right")?;
+                if iterable.kind() != "identifier"
+                    && !(matches!(iterable.kind(), "tuple" | "list")
+                        && iterable.named_child_count() > 0)
+                {
+                    return None;
+                }
+            } else if !matches!(
+                parent.kind(),
+                "with_statement"
+                    | "assignment"
+                    | "expression_statement"
+                    | "return_statement"
+                    | "call"
+                    | "argument_list"
+                    | "keyword_argument"
+                    | "dictionary"
+                    | "dictionary_splat"
+                    | "pair"
+            ) {
+                return Some(false);
+            }
+            statement = parent;
+        }
+        let mut scope = Scope::default();
+        scope.index(file, statement, &mut self.remaining)?;
+        let mut query = arg;
+        if arg.kind() == "identifier" {
+            let Some(write) = scope.writes.get(file.text(arg)).and_then(|writes| {
+                writes
+                    .iter()
+                    .rev()
+                    .find(|w| w.end_byte() < call.start_byte())
+            }) else {
+                return Some(false);
+            };
+            if write.kind() != "assignment"
+                || file.text(write.child_by_field_name("left")?) != file.text(arg)
+                || write.parent()?.parent()?.end_byte() < call.end_byte()
+            {
+                return Some(false);
+            }
+            query = write.child_by_field_name("right")?;
+        }
+        for guard in scope.guards {
+            self.remaining = self
+                .remaining
+                .checked_sub(query.byte_range().len() / 16 + 1)?;
+            if guard.start_byte() < call.start_byte()
+                && (format
+                    || guard.kind() != "identifier"
+                    || file.text(guard) == file.text(arg)
+                    || file.text(query).contains(file.text(guard)))
+            {
+                return None;
+            }
+        }
+        Some(
+            format
+                || query.kind() == "string"
+                    && !literal(query)
+                    && query
+                        .named_children(&mut query.walk())
+                        .filter(|n| n.kind() == "interpolation")
+                        .all(|n| {
+                            n.child_by_field_name("expression")
+                                .is_some_and(|e| matches!(e.kind(), "identifier" | "attribute"))
+                        }),
+        )
     }
 
     pub(super) fn check(
@@ -99,6 +316,11 @@ impl<'a> Flows<'a> {
             for param in params.named_children(&mut params.walk()) {
                 if param.kind() == "identifier" {
                     scope.parameters.insert(file.text(param));
+                } else if matches!(
+                    param.kind(),
+                    "dictionary_splat_pattern" | "list_splat_pattern"
+                ) {
+                    scope.parameters.insert(file.text(param.named_child(0)?));
                 }
             }
             if !scope.parameters.contains("request") && !scope.parameters.contains("req") {
@@ -127,7 +349,12 @@ impl<'a> Flows<'a> {
             remaining: &mut self.remaining,
         };
         let tainted = flow.value(arg, 0)?;
-        if tainted && scope.guard.is_some_and(|guard| guard < call.start_byte()) {
+        if tainted
+            && scope
+                .guards
+                .iter()
+                .any(|guard| guard.start_byte() < call.start_byte())
+        {
             return None;
         }
         Some(tainted)
@@ -192,7 +419,7 @@ impl<'a> Scope<'a> {
                         .children(&mut node.walk())
                         .any(|n| matches!(n.kind(), "in" | "not in")) =>
             {
-                self.guard.get_or_insert(node.start_byte());
+                self.guards.push(node.named_child(0)?);
             }
             "identifier"
                 if matches!(
@@ -200,7 +427,7 @@ impl<'a> Scope<'a> {
                     "url_has_allowed_host_and_scheme" | "is_safe_url"
                 ) =>
             {
-                self.guard.get_or_insert(node.start_byte());
+                self.guards.push(node);
             }
             _ => {}
         }
@@ -294,6 +521,9 @@ impl<'a> Flow<'a, '_> {
                     self.source_free(definition.child_by_field_name("body")?)?;
                 }
                 if arguments {
+                    if matches!(self.file.text(method), "get" | "filter") {
+                        return None;
+                    }
                     return Some(true);
                 }
                 match function.child_by_field_name("object") {
@@ -301,13 +531,19 @@ impl<'a> Flow<'a, '_> {
                     None => Some(false),
                 }
             }
+            "conditional_expression" if node.named_child_count() == 3 => {
+                let a = self.value(node.named_child(0)?, depth + 1)?;
+                let b = self.value(node.named_child(2)?, depth + 1)?;
+                (a == b).then_some(a)
+            }
             "keyword_argument" => self.value(node.child_by_field_name("value")?, depth + 1),
             "interpolation" if node.named_child_count() == 1 => {
                 self.value(node.child_by_field_name("expression")?, depth + 1)
             }
             "string" if literal(node) => Some(false),
+            "subscript" if node.child_by_field_name("value")?.kind() == "dictionary" => None,
             "string" | "subscript" | "argument_list" | "boolean_operator" | "list" | "tuple"
-            | "dictionary" | "pair" => {
+            | "set" | "dictionary" | "pair" | "dictionary_splat" | "list_splat" => {
                 let mut result = Some(false);
                 for child in node.named_children(&mut node.walk()) {
                     match self.value(child, depth + 1) {
@@ -329,13 +565,13 @@ impl<'a> Flow<'a, '_> {
         let receiver = node.child_by_field_name("object")?;
         Some(match receiver.kind() {
             "identifier" => matches!(self.file.text(receiver), "req" | "request"),
-            "attribute" => {
-                self.file.text(receiver.child_by_field_name("attribute")?) == "request"
-                    && matches!(
-                        self.file.text(receiver.child_by_field_name("object")?),
-                        "self" | "flask"
-                    )
-            }
+            "attribute" => match self.file.text(receiver) {
+                "self.request" | "flask.request" => true,
+                _ if self.file.text(receiver.child_by_field_name("attribute")?) == "request" => {
+                    return None;
+                }
+                _ => false,
+            },
             _ => false,
         })
     }
@@ -416,7 +652,11 @@ impl<'a> Flow<'a, '_> {
                 if block.kind() != "block" || block.end_byte() < node.end_byte() {
                     return None;
                 }
-                let tainted = self.value(write.child_by_field_name("right")?, depth + 1)?;
+                let value = write.child_by_field_name("right")?;
+                if value.kind() == "dictionary" && node.parent()?.kind() == "subscript" {
+                    return None;
+                }
+                let tainted = self.value(value, depth + 1)?;
                 if target.kind() == "identifier" {
                     return Some(tainted);
                 }
@@ -431,6 +671,12 @@ impl<'a> Flow<'a, '_> {
                 }
             }
         }
-        self.scope.parameters.contains(name).then_some(false)
+        (self.scope.parameters.contains(name)
+            || self
+                .file
+                .imports
+                .get(name)
+                .is_some_and(|(_, _, offset)| *offset < node.start_byte()))
+        .then_some(false)
     }
 }

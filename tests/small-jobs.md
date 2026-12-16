@@ -1313,3 +1313,47 @@ instrumented and ordinary hosted runs also matched. All 1,105 SAST records,
 failed scopes, diagnostics and SARIF results matched main in order on the
 same 16 trees. Full reports matched byte for byte on the 16 comparison
 inputs, including full NetBox, which remained incomplete and was not timed.
+
+## Native Python target selection
+
+On the same single-commit NetBox Python bundle, Rust selected all 1,104
+files and completed 1,095, up from 1,070 at `7827acd`. The selector process
+is gone. At two and four CPUs, Opengrep checked six files with all 45 rules
+and three with the redirect and reflected XSS rules. At one CPU it checked
+all nine together. The one-file bundle needed no Opengrep process. This
+is not an Opengrep-free scanner: uncertain targeting, custom ignores and
+unresolved checks still need the tool.
+
+JSON and SARIF were byte-identical to main at each CPU setting and on 22
+comparison inputs. That includes six new development sets covering argument
+binding, request sources, SQL, markup and flow controls. A separate target
+selection check matched all 187 findings. The selector kept the oversized
+file diagnostic above 1,000,000 bytes. All 1,105 ordered SAST findings,
+failed scopes, diagnostics and SARIF results matched on the 16-tree corpus.
+The held-out scorecards were byte-identical. Full NetBox remained incomplete
+and is excluded from timings.
+
+Rough local results on a shared host (load average 5–8), offline snapshots,
+two CPUs and 2 GiB. Three rotating batches of five complete warm jobs per
+build, median of batch medians. Worker startup (0.26–0.33 s) is separate.
+Memory ranges are batch cgroup peaks including file cache and sampled
+anonymous peaks, not process RSS. The highest cgroup peak increased from
+322 to 454 MiB versus the previous build.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.695 | 4.806 | 8.953 | 310–557 | 287–304 |
+| Fallback batches `7827acd` | 0.974 | 1.067 | 2.030 | 305–322 | 271–287 |
+| Native selection | 0.815 | 0.911 | 1.719 | 312–454 | 256–280 |
+
+The three native-selection job medians were 0.929, 0.911 and 0.897 s. In
+seven separate complete instrumented jobs, median SAST wall was 0.769 s:
+0.464 s for native analysis (0.458 CPU seconds, 0.327 parsing) and 0.290 s
+for fallback and merging. This bundle has no PyPI reachability work.
+
+On the one-file bundle (three batches of 17 complete warm jobs per build,
+same build order as the table), SAST fell from 103 / 85 to 1.3 ms. Job
+wall was 135 / 107 / 106 ms and CPU 249 / 236 / 164 ms. Removing the last
+Opengrep process saved CPU but barely changed wall time versus `7827acd`.
+Cgroup peaks were 198–460 / 199–221 / 184–213 MiB, sampled anonymous peaks
+184–199 / 185–206 / 173–206 MiB.

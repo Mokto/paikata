@@ -20,11 +20,11 @@ pub enum Tool {
 }
 
 impl Tool {
-    /// Whether the tool scans files under a directory with this name. Analysing files the tool
-    /// never scans would only cost time, since callers keep matches for scanned files.
     fn enters(self, dir: &str) -> bool {
         match self {
-            Tool::Opengrep => !OPENGREP_IGNORED.contains(&dir),
+            Tool::Opengrep => {
+                !OPENGREP_IGNORED.contains(&dir) && self.reads(dir) && !dir.ends_with("_test.go")
+            }
         }
     }
 
@@ -64,8 +64,9 @@ const OPENGREP_IGNORED: &[&str] = &[
     "test",
     "tests",
     "testsuite",
-    ".semgrep",
-    ".semgrep_logs",
+    ".pnp.cjs",
+    ".pnp.js",
+    ".pnp.loader.mjs",
 ];
 
 /// A policy match located as the tool reports it: byte offsets and the one-based line and column
@@ -114,21 +115,36 @@ pub fn analyse(
     threads: usize,
     deadline: Instant,
 ) -> Vec<Complete> {
-    assert!(providers.iter().all(|p| p.tool() == tool));
+    let paths = targets(root, tool, providers, deadline).unwrap_or_default();
+    analyse_targets(root, tool, providers, &paths, threads, deadline)
+}
+
+pub(super) fn targets(
+    root: &Path,
+    tool: Tool,
+    providers: &[&dyn Provider],
+    deadline: Instant,
+) -> Option<Vec<PathBuf>> {
     let mut paths = Vec::new();
-    let complete = || {
-        providers
-            .iter()
-            .map(|_| Mutex::new(Complete::new()))
-            .collect()
-    };
-    let results: Vec<Mutex<Complete>> = complete();
-    if walk(root, root, tool, providers, &mut paths).is_err() || paths.len() > MAX_FILES {
-        return results
-            .into_iter()
-            .map(|m| m.into_inner().unwrap())
-            .collect();
+    if !providers.is_empty() {
+        walk(root, root, tool, providers, &mut paths, deadline).ok()?;
     }
+    (paths.len() <= MAX_FILES).then_some(paths)
+}
+
+pub(super) fn analyse_targets(
+    root: &Path,
+    tool: Tool,
+    providers: &[&dyn Provider],
+    paths: &[PathBuf],
+    threads: usize,
+    deadline: Instant,
+) -> Vec<Complete> {
+    assert!(providers.iter().all(|p| p.tool() == tool));
+    let results: Vec<_> = providers
+        .iter()
+        .map(|_| Mutex::new(Complete::new()))
+        .collect();
     let next = AtomicUsize::new(0);
     std::thread::scope(|s| {
         for _ in 0..threads.clamp(1, 16).min(paths.len()) {
@@ -167,15 +183,22 @@ fn walk(
     tool: Tool,
     providers: &[&dyn Provider],
     out: &mut Vec<PathBuf>,
+    deadline: Instant,
 ) -> std::io::Result<()> {
+    if Instant::now() >= deadline || dir.components().count() > 256 {
+        return Err(std::io::ErrorKind::TimedOut.into());
+    }
     for entry in std::fs::read_dir(dir)? {
+        if Instant::now() >= deadline {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
         let entry = entry?;
         let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
+        let name = name.to_str().ok_or(std::io::ErrorKind::InvalidData)?;
         let ty = entry.file_type()?;
         if ty.is_dir() {
             if tool.enters(name) {
-                walk(root, &entry.path(), tool, providers, out)?;
+                walk(root, &entry.path(), tool, providers, out, deadline)?;
             }
         } else if ty.is_file()
             && tool.reads(name)

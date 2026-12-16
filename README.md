@@ -1713,11 +1713,10 @@ top-level analysis modules.
 
 [engine/src/scanners/providers.rs](engine/src/scanners/providers.rs) moves legacy tools' policies
 to Rust. A provider answers some of a tool's policies, one file at a time,
-with the tool's own results. `providers::analyse` walks the files the tool
-would scan, reads each once and runs every provider that selects it. The
-scanner keeps a provider's matches for the files the tool scanned, runs the
-tool without the provider's policies, and hands the tool those policies only
-for the files a provider couldn't analyse. The JavaScript provider evaluates
+with the tool's own results. Native providers share a target walk and
+read each selected file once. The scanner omits their policies from the
+main tool run and hands the tool those policies for files a provider
+couldn't analyse. The JavaScript provider evaluates
 ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
 shares one parse across all 45 Python policies. Eight follow simple request
 values through consecutive local assignments. Redirect and reflected XSS
@@ -1725,16 +1724,18 @@ checks also [trace values in view methods](engine/src/scanners/opengrep/python/f
 through intervening statements, calls, fields and formatted strings. They
 defer ambiguous branch joins, caller-supplied values and unresolved helpers
 to Opengrep. The other 37 check calls, arguments, configuration and names.
-The main Opengrep run uses a Python
-rule that never matches to preserve its file selection and skip diagnostics.
+Rust selects `.py` and `.pyi` targets using Opengrep's default exclusions.
+A Python-only scan needs no Opengrep process when discovery and all checks
+finish natively. Executable scripts without extensions, oversized Python
+files and uncertain targeting keep Opengrep's selection and skip diagnostics.
 When only data flow remains unresolved, Opengrep can check those files in
 a separate batch with the original rules for every uncertain or positive
 flow in the batch. Rust must have ruled out all other findings on those
 files. Ambiguous imports, incomplete parses and uncertain static checks
 still get all Python rules. Both batches share the scan's CPU budget. A
 missing target or failed batch makes coverage incomplete without dropping
-other results. Small scans and custom ignore files keep the original
-policies in the main run. See the [Python measurements](tests/small-jobs.md#python-fallback-batches).
+other results. Custom ignore files keep the original policies in the main
+run. See the [Python measurements](tests/small-jobs.md#native-python-target-selection).
 
 When a Python dependency manifest is present, SAST and PyPI reachability can
 reuse a syntax tree for identical bytes within the same job. The second

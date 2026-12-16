@@ -73,6 +73,30 @@ pub(super) const RULES: &[&str] = &[
     "python-sensitive-logging",
 ];
 
+pub(super) fn targets(
+    root: &Path,
+    paths: &[PathBuf],
+    deadline: Instant,
+) -> Option<Vec<serde_json::Value>> {
+    let mut files = Vec::new();
+    for path in paths {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let name = path.file_name()?.to_str()?;
+        if !name.ends_with(".py") && !name.ends_with(".pyi") {
+            continue;
+        }
+        let path = root.join(path);
+        let metadata = path.symlink_metadata().ok()?;
+        if !metadata.is_file() || metadata.len() > super::MAX_BYTES {
+            return None;
+        }
+        files.push(serde_json::Value::String(path.to_str()?.to_owned()));
+    }
+    Some(files)
+}
+
 impl Provider for Python<'_> {
     fn tool(&self) -> Tool {
         Tool::Opengrep
@@ -136,7 +160,8 @@ impl Python<'_> {
         .ok()?;
         let mut file = File {
             src,
-            request: src.contains("evt") || src.contains("event"),
+            request: false,
+            has_event_name: src.contains("evt") || src.contains("event"),
             has_request_name: src.contains("req"),
             imports: HashMap::new(),
             functions: HashMap::new(),
@@ -163,7 +188,7 @@ impl Python<'_> {
             let name = qualified.as_ref();
             let args = call.child_by_field_name("arguments")?;
             let before = matches.len();
-            file.patterns(call, name, method, args, &mut matches)?;
+            file.patterns(call, name, method, args, &mut matches, &mut flows)?;
             if let Some(rule) = policy(name, method)
                 && (file.request || matches!(rule, SQL | LOG))
             {
@@ -265,8 +290,9 @@ struct File<'a> {
     src: &'a str,
     request: bool,
     has_request_name: bool,
+    has_event_name: bool,
     path: &'a Path,
-    imports: HashMap<&'a str, (&'a str, usize)>,
+    imports: HashMap<&'a str, (&'a str, &'a str, usize)>,
     functions: HashMap<&'a str, Option<Node<'a>>>,
     calls: Vec<Node<'a>>,
     matches: Vec<Match>,
@@ -290,7 +316,8 @@ impl<'a> File<'a> {
                 if module.bytes().any(|b| b.is_ascii_whitespace()) {
                     return None;
                 }
-                self.request |= self.text(node).contains("request");
+                self.request |= module == "flask.request"
+                    || (module == "flask" && self.text(node).contains("request"));
                 for child in node.children_by_field_name("name", &mut node.walk()) {
                     let name = self.text(child.child_by_field_name("alias").unwrap_or(child));
                     if self.imports.contains_key(name) {
@@ -306,10 +333,13 @@ impl<'a> File<'a> {
                         _ => patterns::module(module),
                     };
                     if relevant {
-                        if child.kind() != "dotted_name" || node.parent()?.kind() != "module" {
+                        if (child.kind() != "dotted_name" && module != "django")
+                            || node.parent()?.kind() != "module"
+                        {
                             return None;
                         }
-                        self.imports.insert(name, (module, node.end_byte()));
+                        self.imports
+                            .insert(name, (module, imported, node.end_byte()));
                     }
                 }
             }
@@ -334,7 +364,8 @@ impl<'a> File<'a> {
                         | "as_pattern_target"
                         | "list_splat_pattern"
                         | "dictionary_splat_pattern"
-                ) || parent.child_by_field_name("left") == Some(node)
+                ) || (parent.kind() != "binary_operator"
+                    && parent.child_by_field_name("left") == Some(node))
                     || (parent.kind() != "keyword_argument"
                         && parent.child_by_field_name("name") == Some(node))
                 {
@@ -344,6 +375,7 @@ impl<'a> File<'a> {
             "aliased_import" => {
                 let name = self.text(node.child_by_field_name("name")?);
                 if patterns::module(name)
+                    || name == "flask.request"
                     || policy(name, name).is_some()
                     || name.bytes().any(|b| b.is_ascii_whitespace())
                 {
@@ -371,8 +403,43 @@ impl<'a> File<'a> {
                 .iter()
                 .any(|name| self.text(node).contains(name));
             }
+            "identifier"
+                if !self.request
+                    && self.has_event_name
+                    && matches!(self.text(node), "event" | "evt") =>
+            {
+                let parent = node.parent()?;
+                self.request = match parent.kind() {
+                    "subscript" => parent.child_by_field_name("value") == Some(node),
+                    "attribute" => {
+                        self.text(parent.child_by_field_name("attribute")?) == "get"
+                            && parent
+                                .parent()?
+                                .child_by_field_name("arguments")
+                                .and_then(|args| args.named_child(0))
+                                .and_then(|key| patterns::simple_string(self.text(key)))
+                                .is_none_or(|key| {
+                                    matches!(
+                                        key,
+                                        "body" | "queryStringParameters" | "pathParameters"
+                                    )
+                                })
+                    }
+                    "parenthesized_expression" => true,
+                    _ => false,
+                };
+            }
             "attribute" if !self.request && self.has_request_name => {
-                self.request = request_field(self.text(node.child_by_field_name("attribute")?));
+                let receiver = node.child_by_field_name("object")?;
+                if request_field(self.text(node.child_by_field_name("attribute")?)) {
+                    self.request = match receiver.kind() {
+                        "identifier" => matches!(self.text(receiver), "req" | "request"),
+                        "attribute" => {
+                            self.text(receiver.child_by_field_name("attribute")?) == "request"
+                        }
+                        _ => self.text(receiver).contains("req"),
+                    };
+                }
             }
             "call" => {
                 let function = node.child_by_field_name("function")?;
@@ -393,7 +460,7 @@ impl<'a> File<'a> {
         Some(())
     }
 
-    // None delegates the whole file, including any earlier matches, to Opengrep.
+    // None keeps this rule pending; Some(None) rules out a match.
     fn check(
         &self,
         call: Node<'a>,
@@ -476,6 +543,14 @@ impl<'a> File<'a> {
         let Some(arg) = args.named_child(0) else {
             return Some(None);
         };
+        if arg.kind() == "keyword_argument"
+            && matches!(rule, SSRF | TEMPLATE | REDIRECT | RESPONSE)
+            && args
+                .named_children(&mut args.walk())
+                .all(|n| matches!(n.kind(), "keyword_argument" | "comment"))
+        {
+            return Some(None);
+        }
         if literal(arg)
             || (arg.kind() == "concatenated_string"
                 && arg
@@ -484,15 +559,17 @@ impl<'a> File<'a> {
         {
             return Some(None);
         }
+        if rule == SQL {
+            if !self.sql_sink(function, name, method)? {
+                return Some(None);
+            }
+            if flows.formatted_query(self, call, arg)? {
+                return Some(Some(arg));
+            }
+        }
         match name {
-            _ if matches!(rule, COMMAND | CODE | SSRF) => {}
-            "cursor.execute"
-            | "cur.execute"
-            | "db.execute"
-            | "conn.execute"
-            | "sqlalchemy.text"
-            | "text"
-            | "open"
+            _ if matches!(rule, COMMAND | CODE | SSRF | SQL) => {}
+            "open"
             | "io.open"
             | "flask.send_file"
             | "flask.render_template_string"
@@ -523,6 +600,9 @@ impl<'a> File<'a> {
             return None;
         }
         let block = statement.parent()?;
+        if block.kind() == "module" && rule == SQL {
+            return Some(self.request_value(arg, statement)?.then_some(arg));
+        }
         let function = block.parent()?;
         if block.kind() != "block"
             || function.kind() != "function_definition"
@@ -538,6 +618,40 @@ impl<'a> File<'a> {
             return None;
         }
         Some(self.request_value(arg, statement)?.then_some(arg))
+    }
+
+    fn sql_sink(&self, function: Node, name: &str, method: &str) -> Option<bool> {
+        match method {
+            "execute" | "executemany" | "executescript" | "exec_driver_sql" => {
+                let receiver = self.text(function.child_by_field_name("object")?);
+                if !receiver
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.'))
+                {
+                    return None;
+                }
+                let leaf = receiver.rsplit('.').next()?.to_ascii_lowercase();
+                Some(
+                    matches!(
+                        leaf.as_str(),
+                        "database" | "session" | "engine" | "tx" | "transaction"
+                    ) || ["cur", "cursor", "conn", "connection", "db"]
+                        .iter()
+                        .any(|suffix| leaf.ends_with(suffix)),
+                )
+            }
+            "raw" => Some(function.kind() == "attribute"),
+            _ => matches!(
+                name,
+                "RawSQL"
+                    | "django.db.models.expressions.RawSQL"
+                    | "sqlalchemy.text"
+                    | "text"
+                    | "pandas.read_sql"
+                    | "pandas.read_sql_query"
+            )
+            .then_some(true),
+        }
     }
 
     fn request_value(&self, mut value: Node<'a>, mut statement: Node<'a>) -> Option<bool> {
@@ -615,14 +729,15 @@ impl<'a> File<'a> {
                     .named_children(&mut arg.walk())
                     .filter(|n| n.kind() == "interpolation")
                 {
-                    if part.named_child_count() != 1
-                        || part
-                            .children(&mut part.walk())
-                            .any(|child| child.kind() == "=")
+                    if part
+                        .children(&mut part.walk())
+                        .any(|child| child.kind() == "=")
                     {
                         return None;
                     }
-                    if self.secret(part.child_by_field_name("expression")?)? {
+                    if part.named_child_count() == 1
+                        && self.secret(part.child_by_field_name("expression")?)?
+                    {
                         return Some(true);
                     }
                 }
@@ -642,10 +757,16 @@ impl<'a> File<'a> {
                     .child_by_field_name("attribute")
                     .is_some_and(|attr| self.text(attr) == "format")
                 {
+                    let values = arg.child_by_field_name("arguments")?;
                     if !literal(function.child_by_field_name("object")?) {
+                        if values
+                            .named_children(&mut values.walk())
+                            .all(|n| n.kind() == "keyword_argument")
+                        {
+                            continue;
+                        }
                         return None;
                     }
-                    let values = arg.child_by_field_name("arguments")?;
                     for value in values.named_children(&mut values.walk()) {
                         if self.secret(value)? {
                             return Some(true);
@@ -773,6 +894,7 @@ mod tests {
             "expressions.py",
             "flows.py",
             "requests_flow.py",
+            "selection.py",
             "settings/production.py",
             "views.py",
         ] {
@@ -830,7 +952,7 @@ mod tests {
             "(pickle.loads(data))\n",
             "hashlib.sha256(data.encode(password))\n",
             "def f(request):\n    return os.system(request.path, extra)\n",
-            "cursor.execute(request.GET['q'])\n",
+            "cursor.execute(query)\n",
             "connection.executemany(sql, values)\n",
             "db.exec_driver_sql(sql)\n",
             "Model.objects.raw(sql)\n",
@@ -856,6 +978,10 @@ mod tests {
             "def f(request, x):\n    return flask.redirect(x)\ndef g(request):\n    return f(request, request.path)\n",
             "def f(request, event):\n    return flask.redirect(event['body'])\n",
             "def f(request):\n    x = request.path\n    with conn() as x:\n        return flask.redirect(x)\n",
+            "def f(request):\n    return django.http.HttpResponse(api.get(key=request.GET))\n",
+            "def f(request):\n    data = {'x': request.GET, 'other': ''}\n    return django.http.HttpResponse(data['other'])\n",
+            "def query(x):\n    if x in allowed:\n        cursor.execute(f'select {x}')\n",
+            "def f(x):\n    h = ''\n    if c:\n        h = f'{x}'\n        return\n    return flask.Markup(h)\n",
             "logger.info(f'{token=}')\n",
             "@app.route('/')\ndef f():\n    return request.args['q']\n",
             "logging.info(user.token)\ncursor.execute(unknown)\n",

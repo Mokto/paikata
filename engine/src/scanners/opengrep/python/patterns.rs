@@ -99,7 +99,7 @@ fn legacy(name: &str) -> bool {
     )
 }
 
-fn simple_string(text: &str) -> Option<&str> {
+pub(super) fn simple_string(text: &str) -> Option<&str> {
     let quote = text.chars().next()?;
     if !matches!(quote, '\'' | '"') {
         return None;
@@ -133,17 +133,21 @@ impl<'a> File<'a> {
                         | "binary_operator"
                         | "boolean_operator"
                         | "conditional_expression"
+                        | "concatenated_string"
                         | "subscript"
                 )
             {
                 return None;
             }
         }
-        if let Some(&(module, offset)) = self.imports.get(head) {
+        if let Some(&(module, imported, offset)) = self.imports.get(head) {
             if function.start_byte() < offset {
                 return None;
             }
-            return Some(Cow::Owned(format!("{module}.{name}")));
+            return Some(Cow::Owned(format!(
+                "{module}.{imported}{}",
+                &name[head.len()..]
+            )));
         }
         Some(Cow::Borrowed(name))
     }
@@ -284,6 +288,7 @@ impl<'a> File<'a> {
         method: &str,
         args: Node<'a>,
         out: &mut Vec<Match>,
+        flows: &mut super::flow::Flows<'a>,
     ) -> Option<()> {
         let mut emit = |id| out.push(finding(call, id));
         let kw = |key| self.keyword(args, key);
@@ -361,23 +366,8 @@ impl<'a> File<'a> {
                     {
                         return None;
                     }
-                    if arg.kind() == "identifier" {
-                        let statement = call.parent()?;
-                        if !matches!(
-                            statement.kind(),
-                            "return_statement" | "expression_statement"
-                        ) {
-                            return None;
-                        }
-                        let previous = statement.prev_named_sibling()?;
-                        let write = previous.named_child(0)?;
-                        if previous.kind() != "expression_statement"
-                            || write.kind() != "assignment"
-                            || text(write.child_by_field_name("left")?) != text(arg)
-                            || write.child_by_field_name("right")?.kind() != "call"
-                        {
-                            return None;
-                        }
+                    if arg.kind() == "identifier" && !flows.dynamic_markup(self, arg)? {
+                        return Some(());
                     }
                     if matches!(
                         arg.kind(),
@@ -512,11 +502,16 @@ impl<'a> File<'a> {
                 "random" | "randint" | "randrange" | "choice" | "choices" | "sample"
                 | "getrandbits" | "uniform" | "shuffle",
             ) => {
-                let parent = call.parent()?;
-                if parent.kind() != "assignment" {
-                    return None;
+                let mut parent = call.parent()?;
+                let key = loop {
+                    match parent.kind() {
+                        "assignment" => break text(parent.child_by_field_name("left")?),
+                        "function_definition" => break text(parent.child_by_field_name("name")?),
+                        "module" => return Some(()),
+                        _ => parent = parent.parent()?,
+                    }
                 }
-                let key = text(parent.child_by_field_name("left")?).to_ascii_lowercase();
+                .to_ascii_lowercase();
                 if [
                     "token",
                     "secret",
@@ -537,6 +532,9 @@ impl<'a> File<'a> {
                 .iter()
                 .any(|s| key.contains(s))
                 {
+                    if parent != call.parent()? || parent.kind() != "assignment" {
+                        return None;
+                    }
                     out.push(finding(parent, "python-insecure-random"));
                 }
             }
@@ -617,7 +615,7 @@ impl<'a> File<'a> {
     fn is_none(&self, node: Node) -> Option<bool> {
         match node.kind() {
             "none" => Some(true),
-            "integer" | "float" | "tuple" => Some(false),
+            "integer" | "float" | "tuple" | "call" => Some(false),
             _ => None,
         }
     }

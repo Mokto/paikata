@@ -42,6 +42,11 @@ flows.py	python-template-injection	354	358
 requests_flow.py	python-code-injection	136	156
 requests_flow.py	python-command-injection	71	91
 requests_flow.py	python-ssrf	203	223
+selection.py	python-reflected-xss	338	354
+selection.py	python-sensitive-logging	164	198
+selection.py	python-sql-injection	554	563
+selection.py	python-sql-injection	584	603
+selection.py	python-unsafe-markup	448	464
 settings/production.py	django-csrf-cookie-secure	127	153
 settings/production.py	django-hardcoded-secret-key	154	176
 settings/production.py	django-production-debug	0	12

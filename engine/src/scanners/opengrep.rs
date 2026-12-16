@@ -1,4 +1,4 @@
-use crate::scanners::providers::Tool;
+use crate::scanners::providers::{self, Tool};
 use crate::{
     Analysis, Context, Finding, Severity, report::required, scanners::trivy::ConfigurationIssue,
     tool,
@@ -199,35 +199,46 @@ impl Sast {
         // the rules instead of falling back for each file the walk skipped.
         let pending = std::sync::Mutex::default();
         let python = python::Python(Some((&ctx.python, &pending)));
-        let providers: Vec<&dyn crate::scanners::providers::Provider> =
-            crate::scanners::providers::providers(Tool::Opengrep)
-                .filter(|_| selected.is_some() && !self.custom_ignore)
-                // On small trees a second Opengrep startup costs more than the Python work it saves.
-                .filter(|p| !single_job || p.policies() != python::RULES)
-                .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
-                .map(|p| {
-                    if p.policies() == python::RULES {
-                        &python as &dyn crate::scanners::providers::Provider
-                    } else {
-                        p
-                    }
-                })
-                .collect();
+        let mut providers: Vec<&dyn providers::Provider> = providers::providers(Tool::Opengrep)
+            .filter(|_| selected.is_some() && !self.custom_ignore)
+            .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
+            .map(|p| {
+                if p.policies() == python::RULES {
+                    &python as &dyn providers::Provider
+                } else {
+                    p
+                }
+            })
+            .collect();
+        let root = Path::new(&ctx.input);
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
+        let paths =
+            providers::targets(root, Tool::Opengrep, &providers, deadline).unwrap_or_else(|| {
+                providers.clear();
+                Vec::new()
+            });
         let native: BTreeSet<&str> = providers
             .iter()
             .flat_map(|p| p.policies().iter().copied())
             .filter(|id| has_rule(all, id))
             .collect();
         let native_python = providers.iter().any(|p| p.policies() == python::RULES);
-        let rules = config_file(&if native.is_empty() {
+        let mut config = if native.is_empty() {
             all.to_owned()
         } else {
-            let mut config = policies(all, |id| !native.contains(id));
-            if native_python {
-                if self.python_dependencies {
-                    ctx.python.enable();
-                }
-                // Keep Opengrep's exact target selection and skip diagnostics without matching any source.
+            policies(all, |id| !native.contains(id))
+        };
+        let mut python_paths = Vec::new();
+        if native_python {
+            if self.python_dependencies {
+                ctx.python.enable();
+            }
+            // Executable scripts, links and uncertain discovery require Opengrep's own targeting.
+            if self.languages.len() < GROUPS.len()
+                && let Some(files) = python::targets(root, &paths, deadline)
+            {
+                python_paths = files;
+            } else {
                 config.push_str(
                     "  - id: python-targets
     languages: [python]
@@ -237,38 +248,42 @@ impl Sast {
 ",
                 );
             }
-            config
-        })?;
-        let all_rules = config_file(all)?;
+        }
         let jobs = if single_job {
             1
         } else {
             tool::parallelism().min(16)
         };
-        let main_jobs = if self.languages.len() == 1 && native_python {
-            1
-        } else {
-            jobs
+        let analyse = || {
+            providers::analyse_targets(
+                root,
+                Tool::Opengrep,
+                &providers,
+                &paths,
+                tool::parallelism(),
+                deadline,
+            )
         };
-        let root = Path::new(&ctx.input);
-        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
-        let (data, analysis) = std::thread::scope(|s| {
-            let analysis = (!providers.is_empty()).then(|| {
-                s.spawn(|| {
-                    let threads = tool::parallelism();
-                    crate::scanners::providers::analyse(
-                        root,
-                        Tool::Opengrep,
-                        &providers,
-                        threads,
-                        deadline,
-                    )
-                })
+        let (mut data, analysis) = if config == "rules:\n" {
+            (
+                serde_json::json!({"paths":{"scanned":[]},"results":[],"errors":[]}),
+                Some(analyse()),
+            )
+        } else {
+            let rules = config_file(&config)?;
+            let (data, analysis) = std::thread::scope(|s| {
+                let analysis = (!providers.is_empty()).then(|| s.spawn(analyse));
+                let data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES);
+                (data, analysis.map(|a| a.join().unwrap_or_default()))
             });
-            let data = scan(rules.path(), [root], ctx.cli.timeout, main_jobs, MAX_BYTES);
-            (data, analysis.map(|a| a.join().unwrap_or_default()))
-        });
-        let mut data = data?;
+            (data?, analysis)
+        };
+        if !python_paths.is_empty() {
+            data["paths"]["scanned"]
+                .as_array_mut()
+                .context("missing scanned paths")?
+                .extend(python_paths);
+        }
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut fallback = Ok(());
         if let Some(analysis) = analysis {
@@ -289,6 +304,7 @@ impl Sast {
                 .take(8)
                 .filter_map(|path| repair(ctx, path, deadline).ok().map(|copy| (path, copy)))
                 .collect();
+            let all_rules = config_file(all)?;
             let retries = match retry(ctx, all_rules.path(), &copies, deadline) {
                 Ok(matches) => matches,
                 Err(_) if copies.len() > 1 => copies
@@ -341,7 +357,11 @@ impl Sast {
             })
             .collect();
         let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-        let (rescanned, rows) = rescan(rules.path(), &large, deadline).unwrap_or_default();
+        let (rescanned, rows) = if large.is_empty() {
+            Default::default()
+        } else {
+            rescan(config_file(&config)?.path(), &large, deadline).unwrap_or_default()
+        };
         data["results"]
             .as_array_mut()
             .context("missing matches")?
@@ -521,7 +541,7 @@ impl Native<'_> {
         deadline: Instant,
     ) -> Result<()> {
         let root = Path::new(&ctx.input);
-        let scanned: Vec<String> = data["paths"]["scanned"]
+        let scanned: BTreeSet<String> = data["paths"]["scanned"]
             .as_array()
             .context("missing scanned paths")?
             .iter()
