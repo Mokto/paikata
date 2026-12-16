@@ -24,7 +24,7 @@ import yaml
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "sast"
 RULES = Path("/rules.yaml") if Path("/rules.yaml").exists() else HERE.parent / "rules.yaml"
-NATIVE = Path("/src/sast/perl.json") if Path("/src/sast/perl.json").exists() else HERE.parent / "src/sast/perl.json"
+NATIVE = HERE.parent / "engine/src/scanners/perl.json"
 LEVELS = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
 NON_SOURCE = {"yaml", "json", "dockerfile", "terraform"}
 ANNOTATION = re.compile(r"(?:#|//|/\*|<!--|--|;)\s*(ruleid|ok|todoruleid|todook):\s*([\w\-, ]+)")

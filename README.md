@@ -702,7 +702,7 @@ level/version. For rule-based findings the issue groups violations of the
 same rule, not proven instances of the same root cause or the same secret.
 Neither identifier uses a credential value or a digest of one.
 
-Package coordinates use [OSV ecosystem names](src/osv.rs) where mapped,
+Package coordinates use [OSV ecosystem names](engine/src/scanners/osv.rs) where mapped,
 otherwise the reported package type or an empty string. Go drops a leading
 `v` from versions, PyPI names are lowercased with `_` and `.` mapped to
 `-`, NuGet names are lowercased and Debian uses its major suite from 7 on.
@@ -1012,7 +1012,7 @@ Older lockfile versions are left as Trivy reports them.
 #### Declarations, inventories and coverage gaps
 
 `scan`, `run`, `worker` and directory `sbom` read additional manifests
-[without executing them](src/osv/manifests.rs). A companion lockfile or
+[without executing them](engine/src/scanners/osv/manifests.rs). A companion lockfile or
 installed inventory with extracted packages takes precedence in the same
 directory. Workspace members share the root lockfile when the root lists
 them: Cargo `[workspace]` members, `package.json` `workspaces` for npm, Yarn
@@ -1329,7 +1329,7 @@ there is no competing binding. It doesn't resolve receiver methods.
 JavaScript and TypeScript support static ES imports and top-level literal
 CommonJS `const` and `var` bindings. Calls through `var` must follow the
 initializer and the binding must not be reassigned or shadowed.
-[Reviewed mappings](src/reachability.rs) cover selected lodash family,
+[Reviewed mappings](engine/src/reachability.rs) cover selected lodash family,
 validator and jsonwebtoken advisories, including direct lodash subpath
 imports. [GHSA-vghf-hv5q-vc2g](https://github.com/advisories/GHSA-vghf-hv5q-vc2g)
 names validator's `isLength`, not other validators. Unmapped calls stay at
@@ -1352,7 +1352,7 @@ direct qualified calls in arguments to standard formatting macros such as
 `println!`, without expanding macros. It matches free functions from OSV's
 RustSec `ecosystem_specific.affects.functions` on a single matching affected
 block **and** requires the installed stable Cargo version to match a
-[pinned function requirement](src/reachability/rustsec.json) for the same
+[pinned function requirement](engine/src/reachability/rustsec.json) for the same
 RustSec ID and path. Missing requirements or unsupported versions leave the
 call at package level.
 In `.php` files, names are resolved with PHP's compile-time rules: the namespace,
@@ -1609,7 +1609,7 @@ The image contains the unmodified JSON and Artistic License 2.0 from
 under `/usr/share/cpansa/`. No Perl code from the archive runs. For a local
 binary, install the same `cpan-security-advisory.json` there. To refresh,
 update the archive SHA-256 in `Dockerfile` and the JSON digest in
-[`src/osv/cpan.rs`](src/osv/cpan.rs) together, then rerun the package
+[`engine/src/scanners/osv/cpan.rs`](engine/src/scanners/osv/cpan.rs) together, then rerun the package
 manager controls. Scanning never downloads this database.
 
 The image builds Gitleaks from its pinned Go module with the upstream native
@@ -1663,14 +1663,75 @@ Opengrep, with Opengrep's results: the same matches, fingerprints and
 Opengrep still applies them to files it scans that the native pass can't
 parse or finish, and to every file when a root ignore file is present.
 A change to one of these policies needs the same change in
-[the engine](src/sast/javascript/taint.rs); a test pins their text.
+[their provider](engine/src/scanners/opengrep/javascript/taint.rs); a test pins their text.
+
+#### Native analysis engine
+
+All analysis lives in the `paikata-engine` library under
+[engine/](engine/src/lib.rs): checks, legacy tool wrappers, parsers, reports,
+hosted checkout and the worker. The `paikata` executable in
+[src/bin/paikata.rs](src/bin/paikata.rs) only calls `engine::main`.
+
+```text
+engine/src/parsers/       grammars, syntax trees and source repairs by language
+engine/src/scanners/      external scanners and native providers by tool
+engine/src/reachability/  dependency usage analysis over those parsers
+```
+
+`parsers/js.rs`, `ts.rs`, `py.rs`, `go.rs`, `php.rs`, `perl.rs` and
+`rust.rs` own each language's grammar and repair entry point. Shared tree
+walks and byte-preserving recovery stay in `parsers/syntax.rs`, so the
+JavaScript and TypeScript paths use the same implementation where their
+grammars overlap. `scanners/opengrep/`, `trivy/`, `osv/` and `gitleaks.rs`
+hold tool-backed analysis; native checks without a legacy tool remain
+top-level analysis modules.
+
+[engine/src/scanners/providers.rs](engine/src/scanners/providers.rs) moves legacy tools' policies
+to Rust. A provider answers some of a tool's policies, one file at a time,
+with the tool's own results. `providers::analyse` walks the files the tool
+would scan, reads each once and runs every provider that selects it. The
+scanner keeps a provider's matches for the files the tool scanned, runs the
+tool without the provider's policies, and hands the tool those policies only
+for the files a provider couldn't analyse. The JavaScript taint policies are
+the first provider.
+
+To port a policy, add or extend a provider, then compare it with the tool
+on pinned trees and review every difference:
+
+```sh
+tests/native-parity.sh IMAGE TREE...
+```
+
+The script runs Opengrep from a scanner image with the scanner's
+arguments and every policy in rules.yaml, then
+[engine/examples/parity.rs](engine/examples/parity.rs) compares matches
+by file, policy and byte range. It lists files the tool reported errors
+for and files a provider left to the tool, and exits 1 on any difference.
+Run the image checks in [Verification](AGENTS.md#verification) as well:
+findings must stay identical, fingerprints included.
+
+Each provider keeps a corpus whose expectations are the tool's own matches.
+[engine/tests/javascript.rs](engine/tests/javascript.rs) checks the
+JavaScript provider in `cargo test` against Opengrep's matches for every
+file under `engine/tests/javascript/`: each sink, sanitizer, import form and
+request source of the ten policies, about a hundred data flows into four
+sinks, and the probe files behind the engine's semantics. It also checks
+the provider against the `tests/sast` annotations, damaged and truncated
+input, thread counts and an expired deadline. To add cases, add files,
+confirm `tests/native-parity.sh IMAGE engine/tests/javascript` agrees, then
+record Opengrep's matches with
+`RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`. Keep each
+file small: Opengrep times out or stops at "too many matches" on large
+ones, and a file with tool errors is left out of the expectations.
+[tests/native.rs](tests/native.rs) checks how `scan` splits policies
+between providers and Opengrep, with a stub Opengrep.
 
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Extensionless executables, links, uncertain
 discovery and unrecognized rule layouts keep the full rule set.
 When upgrading Opengrep, check its filename and interpreter matching against
-`GROUPS` in [src/sast.rs](src/sast.rs).
+`GROUPS` in [engine/src/scanners/opengrep.rs](engine/src/scanners/opengrep.rs).
 
 Without a root `.semgrepignore` or `.opengrepignore`, static analysis
 leaves out version-control folders, `build/`, `dist/`, `vendor/`,
@@ -2178,7 +2239,7 @@ never run upstream code. An incomplete scan is not a negative result.
   of listed and unlisted Rust calls against simple function bounds in that
   archive, plus two pairs where only one of two listed functions is affected
   at the installed version. It checks the embedded requirements against the
-  archive; mount `src/reachability/rustsec.json` at `/src/reachability/rustsec.json`
+  archive; mount `engine/src/reachability/rustsec.json` at `/engine/src/reachability/rustsec.json`
   when running the script from `/tests`. Scores can change with the database.
   The initial Trivy-only run had 188 TP, 271 TN, 2 FP and 85 FN. With both
   feeds, all 273 affected versions were detected. Three fixed boundaries

@@ -1,0 +1,33 @@
+import { exec as run } from 'child_process';
+import vm from 'vm';
+const logs = [];
+function show(res, x) { res.send(x); }
+app.get('/a', (req, res) => {
+  const t = req.query.a;
+  run(t);
+  exec(parseInt(t));
+  res.send(escape(t) + t);
+  escape(res.send(t));
+  User.find({ where: t });
+  User.find({ id: t });
+  user?.update(t);
+  db.query('x' + t);
+  getDb().query(t);
+  vm.runInNewContext(t);
+  new vm.Script(t);
+  show(res, t);
+  const b = req.body;
+  b.id = 'x';
+  res.send(b.id);
+  res.write(b.name);
+  if (typeof t !== 'string') return;
+  Orders.find(t);
+  const found = list.find((l) => l === req.query.b);
+  res.end(found);
+  res.end(foo((l) => req.query.b));
+  request.get('/fixed');
+  logs.push(req.query.c);
+});
+const handlers = { b: (req, res) => { res.send(logs.join()); } };
+window.addEventListener('message', (e) => { el.innerHTML = e.data; });
+el.innerHTML = foo.location.hash;
