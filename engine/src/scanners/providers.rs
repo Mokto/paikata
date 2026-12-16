@@ -91,7 +91,7 @@ pub trait Provider: Sync {
 
 pub const PROVIDERS: &[&dyn Provider] = &[
     &crate::scanners::opengrep::javascript::Taint,
-    &crate::scanners::opengrep::python::Sql,
+    &crate::scanners::opengrep::python::Taint,
 ];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {

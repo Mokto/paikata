@@ -523,7 +523,8 @@ def compare_rules(languages, failed=False, jobs=1):
                 if not (tiny / ".semgrepignore").exists():
                     native = {r["id"] for r in rules if "javascript" in r["languages"] and r.get("mode") == "taint"}
                     if jobs > 1:
-                        native.add("python-sql-injection")
+                        native.update({"python-sql-injection", "python-path-traversal", "python-template-injection",
+                                       "python-reflected-xss", "python-open-redirect", "python-sensitive-logging"})
                 assert yaml.safe_load(selected.read_text())["rules"] == [
                     rule for rule in rules if languages.intersection(rule["languages"]) and rule["id"] not in native]
             else:

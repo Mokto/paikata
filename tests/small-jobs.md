@@ -1054,6 +1054,9 @@ those files.
 
 ## Python SQL prefilter
 
+The first iteration (`7951051`) only ruled out files for SQL. The
+[shared provider](#shared-python-analysis) below supersedes it.
+
 Opengrep 2.1's `python-sql-injection` prefilter admits substrings such as
 `text` in `context`. On NetBox `006e26d5`, 638 of 1,104 scanned Python files
 contained a sink substring. The Rust provider checks the Python syntax of
@@ -1090,3 +1093,45 @@ cache was 320–345 → 325–348 MiB; sampled anonymous peak was 299–303 →
 178–186 → 174–191 MiB respectively. These are container peaks, not process
 RSS. The tiny runs use the same one-invocation path; the timings vary in
 both directions.
+
+## Shared Python analysis
+
+The Python provider shares a syntax walk across five request-taint policies
+and sensitive logging. It can resolve direct request fields, subscripts and
+`get` calls through consecutive local assignments in plain functions. It
+checks simple logging arguments and f-string interpolations by name, not
+by taint. An unresolved candidate, including flows through guards, helpers
+or aliased sinks, sends the whole file back to Opengrep. A file without
+request sources still needs the SQL formatting and logging checks.
+
+On the same 1,104-file Python bundle, Rust completed 1,036 files. Opengrep
+handled the other 68, including all 20 matches of these six policies. The
+speedup here comes from avoiding unnecessary work, not from resolving
+those positive flows in Rust. `tests/native-parity.sh` matched the
+[recorded corpus](../engine/tests/python/) and a separate synthetic matrix
+of 1,152 native matches (16 call forms × 24 fields × 3 access forms, each
+through two assignments). The 1,105 SAST records across the 14 trees,
+NetBox and edge cases matched `269808a` in order, as did their SARIF,
+failed scopes and diagnostics. Held-out scores were byte-identical. Full
+NetBox still hit its SAST resource limit and is excluded from timings.
+
+`tests/bundles.py` on the same single-commit bundles, offline, two CPUs,
+2 GiB, shared host (load average 5–7, rough). Three interleaved batches of
+three complete warm jobs per build, rotating which ran first. Seconds are
+medians of batch medians; job wall excludes worker startup (0.25–0.41 s).
+Memory ranges are per container, not process RSS. Total peak includes file
+cache; anonymous memory is sampled.
+
+| Python build | SAST wall s | Job wall s | Job CPU s | Peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `269808a` | 4.967 | 5.061 | 9.500 | 307–850 | 288–322 |
+| SQL only `7951051` | 4.493 | 4.605 | 8.174 | 338–341 | 299–316 |
+| Six policies | 3.718 | 3.795 | 6.861 | 340–357 | 319–330 |
+
+On the one-file bundle (same order, nine jobs per batch), job wall rose
+from 107 ms on `269808a` and 108 ms on SQL only to 155 ms. CPU was
+242 / 242 / 254 ms respectively. Two longer batches of 33 jobs per build
+in opposite order gave 107 / 107–108 / 107–116 ms job wall and
+241 / 234–238 / 239–248 ms CPU. The one-file job still makes one Opengrep
+call. Neither the short-run regression nor its size was consistent across
+batch sizes.

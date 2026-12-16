@@ -194,8 +194,8 @@ impl Sast {
         let providers: Vec<&dyn crate::scanners::providers::Provider> =
             crate::scanners::providers::providers(Tool::Opengrep)
                 .filter(|_| selected.is_some() && !self.custom_ignore)
-                // On small trees a second Opengrep startup costs more than the SQL work it saves.
-                .filter(|p| !single_job || !p.policies().contains(&python::SQL))
+                // On small trees a second Opengrep startup costs more than the Python work it saves.
+                .filter(|p| !single_job || p.policies() != python::RULES)
                 .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
                 .collect();
         let native: BTreeSet<&str> = providers
@@ -1058,7 +1058,7 @@ fn native_policies_come_from_the_embedded_rules() {
     let javascript: BTreeSet<_> = ids
         .iter()
         .copied()
-        .filter(|id| *id != python::SQL)
+        .filter(|id| !python::RULES.contains(id))
         .collect();
     assert_eq!(taint, javascript);
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
@@ -1073,7 +1073,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "031b4c1dbb1a3f5d42da4e833292d7ce57a56ec0cacdcea0056e2e4cc67abf95",
+        digest, "7fecdafdf736342fbdd01e836ac70b4f8549cc78ebfa4ec22f8ad614f66be204",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(

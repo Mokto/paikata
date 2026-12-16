@@ -1,0 +1,7 @@
+flows.py	python-open-redirect	597	603
+flows.py	python-path-traversal	240	244
+flows.py	python-reflected-xss	503	508
+flows.py	python-sensitive-logging	664	705
+flows.py	python-sensitive-logging	710	751
+flows.py	python-sql-injection	126	131
+flows.py	python-template-injection	354	358

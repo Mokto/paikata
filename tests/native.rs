@@ -214,7 +214,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
 }
 
 #[test]
-fn python_sql_sinks_stay_with_opengrep() {
+fn python_small_and_unresolved_files_stay_with_opengrep() {
     let db = ("db.py", "cursor.execute(request.GET['q'])\n");
     let matches = |root: &Path| vec![row(&root.join(db.0), "python-sql-injection", 1, 15, 31)];
     let small = scan(&[db], matches, |_| vec![]);
@@ -236,12 +236,60 @@ fn python_sql_sinks_stay_with_opengrep() {
     };
     assert!(!ids(main).contains(&"python-sql-injection"));
     assert_eq!(main_targets, &[""]);
-    assert_eq!(ids(fallback), ["python-sql-injection"]);
+    assert_eq!(
+        ids(fallback),
+        [
+            "python-sql-injection",
+            "python-path-traversal",
+            "python-open-redirect",
+            "python-template-injection",
+            "python-reflected-xss",
+            "python-sensitive-logging"
+        ]
+    );
     assert_eq!(targets, &["/db.py"]);
     assert_eq!(run.report["findings"], small.report["findings"]);
     assert_eq!(
         sast(&run.report),
         [("python-sql-injection".into(), "db.py".into(), 1)]
+    );
+}
+
+#[test]
+fn python_flows_and_fallback_share_one_report() {
+    let run = scan(
+        &[
+            ("flows.py", include_str!("../engine/tests/python/flows.py")),
+            (
+                "guard.py",
+                "def f(request):\n    if allowed:\n        open(request.GET['file'])\n",
+            ),
+            ("large.py", &"# context\n".repeat(7000)),
+        ],
+        |_| vec![],
+        |root| {
+            vec![row(
+                &root.join("guard.py"),
+                "python-path-traversal",
+                3,
+                45,
+                64,
+            )]
+        },
+    );
+    let [_, (_, targets)] = run.calls.as_slice() else {
+        panic!("expected one fallback")
+    };
+    assert_eq!(targets, &["/guard.py"]);
+    let rows = sast(&run.report);
+    assert_eq!(rows.len(), 8);
+    assert_eq!(
+        rows[0],
+        ("python-sql-injection".into(), "flows.py".into(), 8)
+    );
+    assert_eq!(
+        rows[7],
+        ("python-path-traversal".into(), "guard.py".into(), 3)
     );
 }
 

@@ -1719,10 +1719,12 @@ scanner keeps a provider's matches for the files the tool scanned, runs the
 tool without the provider's policies, and hands the tool those policies only
 for the files a provider couldn't analyse. The JavaScript provider evaluates
 ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
-only rules out files without a possible SQL sink. Opengrep still evaluates
-all Python SQL flows, including aliases, sanitizers and allowlists. Small
-scans keep SQL in the main Opengrep invocation to avoid a second startup.
-See the [Python SQL measurements](tests/small-jobs.md#python-sql-prefilter).
+shares one parse across SQL injection, path traversal, template injection,
+reflected XSS, open redirects and sensitive logging. It follows simple
+request values through local assignments and checks logging arguments by
+name. If a flow needs more context, Opengrep handles all six policies for
+that file. Small scans keep those policies in the main Opengrep invocation
+to avoid a second startup. See the [Python measurements](tests/small-jobs.md#shared-python-analysis).
 
 To port a policy, add or extend a provider, then compare it with the tool
 on pinned trees and review every difference:
@@ -1740,6 +1742,8 @@ Run the image checks in [Verification](AGENTS.md#verification) as well:
 findings must stay identical, fingerprints included.
 
 Each provider keeps a corpus whose expectations are the tool's own matches.
+The [Python corpus](engine/tests/python/) checks the focused argument ranges
+for all five taint policies and the full call ranges for logging.
 [engine/tests/javascript.rs](engine/tests/javascript.rs) checks the
 JavaScript provider in `cargo test` against Opengrep's matches for every
 file under `engine/tests/javascript/`: each sink, sanitizer, import form and
