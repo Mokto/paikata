@@ -3,7 +3,8 @@ set -euo pipefail
 
 cargo metadata --locked --offline --no-deps --format-version 1 |
     jq -e --slurpfile config release-please-config.json --slurpfile manifest .release-please-manifest.json '
-        .packages[0] as $crate |
+        .workspace_root as $root |
+        (.packages[] | select(.manifest_path == $root + "/Cargo.toml")) as $crate |
         $config[0].packages["."] as $release |
         $release["release-type"] == "rust" and
         $release["package-name"] == $crate.name and

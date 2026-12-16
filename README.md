@@ -1663,7 +1663,34 @@ Opengrep, with Opengrep's results: the same matches, fingerprints and
 Opengrep still applies them to files it scans that the native pass can't
 parse or finish, and to every file when a root ignore file is present.
 A change to one of these policies needs the same change in
-[the engine](src/sast/javascript/taint.rs); a test pins their text.
+[their provider](engine/src/javascript/taint.rs); a test pins their text.
+
+#### Native analysis engine
+
+[engine/](engine/src/lib.rs) is the library for porting third-party
+analysis to Rust. A provider answers some of a legacy tool's policies,
+one file at a time, with the tool's own results. `engine::analyse` walks
+the files the tool would scan, reads each once and runs every provider
+that selects it. The scanner keeps a provider's matches for the files the
+tool scanned, runs the tool without the provider's policies, and hands the
+tool those policies only for the files a provider couldn't analyse. The
+JavaScript taint policies are the first provider; reachability's
+tree-sitter parsing and repairs live there too.
+
+To port a policy, add or extend a provider, then compare it with the tool
+on pinned trees and review every difference:
+
+```sh
+tests/native-parity.sh IMAGE TREE...
+```
+
+The script runs Opengrep from a scanner image with the scanner's
+arguments and every policy in rules.yaml, then
+[engine/examples/parity.rs](engine/examples/parity.rs) compares matches
+by file, policy and byte range. It lists files the tool reported errors
+for and files a provider left to the tool, and exits 1 on any difference.
+Run the image checks in [Verification](AGENTS.md#verification) as well:
+findings must stay identical, fingerprints included.
 
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure

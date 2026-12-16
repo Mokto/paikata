@@ -7,6 +7,10 @@
 !osv.patch
 !src
 !src/**
+!engine
+!engine/Cargo.toml
+!engine/src
+!engine/src/**
 !psa
 !psa/go.mod
 !psa/go.sum

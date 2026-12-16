@@ -234,7 +234,7 @@ constant propagation and taint tracking. Paikata uses it as follows:
   configuration. Revisit when a newer Opengrep bounds the analysis.
 
 The JavaScript and TypeScript taint policies are evaluated by
-[src/sast/javascript/taint.rs](../src/sast/javascript/taint.rs), which
+[engine/src/javascript/taint.rs](../engine/src/javascript/taint.rs), which
 mirrors their rules.yaml definitions and Opengrep's taint semantics for them;
 rules.yaml stays the reference, and Opengrep applies them to files the native
 pass can't parse. See [the comparison](../tests/small-jobs.md#native-javascript-taint-policies).

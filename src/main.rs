@@ -25,6 +25,7 @@ mod worker;
 
 use anyhow::{Context as _, Result, ensure};
 use clap::{Parser, Subcommand};
+use engine::regular_file;
 use report::{Finding, Reason, Report, Severity};
 use std::{
     fs,
@@ -111,16 +112,6 @@ enum Mode {
         #[arg(long, hide = true, requires_all = ["offline", "target"])]
         worker_sha256: Option<String>,
     },
-}
-
-fn regular_file(path: &Path) -> Result<fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let f = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)?;
-    ensure!(f.metadata()?.is_file(), "expected regular file");
-    Ok(f)
 }
 
 fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {

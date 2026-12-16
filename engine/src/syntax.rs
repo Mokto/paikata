@@ -530,7 +530,7 @@ impl<'a> File<'a> {
     }
 }
 
-pub(super) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let tree = raw(src, ext, deadline)?;
     ensure!(!tree.root_node().has_error() || typed_tags(tree.root_node()));
     Ok(tree)
@@ -657,7 +657,7 @@ fn go_close(bytes: &[u8], open: usize) -> Option<usize> {
 
 // Both TypeScript parsers can miss automatic semicolons before generic overloads.
 // Replace indentation, not source tokens, to preserve every byte offset and line.
-pub(crate) fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_sitter::Tree)> {
+pub fn overloads(src: &str, deadline: Instant) -> Result<(String, tree_sitter::Tree)> {
     ensure!(Instant::now() < deadline);
     let mut bytes = src.as_bytes().to_vec();
     let mut positions = Vec::new();
@@ -978,7 +978,7 @@ fn type_only(src: &str) -> Option<String> {
 
 /// Parses JavaScript, TypeScript, Python, Go, Rust or PHP without syntax errors, repairing what
 /// the grammars reject in valid code. Repairs keep every byte offset of `src`.
-pub(crate) fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
+pub fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
     let repair = |src: &str| match ext {
         "ts" | "cts" | "mts" => Ok(overloads(src, deadline)?.1),
         "js" | "jsx" | "mjs" | "cjs" | "tsx" => jsx(src, ext, deadline),

@@ -1,6 +1,7 @@
 //! Intrafile taint analysis for the JavaScript and TypeScript taint policies in rules.yaml, with
 //! Opengrep 2.1's results for them: field-sensitive variables, local function summaries, closures,
-//! sanitizer ranges and import-scoped sinks. Has no dependencies on the rest of the crate.
+//! sanitizer ranges and import-scoped sinks.
+use crate::Match;
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap},
@@ -8,7 +9,7 @@ use std::{
 use tree_sitter::Node;
 
 /// Policy ids; the index of each is its taint bit.
-pub const RULES: [&str; 10] = [
+pub(super) const RULES: [&str; 10] = [
     "node-command-injection",
     "node-code-injection",
     "node-sql-injection",
@@ -225,18 +226,8 @@ const CALLBACKS: &[&str] = &[
 ];
 const ESCAPED_REGEX: &str = r"/[.*+?^${}()|[\]\\]/g";
 
-/// A sink reached by taint: the policy and the byte range and one-based position of the sink.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Hit {
-    pub start: usize,
-    pub end: usize,
-    pub rule: &'static str,
-    pub line: usize,
-    pub column: usize,
-}
-
 /// Whether a file can contain a source of any policy; files without one need no parse.
-pub fn relevant(src: &str) -> bool {
+pub(super) fn relevant(src: &str) -> bool {
     [
         "req", "ctx", "context", "event", "evt", "@", "location", "document", "window", "message",
     ]
@@ -245,7 +236,7 @@ pub fn relevant(src: &str) -> bool {
 }
 
 /// Sinks reached in a parsed file, or `None` when the file exceeds the analysis budget.
-pub fn analyze(root: Node, src: &str) -> Option<Vec<Hit>> {
+pub(super) fn analyze(root: Node, src: &str) -> Option<Vec<Match>> {
     let mut file = File {
         src,
         functions: HashMap::new(),
@@ -273,14 +264,14 @@ pub fn analyze(root: Node, src: &str) -> Option<Vec<Hit>> {
     }
     let hits = file.hits.into_inner();
     // A sink nested in another sink of the same policy is reported once, at the outer range.
-    let mut out: Vec<Hit> = hits
+    let mut out: Vec<Match> = hits
         .iter()
         .filter(|&&(bit, s0, e0, ..)| {
             !hits
                 .iter()
                 .any(|&(b, s1, e1, ..)| b == bit && s1 <= s0 && e0 <= e1 && (s1, e1) != (s0, e0))
         })
-        .map(|&(bit, start, end, line, column)| Hit {
+        .map(|&(bit, start, end, line, column)| Match {
             start,
             end,
             rule: RULES[bit.trailing_zeros() as usize],

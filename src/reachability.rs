@@ -1,6 +1,5 @@
 mod php;
-mod syntax;
-pub(crate) use syntax::{overloads, repaired};
+use engine::syntax;
 
 use crate::{
     Analysis, Context, Finding, Reason, dependency::Kind, evidence, iac::ConfigurationIssue,

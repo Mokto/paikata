@@ -24,8 +24,9 @@ FROM rust AS build
 WORKDIR /build
 COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
 COPY src ./src
+COPY engine ./engine
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/build/target \
-    touch src/main.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
+    touch src/main.rs engine/src/lib.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
 

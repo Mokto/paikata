@@ -2,6 +2,7 @@ use crate::{
     Analysis, Context, Finding, Severity, iac::ConfigurationIssue, report::required, tool,
 };
 use anyhow::{Context as _, Result, ensure};
+use engine::Tool;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -9,7 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-mod javascript;
 mod perl;
 
 const JS: &str = "javascript, typescript";
@@ -188,11 +188,19 @@ impl Sast {
         }
         // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
         // the rules instead of falling back for each file the walk skipped.
-        let native = selected.is_some() && !self.custom_ignore && self.languages.contains(JS);
-        let rules = config_file(&if native {
-            policies(all, false)
-        } else {
+        let providers: Vec<&dyn engine::Provider> = engine::providers(Tool::Opengrep)
+            .filter(|_| selected.is_some() && !self.custom_ignore)
+            .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
+            .collect();
+        let native: BTreeSet<&str> = providers
+            .iter()
+            .flat_map(|p| p.policies().iter().copied())
+            .filter(|id| has_rule(all, id))
+            .collect();
+        let rules = config_file(&if native.is_empty() {
             all.to_owned()
+        } else {
+            policies(all, |id| !native.contains(id))
         })?;
         let all_rules = config_file(all)?;
         let jobs = if single_job {
@@ -203,14 +211,24 @@ impl Sast {
         let root = Path::new(&ctx.input);
         let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
         let (data, analysis) = std::thread::scope(|s| {
-            let analysis = native.then(|| s.spawn(|| javascript::scan(root, deadline)));
+            let analysis = (!providers.is_empty()).then(|| {
+                s.spawn(|| {
+                    let threads = tool::parallelism();
+                    engine::analyse(root, Tool::Opengrep, &providers, threads, deadline)
+                })
+            });
             let data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES);
             (data, analysis.map(|a| a.join().unwrap_or_default()))
         });
         let mut data = data?;
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         if let Some(analysis) = analysis {
-            native_matches(ctx, &mut data, &mut status, &analysis, jobs, deadline)?;
+            let native = Native {
+                providers: &providers,
+                policies: &native,
+                analysis: &analysis,
+            };
+            native.merge(ctx, &mut data, &mut status, jobs, deadline)?;
         }
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
@@ -316,12 +334,16 @@ fn config_file(config: &str) -> Result<tempfile::NamedTempFile> {
     Ok(file)
 }
 
-/// The rules of an embedded-layout config that are, or are not, analysed natively.
-fn policies(config: &str, native: bool) -> String {
+fn has_rule(config: &str, id: &str) -> bool {
+    config.contains(&format!("\n  - id: {id}\n"))
+}
+
+/// The rules of an embedded-layout config whose ids pass `keep`.
+fn policies(config: &str, keep: impl Fn(&str) -> bool) -> String {
     let mut out = String::from("rules:");
     for chunk in config.split("\n  - ").skip(1) {
         let id = chunk.strip_prefix("id: ").and_then(|c| c.lines().next());
-        if id.is_some_and(|id| javascript::RULES.contains(&id)) == native {
+        if id.is_some_and(&keep) {
             out.push_str("\n  - ");
             out.push_str(chunk);
         }
@@ -350,95 +372,124 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
     ))
 }
 
-/// Adds the native matches of the files Opengrep scanned, in Opengrep's result order. Scanned
-/// JavaScript and TypeScript files the native analysis did not complete get the native rules from
-/// Opengrep, whose errors join the main run's.
-fn native_matches(
-    ctx: &Context,
-    data: &mut Value,
-    status: &mut Value,
-    analysis: &javascript::Analysis,
-    jobs: usize,
-    deadline: Instant,
-) -> Result<()> {
-    let root = Path::new(&ctx.input);
-    let scanned: Vec<String> = data["paths"]["scanned"]
-        .as_array()
-        .context("missing scanned paths")?
-        .iter()
-        .filter_map(Value::as_str)
-        .filter(|p| javascript::source(p))
-        .map(String::from)
-        .collect();
-    let mut rows = Vec::new();
-    let mut fallback = BTreeSet::new();
-    for path in &scanned {
-        let hits = Path::new(path)
-            .strip_prefix(root)
-            .ok()
-            .and_then(|rel| analysis.files.get(rel));
-        let Some(hits) = hits else {
-            fallback.insert(path.as_str());
-            continue;
-        };
-        for hit in hits {
-            let (message, severity, cwe) = metadata(hit.rule).context("missing rule metadata")?;
-            rows.push(serde_json::json!({
-                "check_id": hit.rule,
-                "path": path,
-                "start": {"line": hit.line, "col": hit.column, "offset": hit.start},
-                "end": {"offset": hit.end},
-                "extra": {"message": message, "severity": severity, "metadata": {"cwe": cwe}},
-            }));
-        }
-    }
-    if !fallback.is_empty() {
-        let rules = config_file(&policies(RULES, true))?;
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        ensure!(!remaining.is_zero(), crate::Reason::Timeout);
-        let jobs = jobs.min(fallback.len());
-        // Past a few hundred files one walk is cheaper than a long argument list.
-        let mut report = if fallback.len() <= 256 {
-            scan(
-                rules.path(),
-                fallback.iter().map(Path::new),
-                remaining.as_secs().max(1),
-                jobs,
-                MAX_BYTES,
-            )?
-        } else {
-            scan(
-                rules.path(),
-                [root],
-                remaining.as_secs().max(1),
-                jobs,
-                MAX_BYTES,
-            )?
-        };
-        let wanted = |row: &Value| row["path"].as_str().is_none_or(|p| fallback.contains(p));
-        let Value::Array(found) = report["results"].take() else {
-            anyhow::bail!("missing fallback matches");
-        };
-        rows.extend(found.into_iter().filter(|r| wanted(r)));
-        match (status, report["errors"].take()) {
-            (Value::Array(status), Value::Array(errors)) => {
-                status.extend(errors.into_iter().filter(|e| wanted(e)))
+/// Native analysis of some of the selected policies.
+struct Native<'a> {
+    providers: &'a [&'a dyn engine::Provider],
+    /// The selected policies the providers answer.
+    policies: &'a BTreeSet<&'a str>,
+    analysis: &'a [engine::Complete],
+}
+
+impl Native<'_> {
+    /// Adds the native matches of the files Opengrep scanned, in Opengrep's result order. Scanned
+    /// files a provider did not complete get its policies from Opengrep, whose errors join the main
+    /// run's.
+    fn merge(
+        &self,
+        ctx: &Context,
+        data: &mut Value,
+        status: &mut Value,
+        jobs: usize,
+        deadline: Instant,
+    ) -> Result<()> {
+        let root = Path::new(&ctx.input);
+        let scanned: Vec<String> = data["paths"]["scanned"]
+            .as_array()
+            .context("missing scanned paths")?
+            .iter()
+            .filter_map(Value::as_str)
+            .map(String::from)
+            .collect();
+        let mut rows = Vec::new();
+        // The scanned files each provider left to Opengrep.
+        let mut fallback = vec![BTreeSet::new(); self.providers.len()];
+        for path in &scanned {
+            let rel = Path::new(path)
+                .strip_prefix(root)
+                .unwrap_or(Path::new(path));
+            for (i, provider) in self.providers.iter().enumerate() {
+                if !provider.selects(rel) {
+                    continue;
+                }
+                let Some(matches) = self.analysis.get(i).and_then(|c| c.get(rel)) else {
+                    fallback[i].insert(path.as_str());
+                    continue;
+                };
+                for m in matches.iter().filter(|m| self.policies.contains(m.rule)) {
+                    let (message, severity, cwe) =
+                        metadata(m.rule).context("missing rule metadata")?;
+                    rows.push(serde_json::json!({
+                        "check_id": m.rule,
+                        "path": path,
+                        "start": {"line": m.line, "col": m.column, "offset": m.start},
+                        "end": {"offset": m.end},
+                        "extra": {"message": message, "severity": severity, "metadata": {"cwe": cwe}},
+                    }));
+                }
             }
-            (status, _) => *status = Value::Null,
         }
+        let files: BTreeSet<&str> = fallback.iter().flatten().copied().collect();
+        if !files.is_empty() {
+            let owner = |id: &str| {
+                self.providers
+                    .iter()
+                    .position(|p| p.policies().contains(&id))
+            };
+            let rules = config_file(&policies(RULES, |id| {
+                self.policies.contains(id) && owner(id).is_some_and(|i| !fallback[i].is_empty())
+            }))?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            ensure!(!remaining.is_zero(), crate::Reason::Timeout);
+            let jobs = jobs.min(files.len());
+            // Past a few hundred files one walk is cheaper than a long argument list.
+            let mut report = if files.len() <= 256 {
+                scan(
+                    rules.path(),
+                    files.iter().map(Path::new),
+                    remaining.as_secs().max(1),
+                    jobs,
+                    MAX_BYTES,
+                )?
+            } else {
+                scan(
+                    rules.path(),
+                    [root],
+                    remaining.as_secs().max(1),
+                    jobs,
+                    MAX_BYTES,
+                )?
+            };
+            let Value::Array(found) = report["results"].take() else {
+                anyhow::bail!("missing fallback matches");
+            };
+            rows.extend(found.into_iter().filter(|r| {
+                let rule = r["check_id"].as_str().and_then(owner);
+                r["path"]
+                    .as_str()
+                    .is_some_and(|p| rule.is_some_and(|i| fallback[i].contains(p)))
+            }));
+            match (status, report["errors"].take()) {
+                (Value::Array(status), Value::Array(errors)) => status.extend(
+                    errors
+                        .into_iter()
+                        .filter(|e| e["path"].as_str().is_none_or(|p| files.contains(p))),
+                ),
+                (status, _) => *status = Value::Null,
+            }
+        }
+        let results = data["results"].as_array_mut().context("missing matches")?;
+        results.extend(rows);
+        let order = |r: &Value| {
+            (
+                r["path"].as_str().map(str::to_owned),
+                r["start"]["offset"].as_u64(),
+                r["end"]["offset"].as_u64(),
+                r["check_id"].as_str().map(str::to_owned),
+            )
+        };
+        results.sort_by_cached_key(order);
+        Ok(())
     }
-    let results = data["results"].as_array_mut().context("missing matches")?;
-    results.extend(rows);
-    let order = |r: &Value| {
-        (
-            r["path"].as_str().map(str::to_owned),
-            r["start"]["offset"].as_u64(),
-            r["end"]["offset"].as_u64(),
-            r["check_id"].as_str().map(str::to_owned),
-        )
-    };
-    results.sort_by_cached_key(order);
-    Ok(())
 }
 
 /// Opengrep's default `--max-target-bytes`, the Perl analysis limit.
@@ -743,7 +794,7 @@ fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::Name
     } else {
         let typed = import_types(src);
         let base = typed.as_deref().unwrap_or(src);
-        let fixed = match crate::reachability::overloads(base, deadline) {
+        let fixed = match engine::syntax::overloads(base, deadline) {
             Ok((fixed, _)) => fixed,
             Err(_) if typed.is_some() => base.to_owned(),
             Err(e) => return Err(e),
@@ -977,12 +1028,15 @@ fn selected_rules_parse_and_cover_each_group() {
 
 #[test]
 fn native_policies_come_from_the_embedded_rules() {
-    let native = policies(RULES, true);
+    let all: BTreeSet<&str> = engine::providers(Tool::Opengrep)
+        .flat_map(|p| p.policies().iter().copied())
+        .collect();
+    let native = policies(RULES, |id| all.contains(id));
     let ids: BTreeSet<_> = native
         .lines()
         .filter_map(|l| l.strip_prefix("  - id: "))
         .collect();
-    assert_eq!(ids, BTreeSet::from(javascript::RULES));
+    assert_eq!(ids, all);
     // A new JavaScript taint rule needs the native engine, or Opengrep would scan every file again.
     let taint: BTreeSet<_> = RULES
         .split("\n  - id: ")
@@ -1003,7 +1057,7 @@ fn native_policies_come_from_the_embedded_rules() {
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
         digest, "a547bb9d59619df96fc932cba049afaa93e2a1b97b8a3a0aea6706294f1c56e1",
-        "a natively analysed policy changed: update src/sast/javascript/taint.rs to match, check it against Opengrep (tests/small-jobs.md#native-javascript-taint-policies), then this digest"
+        "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep (tests/small-jobs.md#native-javascript-taint-policies), then this digest"
     );
     assert!(
         native
@@ -1011,7 +1065,7 @@ fn native_policies_come_from_the_embedded_rules() {
             .filter(|l| l.starts_with("    languages: "))
             .all(|l| l == format!("    languages: [{JS}]"))
     );
-    for id in javascript::RULES {
+    for &id in &ids {
         let (message, severity, cwe) = metadata(id).unwrap();
         assert!(
             message.ends_with('.')
@@ -1020,7 +1074,7 @@ fn native_policies_come_from_the_embedded_rules() {
             "{id}"
         );
     }
-    let rest = policies(RULES, false);
+    let rest = policies(RULES, |id| !all.contains(id));
     assert!(!rest.lines().any(|l| {
         l.strip_prefix("  - id: ")
             .is_some_and(|id| ids.contains(id))
