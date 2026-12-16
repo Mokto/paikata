@@ -14,8 +14,9 @@ impl Analysis for History<'_> {
         let git = Path::new(&ctx.input).join(".git");
         ensure!(git.exists(), crate::Reason::UnsupportedInput);
         findings.extend(secrets::scan(ctx, "git", "history", self.0)?);
+        // A base comes from runner::merge_base, which rejects a shallow boundary inside the range.
         ensure!(
-            !git.join("shallow").exists(),
+            self.0.is_some() || !git.join("shallow").exists(),
             crate::Reason::UnsupportedInput
         );
         walk(&ctx.input, self.0, ctx.cli.timeout)
