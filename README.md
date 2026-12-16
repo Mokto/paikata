@@ -1719,12 +1719,19 @@ scanner keeps a provider's matches for the files the tool scanned, runs the
 tool without the provider's policies, and hands the tool those policies only
 for the files a provider couldn't analyse. The JavaScript provider evaluates
 ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
-shares one parse across SQL injection, path traversal, template injection,
-reflected XSS, open redirects and sensitive logging. It follows simple
-request values through local assignments and checks logging arguments by
-name. If a flow needs more context, Opengrep handles all six policies for
-that file. Small scans keep those policies in the main Opengrep invocation
-to avoid a second startup. See the [Python measurements](tests/small-jobs.md#shared-python-analysis).
+shares one parse across all 45 Python policies. Eight follow simple request
+values through consecutive local assignments. The other 37 check calls,
+arguments, configuration and names. The main Opengrep run uses a Python
+rule that never matches to preserve its file selection and skip diagnostics.
+If a file needs more context, such as a guard or an ambiguous import, Opengrep
+runs the original Python rules on that file. A missing fallback target makes
+coverage incomplete. Small scans and custom ignore files keep the original
+policies in the main run. See the [Python measurements](tests/small-jobs.md#all-python-policies).
+
+When a Python dependency manifest is present, SAST and PyPI reachability can
+reuse a syntax tree for identical bytes within the same job. The second
+consumer takes the tree. Concurrent misses or a full cache (150,000 nodes or
+1,024 trees) cost another parse, never a skipped check. No trees survive the job.
 
 To port a policy, add or extend a provider, then compare it with the tool
 on pinned trees and review every difference:
@@ -1742,8 +1749,8 @@ Run the image checks in [Verification](AGENTS.md#verification) as well:
 findings must stay identical, fingerprints included.
 
 Each provider keeps a corpus whose expectations are the tool's own matches.
-The [Python corpus](engine/tests/python/) checks the focused argument ranges
-for all five taint policies and the full call ranges for logging.
+The [Python corpus](engine/tests/python/) checks positive matches and byte
+ranges for every Python policy, including focused arguments and full calls.
 [engine/tests/javascript.rs](engine/tests/javascript.rs) checks the
 JavaScript provider in `cargo test` against Opengrep's matches for every
 file under `engine/tests/javascript/`: each sink, sanitizer, import form and

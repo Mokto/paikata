@@ -629,7 +629,13 @@ impl Analysis for Usage {
                         }
                         return Ok(());
                     }
-                    for usage in parsers::parse(std::str::from_utf8(&bytes)?, ext, deadline)? {
+                    let src = std::str::from_utf8(&bytes)?;
+                    let usages = if ext == "py" && !src.contains('\0') {
+                        ctx.python.usages(src, deadline)?
+                    } else {
+                        parsers::parse(src, ext, deadline)?
+                    };
+                    for usage in usages {
                         if ext == "py" {
                             let name = usage.module.split('.').next().unwrap();
                             if has(name) || has(&format!("{name}.py")) {

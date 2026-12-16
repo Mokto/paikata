@@ -522,10 +522,13 @@ def compare_rules(languages, failed=False, jobs=1):
                 native = set()
                 if not (tiny / ".semgrepignore").exists():
                     native = {r["id"] for r in rules if "javascript" in r["languages"] and r.get("mode") == "taint"}
-                    if jobs > 1:
-                        native.update({"python-sql-injection", "python-path-traversal", "python-template-injection",
-                                       "python-reflected-xss", "python-open-redirect", "python-sensitive-logging"})
-                assert yaml.safe_load(selected.read_text())["rules"] == [
+                    if jobs > 1 and "python" in languages:
+                        native.update(r["id"] for r in rules if "python" in r["languages"])
+                actual = yaml.safe_load(selected.read_text())["rules"]
+                if "python-sql-injection" in native:
+                    assert actual.pop() == {"id": "python-targets", "languages": ["python"], "message": "Target selection.",
+                                            "severity": "INFO", "pattern-regex": "(?!)"}
+                assert actual == [
                     rule for rule in rules if languages.intersection(rule["languages"]) and rule["id"] not in native]
             else:
                 assert not selected.exists()

@@ -58,6 +58,7 @@ pub struct Sast {
     targets: usize,
     weighted_bytes: u64,
     custom_ignore: bool,
+    python_dependencies: bool,
     issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
@@ -79,6 +80,10 @@ impl Sast {
 
     pub fn observe(&mut self, entry: &std::fs::DirEntry, name: &str, ext: &str) {
         use std::os::unix::fs::PermissionsExt;
+        self.python_dependencies |= matches!(
+            name,
+            "requirements.txt" | "poetry.lock" | "pipfile.lock" | "uv.lock" | "pdm.lock"
+        );
         if matches!(name, ".semgrepignore" | ".opengrepignore") {
             self.custom_ignore = true;
             self.require_all();
@@ -191,12 +196,20 @@ impl Sast {
         }
         // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
         // the rules instead of falling back for each file the walk skipped.
+        let python = python::Python(Some(&ctx.python));
         let providers: Vec<&dyn crate::scanners::providers::Provider> =
             crate::scanners::providers::providers(Tool::Opengrep)
                 .filter(|_| selected.is_some() && !self.custom_ignore)
                 // On small trees a second Opengrep startup costs more than the Python work it saves.
                 .filter(|p| !single_job || p.policies() != python::RULES)
                 .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
+                .map(|p| {
+                    if p.policies() == python::RULES {
+                        &python as &dyn crate::scanners::providers::Provider
+                    } else {
+                        p
+                    }
+                })
                 .collect();
         let native: BTreeSet<&str> = providers
             .iter()
@@ -206,7 +219,22 @@ impl Sast {
         let rules = config_file(&if native.is_empty() {
             all.to_owned()
         } else {
-            policies(all, |id| !native.contains(id))
+            let mut config = policies(all, |id| !native.contains(id));
+            if providers.iter().any(|p| p.policies() == python::RULES) {
+                if self.python_dependencies {
+                    ctx.python.enable();
+                }
+                // Keep Opengrep's exact target selection and skip diagnostics without matching any source.
+                config.push_str(
+                    "  - id: python-targets
+    languages: [python]
+    message: Target selection.
+    severity: INFO
+    pattern-regex: '(?!)'
+",
+                );
+            }
+            config
         })?;
         let all_rules = config_file(all)?;
         let jobs = if single_job {
@@ -481,11 +509,31 @@ impl Native<'_> {
                     .is_some_and(|p| rule.is_some_and(|i| fallback[i].contains(p)))
             }));
             match (status, report["errors"].take()) {
-                (Value::Array(status), Value::Array(errors)) => status.extend(
-                    errors
+                (Value::Array(status), Value::Array(errors)) => {
+                    let mut missing = files;
+                    for path in report["paths"]["scanned"]
+                        .as_array()
                         .into_iter()
-                        .filter(|e| e["path"].as_str().is_none_or(|p| files.contains(p))),
-                ),
+                        .flatten()
+                        .filter_map(Value::as_str)
+                    {
+                        missing.remove(path);
+                    }
+                    for error in errors {
+                        if let Some(path) = error["path"].as_str() {
+                            if !fallback.iter().any(|paths| paths.contains(path)) {
+                                continue;
+                            }
+                            missing.remove(path);
+                        }
+                        status.push(error);
+                    }
+                    status.extend(
+                        missing
+                            .into_iter()
+                            .map(|path| serde_json::json!({"path":path,"type":"MissingTarget"})),
+                    );
+                }
                 (status, _) => *status = Value::Null,
             }
         }
@@ -1061,6 +1109,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter(|id| !python::RULES.contains(id))
         .collect();
     assert_eq!(taint, javascript);
+    let python: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [python]"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(python, python::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1073,7 +1127,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "7fecdafdf736342fbdd01e836ac70b4f8549cc78ebfa4ec22f8ad614f66be204",
+        digest, "8d52c8c74349a1a139df17ed3407cd97dd2b62fe71eec5b8b6985983011213bb",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1086,7 +1140,7 @@ fn native_policies_come_from_the_embedded_rules() {
         let (message, severity, cwe) = metadata(id).unwrap();
         assert!(
             message.ends_with('.')
-                && matches!(severity, "ERROR" | "WARNING")
+                && matches!(severity, "ERROR" | "WARNING" | "INFO")
                 && cwe.starts_with("CWE-"),
             "{id}"
         );

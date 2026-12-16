@@ -2,17 +2,71 @@ use crate::scanners::providers::{Match, Provider, Tool};
 use std::{path::Path, time::Instant};
 use tree_sitter::Node;
 
-pub(crate) struct Taint;
+mod patterns;
+use patterns::http_method;
 
+use crate::parsers::py::Trees;
+use std::collections::HashMap;
+pub(crate) struct Python<'a>(pub Option<&'a Trees>);
+
+const COMMAND: &str = "python-command-injection";
+const CODE: &str = "python-code-injection";
+const SSRF: &str = "python-ssrf";
 const SQL: &str = "python-sql-injection";
 const PATH: &str = "python-path-traversal";
 const TEMPLATE: &str = "python-template-injection";
 const RESPONSE: &str = "python-reflected-xss";
 const REDIRECT: &str = "python-open-redirect";
 const LOG: &str = "python-sensitive-logging";
-pub(super) const RULES: &[&str] = &[SQL, PATH, TEMPLATE, RESPONSE, REDIRECT, LOG];
+pub(super) const RULES: &[&str] = &[
+    "python-disabled-tls-check",
+    "python-httpx-tls",
+    "python-requests-timeout",
+    "python-httpx-timeout",
+    "python-legacy-tls-protocol",
+    "python-openssl-legacy-method",
+    "python-legacy-tls-default",
+    "python-implicit-tls-version",
+    "django-production-redirect",
+    "django-production-hsts",
+    "python-unverified-context",
+    "python-urllib3-tls",
+    "django-session-cookie-secure",
+    "django-session-cookie-httponly",
+    "django-csrf-cookie-secure",
+    "django-production-debug",
+    "flask-session-cookie-secure",
+    "flask-session-cookie-httponly",
+    "python-command-injection",
+    "python-code-injection",
+    "python-sql-injection",
+    "python-path-traversal",
+    "python-ssrf",
+    "python-open-redirect",
+    "python-template-injection",
+    "python-reflected-xss",
+    "python-unsafe-markup",
+    "jinja2-autoescape-disabled",
+    "python-pickle-deserialization",
+    "python-unsafe-yaml-load",
+    "python-torch-unsafe-load",
+    "python-xml-external-entities",
+    "python-weak-hash",
+    "python-password-fast-hash",
+    "python-weak-cipher",
+    "python-insecure-random",
+    "python-jwt-unverified",
+    "python-jwt-hardcoded-secret",
+    "flask-hardcoded-secret-key",
+    "django-hardcoded-secret-key",
+    "flask-debug-enabled",
+    "python-cors-any-origin-credentials",
+    "python-ssh-auto-add-host-key",
+    "python-insecure-temp-file",
+    "python-sensitive-logging",
+];
 
-impl Provider for Taint {
+impl Provider for Python<'_> {
     fn tool(&self) -> Tool {
         Tool::Opengrep
     }
@@ -29,8 +83,13 @@ impl Provider for Taint {
 
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
         if path.extension().is_none()
-            && !src.starts_with(b"#!")
-            && !path.file_name()?.as_encoded_bytes().starts_with(b".")
+            && !matches!(path.file_name()?.to_str()?, ".py" | ".pyi")
+            && !(src.starts_with(b"#!")
+                && src
+                    .split(|&b| b == b'\n')
+                    .next()?
+                    .windows(6)
+                    .any(|s| s.eq_ignore_ascii_case(b"python")))
         {
             return Some(vec![]);
         }
@@ -38,43 +97,102 @@ impl Provider for Taint {
         if src.contains('\0') || Instant::now() >= deadline {
             return None;
         }
-        let tree = crate::parsers::tree(src, "py", deadline).ok()?;
+        let tree = match self.0 {
+            Some(trees) => trees.parse(src, deadline),
+            None => crate::parsers::tree(src, "py", deadline),
+        }
+        .ok()?;
         let mut file = File {
             src,
             request: src.contains("evt") || src.contains("event"),
             has_request_name: src.contains("req"),
-            shutil: src.contains("shutil"),
-            pathlib: src.contains("pathlib"),
+            imports: HashMap::new(),
+            path,
             calls: Vec::new(),
+            matches: Vec::new(),
+            cors: false,
+            allow_all: Vec::new(),
         };
         file.collect(tree.root_node(), 0, deadline)?;
-        let mut matches = Vec::new();
-        for (call, rule) in &file.calls {
+        let mut matches = std::mem::take(&mut file.matches);
+        for &call in &file.calls {
             if Instant::now() >= deadline {
                 return None;
             }
-            // SQL formatting is a source by itself. Logging matches names, not flows.
-            if !file.request && !matches!(*rule, SQL | LOG) {
-                continue;
+            let function = call.child_by_field_name("function")?;
+            let method = file.text(
+                function
+                    .child_by_field_name("attribute")
+                    .unwrap_or(function),
+            );
+            let qualified = file.qualified(function)?;
+            let name = qualified.as_ref();
+            let args = call.child_by_field_name("arguments")?;
+            let before = matches.len();
+            file.patterns(call, name, method, args, &mut matches)?;
+            if let Some(rule) = policy(name, method)
+                && (file.request || matches!(rule, SQL | LOG))
+                && let Some(node) = file.check(call, name, rule)?
+            {
+                matches.push(finding(node, rule));
             }
-            if let Some(node) = file.check(*call, rule)? {
-                let point = node.start_position();
-                matches.push(Match {
-                    start: node.start_byte(),
-                    end: node.end_byte(),
-                    rule,
-                    line: point.row + 1,
-                    column: point.column + 1,
-                });
+            if matches.len() != before && call.parent()?.kind() == "parenthesized_expression" {
+                return None;
             }
         }
+        if file.cors {
+            matches.extend(
+                file.allow_all
+                    .into_iter()
+                    .map(|n| finding(n, "python-cors-any-origin-credentials")),
+            );
+        }
         matches.sort_unstable();
+        matches.dedup();
         Some(matches)
     }
 }
 
-fn policy(name: &str) -> Option<&'static str> {
-    Some(match name {
+fn finding(node: Node, rule: &'static str) -> Match {
+    let point = node.start_position();
+    Match {
+        start: node.start_byte(),
+        end: node.end_byte(),
+        rule,
+        line: point.row + 1,
+        column: point.column + 1,
+    }
+}
+
+fn policy(name: &str, method: &str) -> Option<&'static str> {
+    if matches!(name.rsplit_once('.'), Some(("subprocess", _))) {
+        return Some(COMMAND);
+    }
+    if matches!(
+        name,
+        "os.system"
+            | "os.popen"
+            | "os.execl"
+            | "os.execlp"
+            | "os.execv"
+            | "os.execvp"
+            | "os.spawnl"
+            | "os.spawnlp"
+            | "asyncio.create_subprocess_shell"
+    ) {
+        return Some(COMMAND);
+    }
+    if matches!(name, "eval" | "exec" | "compile") {
+        return Some(CODE);
+    }
+    if matches!(
+        name,
+        "urllib.request.urlopen" | "urllib.request.Request" | "urllib3.request"
+    ) || matches!(name.rsplit_once('.'), Some(("requests" | "httpx", _))) && http_method(method)
+    {
+        return Some(SSRF);
+    }
+    Some(match method {
         "execute" | "executemany" | "executescript" | "exec_driver_sql" | "raw" | "RawSQL"
         | "text" | "read_sql" | "read_sql_query" | "extra" => SQL,
         "open" | "remove" | "unlink" | "rename" | "rmtree" | "copy" | "copyfile" | "move"
@@ -94,9 +212,12 @@ struct File<'a> {
     src: &'a str,
     request: bool,
     has_request_name: bool,
-    shutil: bool,
-    pathlib: bool,
-    calls: Vec<(Node<'a>, &'static str)>,
+    path: &'a Path,
+    imports: HashMap<&'a str, (&'a str, usize)>,
+    calls: Vec<Node<'a>>,
+    matches: Vec<Match>,
+    cors: bool,
+    allow_all: Vec<Node<'a>>,
 }
 
 impl<'a> File<'a> {
@@ -105,22 +226,71 @@ impl<'a> File<'a> {
     }
 
     fn collect(&mut self, node: Node<'a>, depth: usize, deadline: Instant) -> Option<()> {
-        if depth > 192 || self.calls.len() > 1024 || (depth == 1 && Instant::now() >= deadline) {
+        if depth > 192 || self.calls.len() > 4096 || (depth == 1 && Instant::now() >= deadline) {
             return None;
         }
         match node.kind() {
-            "aliased_import" => {
-                let name = node.child_by_field_name("name")?;
-                if name
-                    .named_children(&mut name.walk())
-                    .any(|n| policy(self.text(n)).is_some())
+            "import_from_statement" => {
+                let module = self.text(node.child_by_field_name("module_name")?);
+                if module.bytes().any(|b| b.is_ascii_whitespace()) {
+                    return None;
+                }
+                self.request |= self.text(node).contains("request");
+                let relevant = patterns::module(module);
+                if relevant && node.parent()?.kind() != "module" {
+                    return None;
+                }
+                for child in node.children_by_field_name("name", &mut node.walk()) {
+                    if relevant && child.kind() != "dotted_name" {
+                        return None;
+                    }
+                    let name = self.text(child.child_by_field_name("alias").unwrap_or(child));
+                    if self.imports.contains_key(name) {
+                        return None;
+                    }
+                    if relevant {
+                        self.imports.insert(name, (module, node.end_byte()));
+                    }
+                }
+            }
+            "wildcard_import"
+                if patterns::module(
+                    self.text(node.parent()?.child_by_field_name("module_name")?),
+                ) =>
+            {
+                return None;
+            }
+            "identifier"
+                if !self.imports.is_empty() && self.imports.contains_key(self.text(node)) =>
+            {
+                let parent = node.parent()?;
+                if matches!(
+                    parent.kind(),
+                    "parameters"
+                        | "lambda_parameters"
+                        | "typed_parameter"
+                        | "default_parameter"
+                        | "typed_default_parameter"
+                        | "as_pattern_target"
+                        | "list_splat_pattern"
+                        | "dictionary_splat_pattern"
+                ) || parent.child_by_field_name("left") == Some(node)
+                    || parent.child_by_field_name("name") == Some(node)
                 {
                     return None;
                 }
             }
-            "import_from_statement" if !self.request => {
-                self.request = self.text(node).contains("request");
+            "aliased_import" => {
+                let name = self.text(node.child_by_field_name("name")?);
+                if patterns::module(name)
+                    || policy(name, name).is_some()
+                    || name.bytes().any(|b| b.is_ascii_whitespace())
+                {
+                    return None;
+                }
             }
+            "assignment" => self.assignment(node)?,
+            "default_parameter" | "typed_default_parameter" => self.default_parameter(node)?,
             "decorator" if !self.request => {
                 self.request = [
                     "get",
@@ -142,13 +312,8 @@ impl<'a> File<'a> {
                 if function.kind() == "parenthesized_expression" {
                     return None;
                 }
-                let name = function
-                    .child_by_field_name("attribute")
-                    .unwrap_or(function);
-                if name.kind() == "identifier"
-                    && let Some(rule) = policy(self.text(name))
-                {
-                    self.calls.push((node, rule));
+                if matches!(function.kind(), "attribute" | "identifier") {
+                    self.calls.push(node);
                 }
             }
             _ => {}
@@ -160,9 +325,8 @@ impl<'a> File<'a> {
     }
 
     // None delegates the whole file, including any earlier matches, to Opengrep.
-    fn check(&self, call: Node<'a>, rule: &str) -> Option<Option<Node<'a>>> {
+    fn check(&self, call: Node<'a>, name: &str, rule: &str) -> Option<Option<Node<'a>>> {
         let function = call.child_by_field_name("function")?;
-        let name = self.text(function);
         let args = call.child_by_field_name("arguments")?;
         if args.kind() != "argument_list" {
             return None;
@@ -177,11 +341,47 @@ impl<'a> File<'a> {
         );
         match method {
             "route" | "extra" | "RawSQL" => return None,
-            "copy" | "copyfile" | "move" | "rmtree" if !self.shutil => {
+            "copy" | "copyfile" | "move" | "rmtree" if !name.starts_with("shutil.") => {
                 return Some(None);
             }
-            "Path" if !self.pathlib => return Some(None),
+            "remove" | "rename" | "unlink" if !name.starts_with("os.") => return Some(None),
+            "Path" if name != "pathlib.Path" => return Some(None),
+            "Response" if name != "flask.Response" => return Some(None),
+            "Template"
+                if !matches!(
+                    name,
+                    "django.template.Template" | "jinja2.Template" | "mako.template.Template"
+                ) =>
+            {
+                return Some(None);
+            }
             _ => {}
+        }
+        if matches!(
+            name,
+            "os.system" | "subprocess.getoutput" | "subprocess.getstatusoutput"
+        ) && args.named_child_count() != 1
+        {
+            return None;
+        }
+        if rule == COMMAND
+            && name.starts_with("subprocess.")
+            && !matches!(method, "getoutput" | "getstatusoutput")
+            && !self.flag(args, "shell", true)?
+        {
+            return Some(None);
+        }
+        if matches!(
+            name,
+            "os.spawnl"
+                | "os.spawnlp"
+                | "urllib3.request"
+                | "requests.request"
+                | "httpx.request"
+                | "urllib.request.urlopen"
+                | "urllib.request.Request"
+        ) {
+            return None;
         }
         let Some(arg) = args.named_child(0) else {
             return Some(None);
@@ -190,6 +390,7 @@ impl<'a> File<'a> {
             return Some(None);
         }
         match name {
+            _ if matches!(rule, COMMAND | CODE | SSRF) => {}
             "cursor.execute"
             | "cur.execute"
             | "db.execute"
@@ -289,7 +490,12 @@ impl<'a> File<'a> {
             return Some(false);
         }
         for arg in args.named_children(&mut args.walk()) {
-            if literal(arg) || arg.kind() == "comment" {
+            if literal(arg)
+                || matches!(
+                    arg.kind(),
+                    "comment" | "integer" | "float" | "true" | "false" | "none"
+                )
+            {
                 continue;
             }
             if arg.kind() == "string" {
@@ -313,6 +519,12 @@ impl<'a> File<'a> {
 
     fn secret(&self, arg: Node) -> Option<bool> {
         let name = self.text(arg);
+        if matches!(
+            arg.kind(),
+            "subscript" | "integer" | "float" | "true" | "false" | "none"
+        ) {
+            return Some(false);
+        }
         if !matches!(arg.kind(), "identifier" | "attribute")
             || !name
                 .bytes()
@@ -384,7 +596,7 @@ mod tests {
     use super::*;
 
     fn analyse(src: &str) -> Option<Vec<Match>> {
-        Taint.analyse(
+        Python(None).analyse(
             Path::new("app.py"),
             src.as_bytes(),
             Instant::now() + std::time::Duration::from_secs(5),
@@ -393,28 +605,68 @@ mod tests {
 
     #[test]
     fn native_matches_keep_opengrep_byte_ranges() {
-        let src = include_str!("../../../tests/python/flows.py");
-        let mut matches = analyse(src).unwrap();
-        assert!(matches.is_sorted());
-        matches.sort_by_key(|m| (m.rule, m.start, m.end));
-        let actual: String = matches
-            .iter()
-            .map(|m| {
+        let mut actual = String::new();
+        let mut covered = std::collections::BTreeSet::new();
+        for path in [
+            "checks.py",
+            "flows.py",
+            "requests_flow.py",
+            "settings/production.py",
+        ] {
+            let src = std::fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/python")
+                    .join(path),
+            )
+            .unwrap();
+            let mut matches = Python(None)
+                .analyse(
+                    Path::new(path),
+                    src.as_bytes(),
+                    Instant::now() + std::time::Duration::from_secs(5),
+                )
+                .unwrap_or_else(|| panic!("unexpected fallback for {path}"));
+            assert!(matches.is_sorted());
+            matches.sort_by_key(|m| (m.rule, m.start, m.end));
+            for m in matches {
+                covered.insert(m.rule);
                 assert_eq!(m.line, src[..m.start].matches('\n').count() + 1);
                 assert_eq!(
                     m.column,
                     src[..m.start].rsplit('\n').next().unwrap().len() + 1
                 );
-                format!("flows.py\t{}\t{}\t{}\n", m.rule, m.start, m.end)
-            })
-            .collect();
+                actual.push_str(&format!("{path}\t{}\t{}\t{}\n", m.rule, m.start, m.end));
+            }
+        }
+        assert_eq!(covered, RULES.iter().copied().collect());
         assert_eq!(actual, include_str!("../../../tests/python/expected.tsv"));
-        assert!(RULES.iter().all(|id| matches.iter().any(|m| m.rule == *id)));
+    }
+
+    #[test]
+    fn extensionless_targets_can_belong_to_another_language() {
+        let check = |src: &[u8]| {
+            Python(None).analyse(
+                Path::new("tool"),
+                src,
+                Instant::now() + std::time::Duration::from_secs(5),
+            )
+        };
+        assert_eq!(check(b"#!/usr/bin/env ruby\nputs :ready\n"), Some(vec![]));
+        assert_eq!(
+            check(b"#!/usr/bin/env python3\nrequests.get(url)\n").unwrap()[0].rule,
+            "python-requests-timeout"
+        );
     }
 
     #[test]
     fn ambiguous_files_stay_with_opengrep() {
         for src in [
+            "from pickle import loads\ndef f(loads):\n    loads(data)\n",
+            "from pickle import *\nloads(data)\n",
+            "from pickle import loads\nfrom other import loads\nloads(data)\n",
+            "(pickle.loads(data))\n",
+            "hashlib.sha256(data.encode(password))\n",
+            "def f(request):\n    return os.system(request.path, extra)\n",
             "cursor.execute(request.GET['q'])\n",
             "connection.executemany(sql, values)\n",
             "db.exec_driver_sql(sql)\n",
@@ -444,6 +696,8 @@ mod tests {
         for src in [
             "value = request.GET['q']\n",
             "draw(value)\n",
+            "yaml.load(stream=data)\n",
+            "def f(request):\n    return requests.Session().get(request.path)\n",
             "text = 'cursor.execute(sql)'\n",
             "# query.extra(where=value)\n",
         ] {

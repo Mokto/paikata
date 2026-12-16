@@ -169,6 +169,7 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
             continue;
         };
         let image = Context {
+            python: Default::default(),
             cli: ctx.cli,
             target,
             input: input.into(),

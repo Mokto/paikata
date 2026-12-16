@@ -39,8 +39,7 @@ fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
     })
 }
 
-/// Scans `files` under a fresh root. The stub reports every file as scanned and returns `main` from
-/// the first call and `fallback` from the second; both get the root to build paths.
+/// The stub reports every file as scanned except `omitted.py` on fallback.
 fn scan(
     files: &[(&str, &str)],
     main: impl Fn(&Path) -> Vec<Value>,
@@ -58,12 +57,18 @@ fn scan(
         .filter(|(p, _)| !p.starts_with('.'))
         .map(|(p, _)| root.join(p))
         .collect();
-    let answer = |results: Vec<Value>| {
+    let answer = |results: Vec<Value>, scanned: &[PathBuf]| {
         serde_json::json!({"results": results, "errors": [], "paths": {"scanned": scanned}})
             .to_string()
     };
-    fs::write(dir.path().join("main.json"), answer(main(&root))).unwrap();
-    fs::write(dir.path().join("fallback.json"), answer(fallback(&root))).unwrap();
+    fs::write(dir.path().join("main.json"), answer(main(&root), &scanned)).unwrap();
+    let mut scanned = scanned;
+    scanned.retain(|p| !p.ends_with("omitted.py"));
+    fs::write(
+        dir.path().join("fallback.json"),
+        answer(fallback(&root), &scanned),
+    )
+    .unwrap();
     let stub = dir.path().join("opengrep");
     let calls = dir.path().join("calls");
     fs::write(
@@ -234,19 +239,14 @@ fn python_small_and_unresolved_files_stay_with_opengrep() {
     let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
         panic!("two Opengrep calls expected: {:?}", run.calls.len());
     };
-    assert!(!ids(main).contains(&"python-sql-injection"));
     assert_eq!(main_targets, &[""]);
-    assert_eq!(
-        ids(fallback),
-        [
-            "python-sql-injection",
-            "python-path-traversal",
-            "python-open-redirect",
-            "python-template-injection",
-            "python-reflected-xss",
-            "python-sensitive-logging"
-        ]
-    );
+    assert_eq!(ids(main), ["python-targets"]);
+    let python: Vec<_> = include_str!("../rules.yaml")
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [python]"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(ids(fallback), python);
     assert_eq!(targets, &["/db.py"]);
     assert_eq!(run.report["findings"], small.report["findings"]);
     assert_eq!(
@@ -290,6 +290,30 @@ fn python_flows_and_fallback_share_one_report() {
     assert_eq!(
         rows[7],
         ("python-path-traversal".into(), "guard.py".into(), 3)
+    );
+}
+
+#[test]
+fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
+    let run = scan(
+        &[
+            ("app.py", "requests.get(url)\n"),
+            ("omitted.py", "cursor.execute(unknown)\n"),
+            ("padding.py", &"# context\n".repeat(7000)),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert_eq!(
+        sast(&run.report),
+        [("python-requests-timeout".into(), "app.py".into(), 1)]
+    );
+    assert!(
+        run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|scope| scope == "sast:test")
     );
 }
 

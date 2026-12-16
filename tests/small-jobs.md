@@ -1096,8 +1096,9 @@ both directions.
 
 ## Shared Python analysis
 
-The Python provider shares a syntax walk across five request-taint policies
-and sensitive logging. It can resolve direct request fields, subscripts and
+The six-policy version (`4d354e6`) shared a syntax walk across five request-taint
+policies and sensitive logging. The [full provider](#all-python-policies)
+supersedes it. Both can resolve direct request fields, subscripts and
 `get` calls through consecutive local assignments in plain functions. It
 checks simple logging arguments and f-string interpolations by name, not
 by taint. An unresolved candidate, including flows through guards, helpers
@@ -1135,3 +1136,45 @@ in opposite order gave 107 / 107–108 / 107–116 ms job wall and
 241 / 234–238 / 239–248 ms CPU. The one-file job still makes one Opengrep
 call. Neither the short-run regression nor its size was consistent across
 batch sizes.
+
+## All Python policies
+
+The provider now checks all 45 policies in one Rust pass. Opengrep selects
+Python targets in parallel without running the original rules on every file.
+Of the 1,104 Python files, Rust completed 1,015 (11 unsafe-markup findings).
+The other 89 went back to Opengrep for all Python rules, yielding the other
+57 findings. The earlier six-policy version delegated fewer files because it
+had fewer checks to resolve. All 20 taint matches here still need Opengrep.
+
+Same single-commit NetBox Python-only bundle, offline snapshots, two CPUs,
+2 GiB and rotating order. Rough local `tests/bundles.py` measurements on a
+shared host (load average 4–6). Each row is the median of three batch medians,
+three complete warm jobs per batch. Job wall excludes worker startup
+(0.26–0.30 s). Memory ranges are container peaks across batches, not process
+RSS. Cgroup peak includes file cache; anonymous memory is sampled.
+
+| Build | SAST wall s | Job wall s | Job CPU s | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Main `269808a` | 4.789 | 4.891 | 9.079 | 320–322 | 290–303 |
+| Six policies `4d354e6` | 3.705 | 3.779 | 6.760 | 335–344 | 309–313 |
+| All 45 | 2.418 | 2.496 | 4.299 | 296–792 | 263–284 |
+
+On the one-file bundle (three batches of 17 complete jobs per build), job
+wall was 108 / 108 / 107 ms and CPU was 240 / 239 / 244 ms respectively.
+SAST took 91 / 95 / 95 ms. The candidate had a higher worst batch p95
+(178 vs 164 ms on main); the one-file path still uses one Opengrep run.
+
+In a separate instrumented build, five complete warm jobs gave a median
+0.675 s for native analysis and 0.384 s for overlapping target selection.
+Fallback and merging took another 1.850 s of the 2.485 s SAST median. The
+separate medians need not sum to the total. Parsing used 0.380 CPU seconds
+of the native threads' 0.555. This bundle has no PyPI reachability work, so
+these times do not measure syntax tree reuse.
+
+All 1,105 ordered SAST records, SARIF results, failed scopes and diagnostics
+matched main across the same 14 trees, NetBox and edge cases. The Python and
+one-file bundles, full NetBox, the 1,152-flow matrix, 790 additional development
+cases and a synthetic PyPI package-call fixture had byte-identical JSON and
+SARIF. Full NetBox remained incomplete and is excluded from the timing table.
+The [recorded corpus](../engine/tests/python/) has 46 native matches covering
+all 45 rules. Held-out scorecards were unchanged.
