@@ -1,4 +1,4 @@
-use super::Match;
+use super::{Match, SQL};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -18,13 +18,24 @@ pub(crate) struct Project {
 pub(super) struct Module {
     functions: Vec<(String, Function)>,
     routes: Vec<(String, String)>,
+    classes: Vec<(String, Class)>,
+}
+
+#[derive(Default)]
+struct Class {
+    view: bool,
+    model: bool,
+    inputs: BTreeSet<String>,
+    validated: BTreeSet<String>,
 }
 
 #[derive(Default)]
 struct Function {
     params: Vec<(String, Parameter)>,
+    cost: usize,
     positional: usize,
     endpoint: bool,
+    view: bool,
     steps: Vec<Step>,
     result: Origin,
 }
@@ -33,6 +44,8 @@ enum Parameter {
     Input,
     Typed,
     Depends(String),
+    Model(String),
+    Capture,
     Unknown,
 }
 
@@ -42,12 +55,21 @@ enum Origin {
     Unknown,
     Literal,
     Request,
+    Input,
+    Number,
     Param(usize),
     Step(usize),
 }
 
+type Arguments = Vec<(Option<String>, Origin)>;
+
 enum Step {
-    Call(String, Vec<(Option<String>, Origin)>),
+    Call(String, Arguments),
+    Method(Origin, String, Arguments),
+    Field(Origin, String),
+    Capture(String),
+    Store(Origin, String, Origin),
+    Build(Vec<Origin>),
     Check(Origin, Option<&'static str>),
     Sink(Origin, Match),
 }
@@ -59,12 +81,35 @@ enum Data {
     #[default]
     Unknown,
     Fixed,
+    Number,
+    NumericFormat,
+    Instance(usize),
     Request,
     Input,
     Checked(Option<&'static str>),
 }
 
 impl Data {
+    fn combine(self, other: Self) -> Self {
+        use Data::*;
+        match (self, other) {
+            (Input, _) | (_, Input) => Input,
+            (Request, _) | (_, Request) => Request,
+            (Unknown | Instance(_), _) | (_, Unknown | Instance(_)) => Unknown,
+            (Checked(Some(super::RESPONSE)), Checked(Some(super::RESPONSE))) => {
+                Checked(Some(super::RESPONSE))
+            }
+            (Checked(Some(_)), Checked(Some(_))) => Input,
+            (Checked(Some(super::RESPONSE)), _) | (_, Checked(Some(super::RESPONSE))) => {
+                Checked(Some(super::RESPONSE))
+            }
+            (Checked(Some(_)), _) | (_, Checked(Some(_))) => Input,
+            (Checked(None), _) | (_, Checked(None)) => Checked(None),
+            (Number | NumericFormat, _) | (_, Number | NumericFormat) => NumericFormat,
+            _ => Fixed,
+        }
+    }
+
     // Local request flows belong to the file evaluator. Re-evaluating them
     // here could undo a sanitizer it already proved.
     fn linked(self) -> Self {
@@ -76,17 +121,58 @@ impl Data {
     }
 }
 
+impl Function {
+    fn validated(&self, origin: Origin, value: Data, rule: &str) -> bool {
+        if rule == SQL && value == Data::NumericFormat {
+            return true;
+        }
+        if !self.endpoint {
+            return false;
+        }
+        match origin {
+            Origin::Param(i) if matches!(self.params[i].1, Parameter::Depends(_)) => {
+                matches!(value, Data::Fixed | Data::Number | Data::Checked(_))
+            }
+            Origin::Step(i) if matches!(self.steps[i], Step::Field(Origin::Param(_), _)) => {
+                value == Data::Number
+            }
+            _ => false,
+        }
+    }
+}
+
+struct Instance<'a> {
+    class: &'a str,
+    fields: BTreeMap<&'a str, Data>,
+    model: Option<&'a Class>,
+    validated: bool,
+}
+
 struct Linker<'a> {
+    classes: BTreeMap<&'a str, &'a Class>,
+    objects: Vec<Instance<'a>>,
     functions: BTreeMap<&'a str, (&'a Path, &'a Function)>,
     routes: BTreeSet<(&'a str, &'a str)>,
     hits: BTreeSet<(&'a Path, Match)>,
     checked: BTreeSet<(&'a Path, Match)>,
+    uncertain: BTreeSet<(&'a Path, Match)>,
     remaining: usize,
     active: BTreeSet<&'a str>,
     deadline: Instant,
 }
 
 impl<'a> Linker<'a> {
+    fn instance(&mut self, class: &'a str, model: Option<&'a Class>) -> Data {
+        let id = self.objects.len();
+        self.objects.push(Instance {
+            class,
+            fields: BTreeMap::new(),
+            model,
+            validated: true,
+        });
+        Data::Instance(id)
+    }
+
     fn run(
         &mut self,
         name: &str,
@@ -97,18 +183,31 @@ impl<'a> Linker<'a> {
         if depth > 6 {
             return Data::Unknown;
         }
+        if let Some(args) = args
+            && let Some((&class, _)) = self.classes.get_key_value(name)
+        {
+            let instance = self.instance(class, None);
+            let mut init = vec![(None, instance)];
+            init.extend_from_slice(args);
+            self.run(&format!("{class}.__init__"), Some(&init), false, depth + 1);
+            return instance;
+        }
         let Some((&name, &(path, function))) = self.functions.get_key_value(name) else {
             return Data::Unknown;
         };
         if !self.active.insert(name) {
             return Data::Unknown;
         }
-        let cost = 1 + function.steps.len() + function.params.len();
+        let cost = function.cost;
         if self.remaining <= cost || Instant::now() >= self.deadline {
             self.remaining = 0;
             return Data::Unknown;
         }
         self.remaining -= cost;
+        let view = name
+            .rsplit_once('.')
+            .map(|(class, _)| class)
+            .filter(|_| function.view);
         let mut params = Vec::new();
         for (i, (param, kind)) in function.params.iter().enumerate() {
             let value = if let Some(args) = args {
@@ -127,11 +226,23 @@ impl<'a> Linker<'a> {
                             Data::Request
                         }
                     }
-                    Parameter::Typed => Data::Fixed,
+                    Parameter::Typed => Data::Number,
+                    Parameter::Capture => Data::Input,
+                    Parameter::Model(class) => match self.classes.get_key_value(class.as_str()) {
+                        Some((&name, &c)) if c.model => self.instance(name, Some(c)),
+                        _ => Data::Unknown,
+                    },
                     Parameter::Depends(target) => self.run(target, None, true, depth + 1).linked(),
                     Parameter::Unknown => Data::Unknown,
                 }
-            } else if self.routes.contains(&(name, param.as_str())) {
+            } else if let Some(class) = view
+                && i == 0
+            {
+                self.instance(class, None)
+            } else if self
+                .routes
+                .contains(&(view.unwrap_or(name), param.as_str()))
+            {
                 Data::Input
             } else {
                 Data::Unknown
@@ -142,6 +253,8 @@ impl<'a> Linker<'a> {
             Origin::Unknown => Data::Unknown,
             Origin::Literal => Data::Fixed,
             Origin::Request => Data::Request,
+            Origin::Input => Data::Input,
+            Origin::Number => Data::Number,
             Origin::Param(i) => params[i],
             Origin::Step(i) => values[i],
         };
@@ -151,12 +264,67 @@ impl<'a> Linker<'a> {
                 return Data::Unknown;
             }
             let value = match step {
-                Step::Call(target, args) => {
-                    let actual: Vec<_> = args
-                        .iter()
-                        .map(|(key, value)| (key.as_deref(), read(*value, &values)))
-                        .collect();
-                    self.run(target, Some(&actual), false, depth + 1).linked()
+                Step::Call(target, args) | Step::Method(_, target, args) => {
+                    let mut actual = Vec::with_capacity(args.len() + 1);
+                    let method;
+                    let name = if let Step::Method(base, _, _) = step {
+                        let receiver = read(*base, &values);
+                        actual.push((None, receiver));
+                        if let Data::Instance(id) = receiver {
+                            method = format!("{}.{target}", self.objects[id].class);
+                            &method
+                        } else {
+                            ""
+                        }
+                    } else {
+                        target.as_str()
+                    };
+                    actual.extend(
+                        args.iter()
+                            .map(|(key, value)| (key.as_deref(), read(*value, &values))),
+                    );
+                    for (_, value) in &actual {
+                        if let Data::Instance(id) = value {
+                            self.objects[*id].validated = false;
+                        }
+                    }
+                    self.run(name, Some(&actual), false, depth + 1).linked()
+                }
+                Step::Capture(key) => {
+                    if view.is_some_and(|class| self.routes.contains(&(class, key.as_str()))) {
+                        Data::Input
+                    } else {
+                        Data::Unknown
+                    }
+                }
+                Step::Build(parts) => parts
+                    .iter()
+                    .fold(Data::Fixed, |acc, &part| acc.combine(read(part, &values))),
+                Step::Store(base, field, origin) => {
+                    if let Data::Instance(id) = read(*base, &values) {
+                        self.objects[id]
+                            .fields
+                            .insert(field, read(*origin, &values));
+                    }
+                    Data::Unknown
+                }
+                Step::Field(base, field) => {
+                    if let Data::Instance(id) = read(*base, &values) {
+                        let obj = &self.objects[id];
+                        if let Some(&value) = obj.fields.get(field.as_str()) {
+                            value.linked()
+                        } else if obj.model.is_some_and(|c| c.inputs.contains(field)) {
+                            Data::Input
+                        } else if obj.validated
+                            && obj.model.is_some_and(|c| c.validated.contains(field))
+                        {
+                            Data::Number
+                        } else {
+                            Data::Unknown
+                        }
+                    } else {
+                        Data::Unknown
+                    }
                 }
                 Step::Check(value, rule) => match read(*value, &values) {
                     Data::Unknown => Data::Unknown,
@@ -169,10 +337,13 @@ impl<'a> Linker<'a> {
                         || matches!(value, Data::Checked(Some(rule)) if rule != location.rule)
                     {
                         self.hits.insert((path, location.clone()));
-                    } else if function.endpoint
-                        && args.is_none()
-                        && matches!(origin, Origin::Param(i) if matches!(function.params[*i].1, Parameter::Depends(_)))
-                        && matches!(value, Data::Fixed | Data::Checked(_))
+                    } else if args.is_some()
+                        && matches!(value, Data::Unknown | Data::Request | Data::Instance(_))
+                    {
+                        self.uncertain.insert((path, location.clone()));
+                    } else if args.is_none()
+                        && !dependency
+                        && function.validated(*origin, value, location.rule)
                     {
                         self.checked.insert((path, location.clone()));
                     }
@@ -192,12 +363,13 @@ impl Project {
             return;
         }
         self.size += bytes;
-        self.steps += module.routes.len()
-            + module
-                .functions
-                .iter()
-                .map(|(_, f)| 1 + f.params.len() + f.steps.len())
-                .sum::<usize>();
+        self.steps += module
+            .classes
+            .iter()
+            .map(|(_, c)| 1 + c.inputs.len() + c.validated.len())
+            .sum::<usize>()
+            + module.routes.len()
+            + module.functions.iter().map(|(_, f)| f.cost).sum::<usize>();
         if self.size <= 16 * 1024 * 1024 && self.modules.len() < 8192 && self.steps <= 150_000 {
             self.modules.insert(path.to_owned(), module);
         } else {
@@ -226,9 +398,12 @@ impl Project {
             .collect();
         let mut link = Linker {
             functions: BTreeMap::new(),
+            classes: BTreeMap::new(),
+            objects: Vec::new(),
             routes: BTreeSet::new(),
             hits: BTreeSet::new(),
             checked: BTreeSet::new(),
+            uncertain: BTreeSet::new(),
             remaining: 500_000,
             active: BTreeSet::new(),
             deadline,
@@ -237,6 +412,11 @@ impl Project {
         for (path, module) in &self.modules {
             if !scanned.contains(path.as_path()) {
                 continue;
+            }
+            for (name, class) in &module.classes {
+                if link.classes.insert(name, class).is_some() {
+                    duplicates.insert(name);
+                }
             }
             for (name, function) in &module.functions {
                 if link.functions.insert(name, (path, function)).is_some() {
@@ -249,6 +429,7 @@ impl Project {
         }
         for name in duplicates {
             link.functions.remove(name.as_str());
+            link.classes.remove(name.as_str());
         }
         let entries: Vec<_> = link
             .functions
@@ -257,6 +438,7 @@ impl Project {
             .map(|(&name, _)| name)
             .collect();
         for key in entries {
+            link.objects.clear();
             link.run(key, None, false, 0);
             if link.remaining == 0 {
                 break;
@@ -269,7 +451,12 @@ impl Project {
             let key =
                 |(path, m): &(&Path, Match)| (root.join(path), m.rule.to_owned(), m.start, m.end);
             let mut add: BTreeMap<_, _> = link.hits.iter().map(|hit| (key(hit), &hit.1)).collect();
-            let remove: BTreeSet<_> = link.checked.difference(&link.hits).map(key).collect();
+            let remove: BTreeSet<_> = link
+                .checked
+                .difference(&link.hits)
+                .filter(|m| !link.uncertain.contains(m))
+                .map(key)
+                .collect();
             results.retain(|row| {
                 let (Some(path), Some(id), Some(start), Some(end)) = (
                     row["path"].as_str(),

@@ -722,15 +722,7 @@ impl<'a> File<'a> {
                 {
                     return None;
                 }
-                let leaf = receiver.rsplit('.').next()?.to_ascii_lowercase();
-                Some(
-                    matches!(
-                        leaf.as_str(),
-                        "database" | "session" | "engine" | "tx" | "transaction"
-                    ) || ["cur", "cursor", "conn", "connection", "db"]
-                        .iter()
-                        .any(|suffix| leaf.ends_with(suffix)),
-                )
+                Some(sql_receiver(receiver))
             }
             "raw" => Some(function.kind() == "attribute"),
             _ => matches!(
@@ -919,6 +911,20 @@ impl<'a> File<'a> {
                 | "credentials"
         ))
     }
+}
+
+fn sql_receiver(receiver: &str) -> bool {
+    let leaf = receiver
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        leaf.as_str(),
+        "database" | "session" | "engine" | "tx" | "transaction"
+    ) || ["cur", "cursor", "conn", "connection", "db"]
+        .iter()
+        .any(|suffix| leaf.ends_with(suffix))
 }
 
 fn request_field(name: &str) -> bool {
