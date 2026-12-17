@@ -22,7 +22,7 @@ impl Hit {
         self.1
     }
 }
-struct Scan {
+pub(super) struct Scan {
     db: Raw,
     scratch: Raw,
     hits: Vec<Hit>,
@@ -36,7 +36,7 @@ impl Drop for Scan {
     }
 }
 impl Scan {
-    fn new() -> Option<Self> {
+    pub(super) fn new() -> Option<Self> {
         let mut this = Self {
             db: null_mut(),
             scratch: null_mut(),
@@ -99,6 +99,8 @@ struct Rule {
     compiled: OnceLock<Option<Regex>>,
     #[serde(skip)]
     window: bool,
+    #[serde(skip)]
+    wide: OnceLock<Option<Regex>>,
     #[serde(default)]
     allowlists: Vec<Allow>,
 }
@@ -106,6 +108,8 @@ struct Rule {
 struct Allow {
     #[serde(default)]
     stopwords: Vec<String>,
+    #[serde(default)]
+    paths: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -114,7 +118,7 @@ struct Config {
     allowlist: Option<Allow>,
 }
 
-struct Matcher {
+pub(super) struct Matcher {
     rules: Vec<Rule>,
     ids: Vec<usize>,
     widths: Vec<usize>,
@@ -122,6 +126,22 @@ struct Matcher {
     generic: usize,
     stops: Vec<String>,
     exact: Regex,
+    paths: Vec<Regex>,
+    /// History screen: trigger bit and special case of each rule, YAML keywords by keyword id.
+    trigger: Vec<u16>,
+    special: Vec<Special>,
+    yaml_key: Vec<bool>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Special {
+    None,
+    Vault,
+    Twilio,
+    Jwt,
+    Aws,
+    Freemius,
+    Terraform,
 }
 
 fn compile(pattern: &str) -> Option<Regex> {
@@ -161,7 +181,7 @@ fn assignment(tail: &[u8]) -> bool {
 }
 
 impl Matcher {
-    fn load() -> Option<Self> {
+    pub(super) fn load() -> Option<Self> {
         let data = include_bytes!("../../../../default.json");
         let local = include_str!("../../../../gitleaks.toml");
         if format!("{:x}", Sha256::digest(data))
@@ -227,6 +247,41 @@ impl Matcher {
             r"(?i)\A(?:[ \t\w.-]{}",
             rules[generic].regex.split_once(r"(?:[ \t\w.-]")?.1
         ))?;
+        // ASCII classes and case folding match a subset of Go's Unicode patterns on valid UTF-8.
+        let paths = allowlist
+            .iter()
+            .flat_map(|a| &a.paths)
+            .map(|p| compile(p))
+            .collect::<Option<Vec<_>>>()?;
+        if paths.len() != 25 {
+            return None;
+        }
+        let trigger = rules
+            .iter()
+            .map(|r| {
+                TRIGGERS
+                    .iter()
+                    .position(|t| *t == r.id)
+                    .map_or(0, |b| 1 << b)
+            })
+            .collect();
+        let special = rules
+            .iter()
+            .map(|r| match r.id.as_str() {
+                "vault-service-token" => Special::Vault,
+                "twilio-api-key" => Special::Twilio,
+                "jwt" => Special::Jwt,
+                "aws-access-token" => Special::Aws,
+                "freemius-secret-key" => Special::Freemius,
+                "hashicorp-tf-password" => Special::Terraform,
+                _ => Special::None,
+            })
+            .collect();
+        let yaml_key = rules
+            .iter()
+            .flat_map(|r| &r.keywords)
+            .map(|k| matches!(k.as_str(), "password" | "key" | "secret"))
+            .collect();
         Some(Self {
             rules,
             ids,
@@ -235,11 +290,19 @@ impl Matcher {
             generic,
             stops,
             exact,
+            paths,
+            trigger,
+            special,
+            yaml_key,
         })
     }
 
     fn generic_candidate(&self, tail: &[u8]) -> bool {
         if !assignment(tail) {
+            return false;
+        }
+        // The lazy DFA rejects most tails before the slower capture search.
+        if !self.exact.is_match(tail) {
             return false;
         }
         let Some(c) = self.exact.captures(tail) else {
@@ -406,6 +469,280 @@ impl Matcher {
             }
         }
         false
+    }
+}
+
+/// Counted lines of context around a changed byte or keyword. A line counts unless it holds only
+/// separators: no windowed rule's match touches more than three counted lines, plus one line so
+/// that assertions see the same neighbours as in any hunk.
+pub(super) const R: usize = 4;
+const SKIP: [bool; 256] = {
+    let mut t = [false; 256];
+    let s = b" \t\r\n\x0b\x0c'\"`=:|>?,;";
+    let mut i = 0;
+    while i < s.len() {
+        t[s[i] as usize] = true;
+        i += 1;
+    }
+    t
+};
+pub(super) fn blank(t: &[u8]) -> bool {
+    t.iter().all(|&c| SKIP[c as usize])
+}
+pub(super) fn line_start(t: &[u8], i: usize) -> usize {
+    memchr::memrchr(b'\n', &t[..i]).map_or(0, |p| p + 1)
+}
+pub(super) fn line_end(t: &[u8], i: usize) -> usize {
+    memchr::memchr(b'\n', &t[i..]).map_or(t.len(), |p| i + p + 1)
+}
+/// Whole lines around [a, b) with R counted lines on each side, within `t`.
+fn around(t: &[u8], a: usize, b: usize) -> (usize, usize) {
+    let (mut s, mut n) = (line_start(t, a), 0);
+    while n < R && s > 0 {
+        let p = line_start(t, s - 1);
+        n += usize::from(!blank(&t[p..s]));
+        s = p;
+    }
+    let (mut e, mut n) = (line_end(t, b.max(1) - 1), 0);
+    while n < R && e < t.len() {
+        let q = line_end(t, e);
+        n += usize::from(!blank(&t[e..q]));
+        e = q;
+    }
+    (s, e)
+}
+/// Windows up to this size are checked once per rule, larger ones around each keyword.
+const LOCAL: usize = 4096;
+
+pub(super) const ANY: u8 = 1;
+pub(super) const YAML: u8 = 2;
+pub(super) const PHP: u8 = 4;
+pub(super) const TF: u8 = 8;
+
+/// Rules whose matches need not contain their keyword, or can span unbounded lines. A keyword
+/// anywhere in a blob arms a check of the whole blob.
+const TRIGGERS: [&str; 10] = [
+    "facebook-access-token",
+    "sidekiq-sensitive-url",
+    "slack-config-access-token",
+    "slack-webhook-url",
+    "sourcegraph-access-token",
+    "curl-auth-header",
+    "curl-auth-user",
+    "jwt-base64",
+    "kubernetes-secret-yaml",
+    "private-key",
+];
+/// The first five: their matches span at most two counted lines.
+pub(super) const FLOATING: u16 = 0b11111;
+/// Go's `.` matches a whole rune and these patterns continue after it; a rune-wide `.` keeps the
+/// byte regex a superset on valid UTF-8. Invalid UTF-8 is flagged before any rule runs.
+const RUNE: &str = r"(?:[\x00-\x09\x0b-\x7f]|[\xc0-\xff][\x80-\xbf]{1,3})";
+const RUNE_DOTALL: &str = r"(?:[\x00-\x7f]|[\xc0-\xff][\x80-\xbf]{1,3})";
+const WIDE: [(&str, &str); 5] = [
+    ("mailchimp-api-key", "MailchimpSDK.initialize"),
+    ("kubernetes-secret-yaml", "(?s:.)"),
+    (
+        "sidekiq-sensitive-url",
+        "gems.contribsys.com|enterprise.contribsys.com",
+    ),
+    ("slack-config-access-token", "xoxe.xox"),
+    ("slack-webhook-url", "hooks.slack.com/"),
+];
+
+fn widen(regex: &str, part: &str) -> Option<Regex> {
+    let wide = if part == "(?s:.)" {
+        RUNE_DOTALL.to_owned()
+    } else {
+        part.replace('.', RUNE)
+    };
+    let regex = regex.replace(r"[\w.-]{0,50}?", "");
+    regex
+        .contains(part)
+        .then(|| compile(&regex.replace(part, &wide)))?
+}
+
+impl Matcher {
+    /// Whether Gitleaks' global allowlist certainly skips this path.
+    pub(super) fn allowed(&self, path: &[u8]) -> bool {
+        std::str::from_utf8(path).is_ok() && self.paths.iter().any(|p| p.is_match(path))
+    }
+
+    fn check(&self, i: usize, src: &[u8]) -> bool {
+        let rule = &self.rules[i];
+        match WIDE.iter().find(|w| w.0 == rule.id) {
+            Some(w) => rule
+                .wide
+                .get_or_init(|| widen(&rule.regex, w.1))
+                .as_ref()
+                .is_none_or(|re| re.is_match(src)),
+            None => rule.candidate(src),
+        }
+    }
+
+    /// Screens one whole-line window of a historical blob without knowing its path. Returns
+    /// path-class flags and the triggers its keywords arm.
+    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8]) -> (u8, u16) {
+        let Some(hits) = vs.hits(src) else {
+            return (ANY, 0);
+        };
+        // Without a keyword or marker no rule can apply: Go's lowercasing turns no other byte
+        // into an ASCII keyword. Otherwise defer to Gitleaks on VT and invalid UTF-8.
+        if hits.is_empty() {
+            return (0, 0);
+        }
+        let (blocks, tail) = src.as_chunks::<32>();
+        let special = blocks.iter().any(|v| {
+            v.iter()
+                .fold(0u8, |mask, &b| mask | (b & 128) | u8::from(b == 11))
+                != 0
+        });
+        if (special || tail.iter().any(|b| *b == 11 || *b >= 128))
+            && (src.contains(&11) || std::str::from_utf8(src).is_err())
+        {
+            return (ANY, 0);
+        }
+        let (mut flags, mut triggers) = (0, 0);
+        let mut yaml_line = usize::MAX;
+        // Per rule: the last checked range, and the number of local checks so far.
+        let mut covered = [(usize::MAX, 0usize, 0u8); RULES];
+        for m in hits {
+            let Some(&i) = self.ids.get(m.0) else {
+                // İ lowercases to i + U+0307 for the keyword prefilter only. K and ſ also fold in (?i).
+                if m.0 == self.ids.len() {
+                    triggers |= FLOATING;
+                    continue;
+                }
+                return (ANY, 0);
+            };
+            let Some(start) = m.end().checked_sub(self.widths[m.0]) else {
+                return (ANY, 0);
+            };
+            if m.end() > src.len() {
+                return (ANY, 0);
+            }
+            if self.trigger[i] != 0 {
+                triggers |= self.trigger[i];
+                continue;
+            }
+            if i == self.generic {
+                // The YAML rule starts at the line of password, key or secret (multiline ^),
+                // after only whitespace and an api or client prefix, and reaches at most two more
+                // non-blank lines: keyword, colon, value.
+                if self.yaml_key[m.0] && flags & YAML == 0 {
+                    let line = line_start(src, start);
+                    let lead = src[line..start].trim_ascii_start();
+                    let lead = lead
+                        .strip_suffix(b"_")
+                        .or_else(|| lead.strip_suffix(b"-"))
+                        .unwrap_or(lead);
+                    if line != yaml_line
+                        && (lead.is_empty()
+                            || lead.eq_ignore_ascii_case(b"api")
+                            || lead.eq_ignore_ascii_case(b"client"))
+                    {
+                        yaml_line = line;
+                        let (mut end, mut n) = (start, 0);
+                        while end < src.len() && n < 3 {
+                            let next = line_end(src, end);
+                            n += usize::from(
+                                !src[end..next]
+                                    .iter()
+                                    .all(|c| c.is_ascii_whitespace() || *c == 11),
+                            );
+                            end = next;
+                        }
+                        if self.yaml.is_match(&src[line..end]) {
+                            flags |= YAML;
+                        }
+                    }
+                }
+                if self.generic_candidate(&src[m.end()..]) {
+                    return (ANY, 0);
+                }
+                continue;
+            }
+            match self.special[i] {
+                Special::Vault
+                    if src[start] != b's' && !src[start..].starts_with(b"hvs.")
+                        || start > 0
+                            && (src[start - 1].is_ascii_alphanumeric()
+                                || src[start - 1] == b'_') =>
+                {
+                    continue;
+                }
+                Special::Twilio if &src[start..m.end()] != b"SK" => continue,
+                Special::Jwt
+                    if start == 0 || src[start - 1] != b'.' || &src[start..m.end()] != b"ey" =>
+                {
+                    continue;
+                }
+                Special::Aws
+                    if !src.get(start..start + 20).is_some_and(|s| {
+                        s.iter()
+                            .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+                    }) =>
+                {
+                    continue;
+                }
+                Special::Freemius => {
+                    flags |= PHP;
+                    continue;
+                }
+                _ => {}
+            }
+            // Every remaining rule's match contains one of its keywords and spans at most three
+            // counted lines (256 bytes after the keyword for window rules), so a check around each
+            // keyword covers it, as does one check of the whole window.
+            let c = &mut covered[i];
+            if c.0 == 0 && c.1 == src.len() || c.0 <= start && m.end() <= c.1 && c.2 == u8::MAX {
+                continue;
+            }
+            let (a, b) = if src.len() <= LOCAL || c.2 >= 8 {
+                (0, src.len())
+            } else if self.rules[i].window {
+                (start.saturating_sub(1), src.len().min(m.end() + 256))
+            } else {
+                around(src, start, m.end())
+            };
+            *c = (
+                a,
+                b,
+                if (a, b) == (0, src.len()) {
+                    u8::MAX
+                } else {
+                    c.2 + 1
+                },
+            );
+            if self.check(i, &src[a..b]) {
+                if self.special[i] == Special::Terraform {
+                    flags |= TF;
+                } else {
+                    return (ANY, 0);
+                }
+            }
+        }
+        (flags, triggers)
+    }
+
+    /// Checks armed triggers against a whole blob, or against the windows around its changes
+    /// when the base already armed a floating trigger without matching.
+    pub(super) fn resolve(&self, src: &[u8], triggers: u16, yaml: bool) -> u8 {
+        let mut flags = 0;
+        for (b, id) in TRIGGERS.iter().enumerate() {
+            if triggers & (1 << b) == 0 || !yaml && *id == "kubernetes-secret-yaml" {
+                continue;
+            }
+            let i = self.rules.iter().position(|r| r.id == *id).unwrap();
+            if self.check(i, src) {
+                if *id == "kubernetes-secret-yaml" {
+                    flags |= YAML;
+                } else {
+                    return ANY;
+                }
+            }
+        }
+        flags
     }
 }
 
@@ -653,4 +990,47 @@ fn bounded_windows_keep_later_candidates_and_uncertain_inputs() {
         b"x"
     );
     assert_eq!(ptr, buf.as_ptr());
+}
+
+#[test]
+fn history_windows_flag_unicode_triggers_and_wide_rules() {
+    let mut vs = Scan::new().unwrap();
+    let m = Matcher::load().unwrap();
+    assert!(WIDE.iter().all(|w| {
+        m.rules
+            .iter()
+            .any(|r| r.id == w.0 && widen(&r.regex, w.1).is_some())
+    }));
+    assert!(TRIGGERS.iter().all(|t| m.rules.iter().any(|r| r.id == *t)));
+    assert!(
+        m.allowed(b"web/yarn.lock") && m.allowed(b"a/node_modules/x.js") && m.allowed(b"i.PNG")
+    );
+    assert!(!m.allowed(b"src/yarn.lock.js") && !m.allowed(b"web/\xffyarn.lock"));
+    let mut flags = |s: &str| m.flags(&mut vs, s.as_bytes());
+    assert_eq!(flags("\u{212a}ey = 1").0, ANY);
+    assert_eq!(flags("\u{17f}ecret = 1").0, ANY);
+    assert_eq!(flags("İstanbul"), (0, FLOATING));
+    assert_eq!(flags("x\x0by"), (0, 0));
+    assert_eq!(flags("key\x0b= 1").0, ANY);
+    assert_eq!(flags("see sourcegraph docs").1 & 1 << 4, 1 << 4);
+    assert_eq!(flags("-----BEGIN RSA PRIVATE KEY-----").1, 1 << 9);
+    assert_eq!(flags("api_key = \"Zq8vT3mK9pL2xR7wN4bY6cJ1\"").0, ANY);
+    assert_eq!(flags("password:\n  \"aaaaaaaaaaaab\"\n"), (YAML | TF, 0));
+    assert_eq!(flags("token = getToken()").0, 0);
+    assert_eq!(m.flags(&mut vs, b"key \xff").0, ANY);
+    let sg = 1 << 4;
+    assert_eq!(
+        m.resolve(
+            b"sourcegraph\n0123456789abcdef0123456789abcdef01234567\n",
+            sg,
+            false
+        ),
+        ANY
+    );
+    assert_eq!(m.resolve(b"sourcegraph only\n", sg, false), 0);
+    let hook = format!("hooks\u{130}slack\u{130}com/services/{}", "A".repeat(44));
+    assert_eq!(m.resolve(hook.as_bytes(), 1 << 3, false), ANY);
+    let k8s = b"kind: Secret\ndata:\n  password: c2VjcmV0c2VjcmV0\n";
+    assert_eq!(m.resolve(k8s, 1 << 8, true), YAML);
+    assert_eq!(m.resolve(k8s, 1 << 8, false), 0);
 }

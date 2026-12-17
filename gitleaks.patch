@@ -290,3 +290,22 @@
 +	}
  	if a.stopwordTrie != nil {
  		if m := a.stopwordTrie.MatchFirstString(s); m != nil {
+--- a/sources/git.go
++++ b/sources/git.go
+@@ -9,4 +9,5 @@
+ 	"io"
+ 	"net/url"
++	"os"
+ 	"os/exec"
+ 	"path/filepath"
+@@ -64,5 +65,9 @@
+ 	sourceClean := filepath.Clean(source)
+ 	var cmd *exec.Cmd
+-	if logOpts != "" {
++	if os.Getenv("PAIKATA_HISTORY") == "1" {
++		// The scanner streams the selected git log -p sections.
++		cmd = exec.Command("cat")
++		cmd.Stdin = os.Stdin
++	} else if logOpts != "" {
+ 		args := []string{"-C", sourceClean, "log", "-p", "-U0"}
+ 

@@ -3,7 +3,8 @@ use crate::{Analysis, Context, Finding, tool};
 use anyhow::{Result, ensure};
 use std::path::Path;
 
-pub struct History<'a>(pub Option<&'a str>);
+/// The merge base, and a signal sent once the native screen is done or declined.
+pub struct History<'a>(pub Option<&'a str>, pub std::sync::mpsc::Sender<()>);
 impl Analysis for History<'_> {
     fn name(&self) -> &'static str {
         "git history"
@@ -13,7 +14,17 @@ impl Analysis for History<'_> {
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let git = Path::new(&ctx.input).join(".git");
+        // The native path checks every object it reads, and falls back on anything unusual.
+        let native = git
+            .exists()
+            .then(|| secrets::history(ctx, self.0))
+            .flatten();
+        let _ = self.1.send(());
         ensure!(git.exists(), crate::Reason::UnsupportedInput);
+        if let Some(result) = native {
+            findings.extend(result?);
+            return Ok(());
+        }
         findings.extend(secrets::scan(ctx, "git", "history", self.0)?);
         // A base comes from runner::merge_base, which rejects a shallow boundary inside the range.
         ensure!(

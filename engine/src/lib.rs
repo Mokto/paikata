@@ -291,10 +291,20 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             check(&secrets, files, results);
             let _ = done.send(());
         });
+        // The native history screen is short and CPU-bound; the policy tools wait for it briefly.
+        let (screened, history_ready) = std::sync::mpsc::channel();
+        let history_check = scope.spawn(|| {
+            check(
+                &history::History(merge_base.as_deref(), screened),
+                ctx,
+                &mut history,
+            );
+        });
         // On small workers, let either initial scan free a lane before starting the other CPU-heavy tools.
         if dependencies && tool::parallelism() <= 2 {
             let _ = first.recv();
         }
+        let _ = history_ready.recv_timeout(std::time::Duration::from_secs(2));
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
         let policies = scope.spawn(|| {
             let (plan, mut sast) = ctx.cli.timed("iac", || {
@@ -323,9 +333,6 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             if runs("agent") {
                 check(&agent::Agent, ctx, &mut code);
             }
-        });
-        let history_check = scope.spawn(|| {
-            check(&history::History(merge_base.as_deref()), ctx, &mut history);
         });
         let inventory = dependencies
             .then(|| {
