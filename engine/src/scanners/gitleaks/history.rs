@@ -1287,22 +1287,27 @@ fn verify(
         }
         stream
     };
+    let narrow: Vec<_> = narrow.into_iter().collect();
     let wrote = std::thread::scope(|s| {
         let (done, ready) = std::sync::mpsc::channel();
         for (_, batch) in &batches {
             let done = done.clone();
             s.spawn(move || done.send(log(ctx, base, end, commits, batch.clone(), paths(batch))));
         }
-        s.spawn(move || {
-            done.send(log(
-                ctx,
-                base,
-                end,
-                commits,
-                narrow.keys().copied(),
-                narrow.values().flatten().copied().collect(),
-            ))
-        });
+        for part in narrow.chunks(narrow.len().div_ceil(tool::parallelism()).max(1)) {
+            let done = done.clone();
+            s.spawn(move || {
+                done.send(log(
+                    ctx,
+                    base,
+                    end,
+                    commits,
+                    part.iter().map(|(k, _)| *k),
+                    part.iter().flat_map(|(_, p)| p.iter().copied()).collect(),
+                ))
+            });
+        }
+        drop(done);
         early
             .logs
             .into_iter()
