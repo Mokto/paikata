@@ -400,7 +400,7 @@ Use a fresh output directory per run. Prefer a separate mount outside the
 checkout to avoid scanning old reports. Only mount the checkout and required
 inputs. Do not mount the Docker socket. For a local image, use an archive.
 
-For a native install on macOS or Linux, install a C compiler and Rust 1.98 or newer,
+For a native install on macOS or Linux, install a C compiler and Rust 1.100 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
@@ -1852,6 +1852,19 @@ imports and uncertain bindings still use Tree-sitter. The job can hold
 up to 1,024 documents covering 1 MiB of source, 150,000 fallback nodes
 and 150,000 usage records across 4,096 handoffs. Full caches cost another
 parse, never a skipped check. No trees or evidence survive the job.
+
+The [PHP provider](engine/src/scanners/opengrep/php.rs) checks the 12 structural
+and eight taint policies on a [Mago](https://crates.io/crates/mago-syntax/1.66.3)
+syntax tree ([MIT licence](engine/src/parsers/php.LICENSE)). It follows local
+assignments, interpolation, calls and policy-specific sanitizers. When a
+request source and a sink may be connected across branches or methods,
+a [bounded second pass](engine/src/scanners/opengrep/php/flow.rs) tracks
+positional arguments, returns and possible field writes in the same file.
+Unresolved flows or constants, exhausted analysis budgets, syntax errors,
+excessive nesting and files over 256 KiB go back to Opengrep with all 20
+rules. Both paths use the original source and byte ranges. Composer
+reachability still uses Tree-sitter.
+See [PHP parity and timings](tests/small-jobs.md#native-php-policies).
 
 The [Rust provider](engine/src/scanners/opengrep/rust.rs) runs two original
 TLS policies and 33 native-only checks. A bounded syntax pass using

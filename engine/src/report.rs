@@ -356,6 +356,8 @@ impl Finding {
             result["locations"] = json!([{"physicalLocation":{"artifactLocation":{"uri":uri},
                 "region":{"startLine":self.line.unwrap_or(1).max(1)}}}]);
         }
+        // Mago enables serde_json's preserve_order transitively; keep the original sorted SARIF.
+        result.sort_all_objects();
         result
     }
 }
@@ -455,6 +457,7 @@ impl Report {
         if let Some(summary) = &self.cloud {
             properties["cloud"] = serde_json::to_value(summary)?;
         }
+        properties.sort_all_objects();
         let sarif = Sarif {
             schema: "https://json.schemastore.org/sarif-2.1.0.json",
             version: "2.1.0",
@@ -542,6 +545,10 @@ fn identity_does_not_depend_on_line_or_wording() {
     let mut different = moved;
     different.rule_id = "other".into();
     assert_ne!(make(1).issue(), different.issue());
+    let result = make(1).sarif();
+    let mut sorted = result.clone();
+    sorted.sort_all_objects();
+    assert_eq!(result.to_string(), sorted.to_string());
     assert_eq!(
         make(1).sarif()["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
         "src/%C3%A9%20%23.rs"

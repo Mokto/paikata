@@ -13,6 +13,11 @@ anyhow = "1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 libc = "0.2"
+mago-allocator = "=1.66.3"
+mago-database = "=1.66.3"
+mago-span = "=1.66.3"
+mago-syntax = "=1.66.3"
+mago-syntax-core = "=1.66.3"
 oxc_allocator = "=0.163.0"
 oxc_parser = { version = "=0.163.0", default-features = false }
 oxc_span = "=0.163.0"

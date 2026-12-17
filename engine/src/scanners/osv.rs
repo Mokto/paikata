@@ -1140,6 +1140,7 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
                 && supplement(bom, &scan, &files)
                     .and_then(|changed| {
                         if changed {
+                            bom.sort_all_objects();
                             write_json(&ctx.cli.out.join("sbom.cdx.json"), bom)?;
                         }
                         Ok(())

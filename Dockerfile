@@ -125,5 +125,6 @@ COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright
 COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
+COPY engine/src/parsers/php.LICENSE /usr/share/doc/mago/copyright
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/paikata"]
