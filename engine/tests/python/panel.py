@@ -20,3 +20,19 @@ def query(column, conn):
 
 def unpack(*values: int):
     return [*values]
+
+
+def formatted(conn, table, column):
+    query = "select * from %s" % table
+    conn.execute(query)
+    conn.execute("select %s from %s" % (column, table))
+    conn.execute("select * from " + table)
+    conn.execute("select * from records where id = %s", (column,))
+
+
+def markup(template, value):
+    markupsafe.Markup(value)
+    markupsafe.Markup(template % {"name": value})
+    markupsafe.Markup("literal")
+    get_logger().info("ready")
+    get_logger().debug()

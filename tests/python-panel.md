@@ -27,7 +27,7 @@ and partial matches. Do not select or replace projects based on the results.
 - **First observation, five reserved repositories, `64d8a3f`:** only fetched
   after freezing the fix. 1,415 of 1,586 selected files (89.2%) finished
   natively, 170 fell back and one had a tool error. All 166 SAST findings
-  and all five reports matched. No edits to the scanner after this run.
+  and all five reports matched. No further edits went into this score.
   The three `successor` revisions are unscored. Do not fetch them for
   development. Both scored panels are now regression inputs.
 
@@ -109,6 +109,52 @@ first row. There is no throughput estimate.
 | locustio/locust | 114 | – | 102 | 1 / 11 / 0 / 0 | 0 | 5 | 1.60 / 2.68 / 144 | – | 1.38 / 2.39 / 132 |
 | sqlalchemy/sqlalchemy | 347 | – | 265 | 21 / 56 / 1 / 4 | 0 | 99 | 10.04 / 18.26 / 212 | – | 5.62 / 10.76 / 229 |
 
+## Follow-up: reducing fallback on the scored inputs
+
+This is a development rerun, not a second held-out score. The table above
+stays frozen at `64d8a3f`. The updated provider resolves simple SQL string
+formatting, markup built from parameters or percent formatting, and log
+calls with no arguments or only literal strings. It defers formatted SQL
+after potentially terminating control flow. Synthetic cases showed that
+Opengrep does not report a statement after both branches have returned.
+
+| Same inputs | Native files | Native SAST matches | Fallback files including errors | Fallback matches |
+| --- | ---: | ---: | ---: | ---: |
+| First 15 | 4,279 | 155 | 297 | 143 |
+| Former reserve | 1,417 | 22 | 169 | 144 |
+| Total | 5,696 | 177 | 466 | 287 |
+
+Nine files moved to native analysis and none moved back. They account for
+15 markup, eight deserialization and six SQL matches. The deserialization
+policy did not change: a separate logging call had deferred the entire
+file. Native and fallback ranges matched the reference, as did all 20 JSON
+and SARIF pairs. The two incomplete SAST scopes remain incomplete.
+
+This did **not** eliminate an Opengrep launch. At two CPUs the fallback
+probe recorded 25 invocations instead of 24. Celery went from 26 deferred
+files in one batch to 25 in two parallel batches under the existing split
+heuristic. Fewer fallback matches do not establish a speedup.
+
+For a separate complete-job check, compare `64d8a3f` with the follow-up on
+[the single-commit bundles](small-jobs.md#python-without-fallback-on-the-benchmark).
+Offline warm workers, two CPUs, 2 GiB, alternating image order on a shared
+machine. These are medians of six five-job batch medians per image. All jobs
+completed. Startup is separate. Memory is the median worker cgroup peak
+including cache / sampled anonymous maximum, not RSS.
+
+| Bundle | Wall ms | CPU ms | SAST ms | Startup ms | Memory MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,104 Python files, before | 592 | 1,127 | 507 | 307 | 243 / 222 |
+| 1,104 Python files, after | 622 | 1,186 | 509 | 297 | 246 / 230 |
+| Tiny, before | 107 | 181 | 1.4 | 312 | 184 / 164 |
+| Tiny, after | 104 | 180 | 1.4 | 304 | 180 / 152 |
+
+The 30 ms Python wall regression in short batches did not repeat in two
+longer batches of 15 complete jobs per image: before 593/584 ms wall and
+1,098/1,091 ms CPU, after 581/587 ms wall and 1,092/1,103 ms CPU. Both
+images already finished the Python bundle without fallback. These checks
+cannot measure the benefit of avoiding fallback on other workloads.
+
 ## Reproduction
 
 Run from the root with a prewarmed, read-only scanner data volume, Docker
@@ -132,3 +178,5 @@ The JSON summary counts findings across **all** scopes, not just SAST.
 The reference range files retain paths and offsets but not source text.
 For the original observation use `3bb7ede` for both candidate image and
 provider with the same runner. Expect the three differences above.
+For the follow-up, use the updated checkout for both the provider and the
+candidate image, and new output directories for each panel.

@@ -363,6 +363,7 @@ impl<'a> File<'a> {
                 let arg = first()?;
                 if !literal(arg) {
                     if arg.kind() == "binary_operator"
+                        && arg.child_by_field_name("operator")?.kind() != "%"
                         && !arg
                             .named_children(&mut arg.walk())
                             .any(|n| n.kind() == "call")
