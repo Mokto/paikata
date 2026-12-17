@@ -420,6 +420,15 @@ and `django-mark-safe` became `python-unsafe-markup`, which also covers
 | unsafe-markup-use | 4 | 6 | 0 | 7 |
 | django-raw-sql | 4 | 2 | 0 | 1 |
 
+A later receiver check removed the two calls immediately following a
+literal reassignment, one per family. These are development results on
+the same examples, not independent measurements:
+
+| Family | TP | FN | FP | TN |
+| --- | ---: | ---: | ---: | ---: |
+| flask-debug-true | 1 | 0 | 1 | 8 |
+| ssh-no-host-key-verification | 8 | 0 | 1 | 8 |
+
 Remaining disagreements are by design:
 
 - Ruff flags the DES-based `crypt` module and any `RawSQL` or `extra` with a
@@ -431,9 +440,10 @@ Remaining disagreements are by design:
   non-literal; Paikata reports only an explicit `False`, since Jinja2 is often
   used for non-HTML templates. Paikata reports the call's first line, Ruff
   the keyword's line.
-- Ruff resolves receiver types: it ignores `run(debug=True)` and
-  `set_missing_host_key_policy` on objects it can't prove are Flask or
-  paramiko clients. Paikata matches the method name.
+- Ruff ignores `run(debug=True)` and `set_missing_host_key_policy` on
+  unknown receivers. Paikata keeps those candidates: apps and SSH clients
+  can come from parameters or factories. It excludes unshadowed imports
+  of `asyncio.run` and direct calls on names just assigned a scalar literal.
 - Ruff flags a bare reference to `pickle.load`.
 
 ### PHP: DVWA

@@ -309,6 +309,9 @@ impl Sast {
                 .context("missing scanned paths")?
                 .extend(python_paths.into_iter().chain(javascript_paths));
         }
+        if !native_python && let Some(rows) = data["results"].as_array_mut() {
+            python::refine(root, rows, deadline);
+        }
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut fallback = Ok(());
         if let Some(analysis) = analysis {
@@ -640,7 +643,8 @@ impl Native<'_> {
                         continue;
                     }
                 };
-                if let Value::Array(found) = report["results"].take() {
+                if let Value::Array(mut found) = report["results"].take() {
+                    python::refine(root, &mut found, deadline);
                     rows.extend(found.into_iter().filter(|r| {
                         let rule = r["check_id"].as_str().and_then(owner);
                         r["path"].as_str().is_some_and(|p| {
