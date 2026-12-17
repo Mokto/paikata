@@ -335,19 +335,18 @@ struct Entry<'a> {
 const DIR: u32 = 0o040000;
 const GITLINK: u32 = 0o160000;
 fn entries(t: &[u8]) -> Option<Vec<Entry<'_>>> {
-    let mut v = Vec::new();
+    let mut v = Vec::with_capacity(t.len() / 32);
     let mut i = 0;
     while i < t.len() {
-        let sp = i + memchr::memchr(b' ', &t[i..])?;
-        let nul = sp + memchr::memchr(0, &t[sp..])?;
-        let digits = &t[i..sp];
-        if digits.is_empty()
-            || digits.len() > 7
-            || !digits.iter().all(|d| (b'0'..=b'7').contains(d))
-        {
+        let (mut mode, mut sp) = (0, i);
+        while let Some(&d @ b'0'..=b'7') = t.get(sp) {
+            mode = mode << 3 | u32::from(d - b'0');
+            sp += 1;
+        }
+        if sp == i || sp - i > 7 || t.get(sp) != Some(&b' ') {
             return None;
         }
-        let mode = digits.iter().fold(0, |m, d| m << 3 | u32::from(d - b'0'));
+        let nul = sp + memchr::memchr(0, &t[sp..])?;
         // Canonical modes, as git uses when comparing entries.
         let mode = match mode & 0o170000 {
             0o040000 => DIR,
