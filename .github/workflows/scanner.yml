@@ -31,9 +31,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the pull request locally
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);
+      - name: Build the pull request and fill the layer cache
         if: github.event_name == 'pull_request'
-        run: docker buildx build --platform "linux/$ARCH" --load -t paikata:test .
+        run: |
+          docker buildx build --platform "linux/$ARCH" \
+            --cache-from "type=gha,scope=$ARCH" --cache-to "type=gha,scope=$ARCH,mode=max" .
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
@@ -45,14 +52,55 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           docker buildx build --platform "linux/$ARCH" --provenance=mode=max \
+            --cache-from "type=gha,scope=$ARCH" --cache-to "type=gha,scope=$ARCH,mode=max" \
             --sbom=generator=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
             --output "type=image,name=$IMAGE,push-by-digest=true,name-canonical=true,push=true" \
             --metadata-file "$RUNNER_TEMP/image.json" .
           digest=$(jq -er '."containerimage.digest"' "$RUNNER_TEMP/image.json")
           [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]]
           echo "$ARCH=$digest" >> "$GITHUB_OUTPUT"
-          echo "image=$IMAGE@$digest" >> "$GITHUB_OUTPUT"
+
+  regressions:
+    needs: scanner
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        shard: [parity, source, heldout, kubernetes]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    name: regressions (${{ matrix.arch }}, ${{ matrix.shard }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE: ghcr.io/mokto/paikata
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: github.event_name == 'pull_request'
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        if: github.event_name == 'pull_request'
+        with:
+          script: |
+            core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL);
+            core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN);
+      - name: Load the pull request image from the layer cache
+        if: github.event_name == 'pull_request'
+        run: docker buildx build --platform "linux/$ARCH" --load -t paikata:test --cache-from "type=gha,scope=$ARCH" .
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Run scanner regressions on the exact image
         env:
-          TEST_IMAGE: ${{ steps.push.outputs.image || 'paikata:test' }}
-        run: ./tests/docker-parity.sh "$TEST_IMAGE"
+          DIGEST: ${{ needs.scanner.outputs[matrix.arch] }}
+          SHARD: ${{ matrix.shard }}
+        run: ./tests/docker-parity.sh "${DIGEST:+$IMAGE@}${DIGEST:-paikata:test}" "$SHARD"
