@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.15.1](https://github.com/Mokto/paikata/compare/v0.15.0...v0.15.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* **deps:** keep unlocked scaffolding templates from failing dependency coverage ([#158](https://github.com/Mokto/paikata/issues/158)) ([ddf7446](https://github.com/Mokto/paikata/commit/ddf7446f5370577c6d26b798a8a98ad4933c922b))
+* **deps:** keep unresolvable test fixtures from failing dependency coverage ([#157](https://github.com/Mokto/paikata/issues/157)) ([158beff](https://github.com/Mokto/paikata/commit/158beffe3774d2a6d9b1538bbc7583a2798df0d0))
+* **deps:** treat commit-pinned Hex and SwiftPM Git entries as resolved ([#153](https://github.com/Mokto/paikata/issues/153)) ([ba6850d](https://github.com/Mokto/paikata/commit/ba6850d6d62e55f49656f2dbc2b43474a66f13f3))
+* **sast:** read Opengrep reports that contain raw target bytes ([#155](https://github.com/Mokto/paikata/issues/155)) ([67a06e0](https://github.com/Mokto/paikata/commit/67a06e07a620f7b7fd78b0107430b51ffdd66f6f))
+* **sast:** repair shell, Ruby and platform C++ syntax Opengrep rejects ([#159](https://github.com/Mokto/paikata/issues/159)) ([7f17667](https://github.com/Mokto/paikata/commit/7f176679872c527b4611c827bab66e8629bdb617))
+
+
+### Performance Improvements
+
+* **sast:** analyze PHP policies natively with bounded Opengrep fallback ([#156](https://github.com/Mokto/paikata/issues/156)) ([044eb53](https://github.com/Mokto/paikata/commit/044eb535734de4d94fe5ba7bcf5234b82581e49b))
+* **sast:** analyze Ruby policies natively with bounded Opengrep fallback ([#163](https://github.com/Mokto/paikata/issues/163)) ([3c79359](https://github.com/Mokto/paikata/commit/3c793597f59e5cd5ec8b9737f54be05be0ed0a00))
+* **sast:** run all 21 Go policies natively with bounded Opengrep fallback ([#160](https://github.com/Mokto/paikata/issues/160)) ([d4d5fbc](https://github.com/Mokto/paikata/commit/d4d5fbc1faba826bb54ed566f408d26c5817bfce))
+
 ## [0.15.0](https://github.com/Mokto/paikata/compare/v0.14.0...v0.15.0) (2026-12-17)
 
 
