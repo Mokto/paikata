@@ -1,0 +1,122 @@
+[
+  {
+    "category": "path",
+    "positive": true,
+    "src": "use axum::extract::Path;\nasync fn cover(Path(album): Path<String>) -> std::io::Result<Vec<u8>> {\n    let leaf = album.as_str();\n    tokio::fs::read(std::path::Path::new(\"covers\").join(leaf)).await\n}"
+  },
+  {
+    "category": "path",
+    "positive": false,
+    "src": "use axum::extract::Path;\nasync fn cover(Path(album): Path<String>) -> std::io::Result<Vec<u8>> {\n    let leaf = if album == \"summer\" { \"summer.jpg\" } else { \"default.jpg\" };\n    tokio::fs::read(std::path::Path::new(\"covers\").join(leaf)).await\n}"
+  },
+  {
+    "category": "sql",
+    "positive": true,
+    "src": "use axum::extract::{Path, State};\nasync fn count(State(db): State<sqlx::PgPool>, Path(region): Path<String>) -> Result<i64, sqlx::Error> {\n    sqlx::query_scalar(&format!(\"SELECT count(*) FROM ports WHERE region = '{region}'\")).fetch_one(&db).await\n}"
+  },
+  {
+    "category": "sql",
+    "positive": false,
+    "src": "use axum::extract::{Path, State};\nasync fn count(State(db): State<sqlx::PgPool>, Path(region): Path<String>) -> Result<i64, sqlx::Error> {\n    sqlx::query_scalar(\"SELECT count(*) FROM ports WHERE region = $1\").bind(region).fetch_one(&db).await\n}"
+  },
+  {
+    "category": "outbound_url",
+    "positive": true,
+    "src": "use axum::Json;\nasync fn preview(Json(link): Json<String>) -> Result<reqwest::StatusCode, reqwest::Error> {\n    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;\n    let reply = client.get(link.trim()).send().await?;\n    Ok(reply.status())\n}"
+  },
+  {
+    "category": "outbound_url",
+    "positive": false,
+    "src": "use axum::Json;\nasync fn preview(Json(link): Json<String>) -> Result<reqwest::StatusCode, reqwest::Error> {\n    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build()?;\n    let reply = client.get(\"https://catalog.invalid/search\").query(&[(\"term\", link)]).send().await?;\n    Ok(reply.status())\n}"
+  },
+  {
+    "category": "command",
+    "positive": true,
+    "src": "use actix_web::web;\nasync fn label(text: web::Path<String>) -> std::io::Result<std::process::Output> {\n    let value = text.into_inner();\n    std::process::Command::new(\"sh\").arg(\"-c\").arg(format!(\"printf %s {value}\")).output()\n}"
+  },
+  {
+    "category": "command",
+    "positive": false,
+    "src": "use actix_web::web;\nasync fn label(text: web::Path<String>) -> std::io::Result<std::process::Output> {\n    let value = text.into_inner();\n    std::process::Command::new(\"printf\").arg(\"%s\").arg(value).output()\n}"
+  },
+  {
+    "category": "tls",
+    "positive": true,
+    "src": "fn transport() -> reqwest::Result<reqwest::Client> {\n    reqwest::Client::builder().danger_accept_invalid_certs(true).build()\n}"
+  },
+  {
+    "category": "tls",
+    "positive": false,
+    "src": "fn transport() -> reqwest::Result<reqwest::Client> {\n    reqwest::Client::builder().danger_accept_invalid_certs(false).build()\n}"
+  },
+  {
+    "category": "jwt",
+    "positive": true,
+    "src": "use jsonwebtoken::{Validation, Algorithm};\nfn session_policy() -> Validation {\n    let mut policy = Validation::new(Algorithm::RS256);\n    policy.validate_exp = false;\n    policy\n}"
+  },
+  {
+    "category": "jwt",
+    "positive": false,
+    "src": "use jsonwebtoken::{Validation, Algorithm};\nfn session_policy() -> Validation {\n    let mut policy = Validation::new(Algorithm::RS256);\n    policy.validate_exp = true;\n    policy\n}"
+  },
+  {
+    "category": "logs",
+    "positive": true,
+    "src": "fn refreshed(access_token: &str) {\n    tracing::info!(credential = %access_token, \"session renewed\");\n}"
+  },
+  {
+    "category": "logs",
+    "positive": false,
+    "src": "fn refreshed(access_token: &str) {\n    tracing::info!(present = !access_token.is_empty(), \"session renewed\");\n}"
+  },
+  {
+    "category": "temp_file",
+    "positive": true,
+    "src": "fn spool() -> std::io::Result<std::fs::File> {\n    std::fs::File::create(std::env::temp_dir().join(\"dispatch.spool\"))\n}"
+  },
+  {
+    "category": "temp_file",
+    "positive": false,
+    "src": "fn spool() -> std::io::Result<std::fs::File> {\n    tempfile::tempfile()\n}"
+  },
+  {
+    "category": "archive_name",
+    "positive": true,
+    "src": "fn unpack(mut member: zip::read::ZipFile<'_>, root: &std::path::Path) -> std::io::Result<u64> {\n    let dest = root.join(member.name());\n    let mut out = std::fs::File::create_new(dest)?;\n    std::io::copy(&mut member, &mut out)\n}"
+  },
+  {
+    "category": "archive_name",
+    "positive": false,
+    "src": "fn unpack(mut member: zip::read::ZipFile<'_>, root: &std::path::Path) -> std::io::Result<u64> {\n    let dest = root.join(member.enclosed_name().ok_or(std::io::ErrorKind::InvalidInput)?);\n    let mut out = std::fs::File::create_new(dest)?;\n    std::io::copy(&mut member, &mut out)\n}"
+  },
+  {
+    "category": "unsafe_init",
+    "positive": true,
+    "src": "use std::mem::MaybeUninit;\nfn initial_counter() -> u64 {\n    let slot = MaybeUninit::<u64>::uninit();\n    unsafe { slot.assume_init() }\n}"
+  },
+  {
+    "category": "unsafe_init",
+    "positive": false,
+    "src": "use std::mem::MaybeUninit;\nfn initial_counter() -> u64 {\n    let slot = MaybeUninit::<u64>::new(0);\n    unsafe { slot.assume_init() }\n}"
+  },
+  {
+    "category": "weak_hash",
+    "positive": true,
+    "src": "use sha2::Digest;\nfn signing_digest(document: &[u8]) -> Vec<u8> {\n    sha1::Sha1::digest(document).to_vec()\n}"
+  },
+  {
+    "category": "weak_hash",
+    "positive": false,
+    "src": "use sha2::Digest;\nfn signing_digest(document: &[u8]) -> Vec<u8> {\n    sha2::Sha256::digest(document).to_vec()\n}"
+  },
+  {
+    "category": "slice_length",
+    "positive": true,
+    "src": "fn payload(bytes: &[u8], size: usize) -> &[u8] {\n    unsafe { std::slice::from_raw_parts(bytes.as_ptr(), size) }\n}"
+  },
+  {
+    "category": "slice_length",
+    "positive": false,
+    "src": "fn payload(bytes: &[u8], size: usize) -> &[u8] {\n    &bytes[..size.min(bytes.len())]\n}"
+  }
+]

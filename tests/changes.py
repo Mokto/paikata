@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory() as work:
     branches = {}
     for name, change in [
         ('docs', lambda: (repo / 'docs').mkdir() or (repo / 'docs/notes.md').write_text(secret + '\n')),
+        ('fallback', lambda: path.write_text('fn main() { let yes = true; client.danger_accept_invalid_certs(yes); }\n')),
         ('mixed', lambda: (repo / 'Dockerfile').write_text('FROM scratch\nUSER 1000\n')),
         ('deleted', lambda: (repo / 'Dockerfile').unlink()),
         ('manifest', lambda: (repo / 'package.json').write_text('{"name":"x","version":"1.0.0"}\n')),
@@ -79,7 +80,8 @@ with tempfile.TemporaryDirectory() as work:
     sarif = json.loads((root / 'pr/findings.sarif').read_bytes())
     assert sarif['runs'][0]['properties']['changes'] == changes
     assert secret not in json.dumps([result, sarif])
-    partial = run('partial', head, '--diff-base', base, OPENGREP_BIN='/missing')
+    assert run('native', head, '--diff-base', base, OPENGREP_BIN='/missing') == result
+    partial = run('partial', branches['fallback'], '--diff-base', base, OPENGREP_BIN='/missing')
     assert partial['changes'] == changes and partial['failed_scopes'] == ['sast:acme/repo']
     assert partial['findings'] == result['findings'][:1]
 

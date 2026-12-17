@@ -137,6 +137,8 @@ with open("usage.json") as src:
         print("usage", language, {k: v for k, v in metrics.items() if k not in ("controls", "upstream")})
 PY
 python3 /tests/coverage.py --worker
+python3 /tests/rust_panel.py
+python3 /tests/rust_history.py
 python3 /tests/sast.py --worker
 python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
 python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"], d["php"]["scores"], d["java"]["scores"], d["go"]["scores"], d["ruby"]["scores"], d["csharp"]["scores"], d["c"]["scores"])'

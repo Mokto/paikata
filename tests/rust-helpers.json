@@ -1,0 +1,102 @@
+[
+  {
+    "src": "use axum::extract::Path;\nfn load(name: String) { let _ = std::fs::read(name); }\nasync fn handler(Path(value): Path<String>) { load(value); }\n",
+    "category": "path-traversal",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn config(_: String) -> String { \"config.toml\".into() }\nasync fn handler(Query(Params { value }): Query<Params>) { let _ = std::fs::read(config(value)); }\n",
+    "category": "path-traversal",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Path;\nfn location(key: String) -> String { format!(\"docs/{key}\") }\nasync fn handler(Path(value): Path<String>) { let _ = std::fs::read(location(value)); }\n",
+    "category": "path-traversal",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn inspect(file: &str, _label: String) { let _ = std::fs::read(file); }\nasync fn handler(Query(Params { value }): Query<Params>) { inspect(\"notice.txt\", value); }\n",
+    "category": "path-traversal",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Path;\nfn fetch_file(prefix: &str, item: String) { let _ = std::fs::read(format!(\"{prefix}/{item}\")); }\nasync fn handler(Path(value): Path<String>) { fetch_file(\"archive\", value); }\n",
+    "category": "path-traversal",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Path;\nasync fn ping(_id: String) { let _ = reqwest::get(\"https://example.invalid/status\").await; }\nasync fn handler(Path(value): Path<String>) { ping(value).await; }\n",
+    "category": "ssrf",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn endpoint(host: String) -> String { format!(\"https://{host}/info\") }\nasync fn handler(Query(Params { value }): Query<Params>) { let _ = reqwest::get(endpoint(value)).await; }\n",
+    "category": "ssrf",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Path;\nfn site(region: String) -> &'static str { if region == \"west\" { \"https://west.invalid\" } else { \"https://east.invalid\" } }\nasync fn handler(Path(value): Path<String>) { let _ = reqwest::get(site(value)).await; }\n",
+    "category": "ssrf",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nasync fn retrieve(_tag: &str, url: String) { let _ = reqwest::get(url).await; }\nasync fn handler(Query(Params { value }): Query<Params>) { retrieve(\"preview\", value).await; }\n",
+    "category": "ssrf",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Path;\nfn target(url: &str, _note: String) -> &str { url }\nasync fn handler(Path(value): Path<String>) { let _ = reqwest::get(target(\"https://example.invalid\", value)).await; }\n",
+    "category": "ssrf",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Path;\nfn statement(field: String) -> String { format!(\"SELECT {field} FROM inventory\") }\nasync fn handler(Path(value): Path<String>) { let _ = sqlx::query::<sqlx::Postgres>(&statement(value)); }\n",
+    "category": "sql-injection",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn lookup(code: String) { let _ = sqlx::query::<sqlx::Postgres>(\"SELECT id FROM items WHERE code = $1\").bind(code); }\nasync fn handler(Query(Params { value }): Query<Params>) { lookup(value); }\n",
+    "category": "sql-injection",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Path;\nfn sorted(column: String) { let sql = format!(\"SELECT id FROM books ORDER BY {column}\"); let _ = sqlx::query::<sqlx::Postgres>(&sql); }\nasync fn handler(Path(value): Path<String>) { sorted(value); }\n",
+    "category": "sql-injection",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn label(raw: String) -> String { raw.trim().to_owned() }\nasync fn handler(Query(Params { value }): Query<Params>) { let _ = sqlx::query::<sqlx::Postgres>(\"SELECT id FROM tags WHERE name = $1\").bind(label(value)); }\n",
+    "category": "sql-injection",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Path;\nfn table_name(name: String) -> String { name }\nasync fn handler(Path(value): Path<String>) { let sql = format!(\"SELECT count(*) FROM {}\", table_name(value)); let _ = sqlx::query::<sqlx::Postgres>(&sql); }\n",
+    "category": "sql-injection",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Path;\nfn display(text: String) { let _ = std::process::Command::new(\"printf\").arg(\"%s\").arg(text); }\nasync fn handler(Path(value): Path<String>) { display(value); }\n",
+    "category": "command-program",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn program(input: String) -> String { input.trim().to_string() }\nasync fn handler(Query(Params { value }): Query<Params>) { let _ = std::process::Command::new(program(value)); }\n",
+    "category": "command-program",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Path;\nfn choose(mode: String) -> &'static str { match mode.as_str() { \"date\" => \"date\", _ => \"uptime\" } }\nasync fn handler(Path(value): Path<String>) { let _ = std::process::Command::new(choose(value)); }\n",
+    "category": "command-program",
+    "positive": false
+  },
+  {
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Params { value: String }\nfn prepare(binary: String, flag: &str) { let _ = std::process::Command::new(binary).arg(flag); }\nasync fn handler(Query(Params { value }): Query<Params>) { prepare(value, \"--version\"); }\n",
+    "category": "command-program",
+    "positive": true
+  },
+  {
+    "src": "use axum::extract::Path;\nfn build(_request: String, executable: &str) { let _ = std::process::Command::new(executable); }\nasync fn handler(Path(value): Path<String>) { build(value, \"pwd\"); }\n",
+    "category": "command-program",
+    "positive": false
+  }
+]

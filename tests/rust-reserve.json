@@ -1,0 +1,202 @@
+[
+  {
+    "category": "sqlx",
+    "positive": true,
+    "src": "use axum::extract::Path;\nasync fn item(Path(key): Path<String>, db: &sqlx::PgPool) { let _ = sqlx::query(&format!(\"SELECT title FROM cards WHERE code = '{}'\", key)).fetch_optional(db).await; }\n"
+  },
+  {
+    "category": "sqlx",
+    "positive": false,
+    "src": "use axum::extract::Path;\nasync fn item(Path(key): Path<String>, db: &sqlx::PgPool) { let _ = sqlx::query(\"SELECT title FROM cards WHERE code = $1\").bind(key).fetch_optional(db).await; }\n"
+  },
+  {
+    "category": "sqlx",
+    "positive": true,
+    "src": "use actix_web::web;\nasync fn list(sort: web::Path<String>, pool: &sqlx::PgPool) { let field = sort.into_inner();  let statement = format!(\"SELECT id FROM notes ORDER BY {field}\"); let _ = sqlx::query(&statement).fetch_all(pool).await; }\n"
+  },
+  {
+    "category": "sqlx",
+    "positive": false,
+    "src": "use actix_web::web;\nasync fn list(sort: web::Path<String>, pool: &sqlx::PgPool) { let field = sort.into_inner(); let field = match field.as_str() { \"date\" => \"created_at\", _ => \"id\" }; let statement = format!(\"SELECT id FROM notes ORDER BY {field}\"); let _ = sqlx::query(&statement).fetch_all(pool).await; }\n"
+  },
+  {
+    "category": "reqwest",
+    "positive": true,
+    "src": "use axum::extract::Query;\nstruct Options { url: String }\nasync fn preview(Query(opts): Query<Options>) { let address = opts.url;  let _ = reqwest::get(address).await; }\n"
+  },
+  {
+    "category": "reqwest",
+    "positive": false,
+    "src": "use axum::extract::Query;\nstruct Options { url: String }\nasync fn preview(Query(opts): Query<Options>) { let address = opts.url; let address = if address == \"blue\" { \"https://blue.invalid\" } else { \"https://gray.invalid\" }; let _ = reqwest::get(address).await; }\n"
+  },
+  {
+    "category": "reqwest",
+    "positive": true,
+    "src": "use reqwest::Client as Http;\nasync fn lookup(host: actix_web::web::Path<String>) { let http = Http::new(); let name = host.into_inner(); let _ = http.get(format!(\"https://{name}/labels\")).send().await; }\n"
+  },
+  {
+    "category": "reqwest",
+    "positive": false,
+    "src": "use reqwest::Client as Http;\nasync fn lookup(host: actix_web::web::Path<String>) { let http = Http::new(); let name = host.into_inner(); let _ = http.get(\"https://catalog.invalid/labels\").query(&[(\"name\", name)]).send().await; }\n"
+  },
+  {
+    "category": "tokio_command",
+    "positive": true,
+    "src": "use tokio::process::Command;\nasync fn launch(axum::extract::Path(tool): axum::extract::Path<String>) {  let _ = Command::new(tool).status().await; }\n"
+  },
+  {
+    "category": "tokio_command",
+    "positive": false,
+    "src": "use tokio::process::Command;\nasync fn launch(axum::extract::Path(tool): axum::extract::Path<String>) { if !matches!(tool.as_str(), \"tile-demo\" | \"shade-demo\") { return; } let _ = Command::new(tool).status().await; }\n"
+  },
+  {
+    "category": "tokio_command",
+    "positive": true,
+    "src": "use actix_web::web::Form;\nstruct Job { label: String }\nasync fn render(job: Form<Job>) { let text = &job.label; let _ = tokio::process::Command::new(\"sh\").arg(\"-c\").arg(text).output().await; }\n"
+  },
+  {
+    "category": "tokio_command",
+    "positive": false,
+    "src": "use actix_web::web::Form;\nstruct Job { label: String }\nasync fn render(job: Form<Job>) { let text = &job.label; let _ = tokio::process::Command::new(\"label-demo\").arg(\"--\").arg(text).output().await; }\n"
+  },
+  {
+    "category": "file_path",
+    "positive": true,
+    "src": "use axum::extract::Path as Route;\nasync fn read_note(Route(id): Route<String>) {  let path = std::path::Path::new(\"notes\").join(id); let _ = tokio::fs::read(path).await; }\n"
+  },
+  {
+    "category": "file_path",
+    "positive": false,
+    "src": "use axum::extract::Path as Route;\nasync fn read_note(Route(id): Route<String>) { if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) { return; } let path = std::path::Path::new(\"notes\").join(id); let _ = tokio::fs::read(path).await; }\n"
+  },
+  {
+    "category": "file_path",
+    "positive": true,
+    "src": "async fn page(slug: actix_web::web::Path<String>) { let key = slug.into_inner();  let _ = tokio::fs::read_to_string(format!(\"pages/{key}.txt\")).await; }\n"
+  },
+  {
+    "category": "file_path",
+    "positive": false,
+    "src": "async fn page(slug: actix_web::web::Path<String>) { let key = slug.into_inner(); let Ok(key) = key.parse::<u32>() else { return; }; let _ = tokio::fs::read_to_string(format!(\"pages/{key}.txt\")).await; }\n"
+  },
+  {
+    "category": "tls",
+    "positive": true,
+    "src": "use reqwest::Client;\nfn configure() { let _ = Client::builder().danger_accept_invalid_certs(true).build(); }\n"
+  },
+  {
+    "category": "tls",
+    "positive": false,
+    "src": "use reqwest::Client;\nfn configure() { let _ = Client::builder().danger_accept_invalid_certs(false).build(); }\n"
+  },
+  {
+    "category": "tls",
+    "positive": true,
+    "src": "fn transport() { use reqwest::blocking::ClientBuilder as Builder; let skip = true; let _ = Builder::new().danger_accept_invalid_hostnames(skip).build(); }\n"
+  },
+  {
+    "category": "tls",
+    "positive": false,
+    "src": "fn transport() { use reqwest::blocking::ClientBuilder as Builder; let skip = false; let _ = Builder::new().danger_accept_invalid_hostnames(skip).build(); }\n"
+  },
+  {
+    "category": "jwt",
+    "positive": true,
+    "src": "use jsonwebtoken::{Algorithm, Validation};\nfn policy() -> Validation { let mut v = Validation::new(Algorithm::RS256); v.insecure_disable_signature_validation(); v }\n"
+  },
+  {
+    "category": "jwt",
+    "positive": false,
+    "src": "use jsonwebtoken::{Algorithm, Validation};\nfn policy() -> Validation { let mut v = Validation::new(Algorithm::RS256); v.set_audience(&[\"demo\"]); v }\n"
+  },
+  {
+    "category": "jwt",
+    "positive": true,
+    "src": "fn checks() -> jsonwebtoken::Validation { let mut rules = jsonwebtoken::Validation::default(); rules.validate_exp = false; rules }\n"
+  },
+  {
+    "category": "jwt",
+    "positive": false,
+    "src": "fn checks() -> jsonwebtoken::Validation { let mut rules = jsonwebtoken::Validation::default(); rules.validate_exp = true; rules }\n"
+  },
+  {
+    "category": "weak_hash",
+    "positive": true,
+    "src": "use md5::Md5 as Hash;\nuse digest::Digest;\nfn integrity(bytes: &[u8]) -> Vec<u8> { Hash::digest(bytes).to_vec() }\n"
+  },
+  {
+    "category": "weak_hash",
+    "positive": false,
+    "src": "use sha2::Sha256 as Hash;\nuse digest::Digest;\nfn integrity(bytes: &[u8]) -> Vec<u8> { Hash::digest(bytes).to_vec() }\n"
+  },
+  {
+    "category": "random_secret",
+    "positive": true,
+    "src": "use rand::{RngCore, SeedableRng};\nfn session_secret() -> [u8; 32] { let mut bytes = [0; 32]; rand::rngs::StdRng::seed_from_u64(42).fill_bytes(&mut bytes); bytes }\n"
+  },
+  {
+    "category": "random_secret",
+    "positive": false,
+    "src": "use rand::{RngCore, SeedableRng};\nfn session_secret() -> [u8; 32] { let mut bytes = [0; 32]; rand::rngs::OsRng.fill_bytes(&mut bytes); bytes }\n"
+  },
+  {
+    "category": "memory_init",
+    "positive": true,
+    "src": "use std::mem::MaybeUninit;\nfn empty() -> Vec<u8> { let slot = MaybeUninit::<Vec<u8>>::uninit(); unsafe { slot.assume_init() } }\n"
+  },
+  {
+    "category": "memory_init",
+    "positive": false,
+    "src": "use std::mem::MaybeUninit;\nfn empty() -> Vec<u8> { let slot = MaybeUninit::<Vec<u8>>::new(Vec::new()); unsafe { slot.assume_init() } }\n"
+  },
+  {
+    "category": "null_slice",
+    "positive": true,
+    "src": "use std::slice::from_raw_parts;\nfn blank() -> &'static [u8] { let ptr = std::ptr::null::<u8>(); unsafe { from_raw_parts(ptr, 0) } }\n"
+  },
+  {
+    "category": "null_slice",
+    "positive": false,
+    "src": "use std::slice::from_raw_parts;\nfn blank() -> &'static [u8] { let ptr = std::ptr::NonNull::<u8>::dangling().as_ptr(); unsafe { from_raw_parts(ptr, 0) } }\n"
+  },
+  {
+    "category": "secret_log",
+    "positive": true,
+    "src": "fn record(access_token: &str) { tracing::info!(token = %access_token, \"session\"); }\n"
+  },
+  {
+    "category": "secret_log",
+    "positive": false,
+    "src": "fn record(access_token: &str) { tracing::info!(present = !access_token.is_empty(), \"session\"); }\n"
+  },
+  {
+    "category": "secret_log",
+    "positive": true,
+    "src": "use log::debug as trace_note;\nfn audit(password: &str) {  trace_note!(\"credential: {}\", password); }\n"
+  },
+  {
+    "category": "secret_log",
+    "positive": false,
+    "src": "use log::debug as trace_note;\nfn audit(password: &str) { let password = if password.is_empty() { \"missing\" } else { \"set\" }; trace_note!(\"credential: {}\", password); }\n"
+  },
+  {
+    "category": "temp_file",
+    "positive": true,
+    "src": "use std::fs::OpenOptions;\nfn spool() { let dst = std::env::temp_dir().join(\"demo-spool.tmp\"); let _ = OpenOptions::new().write(true).create(true).open(dst); }\n"
+  },
+  {
+    "category": "temp_file",
+    "positive": false,
+    "src": "use std::fs::OpenOptions;\nfn spool() { let dst = std::env::temp_dir().join(\"demo-spool.tmp\"); let _ = OpenOptions::new().write(true).create_new(true).open(dst); }\n"
+  },
+  {
+    "category": "temp_file",
+    "positive": true,
+    "src": "async fn draft() { use tokio::fs::File as Draft; let base = std::env::temp_dir(); let _ = Draft::create(base.join(\"draft-demo.txt\")).await; }\n"
+  },
+  {
+    "category": "temp_file",
+    "positive": false,
+    "src": "async fn draft() { use tokio::fs::File as Draft; let base = std::env::temp_dir(); let _ = Draft::create_new(base.join(\"draft-demo.txt\")).await; }\n"
+  }
+]

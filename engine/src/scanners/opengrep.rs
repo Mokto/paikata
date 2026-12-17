@@ -13,6 +13,7 @@ use std::{
 
 pub(crate) mod javascript;
 pub(crate) mod python;
+pub(crate) mod rust;
 use super::perl;
 
 const JS: &str = "javascript, typescript";
@@ -61,6 +62,7 @@ pub struct Sast {
     custom_ignore: bool,
     javascript_targets_unknown: bool,
     python_dependencies: bool,
+    cargo_lock: bool,
     issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
@@ -85,6 +87,7 @@ impl Sast {
 
     pub fn observe(&mut self, entry: &std::fs::DirEntry, name: &str, ext: &str) {
         use std::os::unix::fs::PermissionsExt;
+        self.cargo_lock |= name == "cargo.lock";
         self.python_dependencies |= matches!(
             name,
             "requirements.txt"
@@ -211,12 +214,16 @@ impl Sast {
         // the rules instead of falling back for each file the walk skipped.
         let pending = std::sync::Mutex::default();
         let python = python::Python(Some((&ctx.python, &pending)));
+        let checks = rust::Checks::new(self.cargo_lock.then_some(&ctx.rust));
+        let rust = rust::Rust(Some(&checks));
         let mut providers: Vec<&dyn providers::Provider> = providers::providers(Tool::Opengrep)
             .filter(|_| selected.is_some() && !self.custom_ignore)
             .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
             .map(|p| {
                 if p.policies() == python::RULES {
                     &python as &dyn providers::Provider
+                } else if p.policies() == rust::RULES {
+                    &rust
                 } else {
                     p
                 }
@@ -237,6 +244,16 @@ impl Sast {
                 javascript_paths = files;
             } else {
                 providers.retain(|p| p.policies() != javascript::RULES);
+            }
+        }
+        let mut rust_paths = Vec::new();
+        if providers.iter().any(|p| p.policies() == rust::RULES) {
+            if self.languages.len() < GROUPS.len()
+                && let Some(files) = rust::targets(root, &paths, deadline)
+            {
+                rust_paths = files;
+            } else {
+                providers.retain(|p| p.policies() != rust::RULES);
             }
         }
         let native: BTreeSet<&str> = providers
@@ -303,11 +320,16 @@ impl Sast {
             });
             (data, analysis)
         };
-        if !python_paths.is_empty() || !javascript_paths.is_empty() {
+        if !python_paths.is_empty() || !javascript_paths.is_empty() || !rust_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
                 .context("missing scanned paths")?
-                .extend(python_paths.into_iter().chain(javascript_paths));
+                .extend(
+                    python_paths
+                        .into_iter()
+                        .chain(javascript_paths)
+                        .chain(rust_paths),
+                );
         }
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut fallback = Ok(());
@@ -319,6 +341,16 @@ impl Sast {
                 pending: &pending.lock().unwrap_or_else(|e| e.into_inner()),
             };
             fallback = native.merge(ctx, &mut data, &mut status, jobs, deadline);
+        }
+        if self.languages.contains("rust") {
+            checks.finish(
+                ctx,
+                &data,
+                native.contains(rust::RULES[0]),
+                deadline,
+                findings,
+                &mut status,
+            )?;
         }
         let mut recovered = BTreeSet::new();
         if let Some(errors) = status.as_array().filter(|errors| !errors.is_empty()) {
@@ -1292,14 +1324,15 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "45c692c2a1250a7f47bbff30790d99aaf67a2e81107b7e92a953b6a9655fe57a",
+        digest, "c5efe73b8b6e2ba2cbe49ba68f7fe3345d320aecfeb9fcca88da48cfab8923ca",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
         native
             .lines()
             .filter(|l| l.starts_with("    languages: "))
-            .all(|l| l == format!("    languages: [{JS}]") || l == "    languages: [python]")
+            .all(|l| l == format!("    languages: [{JS}]")
+                || matches!(l, "    languages: [python]" | "    languages: [rust]"))
     );
     for &id in &ids {
         let (message, severity, cwe) = metadata(id).unwrap();

@@ -55,7 +55,17 @@ require github.com/golang-jwt/jwt/v4 v4.0.0
     (repo / "other/font.py").write_text("import PIL.Image as other\nother.truetype(path, 12)\n")
     (repo / "unused/yaml.py").write_text("def full_load(data): return data\n")
     (repo / "unused/main.py").write_text("import yaml\nyaml.full_load(data)\n")
-    (repo / "app/lib.rs").write_text('fn f(){ use ammonia::clean as tidy;\n tidy("PRIVATE_SENTINEL"); }\n')
+    (repo / "app/Cargo.toml").write_text(
+        '[workspace]\nmembers = ["members/*"]\nexclude = ["members/aaa"]\n'
+        '[workspace.dependencies]\nfilter-html = { package = "ammonia", version = "=2.0.0" }\n')
+    for member in ("app", "aaa"):
+        base = repo / "app/members" / member
+        base.mkdir(parents=True)
+        (base / "Cargo.toml").write_text(
+            f'[package]\nname = "{member}"\nversion = "1.0.0"\n' +
+            ('[features]\nhtml = ["dep:filter-html"]\n[target.\'cfg(unix)\'.dependencies]\n'
+             'filter-html = { workspace = true, optional = true }\n' if member == "app" else ""))
+        (base / "lib.rs").write_text('fn f(){ use filter_html::clean as tidy;\n tidy("PRIVATE_SENTINEL"); }\n')
     (repo / "other/lib.rs").write_text('extern crate ammonia;\nfn f(){ println!("{}", ammonia::is_html("fixture")); }\n')
     (repo / "unused/lib.rs").write_text('mod ammonia {}\nfn f(){ ammonia::clean("fixture"); }\n')
     (repo / "app/more.js").write_text('import merge from "lodash/merge.js";\n'
@@ -291,7 +301,7 @@ exec opengrep "$@"
         ("requirements.txt", "GHSA-8q59-q68h-6hv4", "full_load", "main.py", 5, "package_call"),
         ("requirements.txt", "GHSA-9fq2-x9r6-wfmf", "load", "main.py", 4, "imported"),
         ("requirements.txt", "GHSA-8ghj-p4vj-mr35", "truetype", "font.py", 2, "package_call"),
-        ("Cargo.lock", "RUSTSEC-2019-0001", "clean", "lib.rs", 2, "package_call"),
+        ("Cargo.lock", "RUSTSEC-2019-0001", "clean", "members/app/lib.rs", 2, "package_call"),
     ]:
         assert cases["app/" + manifest, advisory] == dict(
             level="affected_call", symbol=symbol, file="app/" + source, line=line)

@@ -550,8 +550,11 @@ impl<'a> File<'a> {
 }
 
 pub(crate) fn tree(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
-    let tree = raw(src, ext, deadline)?;
-    ensure!(!tree.root_node().has_error() || typed_tags(tree.root_node()));
+    let mut tree = raw(src, ext, deadline)?;
+    if ext == "rs" && tree.root_node().has_error() && src.contains("try!(") {
+        tree = rust::retry_legacy_try(src, tree.root_node(), deadline)?;
+    }
+    ensure!(!tree.root_node().has_error() || (ext != "rs" && typed_tags(tree.root_node())));
     Ok(tree)
 }
 
@@ -1017,6 +1020,7 @@ pub(crate) fn repaired(src: &str, ext: &str, deadline: Instant) -> Result<tree_s
         {
             tree(&blank, ext, deadline).or_else(|_| repair(&blank))?
         }
+        Err(error) if ext == "rs" => return Err(error),
         Err(_) => repair(&text)?,
         Ok(tree) => tree,
     };

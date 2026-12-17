@@ -172,6 +172,292 @@ fn sast(report: &Value) -> Vec<(String, String, u64)> {
 }
 
 #[test]
+fn rust_tracks_request_values_not_framework_names_or_unsafe_blocks() {
+    let source = r#"use hyper::Request;
+#[derive(serde::Deserialize)]
+struct Search { query: String }
+async fn handle(req: Request<Body>) {
+    if let Some(q) = req.uri().query() {
+        tokio::fs::read(q).await;
+    }
+}
+async fn find(body: axum::Json<Search>) {
+    match Some(body.query) {
+        Some(q) => sqlx::query(&q),
+        None => sqlx::query("select 1"),
+    };
+    let n = body.query.parse::<u32>()?;
+    sqlx::query(&format!("select {n}"));
+    let data: Search = serde_json::from_slice(bytes)?;
+    let mut slot = std::mem::MaybeUninit::<u8>::uninit();
+    slot.write(1);
+    unsafe { slot.assume_init() };
+}
+mod local {
+    mod md5 {}
+    fn f() { md5::compute(data); }
+}"#;
+    let run = scan(&[("src/main.rs", source)], |_| vec![], |_| vec![]);
+    assert!(run.calls.is_empty());
+    let mut rows = sast(&run.report);
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("rust-path-traversal".into(), "src/main.rs".into(), 6),
+            ("rust-sql-injection".into(), "src/main.rs".into(), 11),
+        ]
+    );
+}
+
+#[test]
+fn rust_follows_one_helper_without_leaking_caller_scope_or_repeating_sinks() {
+    let source = r#"use std::fs::read;
+async fn handler(axum::extract::Path(q): axum::extract::Path<String>) {
+    use local::read;
+    lookup(&q);
+    lookup(&q);
+    std::fs::read(select("ok", &q));
+    std::fs::read(select(&q, "unused"));
+    read(&q);
+    let lookup = |_: &str| ();
+    lookup(&q);
+    std::fs::read(guarded(&q));
+    std::fs::read(recurse(&q));
+}
+fn lookup(path: &str) {
+    read(path);
+    md5::compute("label");
+    client.danger_accept_invalid_certs(true);
+}
+fn select<'a>(path: &'a str, _: &str) -> &'a str { return path; }
+fn guarded(path: &str) -> &str {
+    if !matches!(path,"a"|"b") { return "other"; }
+    path
+}
+fn recurse(path: &str) -> &str { recurse(path) }
+fn shadow(q: axum::extract::Query<String>) {
+    let select = |a,b| "constant";
+    read(select(q, "unused"));
+    ambiguous(q);
+}
+#[cfg(feature = "one")]
+fn ambiguous(name: String) { read(name); }
+#[cfg(not(feature = "one"))]
+fn ambiguous(_: String) {}
+mod inner {
+    fn handler(q: axum::extract::Query<String>) { lookup(q); }
+}"#;
+    let run = scan(&[("src/main.rs", source)], |_| vec![], |_| vec![]);
+    assert!(run.calls.is_empty());
+    let mut rows = sast(&run.report);
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("rust-md5".into(), "src/main.rs".into(), 16),
+            ("rust-path-traversal".into(), "src/main.rs".into(), 7),
+            ("rust-path-traversal".into(), "src/main.rs".into(), 15),
+            ("rust-reqwest-certificates".into(), "src/main.rs".into(), 17),
+        ]
+    );
+}
+
+#[test]
+fn rust_retries_legacy_try_without_hiding_other_parse_errors() {
+    let source = r#"fn load() {
+    let value = try!(example::get());
+    try!(store(md5::compute(value)));
+}"#;
+    let run = scan(
+        &[
+            ("old.rs", source),
+            ("bad.rs", "fn f(){try!(get()); let bad = ;}"),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert_eq!(run.calls.len(), 1);
+    assert_eq!(run.calls[0].1, ["/bad.rs"]);
+    assert_eq!(sast(&run.report), [("rust-md5".into(), "old.rs".into(), 3)]);
+    assert!(
+        run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|scope| scope == "sast:test")
+    );
+}
+
+#[test]
+fn rust_rejects_uninitialized_growth_but_not_initialized_or_reserved_storage() {
+    let source = r#"fn resize(len: usize) {
+    let mut buffer = vec![0u8; 4];
+    buffer.reserve(len - 4);
+    unsafe { buffer.set_len(len) };
+    let mut ready = vec![0u8; 4];
+    ready.reserve(len - 4);
+    ready.resize(len, 0);
+    unsafe { ready.set_len(len) };
+    let mut slots: Vec<std::mem::MaybeUninit<u8>> = Vec::with_capacity(len);
+    unsafe { slots.set_len(len) };
+    let mut empty = Vec::<u8>::with_capacity(len);
+    let zero = 0;
+    unsafe { empty.set_len(zero) };
+}
+macro_rules! init {
+    (bad) => { unsafe { std::mem::uninitialized::<u16>() } };
+    (good) => { 0u16 };
+}
+fn item() { let _ = (init!(bad), init!(bad), init!(good)); }"#;
+    let run = scan(&[("src/main.rs", source)], |_| vec![], |_| vec![]);
+    assert!(run.calls.is_empty());
+    let mut rows = sast(&run.report);
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("rust-uninitialized-value".into(), "src/main.rs".into(), 16),
+            ("rust-uninitialized-vector".into(), "src/main.rs".into(), 4),
+        ]
+    );
+}
+
+#[test]
+fn rust_distinguishes_uninitialized_storage_from_initialized_elements() {
+    let source = r#"use core::mem::MaybeUninit as Slot;
+fn buffers() {
+    let safe: [Slot<u32>; 8] = unsafe { Slot::uninit().assume_init() };
+    let invalid: [u32; 8] = unsafe { Slot::uninit().assume_init() };
+    let mixed: [Slot<u32>; 8] = unsafe {
+        let n: u32 = Slot::uninit().assume_init();
+        Slot::uninit().assume_init()
+    };
+}"#;
+    let run = scan(&[("src/main.rs", source)], |_| vec![], |_| vec![]);
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("rust-assume-uninitialized".into(), "src/main.rs".into(), 4),
+            ("rust-assume-uninitialized".into(), "src/main.rs".into(), 6),
+        ]
+    );
+}
+
+#[test]
+fn rust_requires_evidence_of_an_unchecked_length_or_a_predictable_credential() {
+    let source = r#"use std::{process::id as pid, slice::from_raw_parts as view};
+fn prefix(bytes: &[u8], n: usize) -> &[u8] {
+    let ptr = bytes.as_ptr();
+    unsafe { view(ptr, n) }
+}
+fn checked(bytes: &[u8], n: usize) -> &[u8] {
+    if n > bytes.len() { return &[]; }
+    unsafe { view(bytes.as_ptr(), n) }
+}
+unsafe fn caller_checked(bytes: &[u8], n: usize) -> &[u8] {
+    unsafe { view(bytes.as_ptr(), n) }
+}
+fn bounded(bytes: &[u8], n: usize) -> &[u8] {
+    unsafe { view(bytes.as_ptr(), n.min(bytes.len())) }
+}
+fn generate_reset_token() -> String { format!("reset-{}", pid()) }
+fn session_token(secret: &str) -> String { format!("{}-{secret}", pid()) }
+fn request_label() -> String { format!("worker-{}", pid()) }
+fn session_key() -> String {
+    fn pid() -> String { secure_random() }
+    format!("key-{}", pid())
+}"#;
+    let run = scan(&[("src/lib.rs", source)], |_| vec![], |_| vec![]);
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("rust-unchecked-slice-length".into(), "src/lib.rs".into(), 4),
+            (
+                "rust-weak-secret-randomness".into(),
+                "src/lib.rs".into(),
+                16
+            ),
+        ]
+    );
+}
+
+#[test]
+fn rust_scans_native_and_ambiguous_files_without_losing_independent_matches() {
+    let source = r#"pub use axum::extract::Query as Q;
+impl Handler for Route {
+    async fn run(Q(name): Q<String>) {
+        let search = || db::raw(format!("select {name}"));
+        let name = "safe";
+        tokio::fs::read(name).await;
+        client.danger_accept_invalid_hostnames(true);
+    }
+}
+mod db { pub use diesel::sql_query as raw; }"#;
+    let run = scan(
+        &[
+            ("lib.rs", source),
+            ("copy.rs", source),
+            ("tests/ignored.rs", source),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    let mut rows = sast(&run.report);
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("rust-reqwest-hostnames".into(), "copy.rs".into(), 7),
+            ("rust-reqwest-hostnames".into(), "lib.rs".into(), 7),
+            ("rust-sql-injection".into(), "copy.rs".into(), 4),
+            ("rust-sql-injection".into(), "lib.rs".into(), 4),
+        ]
+    );
+
+    let run = scan(
+        &[
+            ("lib.rs", source),
+            (
+                "fallback.rs",
+                "fn f(){let yes=true; client.danger_accept_invalid_certs(yes); md5::compute(data);}",
+            ),
+            ("broken.rs", "fn broken("),
+        ],
+        |_| vec![],
+        |root| {
+            vec![row(
+                &root.join("fallback.rs"),
+                "rust-reqwest-certificates",
+                1,
+                22,
+                60,
+            )]
+        },
+    );
+    assert_eq!(run.calls.len(), 1);
+    assert_eq!(
+        ids(&run.calls[0].0),
+        ["rust-reqwest-certificates", "rust-reqwest-hostnames"]
+    );
+    assert_eq!(run.calls[0].1, ["/broken.rs", "/fallback.rs"]);
+    let rows = sast(&run.report);
+    assert_eq!(rows.len(), 4);
+    assert!(rows.contains(&("rust-md5".into(), "fallback.rs".into(), 1)));
+    assert!(rows.contains(&("rust-reqwest-certificates".into(), "fallback.rs".into(), 1)));
+    assert!(
+        run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|scope| scope == "sast:test")
+    );
+}
+
+#[test]
 fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
     let run = scan(
         &[

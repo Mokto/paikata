@@ -1,0 +1,122 @@
+[
+  {
+    "category": "sql-injection",
+    "src": "fn label(s: &str) -> &str { s.trim() }\nasync fn list(axum::extract::Path(tag): axum::extract::Path<String>, pool: &sqlx::PgPool) -> sqlx::Result<()> {\n    let q = format!(\"SELECT id FROM items WHERE tag = '{}'\", label(&tag));\n    sqlx::query(&q).fetch_all(pool).await?;\n    Ok(())\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn column(name: String) -> String { name.to_lowercase() }\nasync fn order(axum::Json(key): axum::Json<String>, db: &sqlx::SqlitePool) -> sqlx::Result<()> {\n    let sql = format!(\"SELECT title FROM books ORDER BY {field}\", field = column(key));\n    sqlx::query(&sql).fetch_all(db).await?;\n    Ok(())\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn as_text(x: &String) -> String { x.clone() }\nasync fn lookup(axum::extract::Path(code): axum::extract::Path<String>, db: &sqlx::PgPool) -> sqlx::Result<i64> {\n    let stmt = format!(\"SELECT count(*) FROM zones WHERE code = '{0}'\", as_text(&code));\n    sqlx::query_scalar(&stmt).fetch_one(db).await\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn clean(x: &str) -> &str { x.trim() }\nasync fn search(axum::Json(term): axum::Json<String>, db: &sqlx::PgPool) -> sqlx::Result<()> {\n    let pattern = format!(\"{}%\", clean(&term));\n    sqlx::query(\"SELECT id FROM tags WHERE name LIKE $1\").bind(pattern).fetch_all(db).await?;\n    Ok(())\n}",
+    "positive": false
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn sort_key(s: &str) -> &'static str { match s { \"date\" => \"created_at\", _ => \"id\" } }\nasync fn sorted(axum::extract::Path(key): axum::extract::Path<String>, db: &sqlx::SqlitePool) -> sqlx::Result<()> {\n    let q = format!(\"SELECT id FROM notes ORDER BY {}\", sort_key(&key));\n    sqlx::query(&q).fetch_all(db).await?;\n    Ok(())\n}",
+    "positive": false
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn page_size(n: u16) -> u16 { n.min(50) }\nasync fn recent(axum::Json(n): axum::Json<u16>, pool: &sqlx::PgPool) -> sqlx::Result<()> {\n    let sql = format!(\"SELECT id FROM events LIMIT {}\", page_size(n));\n    sqlx::query(&sql).fetch_all(pool).await?;\n    Ok(())\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn block() -> Vec<u8> {\n    let mut bytes = Vec::<u8>::with_capacity(16);\n    unsafe { bytes.set_len(16); }\n    bytes\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn scratch() {\n    let mut buf: Vec<u8> = Vec::new();\n    buf.reserve_exact(7);\n    unsafe { buf.set_len(3) }\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn header() -> Vec<u8> {\n    const WIDTH: usize = 6;\n    let mut v = Vec::with_capacity(WIDTH);\n    unsafe { Vec::set_len(&mut v, WIDTH); }\n    v\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn pad() -> Vec<u8> {\n    let mut out = Vec::<u8>::with_capacity(9);\n    out.resize(9, 0);\n    out\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn truncate() {\n    let mut data: Vec<u8> = vec![1; 8];\n    unsafe { data.set_len(4); }\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn byte() -> Vec<u8> {\n    let mut b = Vec::<u8>::with_capacity(1);\n    b.spare_capacity_mut()[0].write(42);\n    unsafe { b.set_len(1); }\n    b\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! blank { () => { unsafe { std::mem::uninitialized::<u32>() } }; }\nfn number() -> u32 { blank!() }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! slot {\n    ($kind:ty) => {{ unsafe { core::mem::uninitialized::<$kind>() } }};\n}\nfn pair() -> (u8, u8) { slot![(u8, u8)] }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! declare {\n    ($name:ident) => { let $name: i64 = unsafe { ::std::mem::uninitialized() }; };\n}\nfn item() -> i64 { declare!(value); value }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! defaults { ($t:ty) => { <$t>::default() }; }\nfn count() -> usize { defaults!(usize) }",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! spare { () => { core::mem::MaybeUninit::<u16>::uninit() }; }\nfn storage() -> core::mem::MaybeUninit<u16> { spare!{} }",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! initial {\n    (raw) => { unsafe { std::mem::uninitialized::<i32>() } };\n    (empty) => { 0i32 };\n}\nfn start() -> i32 { initial!(empty) }",
+    "positive": false
+  },
+  {
+    "category": "old_calls",
+    "src": "fn sum(path: &str) -> std::io::Result<md5::Digest> {\n    let data = try!(std::fs::read(path));\n    Ok(md5::compute(data))\n}",
+    "positive": true
+  },
+  {
+    "category": "old_calls",
+    "src": "fn print_sum(w: &mut dyn std::io::Write, bytes: &[u8]) -> std::io::Result<()> {\n    try!(w.write_fmt(format_args!(\"{:x}\", md5::compute(bytes))));\n    Ok(())\n}",
+    "positive": true
+  },
+  {
+    "category": "old_calls",
+    "src": "fn digest(s: &str) -> Result<md5::Digest, std::num::ParseIntError> {\n    let hash = md5::compute(s.as_bytes());\n    try!(s.parse::<u64>());\n    Ok(hash)\n}",
+    "positive": true
+  },
+  {
+    "category": "old_calls",
+    "src": "use sha2::{Digest, Sha256};\nfn read_sum(path: &str) -> std::io::Result<Vec<u8>> {\n    let bytes = try!(std::fs::read(path));\n    Ok(Sha256::digest(&bytes).to_vec())\n}",
+    "positive": false
+  },
+  {
+    "category": "old_calls",
+    "src": "use sha2::{Digest, Sha256};\nfn save(w: &mut dyn std::io::Write, data: &[u8]) -> std::io::Result<()> {\n    try!(w.write_all(&Sha256::digest(data)));\n    Ok(())\n}",
+    "positive": false
+  },
+  {
+    "category": "old_calls",
+    "src": "use sha2::{Digest, Sha256};\nfn checked(text: &str) -> Result<Vec<u8>, std::num::ParseIntError> {\n    let sum = Sha256::digest(text.as_bytes());\n    let _n: u32 = try!(text.parse());\n    Ok(sum.to_vec())\n}",
+    "positive": false
+  }
+]
