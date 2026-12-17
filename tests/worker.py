@@ -73,7 +73,11 @@ def bundle(name, source):
         subprocess.run(["git", "add", previous.name], cwd=tree, check=True)
         subprocess.run(commit, cwd=tree, check=True)
         previous.unlink()
-        (tree / "current.yaml").write_text(f"# café\nclient_secret: {dummy}\npassword: {dummy}\nkey: {access}\n")
+        (tree / "value.txt").write_text(f'KEY = "{dummy}"\n')
+        # Split the first value across Gitleaks' 100,000-byte read; the blank line ends its lookahead.
+        (tree / "current.yaml").write_text(
+            "# café" + "." * 99_974 + f"\nclient_secret: {dummy}\npassword: {dummy}\n\nkey: {access}\n"
+        )
     subprocess.run(["git", "add", "."], cwd=tree, check=True)
     subprocess.run(commit, cwd=tree, check=True)
     sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
@@ -252,7 +256,11 @@ with tempfile.TemporaryDirectory() as work:
         assert sum(r["file"] == "native.yaml" and r["rule_id"] == "KSV-0001" for r in rows) == 1
         assert sorted((r["scope"].split(":")[0], r["file"], r["line"]) for r in rows
                       if r["rule_id"] == "aws-access-token") == [
-            ("history", "current.yaml", 4), ("history", "previous.yaml", 2), ("secrets", "current.yaml", 4)
+            ("history", "current.yaml", 5), ("history", "previous.yaml", 2), ("secrets", "current.yaml", 5)
+        ]
+        assert sorted((r["scope"].split(":")[0], r["rule_id"], r["line"]) for r in rows
+                      if r["file"] == "value.txt") == [
+            ("history", "generic-api-key", 1), ("secrets", "generic-api-key", 1)
         ]
         credentials = [r for r in rows if r["rule_id"] == "k8s-inline-credential"]
         assert len({r["fingerprint"] for r in credentials}) == len(credentials)

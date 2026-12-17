@@ -1,18 +1,25 @@
---- a/detect.go
-+++ b/detect.go
-@@ -87,4 +87,5 @@
+--- a/detect/detect.go
++++ b/detect/detect.go
+@@ -10,4 +10,6 @@
+ 	"sync/atomic"
+ 	"time"
++	"unicode"
++	"unicode/utf8"
+
+ 	"github.com/zricethezav/gitleaks/v8/config"
+@@ -87,4 +89,5 @@
  	// matching given a set of words (keywords from the rules in the config)
  	prefilter ahocorasick.Trie
 +	patterns  []string
 
  	// a list of known findings that should be ignored
-@@ -114,4 +115,5 @@
+@@ -114,4 +117,5 @@
  // NewDetector creates a new detector with the given config
  func NewDetector(cfg config.Config) *Detector {
 +	patterns := maps.Keys(cfg.Keywords)
  	return &Detector{
  		commitMap:      make(map[string]bool),
-@@ -121,5 +123,6 @@
+@@ -121,5 +125,6 @@
  		findings:       make([]report.Finding, 0),
  		Config:         cfg,
 -		prefilter:      *ahocorasick.NewTrieBuilder().AddStrings(maps.Keys(cfg.Keywords)).Build(),
@@ -20,30 +27,32 @@
 +		prefilter:      *ahocorasick.NewTrieBuilder().AddStrings(patterns).Build(),
  		Sema:           semgroup.NewGroup(context.Background(), 40),
  	}
-@@ -302,9 +305,18 @@
+@@ -302,9 +307,19 @@
  		// build keyword map for prefiltering rules
  		keywords := make(map[string]bool)
 -		normalizedRaw := strings.ToLower(currentRaw)
 -		matches := d.prefilter.MatchString(normalizedRaw)
 -		for _, m := range matches {
 -			keywords[normalizedRaw[m.Pos():int(m.Pos())+len(m.Match())]] = true
-+		normalized := []byte(currentRaw)
-+		for i, c := range normalized {
-+			if c >= 128 {
-+				normalized = []byte(strings.ToLower(currentRaw))
-+				break
+-		}
++		normalized := make([]byte, 0, len(currentRaw))
++		for _, c := range currentRaw {
++			if c >= utf8.RuneSelf {
++				normalized = utf8.AppendRune(normalized, unicode.ToLower(c))
++				continue
 +			}
 +			if 'A' <= c && c <= 'Z' {
-+				normalized[i] = c + ('a' - 'A')
++				c += 'a' - 'A'
 +			}
- 		}
++			normalized = append(normalized, byte(c))
++		}
 +		d.prefilter.Walk(normalized, func(_, _, pattern int64) bool {
 +			keywords[d.patterns[pattern]] = true
 +			return true
 +		})
 
  		for _, rule := range d.Config.Rules {
-@@ -316,4 +328,7 @@
+@@ -316,4 +331,7 @@
  			}
 
 +			if len(keywords) == 0 {
@@ -51,3 +60,34 @@
 +			}
  			// check if keywords are in the fragment
  			for _, k := range rule.Keywords {
+@@ -427,5 +445,5 @@
+ 	// use currentRaw instead of fragment.Raw since this represents the current
+ 	// decoding pass on the text
+-	for _, matchIndex := range r.Regex.FindAllStringIndex(currentRaw, -1) {
++	for _, matchIndex := range matches {
+ 		// Extract secret from match
+ 		secret := strings.Trim(currentRaw[matchIndex[0]:matchIndex[1]], "\n")
+--- a/sources/files.go
++++ b/sources/files.go
+@@ -141,4 +141,6 @@
+ func (s *Files) Fragments(ctx context.Context, yield FragmentsFunc) error {
+ 	var wg sync.WaitGroup
++	type readBuffer [defaultBufferSize + maxPeekSize]byte
++	buffers := sync.Pool{New: func() any { return new(readBuffer) }}
+
+ 	err := s.scanTargets(func(scanTarget ScanTarget, err error) error {
+@@ -157,6 +159,7 @@
+ 			}
+
+-			// Convert this to a file source
++			buf := buffers.Get().(*readBuffer)
+ 			file := File{
++				Buffer:          buf[:defaultBufferSize],
+ 				Content:         f,
+ 				Path:            scanTarget.Path,
+@@ -167,4 +170,5 @@
+
+ 			err = file.Fragments(ctx, yield)
++			buffers.Put(buf)
+ 			// Avoiding a defer in a hot loop
+ 			_ = f.Close()

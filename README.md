@@ -1639,10 +1639,11 @@ update the archive SHA-256 in `Dockerfile` and the JSON digest in
 manager controls. Scanning never downloads this database.
 
 The image builds Gitleaks from its pinned Go module with the upstream native
-RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
-collects matches directly from the upstream trie and uses Go's original
-lowercasing for non-ASCII input. The working tree and Git history still run
-separately with the same rules and redaction.
+RE2 option (`gore2regex,re2_cgo`). A [local patch](gitleaks.patch) collects
+keyword hits directly from the upstream trie, lowercases UTF-8 in one
+pass and reuses the regex match offsets. Directory scans reuse read
+buffers within a single traversal. The working tree and Git history still
+run separately with the same rules and redaction.
 
 The [Terraform fallback patch](trivy/roots.patch) lets the pinned Trivy
 helper parse and evaluate at most two roots concurrently, bounded by

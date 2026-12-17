@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     go mod download -json github.com/zricethezav/gitleaks/v8@v8.28.0 > /tmp/module && \
     grep -Fq 'h1:XXeibrt4XbdrYm3FnzXR3uUPs9HbgGduroICjBl6PMw=' /tmp/module && \
     cp -R /go/pkg/mod/github.com/zricethezav/gitleaks/v8@v8.28.0 /gitleaks-src && \
-    cd /gitleaks-src && git apply --directory=detect /gitleaks.patch && \
+    cd /gitleaks-src && git apply /gitleaks.patch && \
     go build -mod=readonly -trimpath -tags gore2regex,re2_cgo \
       -ldflags="-s -w -X github.com/zricethezav/gitleaks/v8/cmd.Version=8.28.0" -o /gitleaks . && \
     cp LICENSE /gitleaks.LICENSE
