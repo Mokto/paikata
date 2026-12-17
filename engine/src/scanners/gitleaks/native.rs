@@ -448,7 +448,10 @@ impl Matcher {
                 let rule = &self.rules[i];
                 if rule.window && budget > 0 {
                     budget -= 1;
-                    if rule.candidate(&src[start.saturating_sub(1)..src.len().min(m.end() + 256)]) {
+                    if self.check(
+                        i,
+                        &src[start.saturating_sub(1)..src.len().min(m.end() + 256)],
+                    ) {
                         return true;
                     }
                     continue;
@@ -462,7 +465,7 @@ impl Matcher {
                     {
                         false
                     }
-                    _ => rule.candidate(src),
+                    _ => self.check(i, src),
                 } {
                     return true;
                 }
@@ -947,6 +950,18 @@ fn bounded_windows_keep_later_candidates_and_uncertain_inputs() {
         }
     }
     assert!(!candidate(b"asana: too short"));
+    // Go's `.` matches the whole rune.
+    let hook = format!(
+        "hooks.slack.com\nhooks.slack\u{e9}com/services/{}\n",
+        "A".repeat(44)
+    );
+    assert!(candidate(hook.as_bytes()));
+    let mailchimp = format!(
+        "MailchimpSDK\u{e9}initialize = \"{}-us12\"\n",
+        "a".repeat(32)
+    );
+    assert!(candidate(mailchimp.as_bytes()));
+    assert!(!candidate(b"MailchimpSDK initialize = none\n"));
     for n in [0, 1, 31, 32, 33, 64] {
         let mut src = b"asana: none\n".repeat(n);
         src.extend_from_slice(&[b' '; 300]);
