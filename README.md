@@ -1729,8 +1729,18 @@ to Rust. A provider answers some of a tool's policies, one file at a time,
 with the tool's own results. Native providers share a target walk and
 read each selected file once. The scanner omits their policies from the
 main tool run and hands the tool those policies for files a provider
-couldn't analyse. The JavaScript provider shares one syntax tree between
-26 structural policies and ten taint policies. It evaluates constant
+couldn't analyse.
+
+The JavaScript and TypeScript provider first uses a bounded
+[Oxc](https://github.com/oxc-project/oxc) parse
+([MIT licence](engine/src/parsers/js/oxc.LICENSE)). It can finish a file
+only when the parsed tokens rule out all 36 policies. Possible matches,
+parser errors, known grammar differences and files outside the size or
+complexity limits still take the Tree-sitter path. No parse survives the
+file. This screen does not skip npm reachability analysis.
+
+The provider shares one Tree-sitter tree between 26 structural policies
+and ten taint policies on that path. It evaluates constant
 arguments, scoped imports and configuration expressions, and follows
 request data through local bindings, calls and callbacks. The original
 rules remain the fallback for uncertain matches and incomplete parses.
@@ -1750,6 +1760,56 @@ view helpers. For redirects and SQL queries the provider can check simple
 positional arguments at every local call to a method. Ambiguous branches,
 mutations and unresolved calls still go to Opengrep. The other 37 policies
 check calls, arguments, configuration and names.
+
+The [Python project pass](engine/src/scanners/opengrep/python/project.rs)
+links direct calls and returns between functions and instance methods
+in scanned `.py` modules. It uses the same bounded Ruff parse to record
+parameter, call and sink locations. It tracks fields per construction
+and follows string formatting, concatenation and path building without
+storing source text or evaluating Python.
+Relative imports resolve within the package; absolute imports start at
+the scan root. Findings still point to the argument in the receiving
+file and use the existing rule IDs and severity. A matching file-local
+result is reported only once.
+
+- Django: literal `urlpatterns` lists and tuples using `django.urls.path`
+  bind named string, slug and path captures to function views and
+  `View.as_view()` handlers. REST framework views also expose request
+  data and query parameters. Flask and Blueprint routes bind string and
+  path captures. Integer, UUID and unknown converters are not treated
+  as unrestricted strings.
+- FastAPI: `FastAPI` and `APIRouter` endpoints can receive values from
+  `Depends` and `Security`, including `Annotated` and nested dependencies.
+  A direct use of a dependency parameter can be cleared only with complete
+  SAST coverage and evidence of a fixed or validated return. An unresolved
+  dependency never clears a finding. Direct Pydantic model fields are
+  tracked separately, so a validated count does not clear a string field.
+- SQL: a numeric-only interpolation can be cleared when all its inputs
+  are accounted for. A mixed or unresolved interpolation stays reportable.
+  Django raw queries and `extra` clauses are checked separately from bound values.
+- A literal allowlist protects the tested name in the matching branch
+  or after a negative test that returns a literal or raises. Django host
+  checks protect redirect targets only. HTML escaping protects HTML
+  responses only. Reassigning the name replaces its previous evidence.
+
+The pass follows up to six calls. It does not import packages, run
+decorators or evaluate dynamic dispatch. It keeps at most 8,192
+module summaries covering 16 MiB of input and 150,000 summary entries.
+The interpreter has a 500,000-step job budget. When Opengrep selects
+the files itself, the pass reads only its scanned paths, up to 64 MiB
+in total. Exceeding these job budgets marks SAST incomplete.
+See [coverage and limitations](docs/sast-coverage.md#python-project-flows).
+
+Before reporting Flask debug and Paramiko host-key candidates, the scanner
+checks the receiver against the bounded Ruff parse. It excludes calls to
+an unshadowed import of `asyncio.run` and standalone calls immediately
+after the receiver was assigned a scalar literal in the same block.
+It also recognises a direct or immediately assigned instance of a
+plain local class defining the matching method. Inherited, decorated,
+shadowed and unknown receivers stay reportable. For Opengrep results
+the same check reads up to 256 matching files per batch, within the
+scan deadline. Missing or unsupported source leaves the candidate intact.
+
 Rust selects `.py` and `.pyi` targets using Opengrep's default exclusions.
 A Python-only scan needs no Opengrep process when discovery and all checks
 finish natively. Executable scripts without extensions, oversized Python
@@ -1918,8 +1978,11 @@ and the remaining gaps. Most non-taint policies check explicit settings.
 Opengrep injection policies use taint mode with intra-file inter-procedural
 flow (`taint_intrafile`): sources are request objects named by convention
 (`req`, `request`, `ctx`, `event`), NestJS parameter decorators and FastAPI
-route parameters. Python SQL policies also treat string formatting as a source. They
-don't follow data across files or through destructured request parameters.
+route parameters. Python SQL policies also treat string formatting as a source.
+The native [Python project pass](docs/sast-coverage.md#python-project-flows)
+adds flows through direct imports, Django URL captures and FastAPI dependencies.
+Other languages don't follow data across files. Destructured request
+parameters remain a gap.
 For applicable Opengrep policies, allowlist checks, prefix checks on
 normalized paths and Django's URL validators clear a value in the branch
 they guard. Every source policy has a CWE in `ids`. Native-only Rust pairs

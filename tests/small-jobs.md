@@ -1148,6 +1148,58 @@ batch. Worker startup per batch ranged from 0.30 to 0.53 s and is not
 included in job latency. These samples do not measure full-history costs
 or production capacity.
 
+### Oxc screening for JavaScript and TypeScript
+
+Compared with `eb44911` on a shared Linux arm64 host. The bounded Oxc
+parse ruled out all 36 policies on 2,187 of 2,601 Outline JS/TS files
+(8.08 of 12.28 MB) and 231 of 282 Jasmine JS files (0.80 of 1.84 MB).
+The other files kept the existing evaluator. The screen does not change
+target selection or npm reachability.
+
+`tests/native-parity.sh` compared 5,971 files across 15 source trees
+against Opengrep 2.1: 217 matching ranges and no differences. It excluded
+13 files left to the tool and 11 with tool errors. Inputs were Outline
+`805537b`, Jasmine `ae32926`, Excalidraw `0d01218`, Vue `c38f697`, Leaflet
+`2ffcca6`, Axios `08b84b5`, Express Local Library `a95e1e0`, Marked
+`763f729`, Mocha `43c3157`, nyc `41f4476`, Hono `aa9467b`, tRPC `5f78df5`,
+Fastify `87b14fe`, Ky `1feef4d` and Redux `82edd72`. Separately, Opengrep
+reported errors on three synthetic corpus files in the combined run.
+Rerunning the corpus alone compared all 222 files and 4,312 ranges without
+errors or differences. Worker JSON and SARIF matched byte for byte on
+all timed inputs, Excalidraw and Express Local Library, plus five partial
+controls (Fastify, Hono, Ky, Redux, tRPC). Partial jobs are not timed.
+
+The release `parity` example timed the native providers alone on the
+source subsets below, nine runs per build, two CPUs and 2 GiB. Median
+wall times went from 140 to 110 ms on JS, 550 to 260 ms on TS and 740 to
+350 ms on JS/TS. No files needed fallback. The slowest JS/TS run with Oxc
+took 910 ms. These measurements exclude the rest of the scanner.
+
+Warm offline worker jobs used the same single-commit bundles and read-only
+advisory snapshots, 2 GiB, and matching CPU quotas and worker budgets.
+Three batches of three jobs per row and build, alternating build order at
+two CPUs. The four-CPU runs used Oxc only. Times in ms are medians of batch
+medians. Startup (247–364 ms) is separate. Memory in MiB is the median of
+batch peaks: sampled job process RSS, then cgroup peak including helpers
+and file cache. The TS subset has 2,515 TS/TSX/MTS files. JS/TS adds 86
+JS/MJS files. Only the full Outline row includes manifests and other languages.
+
+| Input | CPUs | SAST wall | Job wall | Job CPU | RSS | Cgroup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Jasmine JS | 2 | 172 → 122 | 218 → 212 | 450 → 392 | 21 → 22 | 191 → 219 |
+| Outline TS | 2 | 974 → 611 | 1,117 → 823 | 2,114 → 1,535 | 29 → 32 | 254 → 263 |
+| Outline JS/TS | 2 | 971 → 571 | 1,119 → 797 | 2,074 → 1,462 | 29 → 32 | 253 → 267 |
+| Full Outline | 2 | 1,841 → 1,666 | 3,202 → 2,778 | 5,260 → 4,428 | 61 → 63 | 595 → 499 |
+| Jasmine JS | 4 | 72 | 158 | 405 | 27 | 223 |
+| Outline TS | 4 | 216 | 492 | 1,572 | 39 | 282 |
+| Outline JS/TS | 4 | 219 | 499 | 1,569 | 40 | 269 |
+
+The two-CPU worker still missed 500 ms on TypeScript. SAST competes with
+history and working-tree secret scanning for the same CPU budget. At four
+CPUs all three subsets finished below 500 ms at the median, but the slowest
+TS and JS/TS jobs both took 521 ms. These are not full-history measurements
+or a latency guarantee.
+
 ## Python SQL prefilter
 
 The first iteration (`7951051`) only ruled out files for SQL. The

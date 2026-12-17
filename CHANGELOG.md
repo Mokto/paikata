@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.14.0](https://github.com/Mokto/paikata/compare/v0.13.0...v0.14.0) (2026-12-17)
+
+
+### Features
+
+* **cloud:** flag Hetzner backup and public exposure settings ([#134](https://github.com/Mokto/paikata/issues/134)) ([269808a](https://github.com/Mokto/paikata/commit/269808aee393ec1812248c908dfb65aa8a6934d3))
+* share one bounded Ruff parse across Python SAST, PyPI reachability and setup.py ([#138](https://github.com/Mokto/paikata/issues/138)) ([eb44911](https://github.com/Mokto/paikata/commit/eb44911b9f1f44e60c6ce6f945fc195a22569d87))
+
+
+### Bug Fixes
+
+* **sast:** restore Python findings and check parity across 20 repos ([#137](https://github.com/Mokto/paikata/issues/137)) ([cfb33c7](https://github.com/Mokto/paikata/commit/cfb33c7d47972f5aa8ce8fd296a190c1155d7adf))
+
+
+### Performance Improvements
+
+* **sast:** run all JavaScript and TypeScript policies natively ([#139](https://github.com/Mokto/paikata/issues/139)) ([20812a6](https://github.com/Mokto/paikata/commit/20812a638f7f64005123f4880b85d415b85503d5))
+* **sast:** speed up all 45 Python checks and reuse parses for PyPI ([#136](https://github.com/Mokto/paikata/issues/136)) ([3bb7ede](https://github.com/Mokto/paikata/commit/3bb7edec7c28040064ac325f701b8f7484117004))
+
 ## [0.13.0](https://github.com/Mokto/paikata/compare/v0.12.0...v0.13.0) (2026-12-16)
 
 

@@ -1,4 +1,5 @@
 mod patterns;
+mod screen;
 mod taint;
 
 use crate::scanners::providers::{Match, Provider, Tool};
@@ -106,7 +107,11 @@ impl Provider for JavaScript {
         if src.contains('\0') || Instant::now() >= deadline {
             return None;
         }
-        let tree = crate::parsers::tree(src, extension(path)?, deadline).ok()?;
+        let ext = extension(path)?;
+        if screen::irrelevant(src, ext, deadline) {
+            return Some(Vec::new());
+        }
+        let tree = crate::parsers::tree(src, ext, deadline).ok()?;
         let root = tree.root_node();
         let (mut matches, flow) = patterns::analyze(root, src, deadline)?;
         if flow {

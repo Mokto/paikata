@@ -59,7 +59,7 @@ const EVENT_FIELDS: &[&str] = &[
     "pathParameters",
     "body",
 ];
-const DECORATORS: &[&str] = &[
+pub(super) const DECORATORS: &[&str] = &[
     "Body", "Query", "Param", "Params", "Headers", "Req", "Request",
 ];
 const LOCATIONS: &[&str] = &[
@@ -251,6 +251,76 @@ pub(super) fn may_import_sink(src: &str) -> bool {
     .any(|name| src.contains(name))
 }
 
+pub(super) fn source_member(receiver: &str, property: &str) -> bool {
+    match receiver {
+        // A grouped or cast receiver needs the full expression, not just the preceding token.
+        "req" | "request" | "ctx" | ")" => {
+            REQUEST_FIELDS.contains(&property)
+                || receiver == ")" && EVENT_FIELDS.contains(&property)
+                || matches!(
+                    property,
+                    "get" | "header" | "param" | "json" | "text" | "formData"
+                )
+        }
+        "event" | "evt" => EVENT_FIELDS.contains(&property),
+        "location" => matches!(property, "hash" | "search" | "href"),
+        "window" => property == "name",
+        "document" => matches!(property, "URL" | "documentURI" | "referrer"),
+        _ => false,
+    }
+}
+
+fn direct_sink(name: &str) -> bool {
+    matches!(
+        name,
+        "eval"
+            | "Function"
+            | "RegExp"
+            | "setTimeout"
+            | "setInterval"
+            | "execaCommand"
+            | "execaCommandSync"
+            | "fetch"
+            | "axios"
+            | "got"
+            | "request"
+            | "redirect"
+    )
+}
+
+fn member_sink(p: &str, receiver: Option<(&str, bool)>) -> bool {
+    let recv = receiver.map(|(name, _)| name);
+    let trimmed = recv.map(str::trim);
+    RAW_SQL.contains(&p)
+        || BUILDERS.contains(&p)
+        || (FINDS.contains(&p) && recv.is_none_or(collection))
+        || (matches!(p, "query" | "execute") && recv.is_none_or(database))
+        || matches!(p, "redirect" | "insertAdjacentHTML")
+        || (matches!(p, "html" | "append" | "prepend") && receiver.is_none_or(|(_, call)| call))
+        || (matches!(p, "sendFile" | "download" | "send" | "write" | "end")
+            && matches!(
+                trimmed,
+                None | Some("res" | "response" | "reply" | "document")
+            ))
+        || (matches!(p, "get" | "request")
+            && matches!(trimmed, None | Some("http" | "https" | "undici")))
+        || matches!(
+            p,
+            "exec" | "command" | "commandSync" | "literal" | "writeln"
+        )
+}
+
+fn client(name: &str) -> bool {
+    matches!(name, "axios" | "got" | "needle" | "superagent" | "request")
+}
+
+pub(super) fn sink_word(word: &str) -> bool {
+    direct_sink(word)
+        || client(word)
+        || matches!(word, "innerHTML" | "outerHTML")
+        || member_sink(word, None)
+}
+
 // Imported sinks are checked separately: a binding can give them an arbitrary local name.
 pub(super) fn possible_sink(n: Node, src: &str) -> bool {
     let t = |n: Node| &src[n.byte_range()];
@@ -266,21 +336,7 @@ pub(super) fn possible_sink(n: Node, src: &str) -> bool {
             let Some(f) = n.child_by_field_name("function").map(callable) else {
                 return false;
             };
-            if matches!(
-                t(f),
-                "eval"
-                    | "Function"
-                    | "RegExp"
-                    | "setTimeout"
-                    | "setInterval"
-                    | "execaCommand"
-                    | "execaCommandSync"
-                    | "fetch"
-                    | "axios"
-                    | "got"
-                    | "request"
-                    | "redirect"
-            ) {
+            if direct_sink(t(f)) {
                 return true;
             }
             let Some(o) = f.child_by_field_name("object") else {
@@ -290,26 +346,8 @@ pub(super) fn possible_sink(n: Node, src: &str) -> bool {
                 return false;
             };
             let recv = t(callable(o));
-            let trimmed = recv.trim();
-            RAW_SQL.contains(&p)
-                || BUILDERS.contains(&p)
-                || (FINDS.contains(&p) && collection(recv))
-                || (matches!(p, "query" | "execute") && database(recv))
-                || matches!(p, "redirect" | "insertAdjacentHTML")
-                || (matches!(p, "html" | "append" | "prepend")
-                    && unwrap(o).kind() == "call_expression")
-                || (matches!(p, "sendFile" | "download" | "send" | "write" | "end")
-                    && matches!(trimmed, "res" | "response" | "reply" | "document"))
-                || (matches!(p, "get" | "request")
-                    && matches!(trimmed, "http" | "https" | "undici"))
-                || (matches!(
-                    p,
-                    "exec" | "command" | "commandSync" | "literal" | "writeln"
-                ))
-                || matches!(
-                    trimmed,
-                    "axios" | "got" | "needle" | "superagent" | "request"
-                )
+            client(recv.trim())
+                || member_sink(p, Some((recv, unwrap(o).kind() == "call_expression")))
         }
         _ => false,
     }

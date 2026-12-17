@@ -9,12 +9,21 @@ use std::{
 
 mod flow;
 mod patterns;
+mod project;
+mod receivers;
 mod screen;
 use patterns::http_method;
+pub(super) use receivers::refine;
 
 // An empty set means the whole policy group is unresolved, never that the file is clean.
 pub(super) type Pending = HashMap<PathBuf, (usize, BTreeSet<&'static str>)>;
-pub(crate) struct Python<'a>(pub Option<(&'a Trees, &'a Mutex<Pending>)>);
+#[derive(Default)]
+pub(crate) struct Session {
+    pub(super) pending: Pending,
+    pub(super) project: project::Project,
+}
+
+pub(crate) struct Python<'a>(pub Option<(&'a Trees, &'a Mutex<Session>)>);
 
 const COMMAND: &str = "python-command-injection";
 const CODE: &str = "python-code-injection";
@@ -120,11 +129,11 @@ impl Provider for Python<'_> {
         }
         let (_, fallback) = self.0?;
         let mut files = fallback.lock().ok()?;
-        if files.len() < super::MAX_EXPLICIT_TARGETS {
+        if files.pending.len() < super::MAX_EXPLICIT_TARGETS {
             if result.is_none() {
                 pending.clear();
             }
-            files.insert(path.to_owned(), (src.len(), pending));
+            files.pending.insert(path.to_owned(), (src.len(), pending));
         }
         None
     }
@@ -156,6 +165,13 @@ impl Python<'_> {
         let local = Trees::default();
         let trees = self.0.map_or(&local, |(trees, _)| trees);
         trees.analyse(src, deadline, path.ends_with("setup.py"), |doc| {
+            if let Some((_, session)) = self.0
+                && path.extension().is_some_and(|ext| ext == "py")
+                && let Some(parsed) = doc.parsed()
+                && let Some(module) = project::Module::collect(path, src, parsed)
+            {
+                session.lock().ok()?.project.insert(path, src.len(), module);
+            }
             let irrelevant = doc
                 .parsed()
                 .is_some_and(|parsed| screen::irrelevant(path, src, parsed));
@@ -166,7 +182,19 @@ impl Python<'_> {
                 return Some(vec![]);
             }
             let tree = doc.syntax(src, deadline, trees).ok()?;
-            self.check_file(path, src, deadline, pending, tree.root())
+            let mut matches = self.check_file(path, src, deadline, pending, tree.root())?;
+            // Standalone providers compare raw candidates with Opengrep. The scanner
+            // refines both sources of candidates before assigning occurrence IDs.
+            if self.0.is_some()
+                && matches.iter().any(|m| receivers::candidate(m.rule))
+                && let Some(parsed) = doc.parsed()
+            {
+                let unrelated = receivers::unrelated(parsed, src);
+                matches.retain(|m| {
+                    !receivers::candidate(m.rule) || !unrelated.contains(&(m.start, m.end))
+                });
+            }
+            Some(matches)
         })
     }
 
@@ -694,15 +722,7 @@ impl<'a> File<'a> {
                 {
                     return None;
                 }
-                let leaf = receiver.rsplit('.').next()?.to_ascii_lowercase();
-                Some(
-                    matches!(
-                        leaf.as_str(),
-                        "database" | "session" | "engine" | "tx" | "transaction"
-                    ) || ["cur", "cursor", "conn", "connection", "db"]
-                        .iter()
-                        .any(|suffix| leaf.ends_with(suffix)),
-                )
+                Some(sql_receiver(receiver))
             }
             "raw" => Some(function.kind() == "attribute"),
             _ => matches!(
@@ -893,6 +913,20 @@ impl<'a> File<'a> {
     }
 }
 
+fn sql_receiver(receiver: &str) -> bool {
+    let leaf = receiver
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    matches!(
+        leaf.as_str(),
+        "database" | "session" | "engine" | "tx" | "transaction"
+    ) || ["cur", "cursor", "conn", "connection", "db"]
+        .iter()
+        .any(|suffix| leaf.ends_with(suffix))
+}
+
 fn request_field(name: &str) -> bool {
     matches!(
         name,
@@ -937,6 +971,63 @@ mod tests {
             src.as_bytes(),
             Instant::now() + std::time::Duration::from_secs(5),
         )
+    }
+
+    #[test]
+    fn unrelated_receivers_do_not_hide_other_calls() {
+        let trees = Trees::default();
+        let pending = Mutex::default();
+        let python = Python(Some((&trees, &pending)));
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let check = |src: &str| {
+            python
+                .analyse(Path::new("app.py"), src.as_bytes(), deadline)
+                .unwrap()
+                .into_iter()
+                .map(|m| (m.rule, m.line))
+                .collect::<Vec<_>>()
+        };
+        let debug = "flask-debug-enabled";
+        let ssh = "python-ssh-auto-add-host-key";
+        assert_eq!(
+            check("import asyncio\nasyncio.run(main(), debug=True); app.run(debug=True)"),
+            [(debug, 2)]
+        );
+        assert!(check("from asyncio import run\nrun(main(), debug=True)").is_empty());
+        assert_eq!(
+            check("import asyncio\ndef start(asyncio):\n    asyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("import asyncio\nasyncio = factory()\nasyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("import asyncio\nfrom apps import *\nasyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("import asyncio\nasyncio.run = app.run\nasyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("app = 1\napp.run(debug=True)\napp = factory()\napp.run(debug=True)"),
+            [(debug, 4)]
+        );
+        assert_eq!(
+            check(
+                "client = None\nclient.set_missing_host_key_policy(paramiko.WarningPolicy)\nother.set_missing_host_key_policy(paramiko.WarningPolicy)"
+            ),
+            [(ssh, 3)]
+        );
+        assert_eq!(
+            check("app = 1\nif enabled:\n    app = factory()\napp.run(debug=True)"),
+            [(debug, 4)]
+        );
+        assert_eq!(
+            check("asyncio.run(debug=True)\napp.debug = True\napp.config['DEBUG'] = True"),
+            [(debug, 1), (debug, 2), (debug, 3)]
+        );
     }
 
     #[test]

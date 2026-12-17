@@ -22,7 +22,7 @@ Parser availability is not language support.
 | Language | Status | Frameworks with policies | Main gaps |
 | --- | --- | --- | --- |
 | JavaScript, TypeScript, Node.js | Tested | Express, Koa, Fastify, hapi, NestJS, Next.js route handlers, AWS Lambda, React, Angular, Electron, jsonwebtoken, express-session, cors, helmet, Prisma, Knex, TypeORM, Sequelize, MongoDB/Mongoose, pg, mysql2 | Cross-file flow, destructured request parameters, template engines (EJS, Pug, Handlebars unescaped output), prototype pollution, Vue `v-html`, GraphQL, CSRF and authorization middleware, mass assignment |
-| Python | Tested | Flask, Django, FastAPI/Starlette, AWS Lambda, DB-API, SQLAlchemy, pandas, Jinja2, Mako, markupsafe, PyJWT, python-jose, PyYAML, pickle/dill/joblib, PyTorch, NumPy, lxml, pycryptodome, cryptography, paramiko, Requests, HTTPX, urllib3, ssl, pyOpenSSL, flask-cors, django-cors-headers | Cross-file flow, Django URL parameters as sources, guard-based validation, ORM `extra` with plain variables, Jinja2 environments that omit `autoescape`, `tarfile` extraction, `tempfile` permissions, Django `@csrf_exempt` |
+| Python | Tested | Flask, Django, Django REST framework, FastAPI/Starlette, Pydantic, AWS Lambda, DB-API, SQLAlchemy, pandas, Jinja2, Mako, markupsafe, PyJWT, python-jose, PyYAML, pickle/dill/joblib, PyTorch, NumPy, lxml, pycryptodome, cryptography, paramiko, Requests, HTTPX, urllib3, ssl, pyOpenSSL, flask-cors, django-cors-headers | Dynamic imports and dispatch, inherited Django view methods, custom path converters, ORM query chains, Jinja2 environments that omit `autoescape`, `tarfile` extraction, `tempfile` permissions, Django `@csrf_exempt` |
 | Perl | Tested (native) | CGI, Mojolicious, Dancer, Plack, DBI, LWP, IO::Socket::SSL, Mojo::UserAgent, XML::LibXML, Storable, Digest::MD5/SHA, File::Temp, CGI::Cookie | Cross-file and inter-subroutine flow, Catalyst and DBIx::Class specifics, `s///e`, string `eval` through aliases, template engines (Template Toolkit, Mason), taint mode (`-T`) awareness |
 | PHP | Tested | Plain PHP superglobals, Laravel (`Request`, `DB`, query builder, `Http`, `Storage`, redirects), Symfony `Request` and responses, mysqli, PDO, pgsql, cURL, OpenSSL, libxml | Cross-file flow (included files, output assembled elsewhere), backtick operator, validation guards, WordPress `$wpdb`, Twig/Blade raw output, `preg_replace` `/e`, CSRF middleware, session fixation |
 | Java | Tested | Spring MVC (`@RequestParam`, `@PathVariable`, `@RequestBody` and other binding annotations), JAX-RS parameters, Servlet API, JDBC, JdbcTemplate, JPA/Hibernate, RestTemplate, WebClient, Spring Security, auth0 java-jwt, jjwt, Jackson, SnakeYAML, XStream, JAXP parser factories, Apache HttpClient, Netty, Android WebView | Cross-file flow (helper classes returning request data), validation guards, LDAP and XPath injection, `java.util.Random` secrets, algorithms read from configuration, Thymeleaf/JSP unescaped output, Spring Boot properties files |
@@ -96,8 +96,10 @@ constant propagation and taint tracking. Paikata uses it as follows:
   FastAPI route parameters; parameters annotated as `int`, `float`, `bool`,
   `UUID` or dates are treated as validated. Python SQL policies also treat
   string formatting (`%`, `.format`, f-strings, `+`) as a source, so a query
-  built in one function and executed in another is still reported; a
-  validated integer interpolated into an f-string is a known false positive.
+  built in one function and executed in another is still reported. The
+  [Python project pass](#python-project-flows) can clear a formatted query
+  when every substitution is fixed or validated. A type hint on a plain
+  function is not runtime validation.
   Go SQL policies do the same for `fmt.Sprintf`, concatenation and `+=`
   onto a query, but not when every interpolated value is a constant, a
   `strconv` number, a `pq` quoted identifier or an integer-only `Sprintf`.
@@ -217,6 +219,8 @@ constant propagation and taint tracking. Paikata uses it as follows:
   clears a local variable, but not a request field path such as
   `req.body.id`.
 - **Not used**: Opengrep 2.1's cross-file taint (`--enable-interfile`).
+  The [Python project pass](#python-project-flows) runs in Rust and
+  does not enable this mode.
   It was measured on 20 projects (Ghost, WordPress, outline, koel,
   phpMyAdmin, NetBox, Wagtail, spring-petclinic, mall, Halo, chi,
   gin-gonic/examples, golang-gin-realworld-example-app, ktor-samples,
@@ -399,6 +403,56 @@ XSS misses call non-existent Angular methods. Both open redirect labels are
 flawed allowlist logic, which taint cannot judge, and the handler
 destructures `{ query }` from the request, which the sources don't follow.
 
+### Python project flows
+
+The file-level rules still run independently. The project pass links
+the summaries of functions actually scanned, including calls with
+positional and named arguments, local assignments, simple returns and
+`await`. It adds evidence to the same eight data-flow policies where
+the destination and relevant argument are statically known. Constructor
+calls get distinct field maps. Reads and writes through `self` use the
+same map across calls on that instance. Maps contain only analysis facts
+and are discarded after each entry point. The scanner never executes
+Python or imports the packages under analysis.
+
+| Pattern | Supported | Outside the current model |
+| --- | --- | --- |
+| Imports | Direct imports, aliases and relative imports between modules under the scan root | Re-exports, wildcard imports, `sys.path` changes, arbitrary source roots |
+| String and path building | f-strings, concatenation, `%`, literal `.format()` with simple fields, `os.path.join`, `Path` and `/` | Dynamic format specifications, arbitrary overloaded operators |
+| Services | Direct constructors, `__init__`, instance methods and simple field writes | General inheritance, descriptors, monkey patching |
+| Django and REST framework | Named `path()` captures (including literal keys in `**kwargs` and `self.kwargs`), function views, `as_view()` on direct `View` or `APIView` subclasses, `@api_view`, request data and query parameters | `re_path()`, custom dispatch, generated routes |
+| FastAPI | Direct router decorators, `Depends` and `Security` in defaults or `Annotated`, named providers, typed parameters and direct Pydantic `BaseModel` fields | Factory-produced dependencies, dependency overrides, custom validators |
+| Flask | `Flask` and `Blueprint` route decorators with string and path captures | Custom converters, programmatic registration |
+| SQL | Database cursor execution, SQLAlchemy text, Django `objects.raw`, `RawSQL` and `objects.extra` where/select expressions | Dynamic query builders, general ORM dispatch |
+| Validation | Constant-list, tuple or set membership; numeric and UUID conversions; Django host guards; context-specific HTML escaping | General predicates, arbitrary boolean combinations and joins after conditional writes |
+
+Modules with conditional imports, top-level control flow or assignment
+expressions (`:=`) keep their file-local analysis but are not linked.
+Ambiguous names, recursion, unsupported control flow and calls beyond
+six hops do not establish that a value is safe. For a positive Django
+host check the accepted host list must be explicit, with string literals
+or `request.get_host()`. Merely calling a validator, logging a rejected
+value or checking a different name does not sanitize the value.
+The check does not attest that an application configured its allowed
+hosts correctly. Repeated calls to one sink are deduplicated by location.
+
+For SQL, a mixed query with even one unknown interpolation keeps its
+existing finding. A direct numeric conversion or a scalar validated by
+FastAPI can account for an interpolation. Bind parameters are not query
+text. A model field's annotation is used to clear a direct finding only
+for a simple schema of required fields. A write replaces the field's
+previous value, and passing the model to another call invalidates the
+original validation evidence.
+
+The paired examples in [coverage.py](../tests/coverage.py) exercise
+source, hosted bundle and worker scans. Against `00b6157`, the service
+fixture adds six findings: two redirects, two file reads and two Django
+`extra` clauses. Five previous findings no longer apply: two numeric-only
+queries, one required integer model field and two methods on unrelated
+local classes. Three remaining findings move to the first occurrence of
+their rule in their file, changing only the ordinal-based fingerprint.
+These are synthetic regressions, not an independent estimate of recall.
+
 ### Python: Ruff flake8-bandit tests
 
 Ruff's Markdown tests (MIT, the pinned revision `source_accuracy.py` already
@@ -433,6 +487,15 @@ and `django-mark-safe` became `python-unsafe-markup`, which also covers
 | unsafe-markup-use | 4 | 6 | 0 | 7 |
 | django-raw-sql | 4 | 2 | 0 | 1 |
 
+A later receiver check removed the two calls immediately following a
+literal reassignment, one per family. These are development results on
+the same examples, not independent measurements:
+
+| Family | TP | FN | FP | TN |
+| --- | ---: | ---: | ---: | ---: |
+| flask-debug-true | 1 | 0 | 1 | 8 |
+| ssh-no-host-key-verification | 8 | 0 | 1 | 8 |
+
 Remaining disagreements are by design:
 
 - Ruff flags the DES-based `crypt` module and any `RawSQL` or `extra` with a
@@ -444,9 +507,10 @@ Remaining disagreements are by design:
   non-literal; Paikata reports only an explicit `False`, since Jinja2 is often
   used for non-HTML templates. Paikata reports the call's first line, Ruff
   the keyword's line.
-- Ruff resolves receiver types: it ignores `run(debug=True)` and
-  `set_missing_host_key_policy` on objects it can't prove are Flask or
-  paramiko clients. Paikata matches the method name.
+- Ruff ignores `run(debug=True)` and `set_missing_host_key_policy` on
+  unknown receivers. Paikata keeps those candidates: apps and SSH clients
+  can come from parameters or factories. It excludes unshadowed imports
+  of `asyncio.run` and direct calls on names just assigned a scalar literal.
 - Ruff flags a bare reference to `pickle.load`.
 
 ### PHP: DVWA
@@ -982,7 +1046,7 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | python | cryptography | 4 | 9 | 6 | 0 | 0 |
 | python | deserialization | 4 | 6 | 7 | 0 | 0 |
 | python | file-handling | 2 | 4 | 4 | 0 | 0 |
-| python | injection | 5 | 17 | 16 | 1 | 1 |
+| python | injection | 5 | 17 | 17 | 1 | 0 |
 | python | input-validation | 1 | 4 | 2 | 0 | 0 |
 | python | output-encoding | 3 | 5 | 8 | 0 | 0 |
 | python | resource-handling | 2 | 3 | 3 | 0 | 0 |

@@ -1,5 +1,65 @@
 # Native Python parsing
 
+## Service and framework flow regression checks
+
+The comparison with `00b6157` kept the same 16 development trees,
+offline cache and report formats. All JSON and SARIF pairs were
+byte-identical. Fourteen were partial in both runs and count only as
+output regressions. For the [new service cases](../docs/sast-coverage.md#python-project-flows)
+the ordinary and forced-Opengrep runs gave identical complete reports
+at 1, 2 and 4 CPUs. All analysis uses the existing MIT-licensed Ruff
+parser. No additional policy source or dependency was needed.
+
+The warm check used one-commit bundles, offline with 2 CPUs and 2 GiB,
+in baseline/candidate/candidate/baseline order. Wall and cgroup CPU
+are per-container job medians, excluding startup. Peak is the cgroup
+memory peak including file cache, not process RSS.
+
+| Bundle | Build | Jobs per container | Wall (ms) | CPU (ms) | Peak (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Python | Baseline | 4 | 641 / 524 | 1214 / 987 | 216 / 227 |
+| Python | Service flows | 4 | 666 / 672 | 1239 / 1213 | 241 / 227 |
+| Tiny | Baseline | 8 | 153 / 104 | 239 / 216 | 187 / 192 |
+| Tiny | Service flows | 8 | 155 / 153 | 290 / 237 | 176 / 182 |
+
+All 48 jobs were complete with identical report hashes per bundle.
+Startup took 368–486 ms. Maximum sampled idle worker RSS was 6.2 MiB,
+excluding the helper. The candidate had higher Python wall times and
+higher CPU use on the tiny job. Three to four other scanner containers
+ran during sampling and the baseline varied substantially. These runs
+do not isolate the cost of the new checks.
+
+## Project flow regression checks
+
+The comparison with `3f95bb9` used the same scanner version, snapshots
+and offline cache. All 16 development trees produced byte-identical JSON
+and SARIF. Fourteen were partial in both runs and count only as output
+regressions. A separate six-file synthetic package added three redirects
+(a URL capture, an imported sink and an imported return) and removed two
+(a constant dependency and an allowlisted dependency). A root ignore file
+forced Opengrep to select the files. Both selection paths produced identical
+JSON and SARIF at 1, 2 and 4 CPUs. These are development checks, not a new
+independent accuracy measurement.
+
+For the warm worker check, the baseline and candidate ran in ABBA order
+on one-commit bundles, offline with 2 CPUs and 2 GiB. Each row gives the
+two per-container medians for wall time and cgroup CPU per job, excluding
+startup. Memory is the cgroup peak including file cache, not process RSS.
+
+| Bundle | Build | Jobs per container | Wall (ms) | CPU (ms) | Peak (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Python | Baseline | 4 | 899 / 662 | 1560 / 1207 | 241 / 213 |
+| Python | Project pass | 4 | 719 / 774 | 1303 / 1439 | 228 / 223 |
+| Tiny | Baseline | 8 | 204 / 156 | 334 / 255 | 182 / 174 |
+| Tiny | Project pass | 8 | 154 / 154 | 275 / 297 | 176 / 190 |
+
+All 48 jobs were complete with identical report hashes per bundle.
+Startup ranged from 444 to 747 ms. The worker's maximum idle RSS was
+6.0–6.1 MiB, excluding the helper. Three to five other scanner containers
+ran throughout sampling. The baseline drift exceeded the differences
+between builds, including on the tiny job. These runs check result stability
+and resource limits; they do not establish a speedup or rule out a slowdown.
+
 ## Shared parsing
 
 SAST, reachability and `setup.py` now start from the same bounded Ruff
@@ -7,7 +67,9 @@ parser. The Rust libraries are version 0.0.24, from the Ruff 0.17.7 tag.
 The lexer still bounds recursion and work before parsing. It no longer
 stops on the first relevant import: the other consumers need the AST too.
 
-- SAST first rules out files with no candidates. For unaliased Django URL,
+- SAST collects [project summaries](../engine/src/scanners/opengrep/python/project.rs)
+  before screening out files without local candidates: a route table or
+  value-returning helper may have no local sink. For unaliased Django URL,
   response and HTML helpers, the screen counts the import and each bare
   call against the identifier tokens. Shadowing, aliases, unaccounted uses,
   generator arguments and comments in those calls require full evaluation.
