@@ -287,8 +287,11 @@ fn traverse(
                 {
                     continue;
                 }
-                // Mostly rewritten relative to the base: screen it whole.
-                if dirty.iter().map(|d| d.1 - d.0).sum::<usize>() * 2 > out.len() {
+                // Mostly rewritten, or edited every few lines so that the windows would cover
+                // nearly all of it: screen it whole.
+                if dirty.len() * 128 > out.len()
+                    || dirty.iter().map(|d| d.1 - d.0).sum::<usize>() * 2 > out.len()
+                {
                     dirty.clear();
                     dirty.push((0, out.len()));
                 }
