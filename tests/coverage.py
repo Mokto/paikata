@@ -752,6 +752,43 @@ report = json.loads((out / "findings.json").read_bytes())
 assert "sast:binary" in report["failed_scopes"]
 assert report["configuration_issues"] == [{"file": "fake.js", "code": "unparsed_source_file", "line": 1}], report
 
+# Opengrep parse errors on valid code that Paikata repairs in a same-length copy and rescans.
+repaired = root / "repaired"
+repaired.mkdir()
+sources = {
+    "mvn": '#!/bin/sh\nshow() {\n  echo "${v:-<unset>}" "${w%;}"\n  curl -k "$1"\n}\n',
+    "words.sh": '{{,us-}ascii,arabic}\ncurl -k "$1"\n',
+    "component.rb": "class C\n  def link(*, &) = tag(\n    :a,\n    &\n  )\n\n"
+                    "  def digest(x) = Digest::MD5.hexdigest(x)\nend\n",
+    "main.cpp": "#include <stdio.h>\nint APIENTRY wWinMain(_In_ HINSTANCE instance) {\n"
+                "  g_autoptr(GError) error = nullptr;\n  char buf[8];\n  gets(buf);\n  return 0;\n}\n",
+}
+for name, body in sources.items():
+    (repaired / name).write_text(body)
+(repaired / "mvn").chmod(0o755)
+
+
+def repaired_scan(name):
+    subprocess.run(["paikata", "scan", repaired, "--offline", "--out", root / name], capture_output=True, check=True)
+    report = json.loads((root / name / "findings.json").read_bytes())
+    return report, sorted((f["file"], f["line"], f["rule_id"]) for f in report["findings"] if f["scope"] == "sast:repaired")
+
+
+report, found = repaired_scan("repaired-out")
+assert "sast:repaired" not in report["failed_scopes"], report["configuration_issues"]
+assert found == [("component.rb", 7, "ruby-weak-hash"), ("main.cpp", 5, "c-gets"),
+                 ("mvn", 4, "shell-tls-verification-disabled"),
+                 ("words.sh", 2, "shell-tls-verification-disabled")], found
+assert all((repaired / name).read_text() == body for name, body in sources.items())
+# Controls: a second, real syntax error keeps each file incomplete.
+for name, old, new in [("mvn", 'curl -k "$1"\n', 'curl -k "$1" )\n'), ("words.sh", 'curl -k "$1"\n', 'curl -k "$1" )\n'),
+                       ("component.rb", "  def digest", "  def broken(a,\n  def digest"),
+                       ("main.cpp", "  return 0;", "  return 0 0;")]:
+    (repaired / name).write_text(sources[name].replace(old, new))
+report, _ = repaired_scan("repaired-broken")
+assert "sast:repaired" in report["failed_scopes"]
+assert {i["file"] for i in report["configuration_issues"] if i["code"] == "unparsed_source_file"} == set(sources)
+
 
 def fixture_repo(name):
     tiny = root / name / "tiny"
