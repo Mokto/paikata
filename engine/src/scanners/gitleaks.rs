@@ -3,7 +3,12 @@ use anyhow::{Context as _, Result};
 use serde_json::Value;
 
 #[cfg(packaged_gitleaks)]
+mod history;
+#[cfg(packaged_gitleaks)]
 mod native;
+// Plain builds only run its tests.
+#[cfg_attr(not(packaged_gitleaks), allow(dead_code))]
+mod pack;
 
 #[derive(Default)]
 pub struct Tree {
@@ -11,7 +16,25 @@ pub struct Tree {
 }
 
 pub fn scan(ctx: &Context, mode: &str, kind: &str, base: Option<&str>) -> Result<Vec<Finding>> {
-    run(ctx, mode, kind, base, None, ctx.cli.timeout)
+    run(ctx, mode, kind, base, Input::Scan, ctx.cli.timeout)
+}
+
+/// Screens history natively and verifies candidates with Gitleaks, or None for a full scan.
+pub fn history(_ctx: &Context, _base: Option<&str>) -> Option<Result<Vec<Finding>>> {
+    #[cfg(packaged_gitleaks)]
+    return history::scan(_ctx, _base);
+    #[cfg(not(packaged_gitleaks))]
+    None
+}
+
+enum Input {
+    Scan,
+    /// Candidate paths for a directory scan.
+    #[cfg(packaged_gitleaks)]
+    Paths(std::fs::File),
+    /// Selected `git log -p` sections for a history scan.
+    #[cfg(packaged_gitleaks)]
+    History(std::fs::File),
 }
 
 fn run(
@@ -19,13 +42,24 @@ fn run(
     mode: &str,
     kind: &str,
     base: Option<&str>,
-    paths: Option<std::fs::File>,
+    input: Input,
     timeout: u64,
 ) -> Result<Vec<Finding>> {
     let mut cmd = tool::binary("gitleaks");
-    cmd.env_remove("PAIKATA_SCREENED");
-    if let Some(paths) = paths {
-        cmd.env("PAIKATA_SCREENED", "1").stdin(paths);
+    cmd.env_remove("PAIKATA_SCREENED")
+        .env_remove("PAIKATA_HISTORY");
+    match input {
+        Input::Scan => {}
+        #[cfg(packaged_gitleaks)]
+        Input::Paths(paths) => {
+            cmd.env("PAIKATA_SCREENED", "1").stdin(paths);
+        }
+        #[cfg(packaged_gitleaks)]
+        Input::History(patch) => {
+            cmd.env("PAIKATA_SCREENED", "1")
+                .env("PAIKATA_HISTORY", "1")
+                .stdin(patch);
+        }
     }
     if std::env::var_os("GOMAXPROCS").is_none() {
         cmd.env("GOMAXPROCS", tool::parallelism().to_string());
@@ -153,7 +187,7 @@ impl Analysis for Tree {
                     "dir",
                     "secrets",
                     None,
-                    Some(std::fs::File::from(OwnedFd::from(reader))),
+                    Input::Paths(std::fs::File::from(OwnedFd::from(reader))),
                     timeout,
                 )
             });
@@ -168,7 +202,7 @@ impl Analysis for Tree {
         if !done {
             let timeout = ctx.cli.timeout.saturating_sub(start.elapsed().as_secs());
             anyhow::ensure!(timeout > 0, crate::Reason::Timeout);
-            findings.extend(run(ctx, "dir", "secrets", None, None, timeout)?);
+            findings.extend(run(ctx, "dir", "secrets", None, Input::Scan, timeout)?);
         }
         Ok(())
     }

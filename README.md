@@ -830,11 +830,13 @@ The threshold never filters reports. `--timeout` is per subprocess in seconds
 into fix-only vulnerability results from both feeds. There is no platform policy or
 severity filter.
 
-Source jobs run up to four scanners at a time. Trivy configuration checks
-use a process-local memory cache and run alongside dependency analysis,
-OSV and history checks. Whichever finishes first, history or dependency
-inventory, starts the working-tree credential scan. Source policies start
-after configuration checks. Dependency usage can run as soon as package
+Source jobs run up to four scanners at a time. The working-tree credential
+scan, OSV and history checks start together. Configuration and source
+policy checks start once the native history screen finishes or after two
+seconds, and on workers with up to two CPUs only after the credential scan
+or OSV finishes. Trivy configuration checks use a process-local memory
+cache and run alongside dependency analysis. Source policies start after
+configuration checks. Dependency usage can run as soon as package
 matching finishes, without waiting for unrelated checks. Trivy commands
 that use vulnerability databases stay serialized. Report ordering doesn't
 depend on which scanner finishes first.
@@ -1672,7 +1674,27 @@ The image builds Gitleaks from its pinned Go module with the upstream native
 RE2 option (`gore2regex,re2_cgo`). A [local patch](gitleaks.patch) collects
 keyword hits directly from the upstream trie, lowercases UTF-8 in one
 pass and reuses the regex match offsets. Directory scans reuse read
-buffers within a single traversal. History always runs separately in Git mode.
+buffers within a single traversal.
+
+History reads the checkout's single pack directly. It resolves each blob
+once along its delta chain, decompressing with
+[libdeflate](https://github.com/ebiggers/libdeflate) ([MIT
+licence](engine/src/scanners/gitleaks/libdeflate.LICENSE)), and a Rust
+tree diff lists the same changes as `git log --raw --no-renames`. Whole
+blobs are screened with the working-tree literal database. A delta
+inherits its base's result and is screened only around bytes that
+changed, with four non-separator lines of context: no windowed rule's
+match spans more than three. Rules whose match need not contain a keyword,
+or can span unlimited lines, recheck the whole blob once a keyword appears.
+Gitleaks then verifies the `git log -p` sections of candidate files in
+their commits, read from standard input, so commits, lines, fingerprints
+and rename handling are unchanged. A possible rename target keeps every
+added, deleted and type-changed path of its commit; a file Git pairs as an
+exact rename adds no lines and is skipped. Loose objects, several packs,
+alternates, grafts, replacement refs, linked worktrees, `diff`, `log` or
+`color` Git configuration, a missing object or a full scan of a shallow
+history take the full Gitleaks Git scan instead. A screen that runs out of
+time reports history as incomplete.
 
 The image compiles the pinned defaults and a literal database at build time
 with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or

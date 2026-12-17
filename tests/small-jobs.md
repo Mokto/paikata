@@ -2389,6 +2389,106 @@ Nine-file wall was 3.77 / 3.88 and 2.56 / 2.49 ms, CPU 6.13 / 5.94 and
 CPU 38.58 / 38.27 and 26.53 / 26.45 ms. Peak process RSS matched within
 each run (10.3 then 10.5 MiB).
 
+## Git history secrets
+
+`gitleaks git` spent most of its time in `git log -p`: on Excalidraw that
+command alone took 5.3 s of a 7–8 s scan. Git inflated and diffed 2.4 GB of
+blob pairs (Outline 4.3 GB) to produce 42 MB (55 MB) of added lines; 1.0 GB
+(Outline 2.8 GB) were allowlisted lockfiles. Listing the same changes with
+`git log --raw` took 0.26 s (1.05 s). Fewer than 3% of commits had a
+candidate after screening.
+
+The native path resolves each blob once from the pack, screens only changed
+bytes of deltas and has Gitleaks verify candidate file sections from
+`git log -p` (see the [README](../README.md#checks-and-third-party-software)).
+Checking whole candidate commits with unmodified Gitleaks cost 0.8 s on
+Excalidraw and 2.8 s on Outline, mostly translation syncs that touch dozens
+of large files; pathspec verification cost 0.01 s and 0.25 s. Reading
+versions through `git cat-file` took 2 s (6.5 s), and `git index-pack` 4.6 s
+on Excalidraw. Starting history earlier without making IaC and SAST wait did
+not shorten the stage: they contend for the same two CPUs.
+
+Warm `paikata run` jobs from bundles, offline, 2 CPUs, 2 GiB, no swap, same
+Trivy and OSV snapshots, alternating `main` (`158beff`) and this change one
+job at a time on a shared Apple M5 Max (OrbStack Linux arm64, load 6–14).
+Median / p95 seconds; CPU is cgroup usage per container, peak is
+`memory.peak` including file cache. Every job completed, and history
+findings were identical between builds in every run. For one job per input,
+JSON and SARIF were byte-identical.
+
+| Input | Jobs/build | History | Job | CPU s | IaC | SAST | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Excalidraw `0d01218`, 4,211 commits | 6 | 4.63 / 4.66 → 0.44 / 0.48 | 7.04 / 7.14 → 4.16 / 4.37 | 10.8 → 6.9 | 1.88 → 1.16 | 1.88 → 1.27 | 1,314 → 1,119 |
+| Outline `805537b`, 11,428 commits | 5 | 7.40 / 7.68 → 0.85 / 0.87 | 11.36 / 11.85 → 6.54 / 6.59 | 17.0 → 10.8 | 1.77 → 1.14 | 1.69 → 1.12 | 1,123 → 1,006 |
+| Excalidraw, two jobs per container | 6 | 8.43 / 8.74 → 1.01 / 1.10 | 12.69 / 13.00 → 7.90 / 8.36 | 25.4 → 15.7 | 4.37 → 2.95 | 4.26 → 2.97 | 1,518 → 1,491 |
+| Excalidraw, last 30 commits (`--diff-base`) | 4 | 0.43 / 0.56 → 0.06 / 0.06 | 3.87 / 5.15 → 3.83 / 4.62 | 6.2 → 6.2 | 1.19 → 1.29 | 0.65 → 0.64 | 904 → 532 |
+| [`fixtures/repo`](../fixtures/repo), one commit | 20 | 0.07 / 0.10 → 0.01 / 0.02 | 0.46 / 0.55 → 0.43 / 0.54 | 0.74 → 0.70 | 0.41 → 0.39 | 0.10 → 0.09 | 547 → 541 |
+
+An earlier batch of the same comparison on `c079a1f` gave 5.05 → 0.48 s
+(Excalidraw) and 7.78 → 0.96 s (Outline) for history, and 30 paired
+single-commit jobs a median difference of −15 ms. In isolation (five
+alternating runs, the history check alone, CPU including child processes,
+peak RSS from `getrusage`), Excalidraw took 3.36 → 0.30 s wall, 4.08 →
+0.56 s CPU and 252 → 116 MiB; Outline 6.48 → 0.91 s, 7.98 → 1.53 s and
+259 → 212 MiB. Loading the policy and Hyperscan scratch took 2 ms.
+
+Outline remains above 10×. Of its 0.9 s, the screen takes about 0.57 s on
+two threads: zlib inflate about a quarter, Hyperscan an eighth, UTF-8
+validation of translations and span building most of the rest. Half its
+deltas cross between translation files and are screened whole. `git log -p`
+takes about 0.25 s, nearly all for 8 commits whose added candidates may be
+rename targets: only Git's rename detection can pair them exactly.
+Gitleaks verifies the remaining 2.7 MB in about 0.1 s.
+
+### Second round
+
+Outline then spent about 590 ms screening, 130 ms in one rename-heavy
+commit (`15b1069`, 671 renames, a real rename of a candidate) and 30 ms
+starting Gitleaks after the logs. Changes, each kept only if parity held:
+
+- Ref and config lookups run beside object loading; Gitleaks starts while
+  Git produces sections and receives each batch as soon as it is ready.
+- Wide commits are spread over parallel `git log` processes, largest first.
+- A candidate Git pairs as an exact rename has no added lines and is
+  dropped. The inexact size bound is `estimate_similarity`'s exact 2:1.
+- UTF-8 validity is derived for each delta from its copy boundaries and
+  inserts instead of revalidating every window.
+- libdeflate replaced zlib-rs: whole pack streams inflated 1.4–1.6× faster
+  in isolation, and native CPU fell about 10% on both repositories.
+
+Isolated, three runs each: Outline 0.80 → 0.66 s wall, 1.32 → 1.20 s CPU
+including Git and Gitleaks; Excalidraw 0.31 → 0.27 s. Warm jobs with the
+same snapshots and limits, both builds on `d4d5fbc`, alternating
+(median / p95 s, history findings identical in every run):
+
+| Input | Jobs/build | History | Job | CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| Excalidraw | 8 | 0.418 / 0.516 → 0.386 / 0.438 | 4.04 / 4.95 → 4.07 / 4.27 | 6.80 → 6.78 |
+| Outline | 6 | 0.861 / 0.888 → 0.762 / 0.769 | 6.45 / 6.51 → 6.39 / 6.42 | 10.57 → 10.58 |
+| Excalidraw, two per container | 8 | 0.998 / 1.165 → 0.989 / 1.159 | 9.06 / 9.57 → 9.15 / 9.62 | 18.1 → 18.2 |
+| `fixtures/repo` | 16 | 0.011 / 0.014 → 0.011 / 0.014 | 0.45 / 0.48 → 0.46 / 0.48 | 0.71 → 0.70 |
+
+In a separate three-way rotation with `main` (`d4d5fbc`), six jobs each,
+median history was 4.77 → 0.50 s on Excalidraw and 7.44 → 0.75 s on
+Outline (9.5× and 9.9×); host load moved Excalidraw between the two
+campaigns. JSON and SARIF matched `main` byte for byte on both
+repositories and the fixture.
+
+What remains on Outline: decompression about 20% of CPU, Hyperscan 12%,
+span building 11%; rename detection in `15b1069` about 130 ms on one core,
+which depends on Git's pairing and is not reproduced natively. Windows
+cover 412 MB of 723 MB resolved: most come from small or heavily edited
+files whose four lines of context reach the whole file.
+
+Correctness: Excalidraw (18) and Outline (37) findings matched `gitleaks git`
+record for record, as did an edge-case history and 26 randomized ones in
+both full and `--diff-base` scans and both checkout layouts. In the
+prototype, on every delta of both repositories and 1,500 randomized ones,
+the windowed screen flagged at least what a whole-blob screen flags. [`secret_history.py`](secret_history.py)
+repeats the edge-case and four randomized comparisons through `paikata scan`.
+Native amd64 was unavailable; only the amd64 Gitleaks build and its standard
+input mode were checked under emulation.
+
 ## Native Ruby policies
 
 All 26 policies use Prism 2.3.0. In a parser-only comparison with
