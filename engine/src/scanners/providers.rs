@@ -30,7 +30,10 @@ impl Tool {
 
     fn reads(self, name: &str) -> bool {
         match self {
-            Tool::Opengrep => !name.ends_with(".min.js"),
+            Tool::Opengrep => {
+                !name.ends_with(".min.js")
+                    && !matches!(name, ".pnp.cjs" | ".pnp.js" | ".pnp.loader.mjs")
+            }
         }
     }
 
@@ -91,7 +94,7 @@ pub trait Provider: Sync {
 }
 
 pub const PROVIDERS: &[&dyn Provider] = &[
-    &crate::scanners::opengrep::javascript::Taint,
+    &crate::scanners::opengrep::javascript::JavaScript,
     &crate::scanners::opengrep::python::Python(None),
 ];
 

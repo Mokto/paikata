@@ -8,18 +8,13 @@ use std::{
     process::Command,
 };
 
-const NATIVE: [&str; 10] = [
-    "node-command-injection",
-    "node-code-injection",
-    "node-sql-injection",
-    "node-nosql-injection",
-    "node-path-traversal",
-    "node-ssrf",
-    "node-open-redirect",
-    "node-reflected-xss",
-    "dom-xss",
-    "node-regex-injection",
-];
+fn javascript() -> Vec<&'static str> {
+    include_str!("../rules.yaml")
+        .split("\n  - id: ")
+        .filter(|rule| rule.contains("\n    languages: [javascript, typescript]\n"))
+        .filter_map(|rule| rule.lines().next())
+        .collect()
+}
 
 const ROUTE: &str = "app.get('/', (req, res) => {\n  res.send(req.query.q);\n});\n";
 
@@ -81,7 +76,12 @@ while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
 for arg do case "$arg" in */failed.py) exit 2 ;; esac; done
-if [ -d "$arg" ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
+if [ -d "$arg" ]; then
+    test ! -f "$arg/main-error.go" || exit 2
+    cat "{dir}/main.json"
+else
+    cat "{dir}/fallback.json"
+fi
 "#,
             calls = calls.display(),
             dir = dir.path().display()
@@ -172,27 +172,57 @@ fn sast(report: &Value) -> Vec<(String, String, u64)> {
 }
 
 #[test]
-fn native_policies_leave_opengrep_for_completed_files() {
+fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
     let run = scan(
-        &[("app.js", ROUTE), ("lib.ts", "export const x = 1;\n")],
+        &[
+            ("app.js", ROUTE),
+            ("lib.ts", "export const x = 1;\n"),
+            (".tsx", "new Function();\n"),
+            ("tests/ignored.js", "new Function();\n"),
+            ("bundle.min.js", "new Function();\n"),
+            (".pnp.cjs", "new Function();\n"),
+        ],
         |_| vec![],
         |_| vec![],
     );
-    let [(config, targets)] = run.calls.as_slice() else {
-        panic!("one Opengrep call expected: {:?}", run.calls.len());
-    };
-    let main = ids(config);
-    assert!(!main.is_empty());
-    assert!(NATIVE.iter().all(|id| !main.contains(id)), "{main:?}");
-    assert_eq!(targets, &[""]);
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("js-dynamic-function".into(), ".tsx".into(), 1),
+            ("node-reflected-xss".into(), "app.js".into(), 2),
+        ]
+    );
+    let finding = run.report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["rule_id"] == "node-reflected-xss")
+        .unwrap();
+    assert_eq!(finding["tool"], "opengrep");
+    assert_eq!(finding["severity"], "HIGH");
+    assert_eq!(finding["ids"], serde_json::json!(["CWE-79"]));
+}
+
+#[test]
+fn a_failed_non_javascript_scan_keeps_native_findings() {
+    let run = scan(
+        &[("app.js", ROUTE), ("main-error.go", "package main\n")],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert_eq!(run.calls.len(), 1);
     assert_eq!(
         sast(&run.report),
         [("node-reflected-xss".into(), "app.js".into(), 2)]
     );
-    let finding = &run.report["findings"].as_array().unwrap()[0];
-    assert_eq!(finding["tool"], "opengrep");
-    assert_eq!(finding["severity"], "HIGH");
-    assert_eq!(finding["ids"], serde_json::json!(["CWE-79"]));
+    assert!(
+        run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|scope| scope == "sast:test")
+    );
 }
 
 #[test]
@@ -202,7 +232,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
         &[
             ("app.js", ROUTE),
             ("src/broken.ts", broken),
-            ("tool.py", "import os\n"),
+            ("tool.go", "package main\n"),
         ],
         // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
@@ -217,13 +247,9 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
     let [(main, main_targets), (fallback, targets)] = run.calls.as_slice() else {
         panic!("two Opengrep calls expected: {:?}", run.calls.len());
     };
-    assert!(NATIVE.iter().all(|id| !ids(main).contains(id)));
+    assert!(javascript().iter().all(|id| !ids(main).contains(id)));
     assert_eq!(main_targets, &[""]);
-    let mut fallback = ids(fallback);
-    fallback.sort_unstable();
-    let mut native = NATIVE.to_vec();
-    native.sort_unstable();
-    assert_eq!(fallback, native);
+    assert_eq!(ids(fallback), javascript());
     assert_eq!(targets, &["/src/broken.ts"]);
     assert_eq!(
         sast(&run.report),
@@ -472,7 +498,7 @@ fn a_root_ignore_file_keeps_every_policy_in_opengrep() {
     let [(config, _)] = run.calls.as_slice() else {
         panic!("one Opengrep call expected");
     };
-    assert!(NATIVE.iter().all(|id| ids(config).contains(id)));
+    assert!(javascript().iter().all(|id| ids(config).contains(id)));
     assert_eq!(
         sast(&run.report),
         [("node-reflected-xss".into(), "app.js".into(), 2)]

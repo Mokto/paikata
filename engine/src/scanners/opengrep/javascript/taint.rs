@@ -3,8 +3,10 @@
 //! sanitizer ranges and import-scoped sinks.
 use crate::scanners::providers::Match;
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{BTreeSet, HashMap, HashSet},
+    time::Instant,
 };
 use tree_sitter::Node;
 
@@ -235,10 +237,100 @@ pub(super) fn relevant(src: &str) -> bool {
     .any(|w| src.contains(w))
 }
 
+pub(super) fn may_import_sink(src: &str) -> bool {
+    [
+        "child_process",
+        "'vm",
+        "\"vm",
+        "node:vm",
+        "'fs",
+        "\"fs",
+        "node:fs",
+    ]
+    .iter()
+    .any(|name| src.contains(name))
+}
+
+// Imported sinks are checked separately: a binding can give them an arbitrary local name.
+pub(super) fn possible_sink(n: Node, src: &str) -> bool {
+    let t = |n: Node| &src[n.byte_range()];
+    let prop = |n: Node| n.child_by_field_name("property").map(t);
+    match n.kind() {
+        "assignment_expression" | "augmented_assignment_expression" => n
+            .child_by_field_name("left")
+            .is_some_and(|left| matches!(prop(unwrap(left)), Some("innerHTML" | "outerHTML"))),
+        "new_expression" => n
+            .child_by_field_name("constructor")
+            .is_some_and(|f| matches!(t(callable(f)), "Function" | "RegExp")),
+        "call_expression" => {
+            let Some(f) = n.child_by_field_name("function").map(callable) else {
+                return false;
+            };
+            if matches!(
+                t(f),
+                "eval"
+                    | "Function"
+                    | "RegExp"
+                    | "setTimeout"
+                    | "setInterval"
+                    | "execaCommand"
+                    | "execaCommandSync"
+                    | "fetch"
+                    | "axios"
+                    | "got"
+                    | "request"
+                    | "redirect"
+            ) {
+                return true;
+            }
+            let Some(o) = f.child_by_field_name("object") else {
+                return false;
+            };
+            let Some(p) = prop(f) else {
+                return false;
+            };
+            let recv = t(callable(o));
+            let trimmed = recv.trim();
+            RAW_SQL.contains(&p)
+                || BUILDERS.contains(&p)
+                || (FINDS.contains(&p) && collection(recv))
+                || (matches!(p, "query" | "execute") && database(recv))
+                || matches!(p, "redirect" | "insertAdjacentHTML")
+                || (matches!(p, "html" | "append" | "prepend")
+                    && unwrap(o).kind() == "call_expression")
+                || (matches!(p, "sendFile" | "download" | "send" | "write" | "end")
+                    && matches!(trimmed, "res" | "response" | "reply" | "document"))
+                || (matches!(p, "get" | "request")
+                    && matches!(trimmed, "http" | "https" | "undici"))
+                || (matches!(
+                    p,
+                    "exec" | "command" | "commandSync" | "literal" | "writeln"
+                ))
+                || matches!(
+                    trimmed,
+                    "axios" | "got" | "needle" | "superagent" | "request"
+                )
+        }
+        _ => false,
+    }
+}
+
+pub(super) fn possible_source(n: Node, src: &str) -> bool {
+    match n.kind() {
+        "decorator" => true,
+        "member_expression" => source_access(n, src) != 0,
+        "call_expression" => n
+            .child_by_field_name("function")
+            .is_some_and(|f| request_call(callable(f), src, 0)),
+        _ => false,
+    }
+}
+
 /// Sinks reached in a parsed file, or `None` when the file exceeds the analysis budget.
-pub(super) fn analyze(root: Node, src: &str) -> Option<Vec<Match>> {
+pub(super) fn analyze(root: Node, src: &str, deadline: Instant) -> Option<Vec<Match>> {
     let mut file = File {
         src,
+        deadline,
         functions: HashMap::new(),
         reassigned: HashSet::new(),
         imports: Vec::new(),
@@ -246,6 +338,7 @@ pub(super) fn analyze(root: Node, src: &str) -> Option<Vec<Match>> {
         quiet: Cell::new(0),
         memo: RefCell::default(),
         returns: RefCell::default(),
+        locals: RefCell::default(),
         events: RefCell::default(),
         inside: Cell::new(0),
         cleaned: Cell::new(0),
@@ -337,6 +430,7 @@ type Sink = (Mask, usize, usize, usize, usize);
 
 struct File<'a> {
     src: &'a str,
+    deadline: Instant,
     /// Function definitions by name.
     functions: HashMap<&'a str, Vec<Def<'a>>>,
     /// Variables assigned after their declaration, whose function value Opengrep follows by flow.
@@ -347,6 +441,7 @@ struct File<'a> {
     quiet: Cell<Mask>,
     memo: RefCell<HashMap<Key, Option<Mask>>>,
     returns: RefCell<Vec<Mask>>,
+    locals: RefCell<Vec<Option<BTreeSet<String>>>>,
     events: RefCell<Vec<&'a str>>,
     /// Taint of everything inside a source's range, such as a source call's arguments.
     inside: Cell<Mask>,
@@ -359,30 +454,36 @@ struct File<'a> {
     depth: Cell<usize>,
 }
 
-fn unwrap(mut n: Node) -> Node {
-    while matches!(
-        n.kind(),
-        "parenthesized_expression"
-            | "as_expression"
-            | "satisfies_expression"
-            | "non_null_expression"
-            | "type_assertion"
-    ) {
-        match n.named_child(0) {
-            Some(c) => n = c,
-            None => break,
-        }
+pub(super) fn unwrap(n: Node) -> Node {
+    strip_wrappers(n, true)
+}
+
+fn callable(n: Node) -> Node {
+    // Opengrep matches call targets through casts and grouping, but not a non-null assertion.
+    strip_wrappers(n, false)
+}
+
+fn strip_wrappers(mut n: Node, non_null: bool) -> Node {
+    loop {
+        let i = match n.kind() {
+            "type_assertion" => 1,
+            "parenthesized_expression" | "as_expression" | "satisfies_expression" => 0,
+            "non_null_expression" if non_null => 0,
+            _ => break,
+        };
+        let Some(child) = n.named_child(i) else { break };
+        n = child;
     }
     n
 }
 
-fn named(n: Node) -> Vec<Node> {
+pub(super) fn named(n: Node) -> Vec<Node> {
     n.named_children(&mut n.walk())
         .filter(|c| c.kind() != "comment")
         .collect()
 }
 
-fn args(call: Node) -> Vec<Node> {
+pub(super) fn args(call: Node) -> Vec<Node> {
     match call.child_by_field_name("arguments") {
         Some(a) if a.kind() == "template_string" => vec![a],
         Some(a) => named(a),
@@ -390,8 +491,14 @@ fn args(call: Node) -> Vec<Node> {
     }
 }
 
-fn compact(s: &str) -> String {
-    s.chars().filter(|c| !c.is_whitespace()).collect()
+fn compact(s: &str) -> Cow<'_, str> {
+    if s.bytes()
+        .any(|b| b.is_ascii_whitespace() || b == b'\x0b' || !b.is_ascii())
+        && s.chars().any(char::is_whitespace)
+    {
+        return Cow::Owned(s.chars().filter(|c| !c.is_whitespace()).collect());
+    }
+    Cow::Borrowed(s)
 }
 
 fn word(s: &str) -> bool {
@@ -434,8 +541,48 @@ fn is_request(object: &str) -> bool {
     )
 }
 
+fn source_access(n: Node, src: &str) -> Mask {
+    let (Some(obj), Some(prop)) = (
+        n.child_by_field_name("object"),
+        n.child_by_field_name("property"),
+    ) else {
+        return 0;
+    };
+    let p = &src[prop.byte_range()];
+    if matches!(
+        p,
+        "hash" | "search" | "href" | "URL" | "documentURI" | "referrer" | "name"
+    ) && !optional(n)
+        && LOCATIONS.contains(&compact(&src[n.byte_range()]).as_ref())
+    {
+        return DOM;
+    }
+    let request = REQUEST_FIELDS.contains(&p);
+    let event = EVENT_FIELDS.contains(&p);
+    if (request || event) && !optional(n) {
+        let o = compact(&src[callable(obj).byte_range()]);
+        if request && is_request(&o) || event && matches!(o.as_ref(), "event" | "evt") {
+            return REQUEST;
+        }
+    }
+    0
+}
+
+fn request_call(callee: Node, src: &str, nargs: usize) -> bool {
+    callee.kind() == "member_expression"
+        && callee.child_by_field_name("property").is_some_and(|p| {
+            let p = &src[p.byte_range()];
+            matches!(p, "get" | "header" | "param")
+                || nargs == 0 && matches!(p, "json" | "text" | "formData")
+        })
+        && !optional(callee)
+        && callee
+            .child_by_field_name("object")
+            .is_some_and(|o| is_request(&compact(&src[callable(o).byte_range()])))
+}
+
 /// A member access through `?.`, which no member pattern matches.
-fn optional(n: Node) -> bool {
+pub(super) fn optional(n: Node) -> bool {
     n.kind() == "member_expression"
         && n.children(&mut n.walk())
             .any(|c| c.kind() == "optional_chain")
@@ -509,7 +656,9 @@ impl<'a> File<'a> {
         let mut stack = vec![root];
         while let Some(n) = stack.pop() {
             self.work.set(self.work.get() + 1);
-            if self.work.get() > MAX_WORK {
+            if self.work.get() > MAX_WORK
+                || self.work.get().is_multiple_of(1024) && Instant::now() >= self.deadline
+            {
                 return None;
             }
             self.function_entry(n);
@@ -752,17 +901,18 @@ impl<'a> File<'a> {
             let scope = n.parent()?;
             Some((n.end_byte(), (scope.start_byte(), scope.end_byte())))
         };
-        let mut add = |family, at: Option<(usize, (usize, usize))>, names, object| {
-            if let Some((after, scope)) = at.filter(|_| family != 0) {
-                out.push(Import {
-                    family,
-                    after,
-                    scope,
-                    names,
-                    object,
-                });
-            }
-        };
+        let mut add =
+            |family, at: Option<(usize, (usize, usize))>, names: Vec<(String, String)>, object| {
+                if let Some((after, scope)) = at.filter(|_| family != 0 || !names.is_empty()) {
+                    out.push(Import {
+                        family,
+                        after,
+                        scope,
+                        names,
+                        object,
+                    });
+                }
+            };
         match n.kind() {
             "import_statement" => {
                 let Some(module) = n.child_by_field_name("source").and_then(|s| self.string(s))
@@ -869,7 +1019,7 @@ impl<'a> File<'a> {
                         family,
                         statement(stmt),
                         vec![],
-                        Some(compact(self.t(target))),
+                        Some(compact(self.t(target)).into_owned()),
                     ),
                     _ => {}
                 }
@@ -905,7 +1055,7 @@ impl<'a> File<'a> {
                 };
                 let (o, f) = (compact(self.t(o)), self.t(p));
                 scoped.clone().any(|i| {
-                    (i.object.as_deref() == Some(o.as_str()) && allowed.contains(&f))
+                    (i.object.as_deref() == Some(o.as_ref()) && allowed.contains(&f))
                         || i.names.iter().any(|(imported, local)| {
                             (imported == f || local == f) && allowed.contains(&imported.as_str())
                         })
@@ -945,9 +1095,9 @@ impl<'a> File<'a> {
         if optional(n) {
             return 0;
         }
-        let text = compact(self.t(n));
-        if LOCATIONS.contains(&text.as_str()) {
-            return DOM;
+        let direct = source_access(n, self.src);
+        if direct != 0 {
+            return direct;
         }
         let (Some(obj), Some(prop)) = (
             n.child_by_field_name("object"),
@@ -957,12 +1107,6 @@ impl<'a> File<'a> {
         };
         let p = self.t(prop);
         let obj = unwrap(obj);
-        let o = compact(self.t(obj));
-        if (REQUEST_FIELDS.contains(&p) && is_request(&o))
-            || (EVENT_FIELDS.contains(&p) && matches!(o.as_str(), "event" | "evt"))
-        {
-            return REQUEST;
-        }
         if p == "data" && obj.kind() == "identifier" && self.events.borrow().contains(&self.t(obj))
         {
             return DOM;
@@ -971,19 +1115,7 @@ impl<'a> File<'a> {
     }
 
     fn source_call(&self, callee: Node, nargs: usize) -> bool {
-        if callee.kind() != "member_expression" || optional(callee) {
-            return false;
-        }
-        let (Some(obj), Some(prop)) = (
-            callee.child_by_field_name("object"),
-            callee.child_by_field_name("property"),
-        ) else {
-            return false;
-        };
-        let p = self.t(prop);
-        is_request(&compact(self.t(unwrap(obj))))
-            && (matches!(p, "get" | "header" | "param")
-                || (matches!(p, "json" | "text" | "formData") && nargs == 0))
+        request_call(callee, self.src, nargs)
     }
 
     /// Policies whose sanitizer matches a call or `new` expression.
@@ -996,7 +1128,7 @@ impl<'a> File<'a> {
             return if name == "ObjectId" { NOSQL } else { 0 };
         }
         let numeric = CMD | CODE | SQL | NOSQL | SSRF;
-        let mut bits = match name.as_str() {
+        let mut bits = match name.as_ref() {
             "parseInt" => numeric | PATH | XSS | DOM,
             "Number" => numeric | PATH | XSS | DOM,
             "parseFloat" => numeric,
@@ -1016,7 +1148,7 @@ impl<'a> File<'a> {
         match prop {
             Some("toString") if a.is_empty() => bits |= NOSQL,
             Some("parse" | "validate" | "validateSync" | "ObjectId") => bits |= NOSQL,
-            Some("readFileSync" | "readFile") => bits |= XSS,
+            Some("readFileSync" | "readFile") if !optional(callee) => bits |= XSS,
             Some("replace")
                 if a.first()
                     .is_some_and(|r| r.kind() == "regex" && self.t(*r) == ESCAPED_REGEX) =>
@@ -1025,12 +1157,28 @@ impl<'a> File<'a> {
             }
             _ => {}
         }
+        if callee.kind() == "identifier"
+            && self.imports.iter().any(|i| {
+                callee.start_byte() >= i.after
+                    && i.scope.0 <= callee.start_byte()
+                    && callee.end_byte() <= i.scope.1
+                    && i.names.iter().any(|(imported, local)| {
+                        matches!(imported.as_str(), "readFile" | "readFileSync") && local == &name
+                    })
+            })
+        {
+            bits |= XSS;
+        }
         bits
     }
 
     fn hit(&self, bits: Mask, n: Node) {
         let p = n.start_position();
         let mut bits = bits & !self.quiet.get();
+        if bits != 0 && self.hits.borrow().len() >= super::MAX_MATCHES {
+            self.work.set(MAX_WORK + 1);
+            return;
+        }
         while bits != 0 {
             let bit = bits.isolate_lowest_one();
             bits &= !bit;
@@ -1045,12 +1193,15 @@ impl<'a> File<'a> {
     }
 
     fn sinks(&self, call: Node, callee: Node, a: &[Node], masks: &[Mask], new: bool) {
+        if masks.iter().all(|&m| m == 0) {
+            return;
+        }
         let name = compact(self.t(callee));
         let member = callee.kind() == "member_expression" && !optional(callee);
         let obj = member
             .then(|| callee.child_by_field_name("object"))
             .flatten();
-        let o = obj.map(|o| compact(self.t(o)));
+        let o = obj.map(|o| compact(self.t(callable(o))));
         let o = o.as_deref();
         let prop = member
             .then(|| callee.child_by_field_name("property").map(|p| self.t(p)))
@@ -1090,7 +1241,7 @@ impl<'a> File<'a> {
             reach(CMD, 1);
         }
         if matches!(
-            name.as_str(),
+            name.as_ref(),
             "shell.exec"
                 | "execa.command"
                 | "execa.commandSync"
@@ -1100,7 +1251,7 @@ impl<'a> File<'a> {
             reach(CMD, 0);
         }
         // Code injection and DOM XSS through code
-        match name.as_str() {
+        match name.as_ref() {
             "eval" if n == 1 => reach(CODE | DOM, 0),
             "Function" => reach(CODE, n - 1),
             "setTimeout" => reach(CODE | DOM, 0),
@@ -1112,7 +1263,7 @@ impl<'a> File<'a> {
         }
         // SQL injection
         if let (Some(obj), Some(p)) = (obj, prop) {
-            if matches!(p, "query" | "execute") && database(self.t(obj)) {
+            if matches!(p, "query" | "execute") && database(self.t(callable(obj))) {
                 reach(SQL, 0);
             }
             if RAW_SQL.contains(&p) {
@@ -1122,13 +1273,13 @@ impl<'a> File<'a> {
                 reach(SQL, 0);
             }
             if FINDS.contains(&p)
-                && collection(self.t(obj))
+                && collection(self.t(callable(obj)))
                 && !self.object_has(a[0], "where", None)
             {
                 reach(NOSQL, 0);
             }
         }
-        if n == 1 && matches!(name.as_str(), "Sequelize.literal" | "sequelize.literal") {
+        if n == 1 && matches!(name.as_ref(), "Sequelize.literal" | "sequelize.literal") {
             reach(SQL, 0);
         }
         // Path traversal
@@ -1146,7 +1297,7 @@ impl<'a> File<'a> {
         }
         // SSRF
         let ssrf = matches!(
-            name.as_str(),
+            name.as_ref(),
             "fetch"
                 | "axios"
                 | "got"
@@ -1173,7 +1324,7 @@ impl<'a> File<'a> {
             }
         }
         if matches!(
-            name.as_str(),
+            name.as_ref(),
             "redirect" | "NextResponse.redirect" | "Response.redirect"
         ) {
             reach(REDIRECT, 0);
@@ -1189,7 +1340,7 @@ impl<'a> File<'a> {
             }
         }
         // DOM XSS
-        if n == 1 && matches!(name.as_str(), "document.write" | "document.writeln") {
+        if n == 1 && matches!(name.as_ref(), "document.write" | "document.writeln") {
             reach(DOM, 0);
         }
         if n == 2 && prop == Some("insertAdjacentHTML") {
@@ -1405,6 +1556,7 @@ impl<'a> File<'a> {
             }
         }
         self.returns.borrow_mut().push(0);
+        self.locals.borrow_mut().push(escape.then_some(params));
         let exited = self.exited.replace(false);
         let mut m = 0;
         if let Some(body) = n.child_by_field_name("body") {
@@ -1414,13 +1566,17 @@ impl<'a> File<'a> {
             }
         }
         self.exited.set(exited);
-        if escape {
+        if let Some(locals) = self.locals.borrow_mut().pop().flatten() {
             for (k, slot) in inner {
-                if !params.contains(&k)
-                    && let Some(outer) = env.get_mut(&k)
-                {
+                let root = k.split('.').next().unwrap_or(&k);
+                if locals.contains(root) {
+                    continue;
+                }
+                if let Some(outer) = env.get_mut(&k) {
                     outer.own |= slot.own;
                     outer.fields |= slot.fields;
+                } else if slot.own != 0 && env.contains_key(root) {
+                    self.add(env, k, slot.own);
                 }
             }
         }
@@ -1438,16 +1594,18 @@ impl<'a> File<'a> {
         m
     }
 
-    fn call(&self, n: Node<'a>, callee: Node<'a>, env: &mut Env) -> Mask {
-        let a = args(n);
+    fn call(&self, n: Node<'a>, callee: Node<'a>, a: &[Node<'a>], env: &mut Env) -> Mask {
         let member = callee.kind() == "member_expression";
         let prop = member
             .then(|| callee.child_by_field_name("property").map(|p| self.t(p)))
             .flatten();
         let callback = prop.filter(|p| CALLBACKS.contains(p));
-        let receiver = callback
-            .and_then(|_| callee.child_by_field_name("object"))
-            .map_or(0, |o| self.stored(o, env));
+        let callback_receiver = callback.and_then(|_| callee.child_by_field_name("object"));
+        let early = callback_receiver
+            .filter(|o| self.key(*o).is_none())
+            .map(|o| self.eval(o, env));
+        let receiver =
+            early.unwrap_or_else(|| callback_receiver.map_or(0, |o| self.stored(o, env)));
         let event = (member
             && prop == Some("addEventListener")
             && a.len() == 2
@@ -1481,15 +1639,17 @@ impl<'a> File<'a> {
             let m = if is_function(*x) && !(i == 1 && event.is_some()) {
                 let param = if callback.is_some() { receiver } else { 0 };
                 let r = self.function(*x, env, Some(&[param]), true);
-                if member {
-                    returned |= r;
-                }
-                // A lone callback of these methods carries what it returns from its parameter
-                // and its own sources, without captured variables.
-                if callback.is_some() && a.len() == 1 {
+                // A method's result carries the callback's own sources, not its captures.
+                let own = if member && r != 0 {
                     let quiet = self.quiet.replace(Mask::MAX);
                     let own = self.function(*x, &mut Env::new(), Some(&[param]), false);
                     self.quiet.set(quiet);
+                    own
+                } else {
+                    0
+                };
+                returned |= own;
+                if callback.is_some() && a.len() == 1 {
                     own
                 } else {
                     0
@@ -1506,12 +1666,14 @@ impl<'a> File<'a> {
         }
         self.inside.set(inside);
         let receiver_mask = match callee.kind() {
-            "member_expression" => callee
-                .child_by_field_name("object")
-                .map_or(0, |o| self.eval(o, env)),
+            "member_expression" => early.unwrap_or_else(|| {
+                callee
+                    .child_by_field_name("object")
+                    .map_or(0, |o| self.eval(o, env))
+            }),
             _ => self.eval(callee, env),
         };
-        self.sinks(n, callee, &a, &masks, false);
+        self.sinks(n, callee, a, &masks, false);
         if source {
             return REQUEST;
         }
@@ -1548,7 +1710,7 @@ impl<'a> File<'a> {
             {
                 return receiver_mask | returned;
             }
-        } else if RECEIVER_ONLY.contains(&name.as_str()) && masks.len() == 1 {
+        } else if RECEIVER_ONLY.contains(&name.as_ref()) && masks.len() == 1 {
             return receiver_mask;
         }
         masks.iter().fold(receiver_mask | returned, |x, y| x | y)
@@ -1592,7 +1754,10 @@ impl<'a> File<'a> {
         let work = self.work.get() + 1;
         self.work.set(work);
         let depth = self.depth.get();
-        if work > MAX_WORK || depth > MAX_DEPTH {
+        if work > MAX_WORK
+            || depth > MAX_DEPTH
+            || work.is_multiple_of(1024) && Instant::now() >= self.deadline
+        {
             self.work.set(MAX_WORK + 1);
             return 0;
         }
@@ -1701,19 +1866,20 @@ impl<'a> File<'a> {
                     .map_or(0, |o| self.eval(o, env))
             }
             "call_expression" => {
-                let Some(callee) = n.child_by_field_name("function") else {
+                let Some(callee) = n.child_by_field_name("function").map(callable) else {
                     return self.children(n, env);
                 };
-                let clean = self.sanitizer(callee, &args(n), false);
+                let args = args(n);
+                let clean = self.sanitizer(callee, &args, false);
                 let quiet = self.quiet.get();
                 self.quiet.set(quiet | clean);
-                let m = self.call(n, callee, env);
+                let m = self.call(n, callee, &args, env);
                 self.quiet.set(quiet);
                 self.cleaned.set(clean);
                 m & !clean
             }
             "new_expression" => {
-                let Some(callee) = n.child_by_field_name("constructor") else {
+                let Some(callee) = n.child_by_field_name("constructor").map(callable) else {
                     return self.children(n, env);
                 };
                 let a = args(n);
@@ -1741,6 +1907,15 @@ impl<'a> File<'a> {
                     .child_by_field_name("value")
                     .map_or(0, |v| self.eval(v, env));
                 if let Some(name) = n.child_by_field_name("name") {
+                    if let Some(Some(locals)) = self.locals.borrow_mut().last_mut() {
+                        if name.kind() == "identifier" {
+                            locals.insert(self.t(name).to_owned());
+                        } else {
+                            let mut names = Env::new();
+                            self.bind(name, 0, &mut names);
+                            locals.extend(names.into_keys());
+                        }
+                    }
                     self.bind(name, m, env);
                 }
                 0
@@ -1897,7 +2072,8 @@ mod tests {
             .unwrap();
         let tree = parser.parse(src, None).unwrap();
         assert!(!tree.root_node().has_error());
-        super::analyze(tree.root_node(), src)
+        let deadline = super::Instant::now() + std::time::Duration::from_secs(30);
+        super::analyze(tree.root_node(), src, deadline)
             .unwrap()
             .into_iter()
             .map(|h| (h.rule.strip_prefix("node-").unwrap_or(h.rule), h.line))

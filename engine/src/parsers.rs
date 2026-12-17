@@ -9,7 +9,7 @@ pub(crate) mod rust;
 mod syntax;
 pub(crate) mod ts;
 
-pub(crate) use syntax::{Usage, overloads, parse, repaired, tree};
+pub(crate) use syntax::{Usage, overloads, parse, tree};
 
 #[cfg(test)]
 mod tests {
@@ -46,7 +46,8 @@ mod tests {
         ];
         let deadline = Instant::now() + Duration::from_secs(30);
         for (ext, src) in cases {
-            let tree = repaired(src, ext, deadline).unwrap_or_else(|e| panic!("{ext}: {e}"));
+            let tree =
+                syntax::repaired(src, ext, deadline).unwrap_or_else(|e| panic!("{ext}: {e}"));
             assert!(!tree.root_node().has_error(), "{ext}");
         }
     }
