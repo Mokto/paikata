@@ -16,6 +16,7 @@ pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
 pub(crate) mod python;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 use super::perl;
 
@@ -273,6 +274,7 @@ impl Sast {
             if provider.policies() != rust::RULES
                 && provider.policies() != php::RULES
                 && provider.policies() != go::RULES
+                && provider.policies() != ruby::RULES
             {
                 return true;
             }
@@ -1721,6 +1723,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(go, go::RULES.iter().copied().collect());
+    let ruby: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [ruby]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(ruby, ruby::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1733,7 +1741,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "94cb5027ec43910cefabcbc39581ceab53ad6759425c589ddb137f4e2749dafb",
+        digest, "713453799410eb85050ba7c2faabba5e00bb0285f2e6db38b9c2c53bb333782b",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1747,6 +1755,7 @@ fn native_policies_come_from_the_embedded_rules() {
                         | "    languages: [rust]"
                         | "    languages: [php]"
                         | "    languages: [go]"
+                        | "    languages: [ruby]"
                 ))
     );
     for &id in &ids {

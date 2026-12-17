@@ -1882,6 +1882,16 @@ rules. Both paths use the original source and byte ranges. Composer
 reachability still uses Tree-sitter.
 See [PHP parity and timings](tests/small-jobs.md#native-php-policies).
 
+The [Ruby provider](engine/src/scanners/opengrep/ruby.rs) checks all 26 Ruby
+policies on a [Prism 2.3.0](https://crates.io/crates/ruby-prism/2.3.0) syntax
+tree ([MIT licence](engine/src/parsers/ruby.LICENSE)). It parses the original
+`.rb` bytes without loading Ruby or running application code. It tracks local
+request data, interpolated SQL and shell strings, and sink-specific sanitizers.
+A Ruby-only scan needs no Opengrep process if every file finishes natively.
+Parse errors, unresolved flows, exhausted analysis budgets and files over
+128 KiB within the scanner's target limit go to Opengrep with all 26 policies.
+See [Ruby parity and timings](tests/small-jobs.md#native-ruby-policies).
+
 The [Rust provider](engine/src/scanners/opengrep/rust.rs) runs two original
 TLS policies and 33 native-only checks. A bounded syntax pass using
 [ra_ap_parser](https://crates.io/crates/ra_ap_parser/0.0.372) (MIT or Apache-2.0)
