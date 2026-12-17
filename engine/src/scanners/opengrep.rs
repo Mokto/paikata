@@ -7,6 +7,7 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
+    io::Read,
     path::Path,
     time::{Duration, Instant},
 };
@@ -1168,7 +1169,54 @@ fn scan<'a>(
         ])
         .arg(format!("--max-target-bytes={max_bytes}"))
         .args(inputs);
-    tool::json(&mut cmd, timeout, &[0])
+    let dir = tempfile::tempdir()?;
+    let (mut output, _) = tool::run_status(cmd.current_dir(dir.path()), timeout, &[0])?;
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes)?;
+    report(&bytes)
+}
+
+/// Opengrep copies raw bytes of a non-UTF-8 target, such as a binary named `.js`, into its JSON.
+/// Replacing them is safe in messages and source lines, but not in a path a result refers to.
+fn report(bytes: &[u8]) -> Result<Value> {
+    let text = String::from_utf8_lossy(bytes);
+    let report: Value = serde_json::from_str(&text)?;
+    fn rows(v: &Value) -> impl Iterator<Item = &Value> {
+        v.as_array().into_iter().flatten()
+    }
+    let mangled = |v: &Value| v.as_str().is_some_and(|p| p.contains('\u{FFFD}'));
+    let entries = [
+        &report["results"],
+        &report["errors"],
+        &report["paths"]["skipped"],
+    ];
+    ensure!(
+        matches!(text, std::borrow::Cow::Borrowed(_))
+            || !(rows(&report["paths"]["scanned"]).any(mangled)
+                || entries
+                    .into_iter()
+                    .flat_map(rows)
+                    .any(|r| mangled(&r["path"]))),
+        crate::Reason::ExtractionFailed
+    );
+    Ok(report)
+}
+
+#[test]
+fn reads_reports_with_raw_target_bytes() {
+    let skipped = b"{\"results\":[],\"errors\":[],\"paths\":{\"scanned\":[\"a.js\"],\"skipped\":[{\"path\":\"fake.js\",\"details\":\"`\x89` was unexpected\"}]}}";
+    assert_eq!(
+        report(skipped).unwrap()["paths"]["skipped"][0]["path"],
+        "fake.js"
+    );
+    let renamed =
+        b"{\"results\":[{\"path\":\"bad\xff.js\"}],\"errors\":[],\"paths\":{\"scanned\":[]}}";
+    let error = report(renamed).unwrap_err();
+    assert_eq!(
+        crate::Reason::classify(&error),
+        crate::Reason::ExtractionFailed
+    );
+    assert!(report(b"{\"results\":[").is_err());
 }
 
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
