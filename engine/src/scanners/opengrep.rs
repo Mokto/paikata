@@ -525,6 +525,16 @@ impl Native<'_> {
             });
             return Ok(vec![(subset, flows), (files, full)]);
         }
+        // Size the pool for the Python files left to Opengrep, not the original tree.
+        let small = files.len() <= SERIAL_FILES
+            && files
+                .iter()
+                .try_fold(0, |sum, path| {
+                    let (size, _) = self.pending.get(Path::new(path).strip_prefix(root).ok()?)?;
+                    Some(sum + size)
+                })
+                .is_some_and(|bytes| bytes <= 128 * 1024);
+        let jobs = if small { 1 } else { jobs };
         let report = run(rules, &files, jobs);
         Ok(vec![(files, report)])
     }

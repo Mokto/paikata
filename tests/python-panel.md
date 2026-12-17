@@ -155,6 +155,60 @@ longer batches of 15 complete jobs per image: before 593/584 ms wall and
 images already finished the Python bundle without fallback. These checks
 cannot measure the benefit of avoiding fallback on other workloads.
 
+## Sizing the fallback worker pool
+
+The scan used to choose the worker count from the entire source tree even
+when native analysis finished most of it. Keep the existing parallel split
+when a batch can run fewer rules. Otherwise, use one Opengrep worker for
+up to 192 deferred files totalling at most 128 KiB, only if the Python
+provider recorded the size of every file. Missing sizes and larger batches
+keep the existing scheduling. No rules or targets are removed.
+
+The extra launch on Celery was not a reason to remove the split. Replaying
+its 25 deferred files alone on two CPUs took 757 ms wall / 1,329 ms CPU in
+two concurrent batches versus 1,027 / 1,707 ms in one two-worker process
+(medians of four trials). This isolated comparison is not job latency.
+Running two copies of the full policy set also increased memory on several
+inputs without a consistent wall-time benefit, so that variant was dropped.
+
+Only Django REST framework, Flask-SQLAlchemy and Sanic changed worker
+counts on the 20 snapshots. At two CPUs the scanner still made 25 calls;
+all 466 fallback targets and 287 matches agreed with the reference, as did
+all 20 JSON/SARIF pairs. Seven additional comparisons each at one and four
+CPUs also matched. Sanic had incomplete dependency and malware scopes and
+is excluded from job timings.
+
+For complete jobs, package each Python-only snapshot as a synthetic
+single-commit bundle, not upstream history. Compare `c91049a` with this
+change using [the bundle runner](bundles.py), offline warm workers, two
+CPUs and 2 GiB. Four batches of seven jobs per image in ABBA then BAAB
+order on a busy shared machine; medians of batch medians. Startup is
+separate. Memory is cgroup peak including cache / sampled anonymous maximum,
+not RSS. Both reports were byte-identical across builds for every bundle.
+
+| Bundle | Wall ms | CPU ms | SAST ms | Startup ms | Memory MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Django REST framework, before | 435 | 715 | 378 | 393 | 266 / 248 |
+| Django REST framework, after | 358 | 649 | 303 | 415 | 250 / 217 |
+| Flask-SQLAlchemy, before | 414 | 587 | 379 | 380 | 233 / 218 |
+| Flask-SQLAlchemy, after | 337 | 528 | 305 | 432 | 240 / 213 |
+| FastAPI Users, before | 215 | 403 | 136 | 385 | 210 / 194 |
+| FastAPI Users, after | 254 | 442 | 155 | 399 | 201 / 189 |
+| Tiny, before | 108 | 222 | 1.6 | 403 | 183 / 165 |
+| Tiny, after | 129 | 216 | 1.6 | 362 | 176 / 150 |
+| 1,104 Python files, before | 676 | 1,313 | 582 | 342 | 242 / 219 |
+| 1,104 Python files, after | 667 | 1,273 | 566 | 355 | 232 / 210 |
+
+In a repeat with two batches of 15 jobs per image, Django REST framework
+went from 370 to 289 ms wall (543 to 545 ms CPU), and Flask-SQLAlchemy
+from 363 to 242 ms wall (472 to 413 ms CPU). The short-batch regressions
+on FastAPI Users and Tiny did not repeat: 208 to 209 ms and 136 to 135 ms
+wall respectively. Tiny CPU rose from 223 to 241 ms. FastAPI Users already
+ran a single fallback file; Tiny and the 1,104-file bundle needed no
+fallback at all. The latter's unchanged path varied from 602 to 974 ms wall
+across batches. Treat these as rough local measurements, not a general
+speedup or a production capacity estimate.
+
 ## Reproduction
 
 Run from the root with a prewarmed, read-only scanner data volume, Docker
