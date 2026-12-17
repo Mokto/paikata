@@ -848,9 +848,9 @@ fn bun_path(file: &str, text: &Option<String>, name: &str) -> bool {
     found
 }
 
-/// Test data that the project never installs. Its manifests are still checked, but one that can't
-/// be read or resolved doesn't leave the scope incomplete. The platform hides findings under the
-/// same directories, except Maven and Gradle test resources.
+/// Test data and scaffolding templates, which the project never installs. Their manifests are still
+/// checked, but one that can't be read or resolved doesn't leave the scope incomplete. The platform
+/// hides findings under the same test data directories, but not templates.
 pub(crate) fn fixture(file: &str) -> bool {
     let dirs: Vec<_> = file.split('/').collect();
     let dirs = &dirs[..dirs.len() - 1];
@@ -859,6 +859,11 @@ pub(crate) fn fixture(file: &str) -> bool {
             .iter()
             .any(|f| d.eq_ignore_ascii_case(f))
     }) || dirs.windows(3).any(|w| w == ["src", "test", "resources"])
+        || dirs
+            .iter()
+            .skip_while(|d| !d.starts_with("create-"))
+            .skip(1)
+            .any(|d| *d == "template" || *d == "templates" || d.starts_with("template-"))
 }
 
 #[test]
@@ -869,6 +874,8 @@ fn excuses_only_test_data_directories() {
         "a/__fixtures__/x/package-lock.json",
         "pkg/testdata/go.mod",
         "its/src/test/resources/x/a.pom",
+        "packages/create-vite/template-lit/package.json",
+        "packages/create-next-app/templates/app/js/package.json",
     ] {
         assert!(fixture(path), "{path}");
     }
@@ -879,6 +886,9 @@ fn excuses_only_test_data_directories() {
         "src/test/java/pom.xml",
         "resources/src/test/package.json",
         "package.json",
+        "packages/create-vite/package.json",
+        "templates/create-app/package.json",
+        "packages/app/template-lit/package.json",
     ] {
         assert!(!fixture(path), "{path}");
     }
