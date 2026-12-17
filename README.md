@@ -1678,19 +1678,21 @@ History reads the checkout's single pack directly. It resolves each blob
 once along its delta chain, decompressing with
 [libdeflate](https://github.com/ebiggers/libdeflate) ([MIT
 licence](engine/src/scanners/gitleaks/libdeflate.LICENSE)), and a Rust
-tree diff lists the same changes as `git log --raw --no-renames`. Whole blobs are screened with the
-working-tree literal database. A delta inherits its base's result and is
-screened only around bytes that changed, with four non-separator lines of
-context: no windowed rule's match spans more than three.
-Rules whose match need not contain a keyword, or can span unlimited lines,
-recheck the whole blob once a keyword appears. Gitleaks then verifies the
-`git log -p` sections of candidate files in their commits, read from
-standard input, so commits, lines, fingerprints and rename handling are
-unchanged. A possible rename target keeps every added, deleted and
-type-changed path of its commit. Loose objects, several packs, alternates,
-grafts, replacement refs, linked worktrees, a missing object or a full scan
-of a shallow history take the full Gitleaks Git scan instead. A screen that
-runs out of time reports history as incomplete.
+tree diff lists the same changes as `git log --raw --no-renames`. Whole
+blobs are screened with the working-tree literal database. A delta
+inherits its base's result and is screened only around bytes that
+changed, with four non-separator lines of context: no windowed rule's
+match spans more than three. Rules whose match need not contain a keyword,
+or can span unlimited lines, recheck the whole blob once a keyword appears.
+Gitleaks then verifies the `git log -p` sections of candidate files in
+their commits, read from standard input, so commits, lines, fingerprints
+and rename handling are unchanged. A possible rename target keeps every
+added, deleted and type-changed path of its commit; a file Git pairs as an
+exact rename adds no lines and is skipped. Loose objects, several packs,
+alternates, grafts, replacement refs, linked worktrees, `diff`, `log` or
+`color` Git configuration, a missing object or a full scan of a shallow
+history take the full Gitleaks Git scan instead. A screen that runs out of
+time reports history as incomplete.
 
 The image compiles the pinned defaults and a literal database at build time
 with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or

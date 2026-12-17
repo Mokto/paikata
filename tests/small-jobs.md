@@ -2440,6 +2440,46 @@ takes about 0.25 s, nearly all for 8 commits whose added candidates may be
 rename targets: only Git's rename detection can pair them exactly.
 Gitleaks verifies the remaining 2.7 MB in about 0.1 s.
 
+### Second round
+
+Outline then spent about 590 ms screening, 130 ms in one rename-heavy
+commit (`15b1069`, 671 renames, a real rename of a candidate) and 30 ms
+starting Gitleaks after the logs. Changes, each kept only if parity held:
+
+- Ref and config lookups run beside object loading; Gitleaks starts while
+  Git produces sections and receives each batch as soon as it is ready.
+- Wide commits are spread over parallel `git log` processes, largest first.
+- A candidate Git pairs as an exact rename has no added lines and is
+  dropped. The inexact size bound is `estimate_similarity`'s exact 2:1.
+- UTF-8 validity is derived for each delta from its copy boundaries and
+  inserts instead of revalidating every window.
+- libdeflate replaced zlib-rs: whole pack streams inflated 1.4–1.6× faster
+  in isolation, and native CPU fell about 10% on both repositories.
+
+Isolated, three runs each: Outline 0.80 → 0.66 s wall, 1.32 → 1.20 s CPU
+including Git and Gitleaks; Excalidraw 0.31 → 0.27 s. Warm jobs with the
+same snapshots and limits, both builds on `d4d5fbc`, alternating
+(median / p95 s, history findings identical in every run):
+
+| Input | Jobs/build | History | Job | CPU s |
+| --- | ---: | ---: | ---: | ---: |
+| Excalidraw | 8 | 0.418 / 0.516 → 0.386 / 0.438 | 4.04 / 4.95 → 4.07 / 4.27 | 6.80 → 6.78 |
+| Outline | 6 | 0.861 / 0.888 → 0.762 / 0.769 | 6.45 / 6.51 → 6.39 / 6.42 | 10.57 → 10.58 |
+| Excalidraw, two per container | 8 | 0.998 / 1.165 → 0.989 / 1.159 | 9.06 / 9.57 → 9.15 / 9.62 | 18.1 → 18.2 |
+| `fixtures/repo` | 16 | 0.011 / 0.014 → 0.011 / 0.014 | 0.45 / 0.48 → 0.46 / 0.48 | 0.71 → 0.70 |
+
+In a separate three-way rotation with `main` (`d4d5fbc`), six jobs each,
+median history was 4.77 → 0.50 s on Excalidraw and 7.44 → 0.75 s on
+Outline (9.5× and 9.9×); host load moved Excalidraw between the two
+campaigns. JSON and SARIF matched `main` byte for byte on both
+repositories and the fixture.
+
+What remains on Outline: decompression about 20% of CPU, Hyperscan 12%,
+span building 11%; rename detection in `15b1069` about 130 ms on one core,
+which depends on Git's pairing and is not reproduced natively. Windows
+cover 412 MB of 723 MB resolved: most come from small or heavily edited
+files whose four lines of context reach the whole file.
+
 Correctness: Excalidraw (18) and Outline (37) findings matched `gitleaks git`
 record for record, as did an edge-case history and 26 randomized ones in
 both full and `--diff-base` scans and both checkout layouts. In the
