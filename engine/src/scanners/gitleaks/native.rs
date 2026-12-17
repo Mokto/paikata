@@ -127,7 +127,7 @@ pub(super) struct Matcher {
     generic: usize,
     stops: Vec<String>,
     exact: Regex,
-    paths: Vec<Regex>,
+    paths: Regex,
     /// History screen: trigger bit and special case of each rule, YAML keywords by keyword id.
     trigger: Vec<u16>,
     special: Vec<Special>,
@@ -249,14 +249,15 @@ impl Matcher {
             rules[generic].regex.split_once(r"(?:[ \t\w.-]")?.1
         ))?;
         // ASCII classes and case folding match a subset of Go's Unicode patterns on valid UTF-8.
-        let paths = allowlist
+        let paths: Vec<String> = allowlist
             .iter()
             .flat_map(|a| &a.paths)
-            .map(|p| compile(p))
-            .collect::<Option<Vec<_>>>()?;
+            .map(|p| format!("(?:{p})"))
+            .collect();
         if paths.len() != 25 {
             return None;
         }
+        let paths = compile(&paths.join("|"))?;
         let trigger = rules
             .iter()
             .map(|r| {
@@ -569,7 +570,7 @@ fn widen(regex: &str, part: &str) -> Option<Regex> {
 impl Matcher {
     /// Whether Gitleaks' global allowlist certainly skips this path.
     pub(super) fn allowed(&self, path: &[u8]) -> bool {
-        std::str::from_utf8(path).is_ok() && self.paths.iter().any(|p| p.is_match(path))
+        std::str::from_utf8(path).is_ok() && self.paths.is_match(path)
     }
 
     fn check(&self, i: usize, src: &[u8]) -> bool {

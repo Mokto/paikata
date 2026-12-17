@@ -875,22 +875,26 @@ fn run(
         .filter(|(c, skip)| scanned.contains(&c.status) && !**skip)
         .map(|(c, _)| c)
         .collect();
+    // The pack entry of each scanned blob.
+    let entry: Vec<Option<usize>> = scanned
+        .iter()
+        .map(|c| p.find(&c.new).map(|k| p.entry_of[k] as usize))
+        .collect();
     let mut needed = vec![false; p.n];
     let mut yaml = vec![false; p.n];
-    for &c in &scanned {
-        if let Some(k) = p.find(&c.new) {
-            let e = p.entry_of[k] as usize;
+    for (c, e) in scanned.iter().zip(&entry) {
+        if let Some(e) = *e {
             needed[e] = true;
             yaml[e] |= ext(&c.path, &["yaml", "yml"]);
         }
     }
     let renames = Renames::new(p, &changes);
     let mut watch: HashMap<usize, Vec<&Change>> = HashMap::new();
-    for &c in &scanned {
-        if let Some(k) = p.find(&c.new)
+    for (&c, e) in scanned.iter().zip(&entry) {
+        if let Some(e) = *e
             && !renames.exact(c)
         {
-            watch.entry(p.entry_of[k] as usize).or_default().push(c);
+            watch.entry(e).or_default().push(c);
         }
     }
     let hit = |c: &Change, r: u32| {
@@ -904,12 +908,9 @@ fn run(
     };
     // Screen first the blobs that would put the costliest rename detection in verification.
     let mut rank: HashMap<usize, usize> = HashMap::new();
-    for c in scanned
-        .iter()
-        .filter(|c| c.status == b'T' || c.status == b'A')
-    {
-        if let (Some(k), Some(cost)) = (p.find(&c.new), renames.cost(c.commit)) {
-            let r = rank.entry(p.entry_of[k] as usize).or_default();
+    for (c, e) in scanned.iter().zip(&entry) {
+        if let (b'T' | b'A', Some(e), Some(cost)) = (c.status, *e, renames.cost(c.commit)) {
+            let r = rank.entry(e).or_default();
             *r = cost.max(*r);
         }
     }
@@ -973,10 +974,8 @@ fn run(
 
         let mut candidates: Vec<&Change> = Vec::new();
         let mut binary: Vec<&Change> = Vec::new();
-        for &c in scanned {
-            let r = p
-                .find(&c.new)
-                .map_or(0, |k| res[p.entry_of[k] as usize].load(Relaxed));
+        for (&c, e) in scanned.iter().zip(&entry) {
+            let r = e.map_or(0, |e| res[e].load(Relaxed));
             if hit(c, r) && r & BINARY != 0 {
                 binary.push(c);
             } else if hit(c, r) {
