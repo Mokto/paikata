@@ -256,6 +256,17 @@ and stops after ten traversals or 300,000 node visits.
 The [range test](../engine/tests/php.rs) checks native matches independently
 of fallback; the annotated matrix covers the combined scanner.
 
+The [Ruby provider](../engine/src/scanners/opengrep/ruby.rs) checks 15
+structural and 11 taint policies. It tracks request data separately for each
+sink, so escaping a shell argument does not make it safe to evaluate as Ruby.
+Like the reference rules, it does not follow calls across method definitions.
+Prism reports a heredoc at its opening token; findings that include the
+heredoc extend through its terminator. Ambiguous flows, including potential
+allowlist guards, can defer the whole file to Opengrep. A failed fallback
+leaves SAST incomplete without discarding results from other files.
+The [range tests](../engine/tests/ruby.rs) check both sides of each policy
+without fallback. See [repository comparisons](../tests/small-jobs.md#native-ruby-policies).
+
 The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two
 Opengrep TLS policies in the annotated matrix below. Another 33 native policies
 use [paired cases](../tests/coverage.py) through scan, run and worker, not

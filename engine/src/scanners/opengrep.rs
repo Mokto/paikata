@@ -15,6 +15,7 @@ use std::{
 pub(crate) mod javascript;
 pub(crate) mod php;
 pub(crate) mod python;
+pub(crate) mod ruby;
 pub(crate) mod rust;
 use super::perl;
 
@@ -269,7 +270,10 @@ impl Sast {
         }
         let mut native_paths = Vec::new();
         providers.retain(|&provider| {
-            if provider.policies() != rust::RULES && provider.policies() != php::RULES {
+            if provider.policies() != rust::RULES
+                && provider.policies() != php::RULES
+                && provider.policies() != ruby::RULES
+            {
                 return true;
             }
             if self.languages.len() < GROUPS.len()
@@ -1409,6 +1413,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(php, php::RULES.iter().copied().collect());
+    let ruby: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [ruby]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(ruby, ruby::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1421,7 +1431,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "e23cb42f7b0c5a0d0cb6c966b017ab92fc1d01eee405255e3bd0bf8060388180",
+        digest, "e39d25c628c36deb8dcb892dcdbba8b17fc767386403c3f2892b2483f2b95af0",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1431,7 +1441,10 @@ fn native_policies_come_from_the_embedded_rules() {
             .all(|l| l == format!("    languages: [{JS}]")
                 || matches!(
                     l,
-                    "    languages: [python]" | "    languages: [rust]" | "    languages: [php]"
+                    "    languages: [python]"
+                        | "    languages: [rust]"
+                        | "    languages: [php]"
+                        | "    languages: [ruby]"
                 ))
     );
     for &id in &ids {

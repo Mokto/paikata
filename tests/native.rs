@@ -75,7 +75,7 @@ n=0
 while ! mkdir "{calls}/$n" 2>/dev/null; do n=$((n+1)); test "$n" -lt 10 || exit 1; done
 cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
-for arg do case "$arg" in */failed.py|*/failed.php) exit 2 ;; esac; done
+for arg do case "$arg" in */failed.py|*/failed.php|*/failed.rb) exit 2 ;; esac; done
 if [ -d "$arg" ]; then
     test ! -f "$arg/main-error.go" || exit 2
     cat "{dir}/main.json"
@@ -543,6 +543,40 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
             ("node-reflected-xss".into(), "app.js".into(), 2),
             ("node-reflected-xss".into(), "src/broken.ts".into(), 2),
         ]
+    );
+}
+
+#[test]
+fn ruby_only_sends_unresolved_files_to_opengrep() {
+    let source = ("main.rb", "eval(params[:code])");
+    let run = scan(
+        &[source, ("vendor/gem.rb", "eval(params)")],
+        |_| vec![],
+        |_| vec![],
+    );
+    let expected = [("ruby-code-injection".into(), "main.rb".into(), 1)];
+    assert!(run.calls.is_empty());
+    assert_eq!(sast(&run.report), expected);
+    let run = scan(
+        &[
+            source,
+            ("failed.rb", "def unfinished("),
+            ("guard.rb", "eval(params[:q]) if false"),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert_eq!(run.calls.len(), 1);
+    let (config, targets) = &run.calls[0];
+    assert_eq!(targets, &["/failed.rb", "/guard.rb"]);
+    assert_eq!(ids(config).len(), 26);
+    assert_eq!(sast(&run.report), expected);
+    assert!(
+        run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "sast:test")
     );
 }
 
