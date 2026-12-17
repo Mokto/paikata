@@ -391,8 +391,9 @@ impl Sast {
             let paths: BTreeSet<_> = errors.iter().filter_map(repairable).collect();
             let copies: Vec<_> = paths
                 .into_iter()
-                .take(8)
+                .take(64)
                 .filter_map(|path| repair(ctx, path, deadline).ok().map(|copy| (path, copy)))
+                .take(8)
                 .collect();
             let all_rules = config_file(all)?;
             let retries = match retry(ctx, all_rules.path(), &copies, deadline) {
@@ -929,10 +930,39 @@ fn shell(path: &str) -> bool {
     path.ends_with(".sh") || path.ends_with(".bash")
 }
 
+/// A file without an extension may be a shell script that Opengrep selected by its shebang.
+fn extensionless(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or_default();
+    !name.trim_start_matches('.').contains('.')
+}
+
+fn shebang_shell(src: &str) -> bool {
+    let Some(line) = src.lines().next().and_then(|l| l.strip_prefix("#!")) else {
+        return false;
+    };
+    let mut words = line.split_whitespace();
+    let mut program = words.next().unwrap_or_default().rsplit('/').next();
+    if program == Some("env") {
+        program = words.find(|w| !w.starts_with('-'));
+    }
+    matches!(program, Some("sh" | "bash" | "dash" | "ksh"))
+}
+
+fn c_family(path: &str) -> Option<&str> {
+    let ext = path.rsplit_once('.')?.1;
+    matches!(ext, "c" | "h" | "cc" | "cpp" | "cxx" | "hh" | "hpp" | "hxx")
+        .then(|| &path[path.len() - ext.len() - 1..])
+}
+
 fn repairable(error: &Value) -> Option<&str> {
     let path = error["path"].as_str()?;
     (error["type"][0] == "PartialParsing"
-        && (path.ends_with(".ts") || dockerfile(path) || shell(path)))
+        && (path.ends_with(".ts")
+            || path.ends_with(".rb")
+            || dockerfile(path)
+            || shell(path)
+            || extensionless(path)
+            || c_family(path).is_some()))
     .then_some(path)
 }
 
@@ -1034,6 +1064,253 @@ fn implicit_for(src: &str) -> Option<String> {
     changed.then(|| String::from_utf8(out).ok()).flatten()
 }
 
+/// Opengrep's Bash parser rejects `<`, `>`, `;`, `(`, `)`, `|` and `&` in the word of a parameter
+/// expansion such as `${v:-<unset>}` or `${v%;}`, where the shell reads them literally. Each becomes
+/// `_`, keeping every offset. An operand with a command substitution or a line break is left alone.
+fn expansion_operands(src: &str) -> Option<String> {
+    const OPERATORS: [&[u8]; 12] = [
+        b":-", b":=", b":+", b":?", b"%%", b"##", b"-", b"=", b"+", b"?", b"%", b"#",
+    ];
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut changed = false;
+    for (at, _) in src.match_indices("${") {
+        let name = at + 2;
+        let mut i = name;
+        while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+            i += 1;
+        }
+        let Some(op) = OPERATORS.iter().find(|op| bytes[i..].starts_with(op)) else {
+            continue;
+        };
+        if i == name {
+            continue;
+        }
+        i += op.len();
+        let (mut depth, mut literal) = (1, Vec::new());
+        while i < bytes.len() && depth > 0 {
+            match bytes[i] {
+                b'\\' => i += 1,
+                b'\n' | b'`' => break,
+                b'$' if bytes.get(i + 1) == Some(&b'(') => break,
+                b'$' if bytes.get(i + 1) == Some(&b'{') => {
+                    depth += 1;
+                    i += 1;
+                }
+                b'}' => depth -= 1,
+                b'<' | b'>' | b';' | b'(' | b')' | b'|' | b'&' if depth == 1 => literal.push(i),
+                _ => {}
+            }
+            i += 1;
+        }
+        if depth == 0 {
+            for at in literal {
+                out[at] = b'_';
+                changed = true;
+            }
+        }
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+/// Opengrep's Bash parser rejects a brace expansion that starts a line with a nested brace, such
+/// as `{{,us-}ascii,arabic}` in a word list. `{` followed by another character is never a group
+/// command, so the first brace becomes `_`, keeping every offset.
+fn brace_words(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    let mut offset = 0;
+    for line in src.split_inclusive('\n') {
+        let indent = line.len() - line.trim_start_matches([' ', '\t']).len();
+        if line[indent..].starts_with("{{") {
+            out[offset + indent] = b'_';
+            changed = true;
+        }
+        offset += line.len();
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+/// Opengrep's Ruby parser rejects Ruby 3.1's anonymous block argument, `&`, when a line break
+/// follows it in an argument list. It becomes the variable name `_`, keeping every offset.
+fn anonymous_blocks(src: &str) -> Option<String> {
+    let mut out = src.as_bytes().to_vec();
+    let mut changed = false;
+    for (at, _) in src.match_indices('&') {
+        let before = src[..at].trim_end();
+        let after = &src[at + 1..];
+        let rest = after.trim_start();
+        if (before.ends_with('(') || before.ends_with(','))
+            && rest.starts_with(')')
+            && after[..after.len() - rest.len()].contains('\n')
+        {
+            out[at] = b'_';
+            changed = true;
+        }
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+/// Windows and GLib macros that Opengrep's C and C++ parser doesn't expand. SAL annotations and
+/// calling conventions only annotate a declaration, so they become spaces. `g_autoptr(T) v`
+/// declares a `T *` with automatic cleanup and becomes `T *` right-aligned in the same span.
+/// Comments, strings and preprocessor lines are left alone, and every offset is kept.
+fn platform_macros(src: &str) -> Option<String> {
+    const BLANK: [&str; 22] = [
+        "_In_",
+        "_In_opt_",
+        "_In_z_",
+        "_In_opt_z_",
+        "_Out_",
+        "_Out_opt_",
+        "_Inout_",
+        "_Inout_opt_",
+        "_Inout_z_",
+        "_Outptr_",
+        "_Outptr_opt_",
+        "_Ret_maybenull_",
+        "_Ret_notnull_",
+        "_Check_return_",
+        "_Use_decl_annotations_",
+        "WINAPI",
+        "APIENTRY",
+        "CALLBACK",
+        "__stdcall",
+        "__cdecl",
+        "__fastcall",
+        "__vectorcall",
+    ];
+    let bytes = src.as_bytes();
+    let mut out = bytes.to_vec();
+    let mut changed = false;
+    let mut i = 0;
+    let mut line_start = true;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if line_start && b == b'#' {
+            while i < bytes.len() && !(bytes[i] == b'\n' && bytes[i - 1] != b'\\') {
+                i += 1;
+            }
+            continue;
+        }
+        if b == b'\n' {
+            line_start = true;
+            i += 1;
+            continue;
+        }
+        if !b.is_ascii_whitespace() {
+            line_start = false;
+        }
+        if bytes[i..].starts_with(b"//") {
+            i += bytes[i..]
+                .iter()
+                .position(|&c| c == b'\n')
+                .unwrap_or(bytes.len() - i);
+        } else if bytes[i..].starts_with(b"/*") {
+            i += src[i + 2..]
+                .find("*/")
+                .map_or(bytes.len() - i, |end| end + 4);
+        } else if b == b'"' || b == b'\'' {
+            i += 1;
+            while i < bytes.len() && bytes[i] != b && bytes[i] != b'\n' {
+                i += if bytes[i] == b'\\' { 2 } else { 1 };
+            }
+            i += 1;
+        } else if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &src[start..i];
+            let spaced = bytes.get(i).is_some_and(u8::is_ascii_whitespace);
+            if BLANK.contains(&word) && (spaced || bytes.get(i) == Some(&b'(')) {
+                out[start..i].fill(b' ');
+                changed = true;
+            } else if word == "g_autoptr"
+                && let Some(rest) = src[i..].strip_prefix('(')
+                && let Some(len) = rest.find(')')
+                && let name = &rest[..len]
+                && !name.is_empty()
+                && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                && rest[len + 1..].starts_with([' ', '\t'])
+            {
+                let end = i + 1 + len + 1;
+                let span = &mut out[start..end];
+                span.fill(b' ');
+                let at = span.len() - name.len() - 2;
+                span[at..at + name.len()].copy_from_slice(name.as_bytes());
+                span[span.len() - 1] = b'*';
+                changed = true;
+                i = end;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    changed.then(|| String::from_utf8(out).ok()).flatten()
+}
+
+#[test]
+fn repairs_keep_offsets() {
+    type Fix = fn(&str) -> Option<String>;
+    let cases: [(Fix, &str, &str); 9] = [
+        (
+            expansion_operands,
+            "echo \"${v:-<unset>}\" ${x%;}\n",
+            "echo \"${v:-_unset_}\" ${x%_}\n",
+        ),
+        (
+            expansion_operands,
+            "a=${v:-${w:-(x)}}\n",
+            "a=${v:-${w:-_x_}}\n",
+        ),
+        (
+            expansion_operands,
+            "a=${v:-$(date; id)}\n",
+            "a=${v:-$(date; id)}\n",
+        ),
+        (
+            brace_words,
+            "{{,us-}ascii,arabic}\n  {{a,b},c}\n",
+            "_{,us-}ascii,arabic}\n  _{a,b},c}\n",
+        ),
+        (
+            anonymous_blocks,
+            "f(\n  a: 1,\n  &\n)\n",
+            "f(\n  a: 1,\n  _\n)\n",
+        ),
+        (
+            platform_macros,
+            "int APIENTRY f(_In_ HINSTANCE i);\nusing F = BOOL __stdcall(HWND h);\n",
+            "int          f(     HINSTANCE i);\nusing F = BOOL          (HWND h);\n",
+        ),
+        (
+            platform_macros,
+            "  g_autoptr(GError) error = nullptr;\n",
+            "           GError * error = nullptr;\n",
+        ),
+        (
+            platform_macros,
+            "#define CB WINAPI\n// WINAPI\nconst char* s = \"WINAPI \";\n",
+            "#define CB WINAPI\n// WINAPI\nconst char* s = \"WINAPI \";\n",
+        ),
+        (
+            anonymous_blocks,
+            "f(a, &)\nx && (y)\n",
+            "f(a, &)\nx && (y)\n",
+        ),
+    ];
+    for (fix, src, expected) in cases {
+        let fixed = fix(src).unwrap_or_else(|| src.to_owned());
+        assert_eq!(fixed, expected);
+        assert_eq!(fixed.len(), src.len());
+    }
+    assert!(shebang_shell("#!/usr/bin/env bash\n") && shebang_shell("#!/bin/sh -e\n"));
+    assert!(!shebang_shell("#!/usr/bin/env python3\n") && !shebang_shell("echo\n"));
+    assert_eq!(c_family("a/b.cpp"), Some(".cpp"));
+    assert!(extensionless("bin/mvn") && !extensionless("a.b/x.sh"));
+}
+
 /// Opengrep's TypeScript parser skips the rest of a type argument list that starts with an
 /// import type (`$type<import("./m").T>()`, common with Drizzle). An import type has no runtime
 /// effect, so replace `import("m")` with an identifier of the same length, keeping every offset.
@@ -1114,9 +1391,19 @@ fn repair(ctx: &Context, path: &str, deadline: Instant) -> Result<tempfile::Name
     let src = std::str::from_utf8(&bytes)?;
     let (fixed, suffix) = if dockerfile(path) {
         (empty_args(src).context("no repair")?, ".dockerfile")
-    } else if shell(path) {
-        (implicit_for(src).context("no repair")?, ".sh")
+    } else if shell(path) || extensionless(path) && shebang_shell(src) {
+        let fixed = [implicit_for, brace_words, expansion_operands]
+            .iter()
+            .fold(None, |done: Option<String>, fix| {
+                fix(done.as_deref().unwrap_or(src)).or(done)
+            });
+        (fixed.context("no repair")?, ".sh")
+    } else if path.ends_with(".rb") {
+        (anonymous_blocks(src).context("no repair")?, ".rb")
+    } else if let Some(suffix) = c_family(path) {
+        (platform_macros(src).context("no repair")?, suffix)
     } else {
+        ensure!(path.ends_with(".ts"), "no repair");
         let typed = import_types(src);
         let base = typed.as_deref().unwrap_or(src);
         let fixed = match crate::parsers::overloads(base, deadline) {
