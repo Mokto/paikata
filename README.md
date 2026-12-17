@@ -398,7 +398,7 @@ Use a fresh output directory per run. Prefer a separate mount outside the
 checkout to avoid scanning old reports. Only mount the checkout and required
 inputs. Do not mount the Docker socket. For a local image, use an archive.
 
-For a native install on macOS or Linux, install a C compiler and Rust 1.90 or newer,
+For a native install on macOS or Linux, install a C compiler and Rust 1.98 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
@@ -1717,8 +1717,18 @@ to Rust. A provider answers some of a tool's policies, one file at a time,
 with the tool's own results. Native providers share a target walk and
 read each selected file once. The scanner omits their policies from the
 main tool run and hands the tool those policies for files a provider
-couldn't analyse. The JavaScript provider shares one syntax tree between
-26 structural policies and ten taint policies. It evaluates constant
+couldn't analyse.
+
+The JavaScript and TypeScript provider first uses a bounded
+[Oxc](https://github.com/oxc-project/oxc) parse
+([MIT licence](engine/src/parsers/js/oxc.LICENSE)). It can finish a file
+only when the parsed tokens rule out all 36 policies. Possible matches,
+parser errors, known grammar differences and files outside the size or
+complexity limits still take the Tree-sitter path. No parse survives the
+file. This screen does not skip npm reachability analysis.
+
+The provider shares one Tree-sitter tree between 26 structural policies
+and ten taint policies on that path. It evaluates constant
 arguments, scoped imports and configuration expressions, and follows
 request data through local bindings, calls and callbacks. The original
 rules remain the fallback for uncertain matches and incomplete parses.

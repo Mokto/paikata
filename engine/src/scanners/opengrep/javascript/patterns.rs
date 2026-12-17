@@ -49,6 +49,62 @@ macro_rules! regex {
     }};
 }
 
+pub(super) fn log_start(src: &str) -> Option<usize> {
+    regex!(r"(?i-u:\b(?:console|log|logger|winston|pino|bunyan)\b)")
+        .find(src)
+        .map(|m| m.start())
+}
+
+pub(super) fn random_name() -> &'static Regex {
+    regex!(
+        r"(?i)(token|secret|passw|nonce|salt|otp|apikey|api_key|sessionid|session_id|csrf|reset|verif|invite|activation)"
+    )
+}
+
+fn secret_name(name: &str) -> bool {
+    regex!(r"(?i)^(?-u:\w+\.)*(password|passwd|pwd|secret|client_?secret|api_?key|access_?token|refresh_?token|auth_?token|id_?token|token|private_?key|authorization|credentials?)$").is_match(name)
+}
+
+pub(super) fn candidate(word: &str, logging: bool) -> bool {
+    matches!(
+        word,
+        "Function"
+            | "minVersion"
+            | "NODE_TLS_REJECT_UNAUTHORIZED"
+            | "rejectUnauthorized"
+            | "dangerouslySetInnerHTML"
+            | "require"
+            | "noent"
+            | "createHash"
+            | "createHmac"
+            | "createCipher"
+            | "createCipheriv"
+            | "createDecipher"
+            | "createDecipheriv"
+            | "verify"
+            | "sign"
+            | "secret"
+            | "cookieSession"
+            | "cookieParser"
+            | "secure"
+            | "httpOnly"
+            | "helmet"
+            | "strictSSL"
+            | "tlsAllowInvalidCertificates"
+            | "tlsAllowInvalidHostnames"
+            | "tlsInsecure"
+            | "sslValidate"
+            | "checkServerIdentity"
+            | "postMessage"
+            | "webPreferences"
+    ) || word.starts_with("bypassSecurityTrust")
+        || DESERIALIZERS.contains(&word)
+        || (word.contains('_')
+            && regex!(r"^(NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|PUBLIC)_")
+                .is_match(word))
+        || logging && secret_name(word)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Value {
     Text(String),
@@ -96,9 +152,7 @@ pub(super) fn analyze(root: Node<'_>, src: &str, deadline: Instant) -> Option<(V
         deserializers: Vec::new(),
         matches: Vec::new(),
         work: Default::default(),
-        log_start: regex!(r"(?i-u:\b(?:console|log|logger|winston|pino|bunyan)\b)")
-            .find(src)
-            .map(|m| m.start()),
+        log_start: log_start(src),
     };
     file.collect(root, deadline).ok()?;
     file.check(deadline).ok()?;
@@ -1247,7 +1301,7 @@ impl<'a> File<'a> {
     fn logged_secret(&self, arg: Node) -> Check<bool> {
         let expr = unwrap(arg);
         let secret = |n: Node| {
-            regex_node(n, false).is_some_and(|n| n.kind() != "string" && regex!(r"(?i)^(?-u:\w+\.)*(password|passwd|pwd|secret|client_?secret|api_?key|access_?token|refresh_?token|auth_?token|id_?token|token|private_?key|authorization|credentials?)$").is_match(self.text(n)))
+            regex_node(n, false).is_some_and(|n| n.kind() != "string" && secret_name(self.text(n)))
         };
         Ok(match expr.kind() {
             "template_string" => named(expr)
@@ -1269,9 +1323,7 @@ impl<'a> File<'a> {
     }
 
     fn random(&mut self, call: Node<'a>) -> Check<()> {
-        let name = regex!(
-            r"(?i)(token|secret|passw|nonce|salt|otp|apikey|api_key|sessionid|session_id|csrf|reset|verif|invite|activation)"
-        );
+        let name = random_name();
         let mut n = call;
         let mut return_value = false;
         let mut crossed_function = false;
