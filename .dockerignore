@@ -5,6 +5,7 @@
 !gitleaks.toml
 !gitleaks.patch
 !osv.patch
+!osv-output.patch
 !src
 !src/**
 !engine

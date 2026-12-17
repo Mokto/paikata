@@ -114,9 +114,9 @@ process running between jobs. It starts a private `paikata-trivy`
 subprocess, compiles Trivy 0.77.0's Rego
 policies once and waits for work on stdin. Each request gets a fresh Rust
 child, scratch space, home, report directory and Trivy artifact cache.
-Only a bundle job gets a checkout. Dependency, inventory and upgrade
-checks still use the ordinary Trivy CLI. There is no scanner server port
-or shared verdict cache.
+Only a bundle job gets a checkout. [Native package checks](#native-package-checks)
+keep advisory records in that child only. Trivy handles unsupported trees
+and inventories. There is no scanner server port or shared verdict cache.
 
 Use the Docker image with [prewarmed databases](#offline-worker-snapshots).
 The runtime must allow Linux Landlock ABI 3 or newer. The worker fails
@@ -213,7 +213,8 @@ for each job and a separate output root per worker process.
   inside `secrets`. It overlaps verification; don't add the two durations.
   On Linux with cgroup v2, `paikata_job_memory_peak_bytes` and
   `paikata_job_anonymous_memory_peak_bytes` sample the scanner container's
-  `memory.current` and anonymous memory every 50 ms and report the maxima.
+  `memory.current` and anonymous memory at job start, every 50 ms and at
+  completion. They report the maxima without waiting for another interval.
   The first includes file cache and scratch space; the second excludes file
   cache. They cover the worker and its scanner subprocesses, not fetchers.
   Sampling can miss shorter spikes and is not an exact `memory.peak` reset.
@@ -259,7 +260,17 @@ in memory for the lifetime of the OSV process. Scalibr still checks versions,
 ecosystems and aliases in archive order. Git queries use the full list because
 a repository can match independently of the package name. The same patch
 marks crates.io registry entries in OSV's dependency groups while parsing
-`Cargo.lock`. An unpatched OSV build lacks this source distinction.
+`Cargo.lock`. An unpatched OSV build lacks this source distinction. On
+[supported Cargo trees](#native-package-checks) the native reader records the
+same distinction and passes all locked versions to the independent OSV
+matcher without invoking the directory extractor.
+
+Paikata requests [compact JSON](osv-output.patch) from the bundled
+OSV-Scanner. After matching, the writer omits unused advisory fields such
+as descriptions, reference lists and enumerated versions. It preserves
+packages, groups, aliases, withdrawals, severity metadata, affected ranges
+and ecosystem-specific evidence. Standalone OSV output is unchanged.
+Paikata also accepts full JSON from other OSV executables.
 
 Hosted `run` jobs never refresh the Trivy or OSV databases, even when Git
 fetch needs network access. Refresh them separately and mount the snapshots
@@ -286,19 +297,32 @@ a package-name index beside each archive. It publishes the snapshot only
 after all ecosystems are ready. **Rebuild older snapshots once to enable
 indexed lookups.** No new flags are required.
 
-For hosted jobs and `--offline` scans, Rust selects candidate records into a
-private temporary ZIP for each lookup. OSV-Scanner still evaluates versions
-and aliases. The index intentionally overmatches names; records keep their
-archive order.
-A missing or mismatched index falls back to the full database. A checksum
-failure on a selected record marks the lookup incomplete. The hashes check
-consistency, not authenticity.
+In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
+reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven
+and Packagist coordinates. This covers saved inventories, package-only
+source lookups and
+[upgrade verification](#grouped-package-upgrades). The index intentionally
+overmatches names. Rust checks the actual ecosystem, package and version,
+groups matching advisories by shared IDs and aliases and combines severity
+and fixes. Only source scans collect affected symbols. `tool: "osv-scanner"`
+identifies this independent feed in both JSON and SARIF, regardless of
+which matcher ran.
 
-For source scans, OSV first extracts the package inventory. If every entry
-is a public npm registry release without a commit, Paikata checks each
-coordinate once and maps results back to every manifest. Otherwise it keeps
-OSV's native source matching and checks that the package inventory agrees
-between passes. No customer data is cached across jobs.
+Uncertain ranges, unsupported scores and ambiguous aliases leave the
+package to OSV-Scanner. Rust selects records in archive order into a
+private temporary ZIP for that lookup. A missing or mismatched index
+falls back to the full database. A checksum failure on a selected record
+marks coverage incomplete. Independent matches survive a failed fallback.
+The hashes check consistency, not authenticity.
+
+On [supported dependency trees](#native-package-checks), Paikata
+extracts OSV coordinates while reading the manifests. It checks each coordinate
+once and maps the results back to every manifest. This shares extraction,
+not findings or advisory decisions. On other trees OSV-Scanner extracts the
+inventory. If that inventory contains only public npm registry releases
+without commits, Paikata can still match by coordinate. Otherwise OSV-Scanner
+also handles source matching and Paikata checks that the two inventories
+agree. No customer data is cached across jobs.
 
 Use the same UID to prepare and read the snapshot. Refresh the original cache,
 not the snapshot; point new jobs at the new snapshot and retire old snapshots
@@ -414,8 +438,9 @@ For source IaC scans, build `paikata-trivy` and `paikata-decode` together
 using the pinned Trivy module and commands in the [Dockerfile](Dockerfile)
 `warm` stage. The first helper generates the rule metadata embedded in the
 second. Without the decoder, source scans fall back to Trivy.
-`PAIKATA_TRIVY_BIN` supplies the download-disabled `config` fallback;
-`TRIVY_BIN` supplies the other Trivy commands.
+`PAIKATA_TRIVY_BIN` supplies the download-disabled `config` fallback.
+`TRIVY_BIN` supplies the other Trivy commands and takes precedence for
+package checks when set.
 
 ```sh
 paikata scan . --target my-project --out reports --fail-on high
@@ -977,10 +1002,186 @@ Failed configuration scans or reviews mark `iac` incomplete without discarding
 independent findings. Run `tests/kubernetes.py` in the scanner image to
 compare JSON and SARIF byte for byte with forced full Trivy.
 
-Trivy converts its package report to CycloneDX without rescanning the tree.
-If conversion fails, Paikata requests a fresh inventory instead. SBOM rechecks
-use a fixed Trivy output template to avoid writing unused advisory fields.
-Trivy still evaluates all packages and reports licences.
+Paikata builds CycloneDX from the package report without rescanning the
+source tree. Unsupported inventories use `trivy convert`. If conversion
+fails, Paikata requests a fresh inventory instead. Rechecks that need
+`trivy sbom` use a fixed output template to avoid writing unused advisory
+fields.
+
+### Native package checks
+
+For `scan --offline`, hosted `run` and bundle workers, the [Rust package
+reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
+exact `requirements.txt` pins, `poetry.lock`, `uv.lock`, `composer.lock`,
+standalone `pom.xml` files, `gradle.lockfile` entries, simple `go.mod`
+requirements (Go 1.17 or newer),
+npm v1–v3 `package-lock.json`, pnpm v9
+`pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
+Cargo workspace.
+It preserves manifest paths, package IDs, recorded relationships and
+matching module checksums from `go.sum`. Go modules can have no requirements,
+pseudo-versions or versioned `gopkg.in` paths.
+
+For nested npm locks, each dependency resolves to the nearest recorded
+installation, including scoped, peer and optional dependencies. In v2 and
+v3 a root declaration marks only the top-level installation as direct.
+The v1 `requires` graph does not establish directness. Two versions
+of one package keep separate paths. Copies of the same version merge only
+when their dependency edges and licences agree. `package.json` next to
+the lock is not a second set of installed versions. OSV and remediation
+still inspect declarations independently.
+
+For npm v2 and v3 locks the [licence reader](engine/src/deps/license.rs)
+handles supported SPDX identifiers, selected aliases, legacy `type` objects
+and lists of up to four simple declarations. It evaluates `AND` at the
+higher severity and `OR` at the lower, with `AND` binding more tightly.
+Either side with unknown risk makes the result unknown. Equal severities
+keep the left category. This is Trivy-compatible reporting, not legal advice.
+
+A compound licence is one finding, not a finding per alternative. Source
+reports keep the expression spelling; CycloneDX and saved rechecks use the
+normalized expression. For example, `(MIT OR GPL-2.0+)` becomes
+`MIT OR GPL-2.0-or-later`. `UNLICENSED` remains an unknown-risk name, not
+the SPDX identifier `Unlicense`. The reader bounds each declaration at
+16 KiB, each expression at 256 bytes and parsing at 16 recursive steps.
+Other names, unsupported syntax such as `WITH`, and lists combining
+expressions with other licences go to Trivy.
+
+The [pnpm and Yarn readers](engine/src/deps/node.rs) require registry
+versions and a complete graph. For pnpm v9 the single root importer
+identifies direct dependencies, including development dependencies. Each
+`packages` entry must have one matching `snapshots` entry. A peer suffix
+stays in the snapshot ID and dependency edges, not in the installed version.
+OSV checks the package coordinates, not the snapshot IDs.
+
+For Yarn, selectors must resolve to unique lock entries. Without `package.json`
+the reader leaves directness unknown. With a named, versioned root it
+matches declared selectors, preserves the root and its licence in the
+inventory and checks lock entries independently for OSV. A direct dev
+dependency also reached through a production dependency is transitive in
+Yarn's production walk but stays direct in pnpm. Multiple peer contexts,
+workspace members, aliases, conflicting lock types in one directory and
+unsupported resolutions or syntax use the reference tools.
+
+The [Python lock readers](engine/src/deps/python.rs) require one stable
+numeric version per normalized package name. Poetry uses `pyproject.toml`
+for directness when present. `[project]` dependencies and extras take
+precedence over `[tool.poetry.dependencies]`; named Poetry groups also
+supply direct dependencies. Without that manifest directness is unknown.
+The reader checks locked parent ranges independently of upgrade advice.
+
+For uv v1 the reader follows normal, optional and development edges from
+a virtual or editable root. Both roots belong in CycloneDX. OSV-Scanner
+includes the editable root but skips the virtual one, so the Rust reader
+does the same for OSV matching. Without a root, no package is promoted
+to direct. Multiple versions of a name, dynamic versions, workspaces,
+non-PyPI sources and unsupported ranges or metadata use the reference tools.
+
+The [Composer reader](engine/src/deps/composer.rs) includes both `packages`
+and `packages-dev`. It resolves `require` edges by locked package name,
+skipping platform requirements such as `php` and `ext-json` but keeping
+vendor-prefixed names such as `ext-vendor/lib`. The adjacent `composer.json`
+sets directness through `require` and `require-dev`; without it directness
+is unknown. It preserves `v` prefixes, package locations and supported
+licence lists. Duplicate names, aliases, unresolved package links, development
+branches and installed vendor trees use the reference tools. Infrastructure
+discovery can skip a `composer.json` with only recognized metadata fields
+(up to 256 KiB, within the first 512 manifests). Unknown fields, malformed
+JSON and Kubernetes markers keep it on the configuration scan path.
+
+Offline Packagist matching uses the locked version, not the distribution
+commit. As in OSV-Scanner, registry-qualified advisories can match an
+unqualified package, but only exact ecosystem records supply fix versions.
+Packagist sorts `1.2` before `1.2.0`; Trivy treats them as equal.
+
+The [Maven reader](engine/src/deps/maven.rs) resolves explicit versions,
+single local property references and version-only `dependencyManagement`
+entries without running Maven. The project keeps its own coordinates and
+licences. Non-optional compile and runtime dependencies form the Trivy
+graph. OSV also checks test, provided, system and optional dependencies.
+Those extra coordinates stay in the inventory as OSV properties, not
+production edges. Numeric `-SNAPSHOT` versions retain their suffix and
+are never proposed as upgrades. Snapshot comparisons use the reference
+matchers rather than treating a snapshot as the corresponding release.
+
+Each POM is limited to 1 MiB and 100,000 XML nodes. The reader rejects DTDs
+and does not resolve external entities. Parents, modules, imported BOMs,
+profiles, build sections, classifiers, version ranges, unresolved or duplicate
+declarations, `MAVEN_HOME` and an existing `~/.m2` require fallback.
+See [Maven parity and timings](tests/stateless.md#native-maven-poms).
+
+Shared OSV extraction supports a mix of these Python inputs, Composer and
+Gradle locks, Maven POMs, Go modules, npm, pnpm and Yarn locks, or the Cargo
+layout below. The entire tree must qualify. Python package names must start and end with a letter or digit
+and have no adjacent separators (`.`, `_`, `-`). Gradle and Maven group IDs must
+have no uppercase letters; artifact IDs can use mixed case. These limits
+avoid differences in how the two scanners normalize names. OSV checks
+Gradle test configurations as well as runtime ones.
+
+Go includes indirect requirements, not the root module or a standard-library
+version inferred from the minimum `go` directive. The npm reader checks
+every installation before merging:
+`resolved` must be empty, absent or the matching public npm tarball URL.
+A single other resolution, including Git, local and private registry sources,
+leaves OSV extraction for the whole tree to OSV-Scanner. An installed npm
+version alone does not establish where the package came from.
+
+The [Cargo reader](engine/src/deps/cargo.rs) supports a single root v3 or v4
+`Cargo.lock` with stable releases. Without a manifest, all entries have
+unknown directness. With a matching package manifest, it follows production
+dependencies from the root and explicit workspace members. It resolves
+version-qualified edges and checks simple registry requirements. OSV still
+checks the entire lock, including development dependencies. Only crates.io
+registry entries qualify for [supplemental components](#dependency-ecosystem-coverage).
+Virtual workspaces, member globs, overrides, Git and private registries,
+ambiguous edges and unsupported requirements use the reference tools.
+
+The [native encoder](engine/src/deps/cyclonedx.rs) emits CycloneDX 1.7
+with Paikata in `metadata.tools`. It preserves Trivy-compatible package
+properties and gives repeated package URLs separate references per manifest.
+Offline `sbom` directory inventories use the reader and encoder without
+advisory matching.
+
+Offline `sbom` file and worker rechecks can use the same matcher and
+licence rules on saved source inventories. The reader accepts Paikata's
+JSON serialization of CycloneDX 1.7 from either writer, up to 16 MiB,
+512 manifests, 10,000 libraries and 100,000 edges. It checks each component
+against its package URL, version and properties and requires every library
+reference to belong to exactly one manifest. Flat Cargo additions must pair
+with matching OSV package properties for that lock. They are checked as
+flat packages, not assigned a dependency path. The reader never trusts a generator
+name, reads source paths or imports a vulnerability verdict. The two feeds
+are checked again, without source reachability evidence.
+
+Image inventories, reformatted JSON, extra evidence, ambiguous graphs and
+unsupported package shapes use the existing Trivy recheck. The exact JSON
+check prevents duplicate keys from being silently collapsed. A failed
+native lookup retries the complete inventory with Trivy.
+
+This path requires the **entire tree** to be accounted for. Other manifests,
+local caches that may supply licences or edges, installed modules, links,
+binary executables, ambiguous syntax and unsupported files leave the tree to
+Trivy. Up to 512 executable scripts on otherwise supported paths can pass if
+each starts with `#!`, contains only ASCII without NUL and fits in 16 KiB.
+No script is executed. Workspace links, unresolved required edges,
+Go replacements and pip ranges all require fallback. The
+reader also falls back above 100,000 directory entries, 512 manifest and
+companion files, 4 MiB per file, 16 MiB total or 10,000 package records
+before merging. Cargo allows 100,000 edges and 10,000 production dependency
+declarations. Each npm lock is limited to 100,000 edges and 200,000
+resolution attempts. The legacy dependency tree in v1 and v2 also has a
+16 MiB parsing budget counting nested records at each level. Online scans
+retain Trivy's normal database refresh behavior.
+
+Rust matches the installed versions against Trivy DB and selects the vendor
+severity, aliases and original fixed versions. These are still `tool: "trivy"`
+findings. Go module advisories are not filtered by the scanner host's
+OS or architecture. Installed npm prereleases and uncertain range comparisons
+go to `trivy sbom` in a single batch when advisory records need matching.
+A failed lookup or incomplete fallback batch retries the whole tree with `trivy fs`.
+OSV still runs independently. See the [differential checks](tests/ecosystems.py)
+and [measurements](tests/stateless.md#native-inventory-and-range-coverage),
+including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity).
 
 ### Dependency ecosystem coverage
 
@@ -1302,8 +1503,8 @@ retain their paths without inventing dependency edges.
 
 Warm the OSV snapshots for **all represented ecosystems**, including for
 offline image and SBOM jobs. Missing data can leave `deps` or `image`
-incomplete alongside valid findings. Inventory rechecks run OSV and Trivy
-concurrently. Use [indexed offline snapshots](#offline-worker-snapshots)
+incomplete alongside valid findings. Inventory rechecks run OSV and the
+Trivy feed check concurrently. Use [indexed offline snapshots](#offline-worker-snapshots)
 to avoid repeated full archive reads, particularly for npm.
 
 ### Dependency paths and remediation
@@ -1334,7 +1535,7 @@ For example, the nested lockfile in the Docker test produces fields like:
   packages. A package can be explicitly indirect without a recorded parent.
   Dependency paths describe inventory relationships, not runtime reachability.
 
-`scan` and `run` reuse Trivy's package relationships and CycloneDX graph.
+`scan` and `run` reuse the package report's relationships and CycloneDX graph.
 Paikata saves direct, indirect and root package IDs as
 `paikata:dependency:*` properties on the corresponding application component.
 This keeps different lockfiles separate during source-free rechecks.
@@ -1487,13 +1688,42 @@ severity or exit thresholds.
   the version without changing the major, or the minor for `0.x`. No `0.0.x`,
   prerelease, other qualifiers, build metadata or OS package guesses.
 - Paikata verifies candidates with OSV and, for ecosystems with Trivy's
-  SBOM matching support, Trivy. Checks include unfixed advisories even with
-  `--ignore-unfixed`. The installed findings must reproduce,
-  the candidate must appear in the inventory results, and it must
+  SBOM matching support, the Trivy feed. Checks include unfixed advisories
+  even with `--ignore-unfixed`. The installed findings must reproduce,
+  the candidate must be accounted for by each applicable check, and it must
   have no matches. If it introduces another advisory, the planner can follow
   that advisory's fix. It chooses the lowest passing version in the first
   successful round, not necessarily the smallest available patch. Maximum:
   three rounds of 10,000 distinct coordinates each.
+- For npm, Cargo, PyPI, Go, Composer and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
+  checks installed and proposed releases against the same Trivy DB v2
+  snapshot. It reuses raw records from the job's native source or inventory
+  lookup or reads them directly. The [read-only Rust reader](engine/src/upgrade/advisories/bolt.rs)
+  supports the little-endian v2 format with 4 KiB pages used by the pinned
+  [bbolt 1.5.0](https://github.com/etcd-io/bbolt/blob/v1.5.0/LICENSE) (MIT).
+  It holds a shared lock, validates both transaction headers, reads the latest
+  transaction and bounds page reads to 128 MiB per lookup. Only advisory
+  buckets for the requested ecosystems and matching package names are queried.
+  As with Trivy, use trusted snapshots: data pages have no checksums. Rust checks
+  affected, patched and unaffected ranges and follows applicable fixes.
+  npm partial bounds compare only the stated prefix; Cargo, Composer and Go pad
+  omitted parts with zeros. Padded Maven versions retain their published spelling and do
+  not become upgrade candidates.
+  An unsupported bound or supplier sends the whole package to `trivy sbom`.
+  An unsupported snapshot, incomplete lookup or custom `TRIVY_*` settings other
+  than `TRIVY_CACHE_DIR` send the batch to Trivy. Reusing raw records
+  does not reuse an installed verdict or replace OSV verification.
+- For npm, Cargo, Go, PyPI and Maven, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
+  checks stable releases against the independent, indexed OSV snapshot in
+  hosted and offline jobs. It compares all requested versions of a package
+  together, including explicit version lists, unfixed ranges and inclusive
+  `last_affected` bounds. It skips withdrawn records. Packages with only
+  informational notices need no fallback. When a notice could affect grouping
+  with other matches, OSV-Scanner handles that package. The planner needs only
+  the union of matching IDs, aliases and fixes, not severity or grouping.
+  Unsupported ranges send the whole package to OSV-Scanner. A failed index
+  read or exceeded budget sends the affected ecosystem back to OSV-Scanner.
+  Unindexed caches and `OSV_SCANNER_BIN` overrides use OSV-Scanner throughout.
 - With indexed snapshots, Rust checks simple npm and Cargo SemVer intervals
   to batch likely follow-up fixes into the first verification call. Predictions
   never approve upgrades. Only complete package-only OSV checks are reused
@@ -1718,15 +1948,15 @@ deferred log buffer before processing inputs.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
-| deps, license | [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
+| deps, license | [Native package checks](#native-package-checks), [roxmltree 0.20](https://crates.io/crates/roxmltree/0.20.0) · MIT or Apache-2.0, and [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
 | provenance | Paikata and OpenSSL 3 · Apache-2.0 for OpenSSL | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
-| deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
+| deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config and native Kubernetes, Dockerfile and Terraform checks | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
-| image, sbom | Trivy image/fs and sbom | CycloneDX inventory and source-free rechecks. |
+| image, sbom | Native CycloneDX reader and writer, Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Trivy k8s | Workload configuration and RBAC. |

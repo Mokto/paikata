@@ -3,8 +3,10 @@ mod index;
 mod jvm;
 mod lockfiles;
 mod manifests;
+mod native;
 mod setup_py;
 pub(crate) use index::forecast;
+pub(crate) use lockfiles::yaml;
 
 use crate::{
     Context, Finding, Reason, Report, Severity,
@@ -215,6 +217,25 @@ pub struct Scan {
     needs_source: bool,
 }
 impl Scan {
+    pub(crate) fn locked(
+        &mut self,
+        kind: &str,
+        name: &str,
+        version: &str,
+        file: &str,
+        supplemental: bool,
+    ) -> Option<()> {
+        let pkg = Package::new(kind, name, version)?;
+        if !pkg.valid() {
+            return None;
+        }
+        if supplemental {
+            self.supplemental.insert(pkg.clone());
+        }
+        self.files.entry(pkg).or_default().insert(file.into());
+        Some(())
+    }
+
     fn gap(&mut self, file: &str, reason: Reason) {
         if fixture(file) {
             return;
@@ -224,6 +245,7 @@ impl Scan {
     }
 }
 
+#[derive(Debug, Default, PartialEq)]
 pub struct Alert {
     pub ids: Vec<String>,
     severity: Severity,
@@ -235,6 +257,52 @@ impl Alert {
     fn fixed_version(&self) -> Option<String> {
         (!self.fixes.is_empty()).then(|| self.fixes.iter().cloned().collect::<Vec<_>>().join(", "))
     }
+}
+
+fn fixes_for(affected: &Value, key: &Package, out: &mut BTreeSet<String>) -> Result<()> {
+    if affected["package"]["ecosystem"] != key.ecosystem
+        || affected["package"]["name"]
+            .as_str()
+            .is_none_or(|name| !name.eq_ignore_ascii_case(&key.name))
+    {
+        return Ok(());
+    }
+    for range in list(affected, "ranges")? {
+        if !matches!(range["type"].as_str(), Some("SEMVER" | "ECOSYSTEM")) {
+            continue;
+        }
+        for event in list(range, "events")? {
+            if let Some(fix) = event["fixed"].as_str().filter(|s| !s.is_empty()) {
+                out.insert(fix.to_owned());
+            }
+        }
+    }
+    Ok(())
+}
+
+fn informational(affected: &[Value]) -> bool {
+    !affected.is_empty()
+        && affected.iter().all(|a| {
+            matches!(
+                a["database_specific"]["informational"].as_str(),
+                Some("unmaintained" | "notice")
+            )
+        })
+}
+
+fn severity(score: Option<f64>) -> Severity {
+    match score {
+        Some(n) if (9.0..=10.0).contains(&n) => Severity::Critical,
+        Some(n) if (7.0..9.0).contains(&n) => Severity::High,
+        Some(n) if (4.0..7.0).contains(&n) => Severity::Medium,
+        Some(n) if (0.0..4.0).contains(&n) => Severity::Low,
+        _ => Severity::Unknown,
+    }
+}
+
+fn sort_ids(ids: &mut [String]) {
+    ids.sort();
+    ids.sort_by_key(|s| (!s.starts_with("MAL-"), s.starts_with("GHSA-")));
 }
 
 fn alerts(entry: Entry, reachability: bool) -> Result<Vec<Alert>> {
@@ -258,26 +326,13 @@ fn alerts(entry: Entry, reachability: bool) -> Result<Vec<Alert>> {
         let mut symbols = crate::reachability::Symbols::new();
         ensure!(!group.ids.is_empty(), "empty OSV group");
         let mut ids = Vec::new();
-        let mut severity = match group.max_severity.parse::<f64>() {
-            Ok(n) if (9.0..=10.0).contains(&n) => Severity::Critical,
-            Ok(n) if (7.0..9.0).contains(&n) => Severity::High,
-            Ok(n) if (4.0..7.0).contains(&n) => Severity::Medium,
-            Ok(n) if (0.0..4.0).contains(&n) => Severity::Low,
-            _ => Severity::Unknown,
-        };
+        let mut severity = severity(group.max_severity.parse().ok());
         for id in group.ids {
             let v = vulns.get(&id).context("missing OSV advisory")?;
             if v.withdrawn.is_some() {
                 continue;
             }
-            if !v.affected.is_empty()
-                && v.affected.iter().all(|a| {
-                    matches!(
-                        a["database_specific"]["informational"].as_str(),
-                        Some("unmaintained" | "notice")
-                    )
-                })
-            {
+            if informational(&v.affected) {
                 continue;
             }
             severity = severity.max(Severity::parse(&v.database_specific["severity"]));
@@ -295,30 +350,13 @@ fn alerts(entry: Entry, reachability: bool) -> Result<Vec<Alert>> {
                 );
             }
             for affected in &v.affected {
-                if affected["package"]["ecosystem"] != entry.package.key.ecosystem
-                    || affected["package"]["name"]
-                        .as_str()
-                        .is_none_or(|name| !name.eq_ignore_ascii_case(&entry.package.key.name))
-                {
-                    continue;
-                }
-                for range in list(affected, "ranges")? {
-                    if !matches!(range["type"].as_str(), Some("SEMVER" | "ECOSYSTEM")) {
-                        continue;
-                    }
-                    for event in list(range, "events")? {
-                        if let Some(fix) = event["fixed"].as_str().filter(|s| !s.is_empty()) {
-                            fixes.insert(fix.to_owned());
-                        }
-                    }
-                }
+                fixes_for(affected, key, &mut fixes)?;
             }
         }
         if ids.is_empty() {
             continue;
         }
-        ids.sort();
-        ids.sort_by_key(|s| (!s.starts_with("MAL-"), s.starts_with("GHSA-")));
+        sort_ids(&mut ids);
         for alias in aliases {
             if !alias.is_empty() && !ids.contains(&alias) {
                 ids.push(alias)
@@ -342,6 +380,7 @@ enum Input<'a> {
 
 fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> Result<Scan> {
     let mut cmd = tool::binary("osv-scanner");
+    cmd.env("PAIKATA_OSV_OUTPUT", "advisories-v1");
     if let Ok(Some(cache)) = &view {
         crate::deps::tune_go(&mut cmd);
         cmd.env(index::CACHE, cache.path());
@@ -650,30 +689,66 @@ fn extractor_failures(text: &str) -> impl Iterator<Item = &str> {
     })
 }
 
-fn packages(ctx: &Context, keys: &BTreeSet<Package>) -> Result<Scan> {
-    let view = if ctx.cli.cached_databases()
-        && let Some(root) = index::root()
-    {
-        index::select(&root, keys.iter())
-    } else {
-        Ok(None)
-    };
-    run(ctx, Input::Packages(keys), view)
+#[derive(Clone, Copy, PartialEq)]
+enum Purpose {
+    Source,
+    Inventory,
+    Upgrade,
 }
 
-fn scan_source(ctx: &Context) -> Result<Scan> {
+fn packages(ctx: &Context, keys: &BTreeSet<Package>, purpose: Purpose) -> Result<Scan> {
+    let Some(root) = ctx.cli.cached_databases().then(index::root).flatten() else {
+        return run(ctx, Input::Packages(keys), Ok(None));
+    };
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+    let matched = native::lookup(&root, keys, purpose, deadline).unwrap_or_default();
+    if matched.len() == keys.len() {
+        return Ok(Scan {
+            alerts: matched,
+            explicit: true,
+            ..Default::default()
+        });
+    }
+    let pending: BTreeSet<_> = keys
+        .iter()
+        .filter(|k| !matched.contains_key(*k))
+        .cloned()
+        .collect();
+    let view = index::select(&root, pending.iter());
+    let mut scan = match run(ctx, Input::Packages(&pending), view) {
+        Ok(scan) => scan,
+        Err(error) if !matched.is_empty() => Scan {
+            problems: BTreeSet::from([Reason::classify(&error)]),
+            ..Default::default()
+        },
+        Err(error) => return Err(error),
+    };
+    scan.alerts.extend(matched);
+    Ok(scan)
+}
+
+fn extract(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
+    if let Some(scan) = native
+        && std::env::var_os("OSV_SCANNER_BIN").is_none()
+    {
+        return Ok(scan);
+    }
+    run(ctx, Input::Inventory, Ok(None))
+}
+
+fn scan_source(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
     if ctx.cli.cached_databases()
         && let Some(root) = index::root()
-        && let Ok(inventory) = run(ctx, Input::Inventory, Ok(None))
+        && let Ok(inventory) = extract(ctx, native)
         && inventory.problems.is_empty()
     {
         if inventory.files.is_empty() {
             return Ok(inventory);
         }
-        // Only public npm coordinates are independent of workspace and commit metadata here.
         if !inventory.needs_source {
             let keys = inventory.files.keys().cloned().collect();
-            let mut matched = packages(ctx, &keys)?;
+            let mut matched = packages(ctx, &keys, Purpose::Source)?;
             matched.files = inventory.files;
             matched.supplemental = inventory.supplemental;
             return Ok(matched);
@@ -688,8 +763,8 @@ fn scan_source(ctx: &Context) -> Result<Scan> {
     run(ctx, Input::Source, Ok(None))
 }
 
-pub fn source(ctx: &Context) -> Scan {
-    let mut scan = scan_source(ctx).unwrap_or_else(|error| Scan {
+pub fn source(ctx: &Context, native: Option<Scan>) -> Scan {
+    let mut scan = scan_source(ctx, native).unwrap_or_else(|error| Scan {
         problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
     });
@@ -697,8 +772,8 @@ pub fn source(ctx: &Context) -> Scan {
     scan
 }
 
-pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<BTreeMap<Package, Vec<Alert>>> {
-    let scan = packages(ctx, keys)?;
+pub fn verify(ctx: &Context, keys: &BTreeSet<Package>) -> Result<Matches> {
+    let scan = packages(ctx, keys, Purpose::Upgrade)?;
     if let Some(reason) = scan.problems.first() {
         return Err((*reason).into());
     }
@@ -894,7 +969,20 @@ fn excuses_only_test_data_directories() {
     }
 }
 
-const EXTRA: &str = "paikata:osv:package";
+pub(crate) const EXTRA: &str = "paikata:osv:package";
+
+pub(crate) fn pom_property(prop: &Value) -> Option<String> {
+    let raw = prop["value"].as_str()?;
+    if raw.len() > 4096 {
+        return None;
+    }
+    let (pkg, file): (Package, String) = serde_json::from_str(raw).ok()?;
+    (pkg.ecosystem == "Maven"
+        && pkg.valid()
+        && *prop
+            == serde_json::json!({"name":EXTRA,"value":serde_json::json!([pkg,file]).to_string()}))
+    .then_some(file)
+}
 
 fn catalog(
     ctx: &Context,
@@ -1175,8 +1263,8 @@ fn supplement(
     Ok(changed)
 }
 
-pub fn inventory(ctx: &Context, bom: &mut Value) -> Result<()> {
-    let mut scan = run(ctx, Input::Inventory, Ok(None)).unwrap_or_else(|error| Scan {
+pub fn inventory(ctx: &Context, bom: &mut Value, native: Option<Scan>) -> Result<()> {
+    let mut scan = extract(ctx, native).unwrap_or_else(|error| Scan {
         problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
     });
@@ -1228,7 +1316,12 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
         .cloned()
         .collect();
     if !missing.is_empty() {
-        match packages(ctx, &missing) {
+        let purpose = if native {
+            Purpose::Source
+        } else {
+            Purpose::Inventory
+        };
+        match packages(ctx, &missing, purpose) {
             Ok(extra) => {
                 scan.problems.extend(extra.problems);
                 if !native {

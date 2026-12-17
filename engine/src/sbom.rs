@@ -34,9 +34,30 @@ fn path(ctx: &Context) -> std::path::PathBuf {
 }
 
 pub fn read_file(path: &Path) -> Result<Value> {
-    let v: Value = serde_json::from_slice(&fs::read(path)?)?;
+    parse(&fs::read(path)?)
+}
+
+fn parse(bytes: &[u8]) -> Result<Value> {
+    let v: Value = serde_json::from_slice(bytes)?;
     validate(&v)?;
     Ok(v)
+}
+
+fn read_saved(ctx: &Context) -> Result<(Value, Option<deps::Saved>)> {
+    let path = path(ctx);
+    if !ctx.cli.cached_databases()
+        || crate::upgrade::advisories::custom_settings()
+        || path.metadata()?.len() > 16 << 20
+    {
+        return Ok((read_file(&path)?, None));
+    }
+    let bytes = crate::evidence(&path, 16 << 20)?;
+    let bom = parse(&bytes)?;
+    let native = match Recheck::from_bom(&bom) {
+        Recheck::Source => ctx.cli.timed("deps", || deps::Saved::decode(&bom, &bytes)),
+        Recheck::Image => None,
+    };
+    Ok((bom, native))
 }
 
 fn validate(v: &Value) -> Result<()> {
@@ -48,7 +69,7 @@ fn validate(v: &Value) -> Result<()> {
 }
 
 pub fn analyze(ctx: &Context, report: &mut Report, start: usize) -> Result<()> {
-    let bom = packages(ctx, report, start, None)?;
+    let bom = packages(ctx, report, start, None, None)?;
     lifecycle(ctx, report, bom);
     Ok(())
 }
@@ -58,14 +79,16 @@ pub fn packages(
     report: &mut Report,
     start: usize,
     source: Option<osv::Scan>,
+    mut snapshot: Option<crate::upgrade::advisories::Snapshot>,
 ) -> Result<Option<Value>> {
     let saved = existing(ctx);
-    let (mut inventory, recheck) = if saved {
-        let bom = read_file(&path(ctx)).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?;
+    let (mut inventory, recheck, native) = if saved {
+        let (bom, native) =
+            read_saved(ctx).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?;
         let recheck = Recheck::from_bom(&bom);
-        (Some(bom), recheck)
+        (Some(bom), recheck, native)
     } else {
-        (read_file(&path(ctx)).ok(), Recheck::Image)
+        (read_file(&path(ctx)).ok(), Recheck::Image, None)
     };
     let verified = if let Some(scan) = source {
         let scan = ctx.cli.timed("osv_inventory", || {
@@ -74,7 +97,16 @@ pub fn packages(
         osv::merge(ctx, report, start, "deps", true, scan)
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
         let scan = std::thread::scope(|scope| {
-            scope.spawn(|| check(&recheck, ctx, report));
+            scope.spawn(|| {
+                if let Some(input) = native
+                    && let Some((findings, rows)) = ctx.cli.timed("deps", || input.check(ctx))
+                {
+                    report.findings.extend(findings);
+                    snapshot = Some(rows);
+                } else {
+                    check(&recheck, ctx, report);
+                }
+            });
             ctx.cli.timed("osv_inventory", || {
                 osv::lookup(ctx, None, inventory.as_mut())
             })
@@ -84,7 +116,7 @@ pub fn packages(
         osv::Matches::new()
     };
     if let Err(error) = ctx.cli.timed("remediation", || {
-        crate::upgrade::apply(ctx, &mut report.findings[start..], verified)
+        crate::upgrade::apply(ctx, &mut report.findings[start..], verified, snapshot)
     }) {
         eprintln!("dependency upgrade verification: incomplete");
         report.fail(ctx.scope("remediation"), crate::Reason::classify(&error));
@@ -107,6 +139,9 @@ pub fn lifecycle(ctx: &Context, report: &mut Report, inventory: Option<Value>) {
 }
 
 fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {
+    if let Some(bom) = source.cyclonedx() {
+        return Ok(bom);
+    }
     let input = tempfile::NamedTempFile::new()?;
     let mut inventory = serde_json::to_value(&source.inventory)?;
     // Trivy's anonymous root, as in a virtual Cargo workspace, makes `trivy sbom` drop the lockfile path.
@@ -166,8 +201,11 @@ impl Analysis for Inventory<'_> {
     }
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
         let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
+        let mut extracted = None;
         let standalone = if directory {
-            deps::source(ctx, None).ok()
+            let mut prepared = deps::prepare(ctx);
+            extracted = prepared.as_mut().and_then(|p| p.osv.take());
+            deps::source(ctx, None, prepared).ok()
         } else {
             None
         };
@@ -184,7 +222,7 @@ impl Analysis for Inventory<'_> {
             let needs_labels = v["components"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
-            metadata = crate::scanners::osv::inventory(ctx, &mut v).and_then(|_| {
+            metadata = crate::scanners::osv::inventory(ctx, &mut v, extracted).and_then(|_| {
                 ensure!(
                     standalone.is_some() || !needs_labels,
                     crate::Reason::ExtractionFailed

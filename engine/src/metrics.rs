@@ -57,7 +57,7 @@ impl Monitor {
             let peaks = peaks.clone();
             thread::spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
-                    thread::sleep(Duration::from_millis(50));
+                    thread::park_timeout(Duration::from_millis(50));
                     if let Some(sample) = Memory::sample() {
                         sample.update(&peaks);
                     }
@@ -77,10 +77,12 @@ impl Monitor {
     }
 
     fn halt(&mut self) {
+        let Some(thread) = self.thread.take() else {
+            return;
+        };
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
+        thread.thread().unpark();
+        let _ = thread.join();
         if let Some(sample) = Memory::sample() {
             sample.update(&self.peaks);
         }
