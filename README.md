@@ -1675,8 +1675,10 @@ pass and reuses the regex match offsets. Directory scans reuse read
 buffers within a single traversal.
 
 History reads the checkout's single pack directly. It resolves each blob
-once along its delta chain, and a Rust tree diff lists the same changes
-as `git log --raw --no-renames`. Whole blobs are screened with the
+once along its delta chain, decompressing with
+[libdeflate](https://github.com/ebiggers/libdeflate) ([MIT
+licence](engine/src/scanners/gitleaks/libdeflate.LICENSE)), and a Rust
+tree diff lists the same changes as `git log --raw --no-renames`. Whole blobs are screened with the
 working-tree literal database. A delta inherits its base's result and is
 screened only around bytes that changed, with four non-separator lines of
 context: no windowed rule's match spans more than three.

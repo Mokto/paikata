@@ -264,23 +264,20 @@ impl Pack {
     }
 
     pub fn inflate(&self, e: usize, out: &mut Vec<u8>) -> Option<()> {
-        thread_local!(static Z: std::cell::RefCell<flate2::Decompress> =
-            std::cell::RefCell::new(flate2::Decompress::new(true)));
+        thread_local!(static Z: std::cell::RefCell<libdeflater::Decompressor> =
+            std::cell::RefCell::new(libdeflater::Decompressor::new()));
         let en = &self.entries[e];
+        let data = &self.pack.bytes()[en.data..en.end];
+        // DEFLATE expands at most 1032:1; a larger declared size is corrupt, not worth zeroing.
+        if en.size > data.len().saturating_mul(1032) + 64 {
+            return None;
+        }
         out.clear();
         out.try_reserve_exact(en.size).ok()?;
-        Z.with(|z| {
-            let mut z = z.borrow_mut();
-            z.reset(true);
-            let st = z
-                .decompress_vec(
-                    &self.pack.bytes()[en.data..en.end],
-                    out,
-                    flate2::FlushDecompress::Finish,
-                )
-                .ok()?;
-            (st == flate2::Status::StreamEnd && out.len() == en.size).then_some(())
-        })
+        out.resize(en.size, 0);
+        Z.with(|z| z.borrow_mut().zlib_decompress(data, out).ok())
+            .filter(|&n| n == en.size)
+            .map(|_| ())
     }
 }
 
@@ -291,14 +288,8 @@ impl Pack {
         if !en.delta {
             return Some(en.size);
         }
-        let mut z = flate2::Decompress::new(true);
-        let mut head = Vec::with_capacity(20);
-        z.decompress_vec(
-            &self.pack.bytes()[en.data..en.end],
-            &mut head,
-            flate2::FlushDecompress::None,
-        )
-        .ok()?;
+        let mut head = Vec::new();
+        self.inflate(e, &mut head)?;
         let mut i = 0;
         varint(&head, &mut i)?;
         varint(&head, &mut i)
