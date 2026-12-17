@@ -436,6 +436,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     let mut bun_locks = BTreeMap::new();
     let mut uv_locks = BTreeMap::new();
     let mut nuget_locks = BTreeMap::new();
+    let mut swift_locks = BTreeMap::new();
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
@@ -518,6 +519,21 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                             }),
                             &key.name,
                         ))
+            {
+                continue;
+            }
+            // A Git dependency pinned to a commit has no registry release for advisories to
+            // match. OSV keeps a `mix.lock` `:git` entry's commit but drops a SwiftPM revision's.
+            if key.version.is_empty()
+                && let Some(file) = file.as_deref()
+                && match key.ecosystem.as_str() {
+                    "Hex" => entry.package.commit.as_deref().is_some_and(git_commit),
+                    "SwiftURL" => swift_locks
+                        .entry(file.to_owned())
+                        .or_insert_with(|| swift_revisions(ctx, file))
+                        .contains(&swift_location(&key.name)),
+                    _ => false,
+                }
             {
                 continue;
             }
@@ -711,6 +727,60 @@ fn uv_members(ctx: &Context, file: &str) -> BTreeSet<String> {
         })
         .filter_map(|p| Package::new("pypi", p["name"].as_str()?, "").map(|p| p.name))
         .collect()
+}
+
+fn git_commit(s: &str) -> bool {
+    s.len() == 40 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn swift_location(url: &str) -> String {
+    let url = url.trim().to_ascii_lowercase();
+    let url = url.split_once("://").map_or(url.as_str(), |(_, rest)| rest);
+    let url = url
+        .strip_prefix("git@")
+        .map_or(url.to_owned(), |rest| rest.replacen(':', "/", 1));
+    let url = url.trim_end_matches('/');
+    url.strip_suffix(".git").unwrap_or(url).to_owned()
+}
+
+/// Locations that a `Package.resolved` (v1 to v3) pins to a commit without a release version.
+fn swift_revisions(ctx: &Context, file: &str) -> BTreeSet<String> {
+    let Some(lock) = crate::evidence(&std::path::Path::new(&ctx.input).join(file), 64 << 20)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    else {
+        return BTreeSet::new();
+    };
+    let pins = lock["pins"]
+        .as_array()
+        .or(lock["object"]["pins"].as_array());
+    pins.into_iter()
+        .flatten()
+        .filter(|p| {
+            p["state"]["version"].is_null()
+                && p["state"]["revision"].as_str().is_some_and(git_commit)
+        })
+        .filter_map(|p| p["location"].as_str().or(p["repositoryURL"].as_str()))
+        .map(swift_location)
+        .collect()
+}
+
+#[test]
+fn swift_revision_pins_match_osv_names() {
+    assert_eq!(
+        swift_location("https://github.com/Acme/Term.git/"),
+        "github.com/acme/term"
+    );
+    assert_eq!(
+        swift_location("git@github.com:acme/term.git"),
+        "github.com/acme/term"
+    );
+    assert_eq!(
+        swift_location("github.com/acme/Term"),
+        "github.com/acme/term"
+    );
+    assert!(git_commit("2f36f54742d3882e69ff009d084e8675b80934bd"));
+    assert!(!git_commit("codeedit"));
 }
 
 /// Package names in a `packages.lock.json`: `true` for a project reference without a version,

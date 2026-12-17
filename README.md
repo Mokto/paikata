@@ -1146,6 +1146,13 @@ files only count when they name a dependency; a Flutter `sdk: flutter` entry
 comes with the toolchain and doesn't. The check is lexical, so a marker in a
 comment also counts.
 
+A Hex `:git` entry in `mix.lock`, or a `Package.resolved` pin with a full
+commit `revision` and no `version`, is a Git dependency pinned to that
+commit. It has no registry release for advisories to match, so it is
+skipped without leaving `deps` incomplete. Registry entries in the same
+file are still checked. A Git entry without a full commit SHA leaves `deps`
+incomplete with `unresolved_dependency`.
+
 `pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
 `*.conda-lock.yml` are read with a strict reader for generated YAML.
 Anchors, aliases, tags, block scalars and multi-line values give
