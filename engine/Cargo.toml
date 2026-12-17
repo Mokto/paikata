@@ -14,6 +14,7 @@ base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 libc = "0.2"
 libdeflater = "1"
+simdutf8 = "0.1.5"
 mago-allocator = "=1.66.3"
 mago-database = "=1.66.3"
 mago-span = "=1.66.3"

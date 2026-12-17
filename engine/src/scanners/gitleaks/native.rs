@@ -585,7 +585,8 @@ impl Matcher {
 
     /// Screens one whole-line window of a historical blob without knowing its path. Returns
     /// path-class flags and the triggers its keywords arm.
-    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8], utf8: bool) -> (u8, u16) {
+    /// `plain`: the window is valid UTF-8 without a vertical tab.
+    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8], plain: bool) -> (u8, u16) {
         let Some(hits) = vs.hits(src) else {
             return (ANY, 0);
         };
@@ -595,13 +596,16 @@ impl Matcher {
             return (0, 0);
         }
         let (blocks, tail) = src.as_chunks::<32>();
-        let special = blocks.iter().any(|v| {
-            v.iter()
-                .fold(0u8, |mask, &b| mask | (b & 128) | u8::from(b == 11))
-                != 0
-        });
-        if (special || tail.iter().any(|b| *b == 11 || *b >= 128))
-            && (src.contains(&11) || !utf8 && std::str::from_utf8(src).is_err())
+        let special = || {
+            blocks.iter().any(|v| {
+                v.iter()
+                    .fold(0u8, |mask, &b| mask | (b & 128) | u8::from(b == 11))
+                    != 0
+            }) || tail.iter().any(|b| *b == 11 || *b >= 128)
+        };
+        if !plain
+            && special()
+            && (memchr::memchr(11, src).is_some() || simdutf8::basic::from_utf8(src).is_err())
         {
             return (ANY, 0);
         }

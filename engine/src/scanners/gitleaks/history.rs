@@ -113,8 +113,14 @@ fn spans(t: &[u8], ranges: &[(usize, usize)], out: &mut Vec<(usize, usize)>) {
 }
 
 /// Screens spans in whole-line pieces of about PIECE bytes, each with R counted lines of overlap.
-/// `utf8`: the whole blob is valid UTF-8, so every whole-line piece is.
-fn screen(m: &Matcher, vs: &mut Scan, t: &[u8], spans: &[(usize, usize)], utf8: bool) -> (u8, u16) {
+/// `plain`: the whole blob is valid UTF-8 without a vertical tab, so every whole-line piece is.
+fn screen(
+    m: &Matcher,
+    vs: &mut Scan,
+    t: &[u8],
+    spans: &[(usize, usize)],
+    plain: bool,
+) -> (u8, u16) {
     let (mut flags, mut triggers) = (0, 0);
     for &(s, e) in spans {
         let mut pos = s;
@@ -136,7 +142,7 @@ fn screen(m: &Matcher, vs: &mut Scan, t: &[u8], spans: &[(usize, usize)], utf8: 
                 n += usize::from(!blank(&t[z..q]));
                 z = q;
             }
-            let (f, tr) = m.flags(vs, &t[a..z], utf8);
+            let (f, tr) = m.flags(vs, &t[a..z], plain);
             flags |= f;
             triggers |= tr;
             if flags & ANY != 0 {
@@ -247,13 +253,14 @@ fn traverse(
                 continue;
             }
             spans(&data, &[(0, data.len())], &mut sp);
-            let utf8 = std::str::from_utf8(&data).is_ok();
-            let (f, tr) = screen(m, &mut vs, &data, &sp, utf8);
+            let plain =
+                simdutf8::basic::from_utf8(&data).is_ok() && memchr::memchr(11, &data).is_none();
+            let (f, tr) = screen(m, &mut vs, &data, &sp, plain);
             let r = finish(m, &data, f, tr, 0, &sp, yaml[root]);
             res[root].store(r, Relaxed);
             notify(root, r);
             let mut held = data.len();
-            let mut stack = vec![(root, data, r, 0, utf8)];
+            let mut stack = vec![(root, data, r, 0, plain)];
             while let Some(top) = stack.last_mut() {
                 let kids = p.kids(top.0);
                 if top.3 == kids.len() {
@@ -272,11 +279,11 @@ fn traverse(
                     continue;
                 }
                 let mut out = Vec::new();
-                let mut utf8 = top.4;
+                let mut plain = top.4;
                 if p.entries[c].size > LARGE
                     || held + p.entries[c].size > BUDGET
                     || p.inflate(c, &mut delta).is_none()
-                    || pack::apply(&top.1, &delta, &mut out, &mut dirty, &mut utf8).is_none()
+                    || pack::apply(&top.1, &delta, &mut out, &mut dirty, &mut plain).is_none()
                 {
                     continue;
                 }
@@ -287,13 +294,13 @@ fn traverse(
                 }
                 let (mut f, old) = ((inherited & 0xff) as u8, (inherited >> 8) as u16);
                 spans(&out, &dirty, &mut sp);
-                let (x, y) = screen(m, &mut vs, &out, &sp, utf8);
+                let (x, y) = screen(m, &mut vs, &out, &sp, plain);
                 f |= x;
                 let r = finish(m, &out, f, y & !old, old, &sp, yaml[c]);
                 res[c].store(r, Relaxed);
                 notify(c, r);
                 held += out.len();
-                stack.push((c, out, r, 0, utf8));
+                stack.push((c, out, r, 0, plain));
             }
         }
     };
