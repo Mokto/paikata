@@ -310,8 +310,8 @@ after all ecosystems are ready. **Rebuild older snapshots once to enable
 indexed lookups.** No new flags are required.
 
 In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
-reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven
-and Packagist coordinates. This covers saved inventories, package-only
+reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven,
+NuGet and Packagist coordinates. This covers saved inventories, package-only
 source lookups and
 [upgrade verification](#grouped-package-upgrades). The index intentionally
 overmatches names. Rust checks the actual ecosystem, package and version,
@@ -1164,8 +1164,8 @@ fields.
 For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
 exact `requirements.txt` pins, `poetry.lock`, `uv.lock`, `composer.lock`,
-standalone `pom.xml` files, `gradle.lockfile` entries, simple `go.mod`
-requirements (Go 1.17 or newer),
+standalone `pom.xml` files, `gradle.lockfile` entries, NuGet locks and
+package declarations, simple `go.mod` requirements (Go 1.17 or newer),
 npm v1–v3 `package-lock.json`, pnpm v9
 `pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
 Cargo workspace.
@@ -1261,9 +1261,26 @@ profiles, build sections, classifiers, version ranges, unresolved or duplicate
 declarations, `MAVEN_HOME` and an existing `~/.m2` require fallback.
 See [Maven parity and timings](tests/stateless.md#native-maven-poms).
 
+The [NuGet reader](engine/src/deps/nuget.rs) resolves `packages.lock.json`
+v1 and v2 edges within each target framework before merging installations
+of the same version. It keeps all declaration locations and the original
+casing in the graph and package URLs. Both advisory feeds compare IDs
+case-insensitively. A versionless `Project` entry is local code. Missing
+edges, conflicting roles, ambiguous casing, unsupported versions and local
+licence enrichment (`NUGET_PACKAGES` or `~/.nuget/packages`) require fallback.
+
+`packages.config` and `Directory.Packages.props` do not establish directness.
+OSV includes development entries from `packages.config` but reads
+`PackageReference`, not `PackageVersion`, in central package files. Explicit
+`PackageReference` attributes in `.csproj`, `.fsproj` and `.vbproj` beside a
+lock or `packages.config` retain their own OSV source path. A version expression
+that needs the lock to resolve it still uses the reference tools. Paikata never
+runs MSBuild or restores packages. See [NuGet parity](tests/stateless.md#native-nuget-checks).
+
 Shared OSV extraction supports a mix of these Python inputs, Composer and
-Gradle locks, Maven POMs, Go modules, npm, pnpm and Yarn locks, or the Cargo
-layout below. The entire tree must qualify. Python package names must start and end with a letter or digit
+Gradle locks, Maven POMs, NuGet inputs, Go modules, npm, pnpm and Yarn locks,
+or the Cargo layout below. The entire tree must qualify. Python package names
+must start and end with a letter or digit
 and have no adjacent separators (`.`, `_`, `-`). Gradle and Maven group IDs must
 have no uppercase letters; artifact IDs can use mixed case. These limits
 avoid differences in how the two scanners normalize names. OSV checks
@@ -1848,7 +1865,7 @@ severity or exit thresholds.
   that advisory's fix. It chooses the lowest passing version in the first
   successful round, not necessarily the smallest available patch. Maximum:
   three rounds of 10,000 distinct coordinates each.
-- For npm, Cargo, PyPI, Go, Composer and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
+- For npm, Cargo, PyPI, Go, Composer, NuGet and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
   checks installed and proposed releases against the same Trivy DB v2
   snapshot. It reuses raw records from the job's native source or inventory
   lookup or reads them directly. The [read-only Rust reader](engine/src/upgrade/advisories/bolt.rs)

@@ -114,6 +114,9 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                     | "uv.lock"
                     | "gradle.lockfile"
                     | "pom.xml"
+                    | "packages.lock.json"
+                    | "packages.config"
+                    | "Directory.Packages.props"
                     | "Cargo.toml"
                     | "Cargo.lock"
                     | "go.mod"
@@ -122,7 +125,8 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                     | "pnpm-lock.yaml"
                     | "yarn.lock"
                     | "package.json"
-            ) {
+            ) || super::osv::project(name)
+            {
                 if files.len() == 512 {
                     return None;
                 }
@@ -138,7 +142,9 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                 "sh" | "tmpl" | "cfg" | "s" | "deflate" | "asciinema" => true,
                 "rs" | "py" | "php" | "go" | "java" | "kt" | "ts" | "tsx" | "js" | "jsx" | "md"
                 | "rst" | "mjs" | "cjs" | "mts" | "cts" | "css" | "scss" | "vue" | "svelte"
-                | "png" | "ico" | "html" | "svg" | "c" => crate::deps::unrelated(rel.to_str()?),
+                | "png" | "ico" | "html" | "svg" | "c" | "cs" => {
+                    crate::deps::unrelated(rel.to_str()?)
+                }
                 _ => false,
             } {
                 return None;
@@ -154,6 +160,12 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                 .is_ok()
         };
         match file.file_name()?.to_str()? {
+            name if super::osv::project(name)
+                && !has("packages.lock.json")
+                && !has("packages.config") =>
+            {
+                return None;
+            }
             "go.sum" if !has("go.mod") => return None,
             "composer.json" if !has("composer.lock") => return None,
             "pyproject.toml" if !has("poetry.lock") && !has("uv.lock") => return None,

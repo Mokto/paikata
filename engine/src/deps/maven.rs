@@ -1,5 +1,5 @@
 use super::{Package, license, native};
-use roxmltree::{Document, Node, ParsingOptions};
+use roxmltree::Node;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -52,28 +52,10 @@ fn name(fields: &Fields) -> Option<String> {
 type OsvOnly = Vec<(String, String)>;
 
 pub(super) fn parse(text: &str, path: &str, limit: usize) -> Option<(Vec<Package>, OsvOnly)> {
-    if limit == 0
-        || text.len() > 1 << 20
-        || text.matches('=').count() > 128
-        || text.contains("<!DOCTYPE")
-        || text.contains("<![CDATA[")
-    {
+    if limit == 0 || text.matches('=').count() > 128 {
         return None;
     }
-    if let Some(decl) = text.trim_start_matches('\u{feff}').strip_prefix("<?xml") {
-        let decl = decl.split_once("?>")?.0;
-        if decl.contains("encoding") && !decl.to_ascii_lowercase().contains("encoding=\"utf-8\"") {
-            return None;
-        }
-    }
-    let doc = Document::parse_with_options(
-        text,
-        ParsingOptions {
-            allow_dtd: false,
-            nodes_limit: 100_000,
-        },
-    )
-    .ok()?;
+    let doc = native::xml(text)?;
     let root = doc.root_element();
     if !root.has_tag_name("project")
         || root.attributes().any(|a| a.name() != "schemaLocation")

@@ -1189,6 +1189,61 @@ Stages overlap. Reports matched with and without instrumentation, including
 the blocked-CLI runs. These are local synthetic workloads, not production
 latency or a measure of how often real Maven projects need fallback.
 
+## Native NuGet checks
+
+Compared ordinary `scan`, `scan --ignore-unfixed`, directory `sbom` and
+rechecks of the same reference inventory with forced Trivy 0.77.0 and
+OSV-Scanner. All 476 JSON and SARIF pairs were byte-identical. Normalized
+CycloneDX graphs, components and properties agreed on the native cases.
+Two deliberately dangling fallback graphs were only compared as reports.
+The counts below refer to package CLIs, not configuration checks.
+
+| Inputs | Trees | No package CLI on source | No package CLI on recheck | Partial source scans |
+| --- | ---: | ---: | ---: | ---: |
+| Package and project combinations | 41 | 35 | 36 | 0 |
+| Schema, XML and resolution controls | 47 | 10 | 21 | 11 |
+| Trivy and Scalibr files | 31 | 10 | 17 | 8 |
+
+The upstream files were placed under the corresponding manifest names;
+project files had a synthetic sibling lock. These are compatibility tests,
+not independent accuracy measurements. Nine cases also compared per-file
+coordinates with standalone OSV extraction, normalizing case and excluding
+versionless local projects. Trivy keeps package ID casing and omits
+`developmentDependency` entries. OSV checks those entries and reads
+project references separately from lock entries. A project declaration
+is not proof of a direct lock edge. The multi-framework check merges
+locations and resolves children in their own framework. Conflicting roles
+for the same installed coordinate use fallback rather than relying on Go
+map iteration order.
+
+An isolated package cache with a synthetic `.nuspec` produced the same
+licence evidence via `NUGET_PACKAGES` and `~/.nuget/packages`; both required
+Trivy. Changing a saved package ID, version or project property owner also
+required fallback. The unchanged inventory rechecked without Trivy.
+
+For 11,400 NuGet advisory records in the pinned Trivy snapshot, including
+case variants, checked numeric versions at and around range boundaries
+against its generic comparator. Of 107,827 comparisons, 107,809 ran natively
+with no disagreement and 18 required fallback. Separately, compared full
+OSV results for 6,457 numeric coordinates across 899 names against the
+pinned scanner. Treating every non-ASCII advisory name as unsupported
+prevented native lookup even for ASCII IDs because 513 records share the
+index's catch-all key. Only names that cannot lowercase to an ASCII query
+can be skipped. With numeric bounds alone 4,667 coordinates ran natively.
+Supporting case-insensitive prerelease bounds and four numeric components
+raised that to 6,445 with no disagreement; 12 stayed on fallback. Installed
+prereleases and non-three-part upgrade candidates were not enabled.
+
+Ten one-commit bundles and their ten saved inventories matched the
+preceding Maven build with both package executables blocked on the new
+worker. The paired worker panel covered single files, mixed manifests,
+501 packages and an unchanged Cargo control. Reports matched across both
+orders with and without metrics (154 jobs per build per mode, plus 90 per
+build on the repeated controls). No partial jobs or cgroup OOMs. Fresh
+scan, inventory and recheck reports also matched. Other scanner runs
+overlapped the timing rounds, so these results establish compatibility,
+not a CPU, memory or latency improvement.
+
 ## Keyword and advisory matching
 
 Compared `e741174` with the same image build plus the [Gitleaks](../gitleaks.patch)

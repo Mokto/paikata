@@ -71,7 +71,7 @@ fn library(kind: &str, pkg: &Package, purl: &str, id: &str) -> Option<Value> {
     Some(c)
 }
 
-fn read_library(c: &Value, kind: &str) -> Option<Package> {
+fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     let name = c["name"].as_str()?;
     if name.len() > 512 {
         return None;
@@ -91,11 +91,11 @@ fn read_library(c: &Value, kind: &str) -> Option<Package> {
         {
             format!("{}/{name}", group.as_str()?)
         }
-        ("npm" | "yarn" | "pnpm" | "pip" | "poetry" | "uv" | "cargo", None)
-            if native::plain(name) =>
-        {
-            name.into()
-        }
+        (
+            "npm" | "yarn" | "pnpm" | "pip" | "poetry" | "uv" | "cargo" | "nuget"
+            | "packages-props",
+            None,
+        ) if native::plain(name) => name.into(),
         _ => return None,
     };
     let (version, relation) = match c.get("version") {
@@ -108,6 +108,9 @@ fn read_library(c: &Value, kind: &str) -> Option<Package> {
     } else {
         native::package(upgrade::ecosystem(kind)?, &name, version, relation, vec![])?
     };
+    if kind == "nuget" && target.ends_with("packages.config") {
+        pkg.id = None;
+    }
     if kind == "pom" {
         let id = c["properties"][0]["value"].as_str()?;
         let (gav, suffix) = id.rsplit_once("::")?;
@@ -201,6 +204,8 @@ fn manifest(c: &Value) -> Option<(&str, &'static str)> {
         "yarn.lock" => "yarn",
         "gradle.lockfile" => "gradle",
         "pom.xml" => "pom",
+        "packages.lock.json" | "packages.config" => "nuget",
+        "Directory.Packages.props" => "packages-props",
         "go.mod" => "gomod",
         "Cargo.lock" => "cargo",
         "requirements.txt" => "pip",
@@ -319,7 +324,7 @@ impl Saved {
                 }
                 // A reference reached from two manifests has no unambiguous owner.
                 libraries = libraries.checked_sub(1)?;
-                let pkg = read_library(remaining.remove(key)?, kind)?;
+                let pkg = read_library(remaining.remove(key)?, kind, target)?;
                 let coordinate = (
                     pkg.metadata.get("Name")?.as_str()?.to_owned(),
                     pkg.metadata
@@ -397,11 +402,28 @@ impl Saved {
             );
         }
         if flat.is_empty() {
-            // OSV-only Maven scopes have a source property, not a Trivy component.
+            // OSV-only scopes and project references have source properties, not Trivy components.
             for prop in properties {
                 libraries = libraries.checked_sub(1)?;
-                let target = crate::scanners::osv::pom_property(prop)?;
-                if rows.get(target.as_str())?.package_type.as_deref()? != "pom" {
+                let (eco, target) = crate::scanners::osv::source_property(prop)?;
+                let owner = match eco.as_str() {
+                    "Maven" => rows.get(target.as_str())?.package_type.as_deref()? == "pom",
+                    "NuGet" if crate::scanners::osv::project(&target) => {
+                        let path = std::path::Path::new(&target);
+                        ["packages.lock.json", "packages.config"]
+                            .iter()
+                            .any(|name| {
+                                path.with_file_name(name)
+                                    .to_str()
+                                    .is_some_and(|p| rows.contains_key(p))
+                            })
+                    }
+                    "NuGet" => {
+                        target.ends_with("packages.config") && rows.contains_key(target.as_str())
+                    }
+                    _ => false,
+                };
+                if !owner {
                     return None;
                 }
             }
@@ -476,7 +498,7 @@ impl Source {
             }
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
-                if (matches!(kind, "npm" | "pnpm" | "poetry" | "composer")
+                if (matches!(kind, "npm" | "pnpm" | "poetry" | "composer" | "nuget")
                     && pkg.relationship.as_deref() == Some("direct"))
                     || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
                 {

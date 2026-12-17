@@ -15,6 +15,7 @@ mod license;
 mod maven;
 mod native;
 mod node;
+mod nuget;
 mod python;
 pub(crate) use native::prepare;
 
