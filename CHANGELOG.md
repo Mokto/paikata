@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.16.0](https://github.com/Mokto/paikata/compare/v0.15.1...v0.16.0) (2026-12-17)
+
+
+### Features
+
+* **deps:** extract packages, match offline advisories and recheck CycloneDX in Rust ([#165](https://github.com/Mokto/paikata/issues/165)) ([39291eb](https://github.com/Mokto/paikata/commit/39291eb7db6c82abd1740eeed146b2ac261d1065))
+
 ## [0.15.1](https://github.com/Mokto/paikata/compare/v0.15.0...v0.15.1) (2026-12-17)
 
 
