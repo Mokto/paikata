@@ -112,6 +112,8 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                     | "composer.lock"
                     | "poetry.lock"
                     | "uv.lock"
+                    | "pubspec.lock"
+                    | "pubspec.yaml"
                     | "Gemfile.lock"
                     | "Gemfile"
                     | "gradle.lockfile"
@@ -136,12 +138,9 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
             } else if !match rel.extension()?.to_str()? {
                 "yaml" | "yml" => {
                     !name.to_ascii_lowercase().contains(".spdx.")
-                        && !matches!(
-                            name,
-                            "environment.yml" | "environment.yaml" | "pubspec.yaml"
-                        )
+                        && !matches!(name, "environment.yml" | "environment.yaml")
                 }
-                "sh" | "tmpl" | "cfg" | "s" | "deflate" | "asciinema" => true,
+                "dart" | "sh" | "tmpl" | "cfg" | "s" | "deflate" | "asciinema" => true,
                 "rb" | "rs" | "py" | "php" | "go" | "java" | "kt" | "ts" | "tsx" | "js" | "jsx"
                 | "md" | "rst" | "mjs" | "cjs" | "mts" | "cts" | "css" | "scss" | "vue"
                 | "svelte" | "png" | "ico" | "html" | "svg" | "c" | "cs" => {
@@ -168,6 +167,7 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
             {
                 return None;
             }
+            "pubspec.yaml" if !has("pubspec.lock") => return None,
             "Gemfile" if !has("Gemfile.lock") => return None,
             "go.sum" if !has("go.mod") => return None,
             "composer.json" if !has("composer.lock") => return None,

@@ -311,8 +311,8 @@ indexed lookups.** No new flags are required.
 
 In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
 reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven,
-NuGet, RubyGems and Packagist coordinates. This covers saved inventories, package-only
-source lookups and
+NuGet, RubyGems, Pub and Packagist coordinates. This covers saved inventories,
+package-only source lookups and
 [upgrade verification](#grouped-package-upgrades). The index intentionally
 overmatches names. Rust checks the actual ecosystem, package and version,
 groups matching advisories by shared IDs and aliases and combines severity
@@ -1164,9 +1164,9 @@ fields.
 For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
 exact `requirements.txt` pins, `poetry.lock`, `uv.lock`, `composer.lock`,
-standalone `pom.xml` files, `Gemfile.lock`, `gradle.lockfile` entries, NuGet
-locks and package declarations, simple `go.mod` requirements (Go 1.17 or newer),
-npm v1–v3 `package-lock.json`, pnpm v9
+standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
+entries, NuGet locks and package declarations, simple `go.mod` requirements
+(Go 1.17 or newer), npm v1–v3 `package-lock.json`, pnpm v9
 `pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
 Cargo workspace.
 It preserves manifest paths, package IDs, recorded relationships and
@@ -1281,12 +1281,22 @@ The [Bundler reader](engine/src/deps/bundler.rs) uses the resolved versions
 in `Gemfile.lock`, not the requirements in `Gemfile`. It preserves direct
 declarations even when another gem depends on them. Platform variants must
 agree on the version and children; the last variant supplies the source
-line. Git revisions, local paths, private registries, `gems.locked`, gemspecs
-and missing children stay with the reference tools. No Ruby code runs.
+line. `BUNDLED WITH` identifies the resolver, not an installed gem. Missing
+children other than that resolver, Git revisions, local paths, private
+registries, `gems.locked` and gemspecs stay with the reference tools.
+No Ruby code runs.
+
+The [Dart and Flutter reader](engine/src/deps/dart.rs) accepts hosted and
+SDK entries in `pubspec.lock`. Main and development dependencies are direct.
+Transitive entries retain their role without inventing parent edges. An SDK
+constraint is not an installed version, so `0.0.0` stays `0.0.0`. A local
+Pub cache may supply edges. It triggers fallback, as do Git, path and custom
+registry packages. Paikata never runs `pub get`. See the [Bundler and Pub
+comparisons](tests/stateless.md#native-bundler-and-pub-checks).
 
 Shared OSV extraction supports a mix of these Python inputs, Composer and
-Gradle locks, Maven POMs, NuGet inputs, Bundler, Go modules, npm, pnpm and Yarn
-locks, or the Cargo layout below. The entire tree must qualify. Python package names
+Gradle locks, Maven POMs, NuGet inputs, Bundler, Pub, Go modules, npm, pnpm and
+Yarn locks, or the Cargo layout below. The entire tree must qualify. Python package names
 must start and end with a letter or digit
 and have no adjacent separators (`.`, `_`, `-`). Gradle and Maven group IDs must
 have no uppercase letters; artifact IDs can use mixed case. These limits
@@ -1872,7 +1882,7 @@ severity or exit thresholds.
   that advisory's fix. It chooses the lowest passing version in the first
   successful round, not necessarily the smallest available patch. Maximum:
   three rounds of 10,000 distinct coordinates each.
-- For npm, Cargo, PyPI, Go, Composer, NuGet, RubyGems and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
+- For npm, Cargo, PyPI, Go, Composer, NuGet, RubyGems, Pub and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
   checks installed and proposed releases against the same Trivy DB v2
   snapshot. It reuses raw records from the job's native source or inventory
   lookup or reads them directly. The [read-only Rust reader](engine/src/upgrade/advisories/bolt.rs)
@@ -1890,7 +1900,7 @@ severity or exit thresholds.
   An unsupported snapshot, incomplete lookup or custom `TRIVY_*` settings other
   than `TRIVY_CACHE_DIR` send the batch to Trivy. Reusing raw records
   does not reuse an installed verdict or replace OSV verification.
-- For npm, Cargo, Go, PyPI, Packagist, RubyGems and Maven, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
+- For npm, Cargo, Go, PyPI, Packagist, RubyGems, Pub and Maven, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
   checks stable releases against the independent, indexed OSV snapshot in
   hosted and offline jobs. It compares all requested versions of a package
   together, including explicit version lists, unfixed ranges and inclusive

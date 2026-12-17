@@ -169,6 +169,15 @@ impl Release {
         };
         let mut number = &raw[..raw.len() - suffix.len()];
         if installed
+            && eco == "pub"
+            && let Some((base, build)) = raw.split_once('+')
+        {
+            if raw.len() > 64 || build.is_empty() || semver::BuildMetadata::new(build).is_err() {
+                return None;
+            }
+            number = base;
+        }
+        if installed
             && matches!(eco, "golang" | "npm")
             && let Some((base, pre)) = raw.split_once('-')
         {
@@ -263,7 +272,7 @@ impl Release {
         } else {
             self.name.replace('@', "%40")
         };
-        let purl = format!("pkg:{}/{name}@{version}", self.eco);
+        let purl = format!("pkg:{}/{name}@{}", self.eco, version.replace('+', "%2B"));
         json!({"type":"library","name":self.name,"version":version,"bom-ref":purl,"purl":purl})
     }
 }

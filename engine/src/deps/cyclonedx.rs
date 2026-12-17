@@ -93,7 +93,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         }
         (
             "npm" | "yarn" | "pnpm" | "pip" | "poetry" | "uv" | "cargo" | "nuget"
-            | "packages-props" | "bundler",
+            | "packages-props" | "bundler" | "pub",
             None,
         ) if native::plain(name) => name.into(),
         _ => return None,
@@ -207,6 +207,7 @@ fn manifest(c: &Value) -> Option<(&str, &'static str)> {
         "packages.lock.json" | "packages.config" => "nuget",
         "Directory.Packages.props" => "packages-props",
         "go.mod" => "gomod",
+        "pubspec.lock" => "pub",
         "Gemfile.lock" => "bundler",
         "Cargo.lock" => "cargo",
         "requirements.txt" => "pip",

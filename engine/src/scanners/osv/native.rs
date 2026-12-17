@@ -97,6 +97,7 @@ enum Phase {
     Pre(u8, u64),
     Gem(String, [u64; 2]),
     Stable,
+    PubBuild(String),
     Post(u64),
 }
 
@@ -107,11 +108,18 @@ fn bound(eco: &str, text: &str) -> Option<Bound> {
     if text.len() > 128 {
         return None;
     }
-    if matches!(eco, "npm" | "Go" | "crates.io" | "NuGet") {
+    if matches!(eco, "npm" | "Go" | "crates.io" | "NuGet" | "Pub") {
         let raw = text.strip_prefix('v').unwrap_or(text);
         let raw = if let Some((number, build)) = raw.split_once('+') {
             if build.is_empty() || semver::BuildMetadata::new(build).is_err() {
                 return None;
+            }
+            if eco == "Pub" {
+                // Scalibr orders Pub build identifiers lexically after the plain release.
+                return Some(Bound(
+                    Release::numeric_parts(number, 3..=3)?,
+                    Phase::PubBuild(build.into()),
+                ));
             }
             number
         } else {
@@ -489,6 +497,7 @@ pub(super) fn lookup(
         "Packagist",
         "NuGet",
         "RubyGems",
+        "Pub",
     ] {
         let mut batches = BTreeMap::<String, Vec<_>>::new();
         for pkg in keys.iter().filter(|k| k.ecosystem == eco && k.valid()) {
@@ -498,7 +507,7 @@ pub(super) fn lookup(
                 continue;
             }
             let Some(version) = bound(eco, &pkg.version).filter(|b| {
-                b.1 == Phase::Stable
+                matches!(b.1, Phase::Stable | Phase::PubBuild(_))
                     || (matches!(eco, "Go" | "npm") && matches!(b.1, Phase::Semver(_)))
             }) else {
                 continue;
@@ -701,6 +710,8 @@ fn verify_all_versions_and_withhold_ambiguous_intervals() {
     for (eco, before, stable) in [
         ("NuGet", "1.0.0.1-preview.2", "1.0.0.1"),
         ("NuGet", "1.0.0-RC.2", "1.0.0-rc.11"),
+        ("Pub", "0.3.5", "0.3.5+1"),
+        ("Pub", "0.3.5+10", "0.3.5+2"),
         ("RubyGems", "5.0.0.beta1", "5.0.0.beta1.1"),
         ("RubyGems", "3.0.0.beta1", "3.0.0.rc2"),
         ("RubyGems", "7.0.4", "7.0.4.1"),

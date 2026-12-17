@@ -51,7 +51,12 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
         let name = file.file_name()?.to_str()?;
         if matches!(
             name,
-            "go.sum" | "package.json" | "pyproject.toml" | "composer.json" | "Gemfile"
+            "go.sum"
+                | "package.json"
+                | "pyproject.toml"
+                | "composer.json"
+                | "Gemfile"
+                | "pubspec.yaml"
         ) || (cargo && name == "Cargo.toml")
         {
             continue;
@@ -224,6 +229,11 @@ fn isolated(file: &str) -> Option<bool> {
             env::var_os("NUGET_PACKAGES").is_none() && absent(&home()?.join(".nuget/packages"))?,
         ),
         "go.mod" => Some(env::var_os("GOPATH").is_none() && absent(&home()?.join("go/pkg/mod"))?),
+        "pubspec.lock" => Some(
+            env::var_os("PUB_CACHE").is_none()
+                && absent(&home()?.join(".pub_cache"))?
+                && absent(&home()?.join(".pub-cache"))?,
+        ),
         "pom.xml" => Some(env::var_os("MAVEN_HOME").is_none() && absent(&home()?.join(".m2"))?),
         "gradle.lockfile" => Some(
             env::var_os("GRADLE_USER_HOME").is_none() && absent(&home()?.join(".gradle/caches"))?,
@@ -268,14 +278,18 @@ pub(super) fn package(
         match eco {
             "pypi" => name.to_ascii_lowercase().replace('_', "-"),
             "maven" => name.replace(':', "/"),
-            "cargo" | "nuget" | "gem" => name.to_owned(),
+            "cargo" | "nuget" | "gem" | "pub" => name.to_owned(),
             _ => name.to_ascii_lowercase().replace('@', "%40"),
         }
     );
     if !version.is_empty() {
         advisories::key(&Release::installed(eco, name, version)?)?;
         purl.push('@');
-        purl.push_str(version);
+        if eco == "pub" && version.contains('+') {
+            purl.push_str(&version.replace('+', "%2B"));
+        } else {
+            purl.push_str(version);
+        }
     }
     let id = match eco {
         "pypi" => None,
@@ -340,6 +354,7 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
             ("npm", packages, registry)
         }
         "pnpm-lock.yaml" => ("pnpm", super::node::pnpm(text, limit)?, true),
+        "pubspec.lock" => ("pub", super::dart::parse(text, limit)?, true),
         "Gemfile.lock" => ("bundler", super::bundler::parse(text, limit)?, true),
         "go.mod" => ("gomod", modules(text, limit)?, true),
         "requirements.txt" | "gradle.lockfile" => {
@@ -1265,6 +1280,8 @@ mod tests {
         for file in [
             "Gemfile",
             "gems.locked",
+            "pubspec.yaml",
+            "package_config.json",
             "go.sum",
             "Dockerfile.cdx.json",
             "environment.yml",

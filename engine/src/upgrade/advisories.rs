@@ -58,6 +58,7 @@ pub(crate) fn key(release: &Release) -> Option<String> {
             Some(format!("go::{name}"))
         }
         "nuget" if plain(name) => Some(format!("nuget::{lower}")),
+        "pub" if plain(name) => Some(format!("pub::{lower}")),
         "gem" if plain(name) => Some(format!("rubygems::{lower}")),
         "pypi" if plain(name) => {
             let normalized = lower.replace('_', "-");
@@ -190,6 +191,7 @@ fn lookup(db: &mut bolt::Database, keys: &BTreeSet<String>, details: bool) -> Op
         "composer::",
         "nuget::",
         "rubygems::",
+        "pub::",
     ] {
         let names: Vec<_> = keys.iter().filter_map(|k| k.strip_prefix(prefix)).collect();
         if names.is_empty() {
@@ -315,8 +317,18 @@ fn compare(release: &Release, raw: &str) -> Option<std::cmp::Ordering> {
         regex::Regex::new(r"(?i)^(?:\.v[a-f0-9_]+|[.-](?:sr|sec|jre|java|sp)[0-9]+|-ga[1-9][0-9]*|-incubating|[ab]|pre[0-9]+|-m-[0-9]+)$").unwrap()
     });
     let (version, tie) = match release.eco {
-        "npm" | "golang" | "cargo" | "composer" | "nuget" => {
+        "npm" | "golang" | "cargo" | "composer" | "nuget" | "pub" => {
             let raw = raw.strip_prefix('v').unwrap_or(raw);
+            let raw = if release.eco == "pub"
+                && let Some((version, build)) = raw.split_once('+')
+            {
+                if build.is_empty() || semver::BuildMetadata::new(build).is_err() {
+                    return None;
+                }
+                version
+            } else {
+                raw
+            };
             let (number, pre) = raw
                 .split_once('-')
                 .map_or((raw, None), |(n, p)| (n, Some(p)));
@@ -549,6 +561,7 @@ mod tests {
             ("cargo", "1.2.3", ">1.2, <1.3.0-rc.1", Some(true)),
             ("nuget", "4.4.0", ">4.4, <4.5", Some(false)),
             ("nuget", "4.4.0", "<4.4.0.1", Some(true)),
+            ("pub", "0.3.5", "<0.3.5+1", Some(false)),
             ("gem", "7.0.4.1", "~> 7.0.4, >= 7.0.4.1", Some(true)),
             ("gem", "7.1.0", "~> 7.0.4", Some(false)),
             ("gem", "3.2.0", "~> 3.1.0.rc6", Some(false)),
@@ -587,6 +600,9 @@ mod tests {
     #[test]
     fn installed_prereleases_are_not_stable_upgrades() {
         let version = "1.2.3-0.20240101010101-012345abcdef";
+        let build = Release::installed("pub", "archive", "3.3.7+1").unwrap();
+        assert_eq!(matches(&build, "<3.3.8"), Some(true));
+        assert!(Release::new("pub", "archive", "3.3.7+1").is_none());
         let go = Release::installed("golang", "example.org/lib", version).unwrap();
         assert!(Release::new("golang", "example.org/lib", version).is_none());
         let adv: Advisory = serde_json::from_str(

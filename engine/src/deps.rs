@@ -12,6 +12,7 @@ pub(crate) use cyclonedx::Saved;
 mod bundler;
 mod cargo;
 mod composer;
+mod dart;
 mod license;
 mod maven;
 mod native;

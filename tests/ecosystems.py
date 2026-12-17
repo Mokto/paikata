@@ -326,6 +326,10 @@ snapshots:
         '<package id="System.Text.Json" version="6.0.0" developmentDependency="true" /></packages>')
     (dotnet / "Directory.Packages.props").write_text(
         '<Project><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="12.0.1" /></ItemGroup></Project>')
+    (repo / "pubspec.yaml").write_text("name: demo\ndev_dependencies:\n  http: ^0.12.0\n")
+    (repo / "pubspec.lock").write_text(manifests["pubspec.lock"].replace("direct main", "direct dev") +
+        '  flutter:\n    dependency: "direct main"\n    description: flutter\n    source: sdk\n    version: "0.0.0"\n')
+    (repo / "main.dart").write_text("void main() {}\n")
     (repo / "Gemfile").write_text("source 'https://rubygems.org'\ngem 'parent'\n")
     (repo / "Gemfile.lock").write_text(
         "GEM\n  remote: https://rubygems.org/\n  specs:\n    parent (1.0.0)\n      rack (~> 2.0)\n"
@@ -452,6 +456,8 @@ source = {{ registry = "https://pypi.org/simple" }}
                 assert nuget["dotnet/Directory.Packages.props"]["dependency"] == {"kind": "unknown"}
                 assert nuget["dotnet/packages.config"]["package"] == "system.text.json"
                 assert nuget["dotnet/packages.config"]["dependency"] == {"kind": "unknown"}
+                pub = [f for f in report["findings"] if f.get("file") == "pubspec.lock" and f.get("package") == "http"]
+                assert pub and all(f["dependency"]["kind"] == "direct" for f in pub)
                 gems = [f for f in report["findings"] if f.get("file") == "Gemfile.lock" and f.get("package") == "rack"]
                 assert gems and all(f["dependency"] == {
                     "kind": "transitive", "path": ["parent@1.0.0", "rack@2.0.5"]} for f in gems)
@@ -537,7 +543,7 @@ exec /usr/local/bin/osv-scanner "$@"
                         "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
                         "gradle.lockfile", "sub/gradle.lockfile", "classic/yarn.lock", "berry/yarn.lock",
                         "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
-                        "php/composer.lock", "pom.xml", "Gemfile.lock"} <= files
+                        "php/composer.lock", "pom.xml", "Gemfile.lock", "pubspec.lock"} <= files
             outputs.append((normalized_inventory(out, False), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], mode
@@ -567,6 +573,20 @@ exec /usr/local/bin/osv-scanner "$@"
         assert (markers / "extract").exists() and not (markers / "fs").exists()
         path.write_bytes(previous)
 
+    for name in ("Gemfile.lock", "pubspec.lock"):
+        manifest = repo / name
+        previous = manifest.read_bytes()
+        manifest.write_text("invalid lockfile\n")
+        (markers / "extract").unlink()
+        out = root / ("broken-" + name)
+        subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                       env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+        assert (markers / "extract").exists() and (markers / "fs").exists()
+        report = json.loads((out / "findings.json").read_bytes())
+        assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
+        assert any(f.get("file") == "go.mod" for f in report["findings"])
+        manifest.write_bytes(previous)
+        (markers / "fs").unlink()
     poetry = repo / "poetry/poetry.lock"
     previous = poetry.read_text()
     poetry.write_text(previous.replace('name = "requests"', 'name = "requests"\noptional = "false"'))
