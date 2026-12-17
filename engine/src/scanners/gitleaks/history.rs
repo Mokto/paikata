@@ -769,24 +769,22 @@ fn run(
     shallow: BTreeSet<Oid>,
     end: Instant,
 ) -> Result<Option<Vec<Finding>>> {
-    let (git, data) = std::thread::scope(|s| {
+    let (git, matcher, data) = std::thread::scope(|s| {
         let git = s.spawn(|| -> Result<_> {
             let config = &["config", "--get-regexp", r"^(diff|log|color)\."];
             let refs = &["for-each-ref", "--format=%(objectname) %(refname)"];
             let head = &["rev-parse", "--verify", "--quiet", "HEAD"];
-            let config = output(ctx, end, config, None, &[0, 1])?;
-            let matcher = Matcher::load();
             Ok((
-                config,
+                output(ctx, end, config, None, &[0, 1])?,
                 output(ctx, end, refs, None, &[0])?,
                 output(ctx, end, head, None, &[0, 1])?,
-                matcher,
             ))
         });
+        let matcher = s.spawn(Matcher::load);
         let data = objects(p);
-        (git.join().unwrap(), data)
+        (git.join().unwrap(), matcher.join().unwrap(), data)
     });
-    let (config, refs, head, matcher) = git?;
+    let (config, refs, head) = git?;
     // Rename pairing, prefixes and section headers below assume Git's default diff output.
     if !config.is_empty() {
         return Ok(None);
