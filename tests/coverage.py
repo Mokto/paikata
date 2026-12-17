@@ -119,6 +119,18 @@ sample("django-session-cookie-httponly", "settings.py",
 sample("django-csrf-cookie-secure", "settings/production.py",
        "CSRF_COOKIE_SECURE = False", "CSRF_COOKIE_SECURE = True")
 sample("django-production-debug", "settings/production.py", "DEBUG = True", "DEBUG = False")
+sample("flask-debug-enabled", "debug.py",
+       "from flask import Flask\napp = Flask(__name__)\napp.run(debug=True)",
+       "import asyncio\nasyncio.run(main(), debug=True)")
+sample("flask-debug-enabled", "alias.py",
+       "import asyncio as runner\ndef start(runner):\n    runner.run(debug=True)",
+       "import asyncio as runner\nrunner.run(main(), debug=True)")
+sample("flask-debug-enabled", "rebound.py",
+       "app = None\napp = factory()\napp.run(debug=True)",
+       "app = factory()\napp = None\napp.run(debug=True)")
+sample("python-ssh-auto-add-host-key", "receiver.py",
+       "import paramiko\nclient = paramiko.SSHClient()\nclient.set_missing_host_key_policy(paramiko.AutoAddPolicy())",
+       "import paramiko\nclient = 42\nclient.set_missing_host_key_policy(paramiko.AutoAddPolicy())")
 sample("flask-session-cookie-secure", "app.py",
        'app.config["SESSION_COOKIE_SECURE"] = False', 'app.config["SESSION_COOKIE_SECURE"] = True')
 sample("flask-session-cookie-httponly", "app.py",

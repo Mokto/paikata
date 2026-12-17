@@ -9,8 +9,10 @@ use std::{
 
 mod flow;
 mod patterns;
+mod receivers;
 mod screen;
 use patterns::http_method;
+pub(super) use receivers::refine;
 
 // An empty set means the whole policy group is unresolved, never that the file is clean.
 pub(super) type Pending = HashMap<PathBuf, (usize, BTreeSet<&'static str>)>;
@@ -166,7 +168,19 @@ impl Python<'_> {
                 return Some(vec![]);
             }
             let tree = doc.syntax(src, deadline, trees).ok()?;
-            self.check_file(path, src, deadline, pending, tree.root())
+            let mut matches = self.check_file(path, src, deadline, pending, tree.root())?;
+            // Standalone providers compare raw candidates with Opengrep. The scanner
+            // refines both sources of candidates before assigning occurrence IDs.
+            if self.0.is_some()
+                && matches.iter().any(|m| receivers::candidate(m.rule))
+                && let Some(parsed) = doc.parsed()
+            {
+                let unrelated = receivers::unrelated(parsed, src);
+                matches.retain(|m| {
+                    !receivers::candidate(m.rule) || !unrelated.contains(&(m.start, m.end))
+                });
+            }
+            Some(matches)
         })
     }
 
@@ -937,6 +951,63 @@ mod tests {
             src.as_bytes(),
             Instant::now() + std::time::Duration::from_secs(5),
         )
+    }
+
+    #[test]
+    fn unrelated_receivers_do_not_hide_other_calls() {
+        let trees = Trees::default();
+        let pending = Mutex::default();
+        let python = Python(Some((&trees, &pending)));
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let check = |src: &str| {
+            python
+                .analyse(Path::new("app.py"), src.as_bytes(), deadline)
+                .unwrap()
+                .into_iter()
+                .map(|m| (m.rule, m.line))
+                .collect::<Vec<_>>()
+        };
+        let debug = "flask-debug-enabled";
+        let ssh = "python-ssh-auto-add-host-key";
+        assert_eq!(
+            check("import asyncio\nasyncio.run(main(), debug=True); app.run(debug=True)"),
+            [(debug, 2)]
+        );
+        assert!(check("from asyncio import run\nrun(main(), debug=True)").is_empty());
+        assert_eq!(
+            check("import asyncio\ndef start(asyncio):\n    asyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("import asyncio\nasyncio = factory()\nasyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("import asyncio\nfrom apps import *\nasyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("import asyncio\nasyncio.run = app.run\nasyncio.run(debug=True)"),
+            [(debug, 3)]
+        );
+        assert_eq!(
+            check("app = 1\napp.run(debug=True)\napp = factory()\napp.run(debug=True)"),
+            [(debug, 4)]
+        );
+        assert_eq!(
+            check(
+                "client = None\nclient.set_missing_host_key_policy(paramiko.WarningPolicy)\nother.set_missing_host_key_policy(paramiko.WarningPolicy)"
+            ),
+            [(ssh, 3)]
+        );
+        assert_eq!(
+            check("app = 1\nif enabled:\n    app = factory()\napp.run(debug=True)"),
+            [(debug, 4)]
+        );
+        assert_eq!(
+            check("asyncio.run(debug=True)\napp.debug = True\napp.config['DEBUG'] = True"),
+            [(debug, 1), (debug, 2), (debug, 3)]
+        );
     }
 
     #[test]

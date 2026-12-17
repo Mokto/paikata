@@ -1738,6 +1738,15 @@ view helpers. For redirects and SQL queries the provider can check simple
 positional arguments at every local call to a method. Ambiguous branches,
 mutations and unresolved calls still go to Opengrep. The other 37 policies
 check calls, arguments, configuration and names.
+
+Before reporting Flask debug and Paramiko host-key candidates, the scanner
+checks the receiver against the bounded Ruff parse. It excludes calls to
+an unshadowed import of `asyncio.run` and standalone calls immediately
+after the receiver was assigned a scalar literal in the same block.
+It keeps unknown receivers. For Opengrep results the same check reads
+up to 256 matching files per batch, within the scan deadline. Missing or
+unsupported source leaves the candidate intact.
+
 Rust selects `.py` and `.pyi` targets using Opengrep's default exclusions.
 A Python-only scan needs no Opengrep process when discovery and all checks
 finish natively. Executable scripts without extensions, oversized Python
