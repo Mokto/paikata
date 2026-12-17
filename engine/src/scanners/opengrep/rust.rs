@@ -214,6 +214,7 @@ impl<'a> Checks<'a> {
                 &safe,
                 tool::parallelism(),
                 deadline,
+                &providers::Sources::default(),
             );
         }
         let files = &mut self.results.lock().unwrap().files;

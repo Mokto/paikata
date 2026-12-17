@@ -56,6 +56,7 @@ fn weighted_bytes(language: &str, bytes: u64) -> u64 {
 
 #[derive(Default)]
 pub struct Sast {
+    pub(crate) sources: providers::Sources,
     languages: BTreeSet<&'static str>,
     targets: usize,
     weighted_bytes: u64,
@@ -301,6 +302,7 @@ impl Sast {
                 &paths,
                 tool::parallelism(),
                 deadline,
+                &self.sources,
             )
         };
         let empty = || serde_json::json!({"paths":{"scanned":[]},"results":[],"errors":[]});

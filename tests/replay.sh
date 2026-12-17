@@ -13,7 +13,7 @@ case "${0##*/}:$1" in
     git:*)
         case " $* " in
             *" init "*) /bin/mkdir .git ;;
-            *" checkout "*) echo 'FROM scratch' > Dockerfile ;;
+            *" checkout "*) echo 'FROM scratch' > Dockerfile; echo fixture > replay.p12 ;;
             *" rev-parse "*) echo @REVISION@ ;;
         esac
         exit 0 ;;
@@ -58,6 +58,9 @@ case "${0##*/}:$1" in
         exit 0 ;;
     gitleaks:dir|gitleaks:git)
         test "$GOMAXPROCS" = 2
+        if [ "$1" = dir ] && [ "${PAIKATA_SCREENED:-}" = 1 ]; then
+            /usr/bin/tr '\000' '\n' | /usr/bin/grep -q '/replay.p12$'
+        fi
         result=$1 ;;
     opengrep:scan)
         case " $* " in

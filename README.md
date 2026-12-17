@@ -209,6 +209,8 @@ for each job and a separate output root per worker process.
   `paikata_job_stage_duration_seconds{stage}`, `paikata_job_report_findings`,
   `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`
   and, when an inventory was processed, `paikata_job_sbom_components`.
+  In the image, `native_screen` measures working-tree candidate selection
+  inside `secrets`. It overlaps verification; don't add the two durations.
   On Linux with cgroup v2, `paikata_job_memory_peak_bytes` and
   `paikata_job_anonymous_memory_peak_bytes` sample the scanner container's
   `memory.current` and anonymous memory every 50 ms and report the maxima.
@@ -1651,10 +1653,22 @@ update the archive SHA-256 in `Dockerfile` and the JSON digest in
 manager controls. Scanning never downloads this database.
 
 The image builds Gitleaks from its pinned Go module with the upstream native
-RE2 option (`gore2regex,re2_cgo`). A [keyword prefilter patch](gitleaks.patch)
-collects matches directly from the upstream trie and uses Go's original
-lowercasing for non-ASCII input. The working tree and Git history still run
-separately with the same rules and redaction.
+RE2 option (`gore2regex,re2_cgo`). A [local patch](gitleaks.patch) collects
+keyword hits directly from the upstream trie, lowercases UTF-8 in one
+pass and reuses the regex match offsets. Directory scans reuse read
+buffers within a single traversal. History always runs separately in Git mode.
+
+The image compiles the pinned defaults and a literal database at build time
+with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or
+[Hyperscan](https://github.com/intel/hyperscan) on amd64 (BSD-3-Clause;
+notices in `/usr/share/doc/hs/copyright`). The Rust working-tree check reads
+original bytes, including text outside SAST, and streams candidate paths to
+the paired Gitleaks verifier. Only Gitleaks produces redacted secret findings.
+A file the filter cannot classify goes to Gitleaks. If the screen cannot
+finish, the scanner retries the directory within the remaining budget or
+reports incomplete coverage. A standalone Cargo build without these artifacts
+uses the full Gitleaks directory scan. The default rules and the YAML check
+are pinned together: review the screen before updating either.
 
 The [Terraform fallback patch](trivy/roots.patch) lets the pinned Trivy
 helper parse and evaluate at most two roots concurrently, bounded by

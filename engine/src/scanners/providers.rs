@@ -3,11 +3,11 @@
 //! provider can't analyse completely, so a port can start with one policy and grow until the tool
 //! is no longer needed. `examples/parity.rs` compares a provider with the tool on a source tree.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     io::Read,
     path::{Path, PathBuf},
     sync::{
-        Mutex,
+        Arc, Mutex,
         atomic::{AtomicUsize, Ordering},
     },
     time::Instant,
@@ -120,7 +120,15 @@ pub fn analyse(
     deadline: Instant,
 ) -> Vec<Complete> {
     let paths = targets(root, tool, providers, deadline).unwrap_or_default();
-    analyse_targets(root, tool, providers, &paths, threads, deadline)
+    analyse_targets(
+        root,
+        tool,
+        providers,
+        &paths,
+        threads,
+        deadline,
+        &Sources::default(),
+    )
 }
 
 pub(super) fn targets(
@@ -143,6 +151,7 @@ pub(super) fn analyse_targets(
     paths: &[PathBuf],
     threads: usize,
     deadline: Instant,
+    sources: &Sources,
 ) -> Vec<Complete> {
     assert!(providers.iter().all(|p| p.tool() == tool));
     let results: Vec<_> = providers
@@ -157,7 +166,7 @@ pub(super) fn analyse_targets(
                     if Instant::now() >= deadline {
                         return;
                     }
-                    let Some(src) = read(&root.join(rel), tool.max_bytes()) else {
+                    let Some(src) = sources.read(&root.join(rel), tool.max_bytes()) else {
                         continue;
                     };
                     for (provider, out) in providers.iter().zip(&results) {
@@ -218,19 +227,95 @@ fn walk(
     Ok(())
 }
 
+#[derive(Clone, Default)]
+pub(crate) struct Sources(Arc<Mutex<Pending>>);
+
+#[derive(Default)]
+struct Pending {
+    bytes: usize,
+    files: HashMap<PathBuf, Arc<Vec<u8>>>,
+}
+
+impl Sources {
+    #[cfg(packaged_gitleaks)]
+    pub(super) fn tree<'a>(
+        &self,
+        path: &Path,
+        limit: u64,
+        buf: &'a mut Vec<u8>,
+        shared: &'a mut Option<Arc<Vec<u8>>>,
+    ) -> Option<&'a [u8]> {
+        if Arc::strong_count(&self.0) > 1 && providers(Tool::Opengrep).any(|p| p.selects(path)) {
+            *shared = self.shared(path, limit);
+            return shared.as_deref().map(Vec::as_slice);
+        }
+        read_into(path, limit, buf)?;
+        Some(buf)
+    }
+    pub(super) fn read(&self, path: &Path, limit: u64) -> Option<Arc<Vec<u8>>> {
+        if Arc::strong_count(&self.0) == 1 || !providers(Tool::Opengrep).any(|p| p.selects(path)) {
+            return read(path, limit).map(Arc::new);
+        }
+        self.shared(path, limit)
+    }
+    fn shared(&self, path: &Path, limit: u64) -> Option<Arc<Vec<u8>>> {
+        let mut pending = self.0.lock().unwrap();
+        if let Some(src) = pending.files.remove(path) {
+            pending.bytes -= src.capacity();
+            return (src.len() as u64 <= limit).then_some(src);
+        }
+        // The two stages may race on a cold path. Never serialize disk I/O or wait for parsing.
+        drop(pending);
+        let src = Arc::new(read(path, limit)?);
+        let mut pending = self.0.lock().unwrap();
+        if pending.bytes + src.capacity() <= 16 << 20
+            && pending.files.len() < 8192
+            && !pending.files.contains_key(path)
+        {
+            pending.bytes += src.capacity();
+            pending.files.insert(path.to_owned(), src.clone());
+        }
+        Some(src)
+    }
+}
+
 fn read(path: &Path, limit: u64) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
-    crate::regular_file(path)
-        .ok()?
-        .take(limit + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    (bytes.len() as u64 <= limit).then_some(bytes)
+    let mut buf = Vec::new();
+    read_into(path, limit, &mut buf)?;
+    Some(buf)
+}
+fn read_into(path: &Path, limit: u64, bytes: &mut Vec<u8>) -> Option<()> {
+    let (file, len) = crate::file_size(path).ok()?;
+    if len > limit {
+        return None;
+    }
+    bytes.clear();
+    bytes.reserve(len as usize + 1);
+    file.take(limit + 1).read_to_end(bytes).ok()?;
+    (bytes.len() as u64 <= limit).then_some(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn source_handoff_is_consumed_once_and_never_crosses_jobs() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["app.py", "app.ts"] {
+            let path = dir.path().join(name);
+            std::fs::write(&path, b"example").unwrap();
+            let sast = Sources::default();
+            let tree = sast.clone();
+            let first = sast.read(&path, 100).unwrap();
+            assert!(Arc::ptr_eq(&first, &tree.read(&path, 100).unwrap()));
+            assert!(!Arc::ptr_eq(&first, &tree.read(&path, 100).unwrap()));
+            assert!(sast.read(&path, 6).is_none());
+            assert!(sast.read(&path, 100).is_some());
+            std::fs::remove_file(&path).unwrap();
+            assert!(Sources::default().read(&path, 100).is_none());
+        }
+    }
 
     #[test]
     fn analyses_only_files_the_tool_scans() {

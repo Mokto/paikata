@@ -116,13 +116,17 @@ enum Mode {
 }
 
 fn regular_file(path: &Path) -> Result<fs::File> {
+    Ok(file_size(path)?.0)
+}
+fn file_size(path: &Path) -> Result<(fs::File, u64)> {
     use std::os::unix::fs::OpenOptionsExt;
     let f = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
-    ensure!(f.metadata()?.is_file(), "expected regular file");
-    Ok(f)
+    let meta = f.metadata()?;
+    ensure!(meta.is_file(), "expected regular file");
+    Ok((f, meta.len()))
 }
 
 fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
@@ -266,22 +270,34 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let files = tree.as_ref().unwrap_or(ctx);
     let code_root = if runs("sast") { ctx } else { files };
     let dependencies = runs("deps");
+    let secrets = scanners::gitleaks::Tree::default();
     let mut credentials = Report::new();
     let mut history = Report::new();
-    let pending_tree = std::sync::Mutex::new(Some(&mut credentials));
-    let check_tree = || {
-        // Release the lock before scanning so the other thread can continue immediately.
-        let next = pending_tree.lock().unwrap().take();
-        if let Some(tree) = next {
-            check(&scanners::gitleaks::Tree, files, tree);
-        }
-    };
+    let sources = std::ptr::eq(code_root, files).then(|| secrets.sources.clone());
     let mut code = Report::new();
     let mut iac = Report::new();
     let (failures, bom) = std::thread::scope(|scope| {
+        let (ready, first) = std::sync::mpsc::channel();
+        let done = ready.clone();
+        let packages = dependencies.then(|| {
+            scope.spawn(move || {
+                let result = ctx.cli.timed("osv_source", || scanners::osv::source(ctx));
+                let _ = ready.send(());
+                result
+            })
+        });
+        let results = &mut credentials;
+        let tree_check = scope.spawn(move || {
+            check(&secrets, files, results);
+            let _ = done.send(());
+        });
+        // On small workers, let either initial scan free a lane before starting the other CPU-heavy tools.
+        if dependencies && tool::parallelism() <= 2 {
+            let _ = first.recv();
+        }
         // Trivy config uses a memory cache and doesn't open either vulnerability database.
         let policies = scope.spawn(|| {
-            let (plan, sast) = ctx.cli.timed("iac", || {
+            let (plan, mut sast) = ctx.cli.timed("iac", || {
                 let (plan, sast) = discover(&code_root.input);
                 if !runs("iac") {
                     (scanners::trivy::Plan::Skip, sast)
@@ -292,6 +308,9 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 }
             });
             std::thread::scope(|scope| {
+                if let Some(sources) = sources {
+                    sast.sources = sources;
+                }
                 scope.spawn(|| check(&sast, code_root, &mut code));
                 if let Err(error) = ctx
                     .cli
@@ -305,11 +324,8 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 check(&agent::Agent, ctx, &mut code);
             }
         });
-        let packages = dependencies
-            .then(|| scope.spawn(|| ctx.cli.timed("osv_source", || scanners::osv::source(ctx))));
         let history_check = scope.spawn(|| {
             check(&history::History(merge_base.as_deref()), ctx, &mut history);
-            check_tree();
         });
         let inventory = dependencies
             .then(|| {
@@ -340,7 +356,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         if outside {
             generate();
         }
-        check_tree();
+        tree_check.join().unwrap();
         let scan = packages.map(|p| p.join().unwrap());
         if !outside {
             policies.join().unwrap();
