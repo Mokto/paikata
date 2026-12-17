@@ -447,6 +447,22 @@ with tempfile.TemporaryDirectory() as work:
             locked = case(f"bare-locked-{filename}", {filename: declared, lock[0]: lock[1]},
                           failed=partial if lock[0] == "shard.lock" else ())
             assert all(f != filename for f, _ in issues(locked)), (filename, issues(locked))
+    sha = "0123456789abcdef0123456789abcdef01234567"
+    hex_git = ('%{\n  "plug": {:hex, :plug, "1.0.0", "' + "a" * 64 + '", [:mix], [], "hexpm", "' + "a" * 64 + '"},\n'
+               '  "finch": {:git, "https://github.com/acme/finch.git", "' + sha + '", [ref: "' + sha + '"]},\n}\n')
+    swift_git = json.dumps({"version": 2, "pins": [
+        {"identity": "vapor", "kind": "remoteSourceControl", "location": "https://github.com/vapor/vapor.git",
+         "state": {"revision": sha, "version": "4.0.0"}},
+        {"identity": "term", "kind": "remoteSourceControl", "location": "https://github.com/acme/Term.git",
+         "state": {"branch": "main", "revision": sha}}]})
+    for name, lock, files, purl in [("hex-git", "mix.lock", {"mix.lock": hex_git}, "pkg:hex/plug@1.0.0"),
+                                    ("swift-git", "Package.resolved", {"Package.resolved": swift_git},
+                                     "pkg:swift/github.com/vapor/vapor@4.0.0")]:
+        pinned = case(name, files, failed=())
+        assert not pinned["diagnostics"] and not issues(pinned), (name, pinned["diagnostics"])
+        assert purl in inventory(name), (name, inventory(name))
+        unpinned = case(name + "-unpinned", {lock: files[lock].replace(sha, "main")}, failed=partial)
+        assert issues(unpinned) == {(lock, "unlocked_dependencies")}, (name, issues(unpinned))
     ui = "name: ui\ndependencies:\n  http: ^0.13.0\n"
     app_lock = ('packages:\n  http:\n    dependency: transitive\n    description:\n      name: http\n'
                 '      url: "https://pub.dev"\n    source: hosted\n    version: "0.13.0"\n'
