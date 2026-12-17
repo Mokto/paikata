@@ -334,36 +334,48 @@ struct Entry<'a> {
 }
 const DIR: u32 = 0o040000;
 const GITLINK: u32 = 0o160000;
-fn entries(t: &[u8]) -> Option<Vec<Entry<'_>>> {
-    let mut v = Vec::with_capacity(t.len() / 32);
-    let mut i = 0;
-    while i < t.len() {
-        let (mut mode, mut sp) = (0, i);
-        while let Some(&d @ b'0'..=b'7') = t.get(sp) {
-            mode = mode << 3 | u32::from(d - b'0');
-            sp += 1;
-        }
-        if sp == i || sp - i > 7 || t.get(sp) != Some(&b' ') {
-            return None;
-        }
-        let nul = sp + memchr::memchr(0, &t[sp..])?;
-        // Canonical modes, as git uses when comparing entries.
-        let mode = match mode & 0o170000 {
-            0o040000 => DIR,
-            0o120000 => 0o120000,
-            0o160000 => GITLINK,
-            0o100000 => 0o100000 | if mode & 0o100 != 0 { 0o755 } else { 0o644 },
-            _ => return None,
-        };
-        v.push(Entry {
-            mode,
-            name: &t[sp + 1..nul],
-            oid: t.get(nul + 1..nul + 21)?.try_into().unwrap(),
-        });
-        i = nul + 21;
+/// The tree entry at `i` and the offset of the next one.
+fn entry(t: &[u8], i: usize) -> Option<(Entry<'_>, usize)> {
+    let (mut mode, mut sp) = (0, i);
+    while let Some(&d @ b'0'..=b'7') = t.get(sp) {
+        mode = mode << 3 | u32::from(d - b'0');
+        sp += 1;
     }
-    Some(v)
+    if sp == i || sp - i > 7 || t.get(sp) != Some(&b' ') {
+        return None;
+    }
+    let nul = sp + memchr::memchr(0, &t[sp..])?;
+    // Canonical modes, as git uses when comparing entries.
+    let mode = match mode & 0o170000 {
+        0o040000 => DIR,
+        0o120000 => 0o120000,
+        0o160000 => GITLINK,
+        0o100000 => 0o100000 | if mode & 0o100 != 0 { 0o755 } else { 0o644 },
+        _ => return None,
+    };
+    let entry = Entry {
+        mode,
+        name: &t[sp + 1..nul],
+        oid: t.get(nul + 1..nul + 21)?.try_into().unwrap(),
+    };
+    Some((entry, nul + 21))
 }
+
+/// Length of the common prefix of two byte strings.
+fn common(a: &[u8], b: &[u8]) -> usize {
+    let n = a.len().min(b.len());
+    let word = |t: &[u8], k: usize| u128::from_ne_bytes(t[k..k + 16].try_into().unwrap());
+    let mut k = 0;
+    while k + 16 <= n && word(a, k) == word(b, k) {
+        k += 16;
+    }
+    k + a[k..n]
+        .iter()
+        .zip(&b[k..n])
+        .take_while(|(x, y)| x == y)
+        .count()
+}
+
 /// Git's tree order: a directory sorts as if its name ended with '/'.
 fn order(a: &Entry, b: &Entry) -> std::cmp::Ordering {
     let n = a.name.len().min(b.name.len());
@@ -425,6 +437,8 @@ fn objects(p: &Pack) -> Option<Vec<Vec<u8>>> {
 struct Walk<'a> {
     p: &'a Pack,
     data: &'a [Vec<u8>],
+    /// Trees by object position whose every entry is known to be well formed.
+    valid: &'a [AtomicBool],
     shallow: &'a BTreeSet<Oid>,
     out: Vec<Change>,
     missing: bool,
@@ -491,11 +505,17 @@ impl<'a> Walk<'a> {
         Some(out)
     }
 
-    fn tree(&mut self, oid: Option<&Oid>) -> Option<&'a [u8]> {
-        let Some(oid) = oid else { return Some(&[]) };
-        let t = self.object(oid, pack::TREE);
-        self.missing |= t.is_none();
-        t
+    /// A tree and its object position; the empty tree has none.
+    fn tree(&mut self, oid: Option<&Oid>) -> Option<(Option<usize>, &'a [u8])> {
+        let Some(oid) = oid else {
+            return Some((None, &[]));
+        };
+        let k = self
+            .p
+            .find(oid)
+            .filter(|&k| self.p.entries[self.p.entry_of[k] as usize].kind == pack::TREE);
+        self.missing |= k.is_none();
+        k.map(|k| (Some(k), &self.data[k][..]))
     }
 
     fn check(&mut self, e: &Entry) {
@@ -504,7 +524,9 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// Like `git diff-tree -r --no-renames`. Merges only have their new objects checked.
+    /// Like `git diff-tree -r --no-renames`. Merges only have their new objects checked. Git
+    /// reads every entry of both trees; here the old tree's entries in a common prefix are read
+    /// once, and an identical tail is skipped once the old tree is known to be well formed.
     fn diff(
         &mut self,
         commit: u32,
@@ -513,53 +535,72 @@ impl<'a> Walk<'a> {
         b: Option<&Oid>,
         emit: bool,
     ) {
-        let (Some(ta), Some(tb)) = (self.tree(a), self.tree(b)) else {
+        let (Some((ka, ta)), Some((kb, tb))) = (self.tree(a), self.tree(b)) else {
             return;
         };
-        let (Some(ea), Some(eb)) = (entries(ta), entries(tb)) else {
-            self.missing = true;
-            return;
-        };
-        let (mut i, mut j) = (0, 0);
-        while i < ea.len() || j < eb.len() {
-            let ord = match (ea.get(i), eb.get(j)) {
-                (Some(x), Some(y)) => order(x, y),
+        let known = ka.is_none_or(|k| self.valid[k].load(Relaxed));
+        let same = common(ta, tb);
+        let mut i = 0;
+        while i < ta.len() {
+            let Some((_, n)) = entry(ta, i) else {
+                self.missing = true;
+                return;
+            };
+            if n > same {
+                break;
+            }
+            i = n;
+        }
+        let mut j = i;
+        let (mut x, mut y) = (None, None);
+        loop {
+            if known
+                && x.is_none()
+                && y.is_none()
+                && ta.len() - i == tb.len() - j
+                && ta[i..] == tb[j..]
+            {
+                break;
+            }
+            for (t, k, e) in [(ta, &mut i, &mut x), (tb, &mut j, &mut y)] {
+                if e.is_none() && *k < t.len() {
+                    let Some((parsed, next)) = entry(t, *k) else {
+                        self.missing = true;
+                        return;
+                    };
+                    (*e, *k) = (Some(parsed), next);
+                }
+            }
+            let ord = match (&x, &y) {
+                (Some(p), Some(q)) => order(p, q),
                 (Some(_), None) => std::cmp::Ordering::Less,
-                _ => std::cmp::Ordering::Greater,
+                (None, Some(_)) => std::cmp::Ordering::Greater,
+                (None, None) => break,
             };
-            let len = path.len();
             let (old, new) = match ord {
-                std::cmp::Ordering::Equal => {
-                    i += 1;
-                    j += 1;
-                    (Some(&ea[i - 1]), Some(&eb[j - 1]))
-                }
-                std::cmp::Ordering::Less => {
-                    i += 1;
-                    (Some(&ea[i - 1]), None)
-                }
-                std::cmp::Ordering::Greater => {
-                    j += 1;
-                    (None, Some(&eb[j - 1]))
-                }
+                std::cmp::Ordering::Equal => (x.take(), y.take()),
+                std::cmp::Ordering::Less => (x.take(), None),
+                std::cmp::Ordering::Greater => (None, y.take()),
             };
-            if let (Some(x), Some(y)) = (old, new)
-                && x.oid == y.oid
-                && x.mode == y.mode
+            if let (Some(p), Some(q)) = (&old, &new)
+                && p.oid == q.oid
+                && p.mode == q.mode
             {
                 continue;
             }
-            let e = new.or(old).unwrap();
+            let len = path.len();
+            let e = new.as_ref().or(old.as_ref()).unwrap();
             path.extend_from_slice(e.name);
             if e.mode == DIR {
                 path.push(b'/');
-                self.diff(commit, path, old.map(|x| &x.oid), new.map(|y| &y.oid), emit);
+                let (o, n) = (old.as_ref().map(|p| p.oid), new.as_ref().map(|q| q.oid));
+                self.diff(commit, path, o.as_ref(), n.as_ref(), emit);
             } else {
-                if let Some(y) = new {
-                    self.check(y);
+                if let Some(q) = &new {
+                    self.check(q);
                 }
-                let status = match (old, new) {
-                    (Some(x), Some(y)) if (x.mode ^ y.mode) & 0o170000 != 0 => b'T',
+                let status = match (&old, &new) {
+                    (Some(p), Some(q)) if (p.mode ^ q.mode) & 0o170000 != 0 => b'T',
                     (Some(_), Some(_)) => b'M',
                     (None, _) => b'A',
                     _ => b'D',
@@ -568,21 +609,25 @@ impl<'a> Walk<'a> {
                     self.out.push(Change {
                         commit,
                         status,
-                        old: old.map_or([0; 20], |x| x.oid),
-                        new: new.map_or([0; 20], |y| y.oid),
-                        mode: new.or(old).map_or(0, |e| e.mode),
+                        old: old.as_ref().map_or([0; 20], |p| p.oid),
+                        new: new.as_ref().map_or([0; 20], |q| q.oid),
+                        mode: new.as_ref().or(old.as_ref()).map_or(0, |e| e.mode),
                         path: path.clone(),
                     });
                 }
             }
             path.truncate(len);
         }
+        for k in [ka, kb].into_iter().flatten() {
+            self.valid[k].store(true, Relaxed);
+        }
     }
 
-    /// Diffs every `step`th commit from `first`, against its first parent.
-    fn run(&mut self, commits: &[(Oid, Oid, Vec<Oid>)], first: usize, step: usize) {
+    /// Diffs a range of commits against their first parents, oldest first, so that a parent's
+    /// tree is usually known to be well formed before its children are diffed.
+    fn run(&mut self, commits: &[(Oid, Oid, Vec<Oid>)], range: std::ops::Range<usize>) {
         let mut path = Vec::new();
-        for k in (first..commits.len()).step_by(step) {
+        for k in range.rev() {
             let (_, tree, parents) = &commits[k];
             let base = match parents.first() {
                 None => None,
@@ -764,9 +809,11 @@ fn run(
     let (Some(matcher), Some(data)) = (matcher, data) else {
         return Ok(None);
     };
+    let valid: Vec<AtomicBool> = (0..p.n).map(|_| AtomicBool::new(false)).collect();
     let walk = || Walk {
         p,
         data: &data,
+        valid: &valid,
         shallow: &shallow,
         out: Vec::new(),
         missing: false,
@@ -774,14 +821,15 @@ fn run(
     let Some(commits) = walk().commits(&tips, &hide) else {
         return Ok(None);
     };
+    let half = commits.len() / 2;
     let (a, b) = std::thread::scope(|s| {
         let a = s.spawn(|| {
             let mut w = walk();
-            w.run(&commits, 0, 2);
+            w.run(&commits, half..commits.len());
             w
         });
         let mut b = walk();
-        b.run(&commits, 1, 2);
+        b.run(&commits, 0..half);
         (a.join().unwrap(), b)
     });
     if a.missing || b.missing {
@@ -1011,11 +1059,13 @@ struct Early {
     launched: BTreeSet<u32>,
 }
 
+type Source = (Oid, std::sync::OnceLock<Option<usize>>, bool);
+
 /// What Git's rename detection may pair within each commit.
 struct Renames<'a> {
     p: &'a Pack,
-    /// Deleted regular files and type changes by commit.
-    deleted: HashMap<u32, Vec<(Oid, Option<usize>, bool)>>,
+    /// Deleted regular files, with their size once needed, and type changes by commit.
+    deleted: HashMap<u32, Vec<Source>>,
     /// Deleted and added regular files by commit and blob.
     identical: HashMap<(u32, Oid), (usize, usize)>,
     added: HashMap<u32, usize>,
@@ -1033,11 +1083,11 @@ impl<'a> Renames<'a> {
             match c.status {
                 b'D' | b'T' => {
                     let file = c.status == b'D' && regular(c);
-                    let size = if file { this.size(&c.old) } else { None };
-                    this.deleted
-                        .entry(c.commit)
-                        .or_default()
-                        .push((c.old, size, file));
+                    this.deleted.entry(c.commit).or_default().push((
+                        c.old,
+                        std::sync::OnceLock::new(),
+                        file,
+                    ));
                     if file {
                         this.identical.entry((c.commit, c.old)).or_default().0 += 1;
                     }
@@ -1094,7 +1144,7 @@ impl<'a> Renames<'a> {
         sources.iter().any(|(oid, s, file)| {
             *oid == c.new
                 || *file
-                    && match (s, added) {
+                    && match (s.get_or_init(|| self.size(oid)), added) {
                         (Some(s), Some(a)) => 2 * s.min(&a) >= *s.max(&a),
                         _ => regular(c),
                     }
@@ -1261,6 +1311,82 @@ fn verify(
     drop(writer);
     let found = gitleaks.join().unwrap()?;
     wrote.map(|()| found)
+}
+
+#[test]
+fn unread_tree_tails_are_still_checked() {
+    use std::{io::Write, process::Command};
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str], input: Option<&[u8]>| {
+        let mut child = Command::new("git")
+            .current_dir(dir.path())
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.unwrap_or_default())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    };
+    let tree = |entries: &[(&str, &str, &str)]| {
+        let mut t = Vec::new();
+        for (mode, name, id) in entries {
+            t.extend_from_slice(format!("{mode} {name}\0").as_bytes());
+            t.extend(hex(id.as_bytes()).unwrap());
+        }
+        git(
+            &["hash-object", "--literally", "-t", "tree", "-w", "--stdin"],
+            Some(&t),
+        )
+    };
+    git(&["init", "-q"], None);
+    let blob = |text: &str| git(&["hash-object", "-w", "--stdin"], Some(text.as_bytes()));
+    // Git reads mode 150000 as a submodule; the native walk rejects it.
+    let odd = "1234567890123456789012345678901234567890";
+    let sub = |text: &str| tree(&[("100644", "a.txt", &blob(text)), ("150000", "z", odd)]);
+    let root =
+        |sub: &str, top: &str| tree(&[("100644", "b.txt", &blob(top)), ("40000", "sub", sub)]);
+    let first = git(&["commit-tree", &root(&sub("1\n"), "1\n"), "-m", "1"], None);
+    let second = git(
+        &[
+            "commit-tree",
+            &root(&sub("1\n"), "2\n"),
+            "-p",
+            &first,
+            "-m",
+            "2",
+        ],
+        None,
+    );
+    let third = git(
+        &[
+            "commit-tree",
+            &root(&sub("2\n"), "2\n"),
+            "-p",
+            &second,
+            "-m",
+            "3",
+        ],
+        None,
+    );
+    git(&["update-ref", "refs/heads/main", &third], None);
+    git(&["symbolic-ref", "HEAD", "refs/heads/main"], None);
+    git(&["repack", "-adq"], None);
+    let ctx = Context {
+        input: dir.path().to_str().unwrap().into(),
+        ..crate::fixture()
+    };
+    // The third commit changes `sub`, whose tail the range never read before.
+    assert!(scan(&ctx, Some(&first)).is_none());
+    assert!(scan(&ctx, None).is_none());
 }
 
 /// Compares the native path with the full Gitleaks scan on one repository, record by record:
