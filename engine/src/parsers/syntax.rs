@@ -62,8 +62,7 @@ fn require<'a>(n: Node, src: &'a str) -> Option<&'a str> {
 }
 
 // Rust macro arguments are token trees, not call expressions.
-fn format_call<'a>(node: Node, src: &'a str) -> Option<Call<'a>> {
-    let args = node.parent()?;
+fn format_call<'a>(node: Node, args: Node, src: &'a str) -> Option<Call<'a>> {
     if args.kind() != "token_tree"
         || node.prev_sibling()?.kind() != ","
         || !matches!(
@@ -348,8 +347,16 @@ impl<'a> File<'a> {
         }
     }
 
-    fn visit(&mut self, n: Node, src: &'a str, depth: usize) -> Result<()> {
+    fn visit(
+        &mut self,
+        cursor: &mut tree_sitter::TreeCursor,
+        parent: Option<Node>,
+        grandparent: Option<Node>,
+        src: &'a str,
+        depth: usize,
+    ) -> Result<()> {
         ensure!(depth < 192);
+        let n = cursor.node();
         let text = |node: Node| &src[node.byte_range()];
         if n.kind() == "try_statement" && self.python_fallback(n, src).is_some() {
             return Ok(());
@@ -473,19 +480,18 @@ impl<'a> File<'a> {
             }
             // A second binding anywhere in the file makes the alias unsafe to resolve.
             "identifier" | "shorthand_property_identifier_pattern"
-                if !n.parent().is_some_and(|p| {
+                if !parent.is_some_and(|p| {
                     (matches!(
                         p.kind(),
                         "member_expression"
                             | "selector_expression"
                             | "attribute"
                             | "scoped_identifier"
-                    ) && !p
-                        .parent()
+                    ) && !grandparent
                         .is_some_and(|parent| parent.child_by_field_name("left") == Some(p)))
                         || (p.kind() == "argument_list"
                             && p.named_child(0) == Some(n)
-                            && p.parent().is_some_and(|call| {
+                            && grandparent.is_some_and(|call| {
                                 call.kind() == "call"
                                     && call.child_by_field_name("function").map(text)
                                         == Some("getattr")
@@ -494,7 +500,7 @@ impl<'a> File<'a> {
                         || p.child_by_field_name("macro") == Some(n)
                 }) =>
             {
-                if let Some(call) = format_call(n, src) {
+                if let Some(call) = parent.and_then(|args| format_call(n, args, src)) {
                     self.calls.push(call);
                 } else {
                     self.shadowed.insert(text(n));
@@ -502,33 +508,44 @@ impl<'a> File<'a> {
             }
             _ => {}
         }
-        // Long unions and operator chains, such as generated string literal types, nest one level
-        // per operand. Walk the left-nested spine iteratively so they don't hit the depth limit.
-        let mut operands = Vec::new();
-        let mut spine = n;
+        if n.named_child_count() == 0 || !cursor.goto_first_child() {
+            return Ok(());
+        }
+        // Only the first named child can continue a left-nested operator spine.
+        // Flatten its depth, but keep the real ancestors for shadowing checks.
+        let flatten = matches!(
+            n.kind(),
+            "union_type" | "intersection_type" | "binary_expression"
+        );
+        let mut spine = Vec::new();
+        let mut current = n;
+        let mut first = true;
         loop {
-            let children: Vec<_> = spine.named_children(&mut spine.walk()).collect();
-            match children.split_first() {
-                Some((first, rest))
-                    if first.kind() == n.kind()
-                        && matches!(
-                            n.kind(),
-                            "union_type" | "intersection_type" | "binary_expression"
-                        ) =>
-                {
-                    operands.extend(rest.iter().rev().copied());
-                    spine = *first;
+            let child = cursor.node();
+            if child.is_named() {
+                if flatten && first && child.kind() == n.kind() && cursor.goto_first_child() {
+                    spine.push(current);
+                    current = child;
+                    continue;
                 }
-                _ => {
-                    operands.extend(children.into_iter().rev());
-                    break;
-                }
+                self.visit(
+                    cursor,
+                    Some(current),
+                    spine.last().copied().or(parent),
+                    src,
+                    depth + 1,
+                )?;
+                first = false;
+            }
+            while !cursor.goto_next_sibling() {
+                cursor.goto_parent();
+                let Some(outer) = spine.pop() else {
+                    return Ok(());
+                };
+                current = outer;
+                first = false;
             }
         }
-        for child in operands.into_iter().rev() {
-            self.visit(child, src, depth + 1)?;
-        }
-        Ok(())
     }
 }
 
@@ -1017,7 +1034,7 @@ pub(super) fn usages<'a>(
     tree: &tree_sitter::Tree,
 ) -> Result<Vec<Usage<'a>>> {
     let mut file = File::default();
-    file.visit(tree.root_node(), src, 0)?;
+    file.visit(&mut tree.walk(), None, None, src, 0)?;
     for call in file.calls {
         let Call {
             name, field, at, ..
@@ -1351,6 +1368,9 @@ mod tests {
             "import {{ render }} from 'lib'\ntype T = {union}\nconst s = {concat} + render(1)\n"
         );
         assert_eq!(calls("ts", &src), [("lib", "render")]);
+        let chain = format!("import * as lib from 'pkg'; lib.start() + {concat} + lib.end()");
+        assert_eq!(calls("ts", &chain), [("pkg", "start"), ("pkg", "end")]);
+        assert!(calls("ts", &chain.replace("start()", "value")).is_empty());
         let nested = format!("{}1{}", "(".repeat(300), ")".repeat(300));
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
         assert!(parse(&format!("const s = {nested}\n"), "ts", deadline).is_err());

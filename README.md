@@ -1718,7 +1718,12 @@ read each selected file once. The scanner omits their policies from the
 main tool run and hands the tool those policies for files a provider
 couldn't analyse. The JavaScript provider evaluates
 ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
-shares one parse across all 45 Python policies. Eight follow simple request
+checks all 45 Python policies together. A bounded [Ruff](https://github.com/astral-sh/ruff)
+parse ([license notices](engine/src/parsers/py/ruff.LICENSE)) can rule out files
+with no policy candidates. Possible matches, syntax errors and inputs outside
+the fast path still use the original Tree-sitter evaluator and Opengrep
+fallback. All findings use the original source bytes. See the [parser
+measurements](tests/python-parsing.md). Eight policies follow simple request
 values through consecutive local assignments. Redirect and reflected XSS
 checks also [trace values in view methods](engine/src/scanners/opengrep/python/flow.rs)
 through intervening statements, conditional writes and fields returned by
@@ -1740,7 +1745,7 @@ other results. Custom ignore files keep the original policies in the main
 run. See the [Python measurements](tests/small-jobs.md#python-without-fallback-on-the-benchmark).
 
 When a Python dependency manifest is present, SAST and PyPI reachability can
-reuse a syntax tree for identical bytes within the same job. The second
+reuse a Tree-sitter parse for identical bytes within the same job. The second
 consumer takes the tree. Concurrent misses or a full cache (150,000 nodes or
 1,024 trees) cost another parse, never a skipped check. No trees survive the job.
 

@@ -13,6 +13,9 @@ anyhow = "1"
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 libc = "0.2"
+ruff_python_ast = "=0.0.24"
+ruff_python_parser = "=0.0.24"
+ruff_text_size = "=0.0.24"
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }

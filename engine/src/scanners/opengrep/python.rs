@@ -10,6 +10,7 @@ use tree_sitter::Node;
 
 mod flow;
 mod patterns;
+mod screen;
 use patterns::http_method;
 
 // An empty set means the whole policy group is unresolved, never that the file is clean.
@@ -153,6 +154,13 @@ impl Python<'_> {
         if src.contains('\0') || Instant::now() >= deadline {
             return None;
         }
+        let irrelevant = screen::irrelevant(path, src, deadline);
+        if Instant::now() >= deadline {
+            return None;
+        }
+        if irrelevant {
+            return Some(vec![]);
+        }
         let tree = match self.0 {
             Some((trees, _)) => trees.parse(src, deadline),
             None => crate::parsers::tree(src, "py", deadline),
@@ -250,6 +258,19 @@ fn logger(name: &str) -> bool {
         )
 }
 
+fn relevant_import(module: &str, imported: &str) -> bool {
+    imported == "log"
+        || (policy(imported, imported) == Some(LOG) && logger(module))
+        || match module {
+            "django" => matches!(
+                imported,
+                "db" | "http" | "shortcuts" | "template" | "urls" | "utils"
+            ),
+            "django.db" | "django.db.models" => imported == "RawSQL",
+            _ => patterns::module(module),
+        }
+}
+
 fn policy(name: &str, method: &str) -> Option<&'static str> {
     if matches!(name.rsplit_once('.'), Some(("subprocess", _))) {
         return Some(COMMAND);
@@ -341,17 +362,7 @@ impl<'a> File<'a> {
                         return None;
                     }
                     let imported = self.text(child.child_by_field_name("name").unwrap_or(child));
-                    let relevant = imported == "log"
-                        || (policy(imported, imported) == Some(LOG) && logger(module))
-                        || match module {
-                            "django" => matches!(
-                                imported,
-                                "db" | "http" | "shortcuts" | "template" | "urls" | "utils"
-                            ),
-                            "django.db" | "django.db.models" => imported == "RawSQL",
-                            _ => patterns::module(module),
-                        };
-                    if relevant {
+                    if relevant_import(module, imported) {
                         if (child.kind() != "dotted_name" && module != "django")
                             || node.parent()?.kind() != "module"
                         {
@@ -1012,6 +1023,9 @@ mod tests {
             "from pickle import loads\ndef f(loads):\n    loads(data)\n",
             "from pickle import *\nloads(data)\n",
             "from audit import log\ndef f(log):\n    log(token)\n",
+            "if enabled:\n    from . import log\n",
+            "from . import log as emit\n",
+            "x = 1\ry = 2\r",
             "import numpy as np\nimport other as np\nnp.load(data, allow_pickle=True)\n",
             "import pandas as pd\nimport pd\npd.read_pickle(path)\n",
             "import numpy as np\ndef read(np):\n    np.load(data, allow_pickle=True)\n",
