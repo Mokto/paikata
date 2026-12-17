@@ -185,7 +185,7 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     }) {
         eprintln!("{}: incomplete", analysis.name());
         for prefix in analysis.prefixes() {
-            report.fail(ctx.scope(prefix), Reason::classify(&error));
+            report.record(ctx.scope(prefix), &error);
         }
     }
     report.configuration_issues.extend(analysis.issues());
@@ -333,7 +333,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                     .timed("iac", || scanners::trivy::scan(ctx, &mut iac, plan))
                 {
                     eprintln!("infrastructure as code: incomplete");
-                    iac.fail(ctx.scope("iac"), Reason::classify(&error));
+                    iac.record(ctx.scope("iac"), &error);
                 }
             });
             if runs("agent") {
@@ -431,6 +431,16 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             history.failed_scopes,
             code.failed_scopes,
             iac.failed_scopes,
+        ]
+        .into_iter()
+        .flatten(),
+    );
+    report.skipped_scopes.extend(
+        [
+            credentials.skipped_scopes,
+            history.skipped_scopes,
+            code.skipped_scopes,
+            iac.skipped_scopes,
         ]
         .into_iter()
         .flatten(),

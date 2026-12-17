@@ -350,7 +350,10 @@ validation or framework route discovery for other languages.
 ## Input handling and completeness
 
 - A parse error in a file that could match a selected rule marks `sast`
-  incomplete; valid findings elsewhere are kept. Fixtures under
+  incomplete; valid findings elsewhere are kept. When every such file is
+  named and another file parsed, `sast` is listed in `skipped_scopes`.
+  Parse errors under test data directories and scaffolding templates (see
+  the README) don't mark `sast` incomplete. Fixtures under
   `tests/sast/malformed` check JavaScript, TypeScript, Python, Kotlin, Go, Ruby, C#, C, shell and Perl.
 - Opengrep skips files that contain none of a rule's required literals before
   parsing. Such files cannot match, so their parse errors are not reported.

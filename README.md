@@ -841,6 +841,25 @@ target, so keep target identifiers non-sensitive.
 | `tool_unavailable` | Required executable missing or not executable |
 | `internal_error` | Unclassified failure; do not infer an OOM or missing feed |
 
+`skipped_scopes` is an optional array, present in JSON and SARIF run
+properties when nonempty. It lists the failed scopes whose only gaps are
+files named in `configuration_issues`: the analysis ran, at least one other
+file was analysed completely, and only the named files were not. Every
+entry is also in `failed_scopes`, so a consumer that ignores the field keeps
+treating the scope as incomplete. A scope with any other failure, such as a
+timeout, missing advisory data or an error without a file, is never listed.
+It is used for:
+
+- `deps` and `malware`: unlocked, unsupported, unreadable or oversized
+  dependency files, when at least one package was read from another file.
+- `sast`: source files Opengrep couldn't fully parse or skipped for size,
+  when it fully parsed another file.
+- `iac`: Kubernetes or Terraform files with invalid syntax. Unlike the other
+  scopes this doesn't require a valid file.
+
+Other scopes, and SBOM rechecks, which no longer know the files, never list
+a scope as skipped.
+
 OSV can return matches and an error together. Source matching covers both
 malware and vulnerabilities, so the same cause can affect both scopes.
 A worker killed before writing a report cannot diagnose its own failure.
@@ -1363,7 +1382,9 @@ directory named `fixture`, `fixtures`, `__fixtures__` or `testdata`, in any
 case, or a `src/test/resources` directory. Scaffolding templates get the
 same treatment: a directory named `template` or `templates`, or starting with
 `template-`, inside a `create-*` package, such as
-`packages/create-vite/template-react/package.json`.
+`packages/create-vite/template-react/package.json`. Static analysis excuses
+the same directories: a source file there that Opengrep can't fully parse
+doesn't leave `sast` incomplete, and its matches are still reported.
 
 `pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
 `*.conda-lock.yml` are read with a strict reader for generated YAML.

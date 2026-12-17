@@ -198,9 +198,13 @@ impl Analysis for Sast {
         issues.extend(perl_issues);
         issues.sort_by(|a, b| a.file.cmp(&b.file));
         drop(issues);
-        opengrep?;
+        if let Err(error) = &opengrep
+            && !error.is::<crate::report::Skipped>()
+        {
+            return opengrep;
+        }
         ensure!(perl_complete, crate::Reason::ExtractionFailed);
-        Ok(())
+        opengrep
     }
 }
 
@@ -431,6 +435,7 @@ impl Sast {
                 !repairable(e).is_some_and(|p| recovered.contains(p))
                     && !unmatchable_yaml(ctx, e)
                     && !helm_template(ctx, e)
+                    && !test_data(ctx, &e["path"])
             })
             .collect();
         let skipped = data["paths"]["skipped"].take();
@@ -464,7 +469,9 @@ impl Sast {
             .into_iter()
             .flatten()
             .filter(|s| {
-                !unmatchable(ctx, s) && !s["path"].as_str().is_some_and(|p| rescanned.contains(p))
+                !unmatchable(ctx, s)
+                    && !s["path"].as_str().is_some_and(|p| rescanned.contains(p))
+                    && !test_data(ctx, &s["path"])
             })
             .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)))
             .collect();
@@ -493,15 +500,34 @@ impl Sast {
         linked?;
         opengrep_failure?;
         fallback?;
-        ensure!(
-            status.is_array() && unexplained.is_empty(),
-            crate::Reason::ExtractionFailed
-        );
-        if let Some(&(_, reason, _)) = skipped.first() {
-            return Err(reason.into());
+        ensure!(status.is_array(), crate::Reason::ExtractionFailed);
+        let reason = match (unexplained.is_empty(), skipped.first()) {
+            (true, None) => return Ok(()),
+            (true, Some(&(_, reason, _))) => reason,
+            (false, _) => crate::Reason::ExtractionFailed,
+        };
+        let named = |path: Option<&str>| path.and_then(|p| ctx.file(p));
+        let errored: BTreeSet<_> = unexplained.iter().map(|e| e["path"].as_str()).collect();
+        // A scan that analysed no file completely is not a scan with a few files skipped.
+        let analysed = data["paths"]["scanned"]
+            .as_array()
+            .is_some_and(|paths| paths.iter().any(|p| !errored.contains(&p.as_str())));
+        if analysed
+            && errored.iter().all(|p| named(*p).is_some())
+            && skipped.iter().all(|(p, _, _)| named(*p).is_some())
+        {
+            return Err(crate::report::Skipped(reason).into());
         }
-        Ok(())
+        Err(reason.into())
     }
+}
+
+/// Test data that Opengrep can't fully parse, such as a deliberately malformed fixture, doesn't
+/// leave `sast` incomplete. Matches in it are still reported.
+fn test_data(ctx: &Context, path: &Value) -> bool {
+    path.as_str()
+        .and_then(|p| ctx.file(p))
+        .is_some_and(|file| crate::scanners::osv::fixture(&file))
 }
 
 fn config_file(config: &str) -> Result<tempfile::NamedTempFile> {
