@@ -59,13 +59,17 @@ pub struct Sast {
     targets: usize,
     weighted_bytes: u64,
     custom_ignore: bool,
+    javascript_targets_unknown: bool,
     python_dependencies: bool,
     issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
 impl Sast {
     pub fn all() -> Self {
-        let mut sast = Self::default();
+        let mut sast = Self {
+            javascript_targets_unknown: true,
+            ..Self::default()
+        };
         sast.require_all();
         sast
     }
@@ -99,16 +103,17 @@ impl Sast {
         if self.custom_ignore {
             return;
         }
-        if self.languages.len() == GROUPS.len() {
-            return;
-        }
         // Extensionless executables (including dotfiles) may select a language by shebang.
         if !name.trim_start_matches('.').contains('.')
             && !entry
                 .metadata()
                 .is_ok_and(|m| m.permissions().mode() & 0o111 == 0)
         {
+            self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
             self.require_all();
+            return;
+        }
+        if self.languages.len() == GROUPS.len() {
             return;
         }
         let suffix = if name == "dockerfile" { name } else { ext };
@@ -224,6 +229,16 @@ impl Sast {
                 providers.clear();
                 Vec::new()
             });
+        let mut javascript_paths = Vec::new();
+        if providers.iter().any(|p| p.policies() == javascript::RULES) {
+            if !self.javascript_targets_unknown
+                && let Some(files) = javascript::targets(root, &paths, deadline)
+            {
+                javascript_paths = files;
+            } else {
+                providers.retain(|p| p.policies() != javascript::RULES);
+            }
+        }
         let native: BTreeSet<&str> = providers
             .iter()
             .flat_map(|p| p.policies().iter().copied())
@@ -271,11 +286,10 @@ impl Sast {
                 deadline,
             )
         };
+        let empty = || serde_json::json!({"paths":{"scanned":[]},"results":[],"errors":[]});
+        let mut opengrep_failure = Ok(());
         let (mut data, analysis) = if config == "rules:\n" {
-            (
-                serde_json::json!({"paths":{"scanned":[]},"results":[],"errors":[]}),
-                Some(analyse()),
-            )
+            (empty(), Some(analyse()))
         } else {
             let rules = config_file(&config)?;
             let (data, analysis) = std::thread::scope(|s| {
@@ -283,13 +297,17 @@ impl Sast {
                 let data = scan(rules.path(), [root], ctx.cli.timeout, jobs, MAX_BYTES);
                 (data, analysis.map(|a| a.join().unwrap_or_default()))
             });
-            (data?, analysis)
+            let data = data.unwrap_or_else(|error| {
+                opengrep_failure = Err(error);
+                empty()
+            });
+            (data, analysis)
         };
-        if !python_paths.is_empty() {
+        if !python_paths.is_empty() || !javascript_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
                 .context("missing scanned paths")?
-                .extend(python_paths);
+                .extend(python_paths.into_iter().chain(javascript_paths));
         }
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
         let mut fallback = Ok(());
@@ -394,6 +412,7 @@ impl Sast {
             .unwrap()
             .extend(unanalysed_files(ctx, errors.chain(skipped.iter().copied())));
         findings.extend(parse(ctx, &data)?);
+        opengrep_failure?;
         fallback?;
         ensure!(
             status.is_array() && unexplained.is_empty(),
@@ -601,13 +620,18 @@ impl Native<'_> {
                     .iter()
                     .position(|p| p.policies().contains(&id))
             };
-            let rules = config_file(&policies(RULES, |id| {
-                self.policies.contains(id) && owner(id).is_some_and(|i| !fallback[i].is_empty())
-            }))?;
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            ensure!(!remaining.is_zero(), crate::Reason::Timeout);
-            let reports =
-                self.fallback(root, rules.path(), files, jobs, remaining.as_secs().max(1))?;
+            let run = || {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                ensure!(!remaining.is_zero(), crate::Reason::Timeout);
+                let rules = config_file(&policies(RULES, |id| {
+                    self.policies.contains(id) && owner(id).is_some_and(|i| !fallback[i].is_empty())
+                }))?;
+                self.fallback(root, rules.path(), files, jobs, remaining.as_secs().max(1))
+            };
+            let reports = run().unwrap_or_else(|error| {
+                outcome = Err(error);
+                Vec::new()
+            });
             for (mut missing, report) in reports {
                 let mut report = match report {
                     Ok(report) => report,
@@ -649,6 +673,32 @@ impl Native<'_> {
                     .chain(status[previous..].iter().filter_map(|e| e["path"].as_str()))
                 {
                     missing.remove(path);
+                }
+                if let Some(i) = self
+                    .providers
+                    .iter()
+                    .position(|p| p.policies() == javascript::RULES)
+                    && let Some(skipped) = report["paths"]["skipped"].as_array()
+                {
+                    let mut gaps = Vec::new();
+                    for entry in skipped {
+                        if let Some(path) = entry["path"].as_str()
+                            && fallback[i].contains(path)
+                            && missing.remove(path)
+                            && skip_gap(entry).is_some()
+                        {
+                            gaps.push(entry.clone());
+                        }
+                    }
+                    if !gaps.is_empty() {
+                        if data["paths"]["skipped"].is_null() {
+                            data["paths"]["skipped"] = Value::Array(Vec::new());
+                        }
+                        data["paths"]["skipped"]
+                            .as_array_mut()
+                            .context("invalid skipped paths")?
+                            .extend(gaps);
+                    }
                 }
                 status.extend(
                     missing
@@ -1218,18 +1268,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|l| l.strip_prefix("  - id: "))
         .collect();
     assert_eq!(ids, all);
-    // A new JavaScript taint rule needs the native engine, or Opengrep would scan every file again.
-    let taint: BTreeSet<_> = RULES
+    let javascript: BTreeSet<_> = RULES
         .split("\n  - id: ")
-        .filter(|r| r.contains(&format!("languages: [{JS}]")) && r.contains("\n    mode: taint\n"))
+        .filter(|r| r.contains("\n    languages: [javascript, typescript]\n"))
         .filter_map(|r| r.lines().next())
         .collect();
-    let javascript: BTreeSet<_> = ids
-        .iter()
-        .copied()
-        .filter(|id| !python::RULES.contains(id))
-        .collect();
-    assert_eq!(taint, javascript);
+    assert_eq!(javascript, javascript::RULES.iter().copied().collect());
     let python: BTreeSet<_> = RULES
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [python]"))
@@ -1248,7 +1292,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "8d52c8c74349a1a139df17ed3407cd97dd2b62fe71eec5b8b6985983011213bb",
+        digest, "45c692c2a1250a7f47bbff30790d99aaf67a2e81107b7e92a953b6a9655fe57a",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1275,6 +1319,43 @@ fn native_policies_come_from_the_embedded_rules() {
         rest.matches("\n  - id: ").count() + native.matches("\n  - id: ").count(),
         RULES.matches("\n  - id: ").count()
     );
+}
+
+#[test]
+fn preserves_native_findings_when_fallback_runs_out_of_time() -> Result<()> {
+    let ctx = crate::fixture();
+    let provider = javascript::JavaScript;
+    let analysis = [providers::Complete::from([(
+        "app.js".into(),
+        vec![providers::Match {
+            start: 0,
+            end: 15,
+            rule: "js-dynamic-function",
+            line: 1,
+            column: 1,
+        }],
+    )])];
+    let native = Native {
+        providers: &[&provider],
+        policies: &BTreeSet::from(["js-dynamic-function"]),
+        analysis: &analysis,
+        pending: &Default::default(),
+    };
+    let mut data = serde_json::json!({"results": [], "paths": {"scanned": ["/data/repo/app.js", "/data/repo/fallback.ts"]}});
+    let err = native
+        .merge(
+            &ctx,
+            &mut data,
+            &mut serde_json::json!([]),
+            1,
+            Instant::now(),
+        )
+        .unwrap_err();
+    assert_eq!(crate::Reason::classify(&err), crate::Reason::Timeout);
+    let findings = parse(&ctx, &data)?;
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].file.as_deref(), Some("app.js"));
+    Ok(())
 }
 
 #[test]

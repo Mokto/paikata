@@ -1,4 +1,4 @@
-//! The JavaScript taint provider against Opengrep's results. `javascript/expected.tsv` holds
+//! The JavaScript and TypeScript provider against Opengrep's results. `javascript/expected.tsv` holds
 //! Opengrep's matches for the corpus under `javascript/`; refresh it, after checking the corpus
 //! still agrees, with `RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`.
 use engine::scanners::providers::{self, Complete, Match, Tool};
@@ -8,18 +8,13 @@ use std::{
     time::{Duration, Instant},
 };
 
-const NATIVE: [&str; 10] = [
-    "node-command-injection",
-    "node-code-injection",
-    "node-sql-injection",
-    "node-nosql-injection",
-    "node-path-traversal",
-    "node-ssrf",
-    "node-open-redirect",
-    "node-reflected-xss",
-    "dom-xss",
-    "node-regex-injection",
-];
+fn rules() -> BTreeSet<&'static str> {
+    include_str!("../../rules.yaml")
+        .split("\n  - id: ")
+        .filter(|rule| rule.contains("\n    languages: [javascript, typescript]\n"))
+        .filter_map(|rule| rule.lines().next())
+        .collect()
+}
 
 fn corpus() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/javascript")
@@ -65,9 +60,10 @@ fn sources(root: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn provider_answers_exactly_the_javascript_taint_policies() {
+fn provider_answers_all_javascript_and_typescript_policies() {
     let policies: BTreeSet<_> = javascript().policies().iter().copied().collect();
-    assert_eq!(policies, BTreeSet::from(NATIVE));
+    assert_eq!(policies.len(), 36);
+    assert_eq!(policies, rules());
 }
 
 #[test]
@@ -96,7 +92,7 @@ fn corpus_matches_recorded_opengrep_results() {
         .map(str::to_owned)
         .collect();
     assert!(expected.len() > 4000, "{}", expected.len());
-    for rule in NATIVE {
+    for rule in rules() {
         assert!(
             expected
                 .iter()
@@ -115,6 +111,7 @@ fn corpus_matches_recorded_opengrep_results() {
 /// `ruleid` and `todook` lines of tests/sast for the native policies, as tests/sast.py reads them.
 fn annotated(root: &Path) -> BTreeSet<(String, String, usize)> {
     let mut out = BTreeSet::new();
+    let supported = rules();
     for path in sources(root) {
         let rel = path
             .strip_prefix(root)
@@ -128,6 +125,12 @@ fn annotated(root: &Path) -> BTreeSet<(String, String, usize)> {
         let text = std::fs::read_to_string(&path).unwrap();
         let mut pending = Vec::new();
         for (i, line) in text.lines().enumerate() {
+            let jsx = line
+                .trim()
+                .strip_prefix("{/* ")
+                .and_then(|s| s.strip_suffix(" */}"))
+                .map(|s| format!("// {s}"));
+            let line = jsx.as_deref().unwrap_or(line);
             let mark = ["ruleid:", "ok:", "todoruleid:", "todook:"]
                 .iter()
                 .find_map(|k| line.find(&format!("// {k}")).map(|at| (k, at)));
@@ -149,7 +152,7 @@ fn annotated(root: &Path) -> BTreeSet<(String, String, usize)> {
                     }
                     for (kind, rule) in marks {
                         if matches!(kind.as_str(), "ruleid" | "todook")
-                            && NATIVE.contains(&rule.as_str())
+                            && supported.contains(rule.as_str())
                         {
                             out.insert((rel.clone(), rule, i + 1));
                         }
@@ -181,6 +184,26 @@ fn fixtures_match_their_annotations() {
         missing.is_empty() && extra.is_empty(),
         "annotated only: {missing:#?}\nnative only: {extra:#?}"
     );
+}
+
+#[test]
+fn uncertain_bindings_stay_with_opengrep() {
+    for source in [
+        "let off = false; if (enabled) { off = true; } new https.Agent({rejectUnauthorized: off});",
+        "const off = true; { const off = false; } new https.Agent({rejectUnauthorized: off});",
+        "{ const off = false; } new https.Agent({rejectUnauthorized: off});",
+        "const {deserialize: unpack} = require('cryo'); unpack(input);",
+    ] {
+        assert!(
+            javascript()
+                .analyse(
+                    Path::new("app.ts"),
+                    source.as_bytes(),
+                    Instant::now() + Duration::from_secs(30)
+                )
+                .is_none()
+        );
+    }
 }
 
 #[test]

@@ -1682,14 +1682,14 @@ scope, including the `terraform-*` rules, and the native
 [Perl policies](docs/sast-coverage.md#engine-assessment).
 Trivy checks infrastructure separately under `iac`.
 
-The JavaScript and TypeScript taint policies of rules.yaml (`node-*`
-injection, SSRF, redirect and XSS, and `dom-xss`) run in Rust alongside
-Opengrep, with Opengrep's results: the same matches, fingerprints and
-`tool: opengrep`, at [less than half the job time on Outline](tests/small-jobs.md#native-javascript-taint-policies).
-Opengrep still applies them to files it scans that the native pass can't
-parse or finish, and to every file when a root ignore file is present.
-A change to one of these policies needs the same change in
-[their provider](engine/src/scanners/opengrep/javascript/taint.rs); a test pins their text.
+All 36 JavaScript and TypeScript policies in rules.yaml run in Rust, with
+Opengrep's match locations, fingerprints and `tool: opengrep`. A JS/TS-only
+scan needs no Opengrep process when target selection and analysis finish
+natively. Files the provider cannot parse or evaluate reliably keep the
+original Opengrep policies and recovery path. Uncertain target selection or
+a custom ignore file leaves selection to Opengrep. A policy change must
+also update the [provider](engine/src/scanners/opengrep/javascript.rs)
+and its Opengrep parity tests. See [the JS/TS parity and timing results](tests/small-jobs.md#all-36-javascript-and-typescript-policies).
 
 #### Native analysis engine
 
@@ -1717,8 +1717,12 @@ to Rust. A provider answers some of a tool's policies, one file at a time,
 with the tool's own results. Native providers share a target walk and
 read each selected file once. The scanner omits their policies from the
 main tool run and hands the tool those policies for files a provider
-couldn't analyse. The JavaScript provider evaluates
-ten taint policies. The [Python provider](engine/src/scanners/opengrep/python.rs)
+couldn't analyse. The JavaScript provider shares one syntax tree between
+26 structural policies and ten taint policies. It evaluates constant
+arguments, scoped imports and configuration expressions, and follows
+request data through local bindings, calls and callbacks. The original
+rules remain the fallback for uncertain matches and incomplete parses.
+The [Python provider](engine/src/scanners/opengrep/python.rs)
 checks all 45 Python policies together. A bounded [Ruff](https://github.com/astral-sh/ruff)
 parse ([license notices](engine/src/parsers/py/ruff.LICENSE)) can rule out files
 with no policy candidates. For possible matches the provider indexes the
@@ -1775,12 +1779,11 @@ Each provider keeps a corpus whose expectations are the tool's own matches.
 The [Python corpus](engine/tests/python/) checks positive matches and byte
 ranges for every Python policy, including focused arguments and full calls.
 [engine/tests/javascript.rs](engine/tests/javascript.rs) checks the
-JavaScript provider in `cargo test` against Opengrep's matches for every
-file under `engine/tests/javascript/`: each sink, sanitizer, import form and
-request source of the ten policies, about a hundred data flows into four
-sinks, and the probe files behind the engine's semantics. It also checks
-the provider against the `tests/sast` annotations, damaged and truncated
-input, thread counts and an expired deadline. To add cases, add files,
+JavaScript provider in `cargo test` against Opengrep's byte ranges in
+`engine/tests/javascript/`, including configuration forms, data flows,
+callbacks, sanitizers and imports. It also checks the provider against the
+`tests/sast` annotations, damaged and truncated input, uncertainty,
+thread counts and an expired deadline. To add cases, add files,
 confirm `tests/native-parity.sh IMAGE engine/tests/javascript` agrees, then
 record Opengrep's matches with
 `RECORD=1 tests/native-parity.sh IMAGE engine/tests/javascript`. Keep each

@@ -1,0 +1,17 @@
+const hashName = <string>'md5';
+crypto.createHash(<string>'md5');
+crypto.createHash(hashName);
+const secure = false as boolean;
+new https.Agent({ rejectUnauthorized: <boolean>false });
+new https.Agent({ rejectUnauthorized: secure });
+const password = getPassword();
+const weak = crypto.createHash('md5');
+crypto.createHash('md5').update((password));
+crypto.createHash('md5').update(request.body.password!);
+crypto.createHash('md5').update((request.body.password));
+crypto.createHash('md5').update((request.body.password) as string);
+crypto.createHash('md5').update(<string>request.body.password);
+console.log(password as string);
+console.log(password!);
+console.log(<string>request.body.password);
+console.log((request.body.password)!);
