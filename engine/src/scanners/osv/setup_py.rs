@@ -1,5 +1,6 @@
+use crate::parsers::py::{Node, Trees};
 use std::collections::BTreeMap;
-use tree_sitter::{Node, Parser};
+use std::time::Instant;
 
 const KEYS: &[&str] = &[
     "install_requires",
@@ -10,22 +11,14 @@ const KEYS: &[&str] = &[
 
 /// Requirement strings passed literally to the one `setup()` call, read from the syntax tree.
 /// A name is followed only when it is assigned once at module level and used once.
-pub(super) fn requirements(src: &str) -> (Vec<String>, bool) {
+pub(super) fn requirements(src: &str, trees: &Trees, deadline: Instant) -> (Vec<String>, bool) {
     let failed = (Vec::new(), false);
-    let mut parser = Parser::new();
-    if parser
-        .set_language(&tree_sitter_python::LANGUAGE.into())
-        .is_err()
-    {
-        return failed;
-    }
-    let Some(tree) = parser.parse(src, None) else {
+    trees.enable();
+    let doc = trees.parse(src, deadline);
+    let Ok(syntax) = doc.syntax(src, deadline, trees) else {
         return failed;
     };
-    let root = tree.root_node();
-    if root.has_error() {
-        return failed;
-    }
+    let root = syntax.root();
     let text = |n: Node| &src[n.byte_range()];
     let mut uses = BTreeMap::<&str, usize>::new();
     let mut settings = BTreeMap::<&str, usize>::new();
@@ -60,12 +53,10 @@ pub(super) fn requirements(src: &str) -> (Vec<String>, bool) {
             }
             _ => {}
         }
-        let mut cursor = node.walk();
-        stack.extend(node.children(&mut cursor));
+        stack.extend(node.children());
     }
     let mut assigned = BTreeMap::new();
-    let mut cursor = root.walk();
-    for statement in root.named_children(&mut cursor) {
+    for statement in root.named_children() {
         if let Some(assignment) = statement.named_child(0)
             && statement.kind() == "expression_statement"
             && assignment.kind() == "assignment"
@@ -92,8 +83,7 @@ pub(super) fn requirements(src: &str) -> (Vec<String>, bool) {
     };
     let mut out = (Vec::new(), true);
     let mut entries = Vec::new();
-    let mut cursor = arguments.walk();
-    for argument in arguments.named_children(&mut cursor) {
+    for argument in arguments.named_children() {
         let complete = match argument.kind() {
             "keyword_argument" | "comment" => options(src, argument, &mut entries),
             // setup(**options): a module-level dict whose other uses only set unrelated keys.
@@ -122,8 +112,7 @@ pub(super) fn requirements(src: &str) -> (Vec<String>, bool) {
         }
         match resolve(value) {
             Some(extras) if extras.kind() == "dictionary" => {
-                let mut cursor = extras.walk();
-                for pair in extras.named_children(&mut cursor) {
+                for pair in extras.named_children() {
                     match (pair.kind(), pair.child_by_field_name("value")) {
                         ("pair", Some(value)) => collect(src, resolve(value), &mut out),
                         ("comment", _) => {}
@@ -154,10 +143,7 @@ fn options<'a, 't>(src: &'a str, node: Node<'t>, entries: &mut Vec<(&'a str, Nod
     };
     let items = match node.kind() {
         "keyword_argument" | "comment" => vec![node],
-        "dictionary" => {
-            let mut cursor = node.walk();
-            node.named_children(&mut cursor).collect()
-        }
+        "dictionary" => node.named_children().collect(),
         "call"
             if node
                 .child_by_field_name("function")
@@ -166,8 +152,7 @@ fn options<'a, 't>(src: &'a str, node: Node<'t>, entries: &mut Vec<(&'a str, Nod
             let Some(arguments) = node.child_by_field_name("arguments") else {
                 return false;
             };
-            let mut cursor = arguments.walk();
-            arguments.named_children(&mut cursor).collect()
+            arguments.named_children().collect()
         }
         _ => return false,
     };
@@ -218,8 +203,7 @@ fn collect(src: &str, node: Option<Node>, out: &mut (Vec<String>, bool)) {
     };
     match node.kind() {
         "list" | "tuple" => {
-            let mut cursor = node.walk();
-            for item in node.named_children(&mut cursor) {
+            for item in node.named_children() {
                 if item.kind() != "comment" {
                     push(item);
                 }
@@ -233,9 +217,8 @@ fn literal<'a>(src: &'a str, node: Node) -> Option<&'a str> {
     if node.kind() != "string" {
         return None;
     }
-    let mut cursor = node.walk();
     let mut content = None;
-    for part in node.children(&mut cursor) {
+    for part in node.children() {
         let text = &src[part.byte_range()];
         match part.kind() {
             "string_start" if !text.contains(['f', 'F', 'b', 'B']) => {}
@@ -248,7 +231,53 @@ fn literal<'a>(src: &'a str, node: Node) -> Option<&'a str> {
 }
 
 #[test]
+fn setup_shares_the_ruff_document_with_sast_and_usage() {
+    use crate::scanners::{opengrep::python::Python, providers::Provider};
+    use std::{
+        path::Path,
+        sync::{Arc, Mutex},
+    };
+
+    let trees = Trees::default();
+    let deadline = Instant::now() + std::time::Duration::from_secs(5);
+    let src = "from setuptools import setup\nimport requests\nsetup(install_requires=['requests==2.19.1'])\nrequests.get('https://example.invalid')\n";
+    assert_eq!(
+        requirements(src, &trees, deadline),
+        (vec!["requests==2.19.1".to_owned()], true)
+    );
+    let first = trees.parse(src, deadline);
+    assert!(matches!(
+        first.syntax(src, deadline, &trees),
+        Ok(crate::parsers::py::Syntax::Ruff(_))
+    ));
+    let pending = Mutex::default();
+    let matches = Python(Some((&trees, &pending)))
+        .analyse(Path::new("setup.py"), src.as_bytes(), deadline)
+        .unwrap();
+    assert!(
+        matches
+            .iter()
+            .any(|m| m.rule == "python-requests-timeout" && m.line == 4)
+    );
+    let usage = trees.usages(src, deadline).unwrap();
+    assert!(
+        usage
+            .iter()
+            .any(|u| u.module == "requests" && u.call == Some("get") && u.line == 4)
+    );
+    assert!(Arc::ptr_eq(&first, &trees.parse(src, deadline)));
+}
+
+#[test]
 fn setup_requirements_are_literal_only() {
+    let trees = Trees::default();
+    let requirements = |src: &str| {
+        requirements(
+            src,
+            &trees,
+            Instant::now() + std::time::Duration::from_secs(5),
+        )
+    };
     let src = r#"
 from setuptools import setup, find_packages
 # setup(install_requires=["commented==1.0"])

@@ -2,11 +2,7 @@ use ruff_python_ast::{ModModule, token::TokenKind};
 use ruff_python_parser::{Mode, Parsed, lexer::lex, parse_module};
 use std::time::Instant;
 
-pub(crate) fn validated(
-    src: &str,
-    deadline: Instant,
-    relevant_import: impl Fn(&str, &str) -> bool,
-) -> Option<Parsed<ModModule>> {
+pub(crate) fn validated(src: &str, deadline: Instant) -> Option<Parsed<ModModule>> {
     // Ruff accepts bare CR as a line break; Tree-sitter can report a parse error.
     if src.len() > 512 * 1024
         || src
@@ -45,21 +41,6 @@ pub(crate) fn validated(
                 length = 0;
                 flat = true;
             }
-            TokenKind::From => {
-                // Require a word boundary so repeated tokens in a malformed line
-                // cannot rescan the same suffix. The AST still checks all imports.
-                let tail = &src[lexer.current_range().end().to_usize()..];
-                let Some(rest) = tail.strip_prefix([' ', '\t']) else {
-                    continue;
-                };
-                let mut words = rest.split_ascii_whitespace();
-                if let (Some(module), Some("import"), Some(name)) =
-                    (words.next(), words.next(), words.next())
-                    && relevant_import(module, name)
-                {
-                    return None;
-                }
-            }
             TokenKind::Lambda | TokenKind::For => flat = false,
             TokenKind::Indent => {
                 indent += 1;
@@ -91,11 +72,7 @@ pub(crate) fn validated(
 #[test]
 fn recursive_or_expired_parses_defer() {
     let deadline = Instant::now() + std::time::Duration::from_secs(5);
-    let relevant = |module: &str, name: &str| module == "lib" && name == "func";
-    let validated = |src: &str, deadline| validated(src, deadline, relevant);
-    assert!(validated("from lib import func", deadline).is_none());
-    assert!(validated("from\tlib import func", deadline).is_none());
-    assert!(validated("from lib import other", deadline).is_some());
+    assert!(validated("from lib import func", deadline).is_some());
     assert!(validated("s = 'from lib import func'", deadline).is_some());
     assert!(validated("x = 0", Instant::now()).is_none());
     assert!(validated("x = 0\r\ny = 1\r\n", deadline).is_some());

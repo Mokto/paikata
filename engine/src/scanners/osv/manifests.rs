@@ -614,7 +614,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 scan,
                 packages: &mut packages,
             }
-            .read(src)
+            .read(src, &ctx.python, deadline)
         });
         if let Err(e) = result {
             scan.gap(file, Reason::classify(&e));
@@ -1011,7 +1011,12 @@ impl Manifest<'_> {
             });
     }
 
-    fn read(&mut self, src: &str) -> Result<()> {
+    fn read(
+        &mut self,
+        src: &str,
+        trees: &crate::parsers::py::Trees,
+        deadline: Instant,
+    ) -> Result<()> {
         match filename(self.file) {
             "cpanfile.snapshot" => return self.carton(src),
             name if matches!(name, "pixi.lock" | "manifest.toml") || conda_lock(name) => {
@@ -1176,7 +1181,7 @@ impl Manifest<'_> {
             name if unlocked(name) => return Err(Reason::UnresolvedDependency.into()),
             _ if pip(self.file) => return self.requirements(src),
             "setup.py" => {
-                let (requirements, complete) = super::setup_py::requirements(src);
+                let (requirements, complete) = super::setup_py::requirements(src, trees, deadline);
                 if !complete {
                     self.unresolved();
                 }

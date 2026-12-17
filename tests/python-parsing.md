@@ -1,12 +1,105 @@
 # Native Python parsing
 
+## Shared parsing
+
+SAST, reachability and `setup.py` now start from the same bounded Ruff
+parser. The Rust libraries are version 0.0.24, from the Ruff 0.17.7 tag.
+The lexer still bounds recursion and work before parsing. It no longer
+stops on the first relevant import: the other consumers need the AST too.
+
+- SAST first rules out files with no candidates. For unaliased Django URL,
+  response and HTML helpers, the screen counts the import and each bare
+  call against the identifier tokens. Shadowing, aliases, unaccounted uses,
+  generator arguments and comments in those calls require full evaluation.
+- When a policy needs details, [the index](../engine/src/parsers/py/index.rs)
+  adds parent, field and sibling relationships to Ruff ranges. The existing
+  policy and flow code reads those or Tree-sitter through the same view.
+  The index rejects constructs it cannot represent faithfully, including
+  grouping parentheses elided by Ruff, comments within statements, decorated
+  definitions and complex interpolation. `setup.py` uses that same view.
+- Reachability reads the Ruff AST directly. It shares the existing binding
+  resolver and treats a second binding anywhere in the file as ambiguous.
+  Nested imports, match patterns and ambiguous grouping use Tree-sitter.
+  A file without policy candidates can still provide usage evidence.
+- The job indexes documents by SHA-256 of their exact bytes. Concurrent
+  readers of a retained document wait for the same parse. After SAST,
+  ordinary files can be replaced by import and call offsets or an explicit
+  request to use Tree-sitter later. A failed parse is not an empty result.
+  Keep `setup.py` available for the manifest reader. Limits are 1 MiB of
+  input across 1,024 retained documents, 150,000 fallback nodes and 150,000
+  usage records across 4,096 handoffs. Outside those limits a consumer can
+  parse again. Opengrep remains a separate process.
+
+### Checks against `29a2041`
+
+Compared 16 scans and their 16 SBOM rechecks byte for byte (JSON and
+SARIF): six pinned repository controls, Ruff Bandit examples, the native
+Python and SAST corpora, the scanner fixture, three synthetic trees for
+setup declarations, parse failures and binding edges, and three NetBox
+trees (Python, Python with a vulnerable dependency, and all extracted
+Python files including tests). All 32 matched, including partial scopes.
+Rechecks had no reachability evidence. The earlier independent panel was
+not available for this comparison.
+
+A separate instrumented source scan of the same 1,104-file Python
+selection as below counted 1,104 preflights and 1,095 Ruff parser calls;
+nine files exceeded the guards. SAST screened out 869, evaluated 32
+through the Ruff index and used Tree-sitter on 203. Opengrep was not
+invoked at one, two or four CPUs. The native parity runner also compared
+all 1,104 files and all ten native Python fixtures with Opengrep without
+differences or deferrals.
+
+Adding `requests==2.19.1` did not increase Ruff parses. Reachability
+read 966 offset handoffs and requested 57 additional Tree-sitter parses.
+The first prototype retained too many unsupported documents and repeated
+30 preflights. Recording the need for fallback separately removed those
+repeats. A standalone `setup.py` control used one Ruff parse for both
+views of its syntax and no Tree-sitter. These are counts, not timings.
+
+### Warm jobs against `29a2041`
+
+Local Linux Docker workers, two CPUs, 2 GiB, offline, same advisory volume,
+one-commit bundles (no upstream history). No other Paikata container was
+observed during the run. Used the normal release binaries, not the counter
+build. Three workers per image and input, in AB/BA/AB order. Each ran
+five jobs (15 for tiny). Values are medians of the three worker medians,
+in milliseconds. Startup is separate. All 150 jobs completed with the
+same JSON and SARIF hashes for each input.
+
+| Input | Startup | SAST | Reachability | Job wall | Job CPU |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| NetBox Python only | 260 → 261 | 262 → 241 | — | 448 → 426 | 835 → 832 |
+| Same + requirements | 273 → 257 | 286 → 331 | 423 → 59 | 987 → 618 | 1,426 → 1,057 |
+| Tiny | 259 → 257 | 1.4 → 1.4 | — | 106 → 106 | 160 → 161 |
+
+The mixed job moves some work into SAST: that stage took 45 ms longer.
+The whole job used 26% less CPU and finished 37% sooner. On Python only,
+the three SAST medians were 239–257 ms; this is not a production latency
+bound. Whole-job CPU barely moved. The tiny job gained no wall time and
+used about 1 ms more CPU. An earlier prototype built a common syntax
+index for reachability; the direct visitor covers more syntax. Before
+restoring cursor traversal and narrowing import deferrals the Python-only
+SAST comparison regressed from 285 to 303 ms.
+
+Idle worker RSS was about 5–6 MiB, not peak job RSS. Median cgroup peaks
+including file cache were 265 → 229 MiB (Python), 246 → 230 MiB (mixed)
+and 185 → 179 MiB (tiny). Sampled anonymous maxima were 205 → 204,
+225 → 216 and 143 → 142 MiB respectively. File cache varied substantially:
+the Python control peaked at 222–465 MiB across workers. Do not infer a
+memory reduction from these runs.
+
+## Earlier screen-only implementation
+
+The rest of this document describes the earlier `29a2041` implementation,
+not the shared parser above.
+
 Comparison against `76a9375`, including the SQL, markup and logging fixes
 and the Opengrep worker sizing change.
 The [previous measurements](small-jobs.md#python-without-fallback-on-the-benchmark)
 were 476 ms SAST and 584 ms whole job. They are context, not the control
 for this run.
 
-## What changed
+### What changed
 
 - Ruff 0.0.24 validates syntax and checks for potential policy inputs. Only
   when it rules out **all** candidates can SAST omit the Tree-sitter tree.
@@ -38,7 +131,7 @@ for this run.
   and allocating two child lists per node. Long left-associative chains keep
   their real parents without consuming the nesting budget.
 
-## Isolated experiments
+### Isolated experiments
 
 NetBox Python only: 1,104 files, 7,003,689 bytes, 1,614,729 Tree-sitter
 nodes. Release build on Apple silicon, macOS, one thread, inputs already
@@ -103,7 +196,7 @@ the lexer's `from` token. No substring test can declare a file clean.
   both directions. The budget affects other scanners too. Kept the existing
   bounded work queue; no extra worker or cross-job cache.
 
-## Report checks
+### Report checks
 
 Compared both report files byte for byte, including diagnostics and scope
 failures, on 45 pairs: 26 existing development and repository inputs
@@ -120,7 +213,7 @@ complete. Repeated the same 70 comparisons on `c91049a` and a separate
 prototype of Opengrep fallback scheduling. Both matched. These are
 compatibility checks on the same inputs, not additional independent samples.
 
-## Warm worker measurements
+### Warm worker measurements
 
 Used [the bundle driver](bundles.py), offline Linux arm64, two CPUs, 2 GiB,
 no swap, 1,200 MiB temporary filesystem and the same read-only advisory

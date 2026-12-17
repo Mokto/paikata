@@ -1035,6 +1035,13 @@ pub(super) fn usages<'a>(
 ) -> Result<Vec<Usage<'a>>> {
     let mut file = File::default();
     file.visit(&mut tree.walk(), None, None, src, 0)?;
+    resolve(file, ext)
+}
+
+mod python;
+pub(super) use python::ruff_usages;
+
+fn resolve<'a>(mut file: File<'a>, ext: &str) -> Result<Vec<Usage<'a>>> {
     for call in file.calls {
         let Call {
             name, field, at, ..

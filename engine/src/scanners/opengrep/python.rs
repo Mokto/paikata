@@ -1,4 +1,4 @@
-use crate::parsers::py::Trees;
+use crate::parsers::py::{Node, Trees};
 use crate::scanners::providers::{Match, Provider, Tool};
 use std::{
     collections::{BTreeSet, HashMap},
@@ -6,7 +6,6 @@ use std::{
     sync::Mutex,
     time::Instant,
 };
-use tree_sitter::Node;
 
 mod flow;
 mod patterns;
@@ -154,18 +153,31 @@ impl Python<'_> {
         if src.contains('\0') || Instant::now() >= deadline {
             return None;
         }
-        let irrelevant = screen::irrelevant(path, src, deadline);
-        if Instant::now() >= deadline {
-            return None;
-        }
-        if irrelevant {
-            return Some(vec![]);
-        }
-        let tree = match self.0 {
-            Some((trees, _)) => trees.parse(src, deadline),
-            None => crate::parsers::tree(src, "py", deadline),
-        }
-        .ok()?;
+        let local = Trees::default();
+        let trees = self.0.map_or(&local, |(trees, _)| trees);
+        trees.analyse(src, deadline, path.ends_with("setup.py"), |doc| {
+            let irrelevant = doc
+                .parsed()
+                .is_some_and(|parsed| screen::irrelevant(path, src, parsed));
+            if Instant::now() >= deadline {
+                return None;
+            }
+            if irrelevant {
+                return Some(vec![]);
+            }
+            let tree = doc.syntax(src, deadline, trees).ok()?;
+            self.check_file(path, src, deadline, pending, tree.root())
+        })
+    }
+
+    fn check_file(
+        &self,
+        path: &Path,
+        src: &str,
+        deadline: Instant,
+        pending: &mut BTreeSet<&'static str>,
+        root: Node,
+    ) -> Option<Vec<Match>> {
         let mut file = File {
             src,
             request: false,
@@ -179,7 +191,7 @@ impl Python<'_> {
             cors: false,
             allow_all: Vec::new(),
         };
-        file.collect(&mut tree.walk(), 0, deadline)?;
+        root.visit(&mut |node, depth| file.collect(node, depth, deadline))?;
         let mut matches = std::mem::take(&mut file.matches);
         let mut flows = flow::Flows::new();
         for &(call, function) in &file.calls {
@@ -334,18 +346,12 @@ impl<'a> File<'a> {
         &self.src[node.byte_range()]
     }
 
-    fn collect(
-        &mut self,
-        cursor: &mut tree_sitter::TreeCursor<'a>,
-        depth: usize,
-        deadline: Instant,
-    ) -> Option<()> {
-        let node = cursor.node();
+    fn collect(&mut self, node: Node<'a>, depth: usize, deadline: Instant) -> Option<bool> {
         if depth > 192 || self.calls.len() > 4096 || (depth == 1 && Instant::now() >= deadline) {
             return None;
         }
         match node.kind() {
-            "string" if !self.text(node).contains('{') => return Some(()),
+            "string" if !self.text(node).contains('{') => return Some(false),
             // Opengrep reports partial parsing for starred subscripts and variadic types.
             "splat_type" => return None,
             "list_splat" if node.parent()?.kind() == "subscript" => return None,
@@ -356,7 +362,7 @@ impl<'a> File<'a> {
                 }
                 self.request |= module == "flask.request"
                     || (module == "flask" && self.text(node).contains("request"));
-                for child in node.children_by_field_name("name", &mut node.walk()) {
+                for child in node.children_by_field_name("name") {
                     let name = self.text(child.child_by_field_name("alias").unwrap_or(child));
                     if self.imports.contains_key(name) {
                         return None;
@@ -403,7 +409,7 @@ impl<'a> File<'a> {
                 }
             }
             "import_statement" if !self.imports.is_empty() => {
-                for child in node.children_by_field_name("name", &mut node.walk()) {
+                for child in node.children_by_field_name("name") {
                     let bound = self.text(child.child_by_field_name("alias").unwrap_or(child));
                     if self.imports.contains_key(bound.split('.').next()?) {
                         return None;
@@ -504,18 +510,7 @@ impl<'a> File<'a> {
             }
             _ => {}
         }
-        if node.named_child_count() != 0 && cursor.goto_first_child() {
-            loop {
-                if cursor.node().is_named() {
-                    self.collect(cursor, depth + 1, deadline)?;
-                }
-                if !cursor.goto_next_sibling() {
-                    break;
-                }
-            }
-            cursor.goto_parent();
-        }
-        Some(())
+        Some(true)
     }
 
     // None keeps this rule pending; Some(None) rules out a match.
@@ -604,7 +599,7 @@ impl<'a> File<'a> {
         if arg.kind() == "keyword_argument"
             && matches!(rule, SSRF | TEMPLATE | REDIRECT | RESPONSE)
             && args
-                .named_children(&mut args.walk())
+                .named_children()
                 .all(|n| matches!(n.kind(), "keyword_argument" | "comment"))
         {
             return Some(None);
@@ -612,7 +607,7 @@ impl<'a> File<'a> {
         if literal(arg)
             || (arg.kind() == "concatenated_string"
                 && arg
-                    .named_children(&mut arg.walk())
+                    .named_children()
                     .all(|n| literal(n) || n.kind() == "comment"))
         {
             return Some(None);
@@ -681,7 +676,7 @@ impl<'a> File<'a> {
         }
         let params = function.child_by_field_name("parameters")?;
         if !params
-            .named_children(&mut params.walk())
+            .named_children()
             .any(|p| p.kind() == "identifier" && self.text(p) == "request")
         {
             return None;
@@ -766,10 +761,7 @@ impl<'a> File<'a> {
         let receiver = if let Some(object) = function.child_by_field_name("object") {
             if !matches!(object.kind(), "identifier" | "attribute") || !self.text(object).is_ascii()
             {
-                return args
-                    .named_children(&mut args.walk())
-                    .all(literal)
-                    .then_some(false);
+                return args.named_children().all(literal).then_some(false);
             }
             self.text(object)
         } else if let Some(&(module, imported, _)) = self.imports.get(self.text(function)) {
@@ -780,7 +772,7 @@ impl<'a> File<'a> {
         if !logger(receiver) {
             return Some(false);
         }
-        for arg in args.named_children(&mut args.walk()) {
+        for arg in args.named_children() {
             if literal(arg)
                 || matches!(
                     arg.kind(),
@@ -796,14 +788,8 @@ impl<'a> File<'a> {
                 continue;
             }
             if arg.kind() == "string" {
-                for part in arg
-                    .named_children(&mut arg.walk())
-                    .filter(|n| n.kind() == "interpolation")
-                {
-                    if part
-                        .children(&mut part.walk())
-                        .any(|child| child.kind() == "=")
-                    {
+                for part in arg.named_children().filter(|n| n.kind() == "interpolation") {
+                    if part.children().any(|child| child.kind() == "=") {
                         return None;
                     }
                     if part.named_child_count() == 1
@@ -831,14 +817,14 @@ impl<'a> File<'a> {
                     let values = arg.child_by_field_name("arguments")?;
                     if !literal(function.child_by_field_name("object")?) {
                         if values
-                            .named_children(&mut values.walk())
+                            .named_children()
                             .all(|n| n.kind() == "keyword_argument")
                         {
                             continue;
                         }
                         return None;
                     }
-                    for value in values.named_children(&mut values.walk()) {
+                    for value in values.named_children() {
                         if self.secret(value)? {
                             return Some(true);
                         }
@@ -938,10 +924,7 @@ fn request_field(name: &str) -> bool {
 }
 
 fn literal(node: Node) -> bool {
-    node.kind() == "string"
-        && !node
-            .named_children(&mut node.walk())
-            .any(|n| n.kind() == "interpolation")
+    node.kind() == "string" && !node.named_children().any(|n| n.kind() == "interpolation")
 }
 
 #[cfg(test)]
@@ -954,6 +937,43 @@ mod tests {
             src.as_bytes(),
             Instant::now() + std::time::Duration::from_secs(5),
         )
+    }
+
+    #[test]
+    fn ruff_preserves_native_ranges_and_deferrals() {
+        let deadline = Instant::now() + std::time::Duration::from_secs(5);
+        let trees = Trees::default();
+        for src in [
+            "café = 'ø'; requests.get(url)",
+            "import requests\r\nname = 'ø'\r\nrequests.get(url, verify=False)\r\n",
+            "from pickle import loads\nloads(data)",
+            "def f(request):\n    x = request.GET['k']\n    return eval(x)",
+            "def f(x):\n    sql = f'select {x}'\n    cursor.execute(sql)",
+            "cursor.execute(unknown)",
+            "app.config['SECRET_KEY'] = 'example'",
+            "from django.urls import reverse\nreverse = other",
+            "import numpy as np\nnp.load(data, allow_pickle=True)",
+        ] {
+            let doc = trees.parse(src, deadline);
+            let syntax = doc.syntax(src, deadline, &trees).unwrap();
+            let fallback = crate::parsers::tree(src, "py", deadline).unwrap();
+            assert_eq!(
+                matches!(syntax, crate::parsers::py::Syntax::Ruff(_)),
+                !src.contains(';')
+            );
+            let pending = Mutex::default();
+            let python = Python(Some((&trees, &pending)));
+            let check = |root| {
+                let mut rules = BTreeSet::new();
+                let result =
+                    python.check_file(Path::new("app.py"), src, deadline, &mut rules, root);
+                (result, rules)
+            };
+            assert_eq!(
+                check(syntax.root()),
+                check(Node::fallback(fallback.root_node()))
+            );
+        }
     }
 
     #[test]

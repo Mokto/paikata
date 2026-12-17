@@ -83,7 +83,14 @@ impl Sast {
         use std::os::unix::fs::PermissionsExt;
         self.python_dependencies |= matches!(
             name,
-            "requirements.txt" | "poetry.lock" | "pipfile.lock" | "uv.lock" | "pdm.lock"
+            "requirements.txt"
+                | "poetry.lock"
+                | "pipfile.lock"
+                | "uv.lock"
+                | "pdm.lock"
+                | "setup.py"
+                | "setup.cfg"
+                | "pyproject.toml"
         );
         if matches!(name, ".semgrepignore" | ".opengrepignore") {
             self.custom_ignore = true;

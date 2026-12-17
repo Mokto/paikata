@@ -32,7 +32,7 @@ impl<'a> Flows<'a> {
         while let Some(parent) = root.parent() {
             root = parent;
         }
-        for statement in root.named_children(&mut root.walk()) {
+        for statement in root.named_children() {
             self.remaining = self.remaining.checked_sub(1)?;
             if statement.start_byte() >= name.start_byte() {
                 break;
@@ -70,7 +70,7 @@ impl<'a> Flows<'a> {
         let Some(writes) = scope.writes.get(file.text(arg)) else {
             let params = function.child_by_field_name("parameters")?;
             return params
-                .named_children(&mut params.walk())
+                .named_children()
                 .any(|param| param.kind() == "identifier" && file.text(param) == file.text(arg))
                 .then_some(true);
         };
@@ -86,7 +86,7 @@ impl<'a> Flows<'a> {
             }
             let block = write.parent()?.parent()?;
             if block.end_byte() < arg.end_byte() {
-                for sibling in block.named_children(&mut block.walk()) {
+                for sibling in block.named_children() {
                     self.remaining = self.remaining.checked_sub(1)?;
                     if matches!(
                         sibling.kind(),
@@ -108,7 +108,7 @@ impl<'a> Flows<'a> {
                 "string" if !literal(rhs) => dynamic = true,
                 "concatenated_string"
                     if rhs
-                        .named_children(&mut rhs.walk())
+                        .named_children()
                         .any(|part| part.kind() == "string" && !literal(part)) =>
                 {
                     dynamic = true
@@ -121,11 +121,7 @@ impl<'a> Flows<'a> {
                 {
                     dynamic = true
                 }
-                "binary_operator"
-                    if rhs
-                        .named_children(&mut rhs.walk())
-                        .any(|n| n.kind() == "call") =>
-                {
+                "binary_operator" if rhs.named_children().any(|n| n.kind() == "call") => {
                     dynamic = true
                 }
                 _ => return None,
@@ -266,7 +262,7 @@ impl<'a> Flows<'a> {
                 "%" => {
                     simple(rhs)
                         || rhs.kind() == "dictionary"
-                        || rhs.kind() == "tuple" && rhs.named_children(&mut rhs.walk()).all(simple)
+                        || rhs.kind() == "tuple" && rhs.named_children().all(simple)
                 }
                 _ => false,
             });
@@ -276,7 +272,7 @@ impl<'a> Flows<'a> {
                 || query.kind() == "string"
                     && !literal(query)
                     && query
-                        .named_children(&mut query.walk())
+                        .named_children()
                         .filter(|n| n.kind() == "interpolation")
                         .all(|n| {
                             n.child_by_field_name("expression")
@@ -338,10 +334,7 @@ impl<'a> Flows<'a> {
         }
         let mut parent = function.parent()?;
         if parent.kind() == "decorated_definition" {
-            for decorator in parent
-                .named_children(&mut parent.walk())
-                .filter(|n| n.kind() == "decorator")
-            {
+            for decorator in parent.named_children().filter(|n| n.kind() == "decorator") {
                 let func = decorator.named_child(0)?.child_by_field_name("function")?;
                 if func.kind() != "identifier" {
                     return None;
@@ -389,7 +382,7 @@ impl<'a> Flows<'a> {
         };
         // Opengrep carries constructor writes into other methods, even without an explicit call.
         if parent.kind() == "block" && file.functions.contains_key("__init__") {
-            for stmt in parent.named_children(&mut parent.walk()) {
+            for stmt in parent.named_children() {
                 *flow.remaining = flow.remaining.checked_sub(1)?;
                 let method = stmt.child_by_field_name("definition").unwrap_or(stmt);
                 if method.kind() == "function_definition"
@@ -424,7 +417,7 @@ impl<'a> Flows<'a> {
                 if !matches!(node.kind(), "block" | "module") {
                     continue;
                 }
-                for stmt in node.named_children(&mut node.walk()) {
+                for stmt in node.named_children() {
                     *flow.remaining = flow.remaining.checked_sub(1)?;
                     if !matches!(
                         stmt.kind(),
@@ -462,7 +455,7 @@ impl<'a> Scope<'a> {
     ) -> Option<Self> {
         let mut scope = Scope::default();
         let params = function.child_by_field_name("parameters")?;
-        for param in params.named_children(&mut params.walk()) {
+        for param in params.named_children() {
             if param.kind() == "identifier" {
                 scope.parameters.insert(file.text(param));
             } else if matches!(
@@ -488,7 +481,7 @@ impl<'a> Scope<'a> {
                 .or_default()
                 .push(write),
             "pattern_list" | "tuple_pattern" | "list_pattern" => {
-                for part in target.named_children(&mut target.walk()) {
+                for part in target.named_children() {
                     self.record(file, part, write)?;
                 }
             }
@@ -537,9 +530,7 @@ impl<'a> Scope<'a> {
             }
             "comparison_operator"
                 if !literal(node.named_child(0)?)
-                    && node
-                        .children(&mut node.walk())
-                        .any(|n| matches!(n.kind(), "in" | "not in")) =>
+                    && node.children().any(|n| matches!(n.kind(), "in" | "not in")) =>
             {
                 self.guards.push(node.named_child(0)?);
             }
@@ -553,7 +544,7 @@ impl<'a> Scope<'a> {
             }
             _ => {}
         }
-        for child in node.named_children(&mut node.walk()) {
+        for child in node.named_children() {
             self.index(file, child, remaining)?;
         }
         Some(())
@@ -713,7 +704,7 @@ impl<'a> Flow<'a, '_> {
             "string" | "subscript" | "argument_list" | "boolean_operator" | "list" | "tuple"
             | "set" | "dictionary" | "pair" | "dictionary_splat" | "list_splat" => {
                 let mut result = Some(false);
-                for child in node.named_children(&mut node.walk()) {
+                for child in node.named_children() {
                     match self.value(child, depth + 1) {
                         Some(true) => return Some(true),
                         None => result = None,
@@ -732,7 +723,7 @@ impl<'a> Flow<'a, '_> {
             return None;
         }
         let mut helper = None;
-        for child in class.named_children(&mut class.walk()) {
+        for child in class.named_children() {
             *self.remaining = self.remaining.checked_sub(1)?;
             if child.kind() == "function_definition"
                 && self.file.text(child.child_by_field_name("name")?) == name
@@ -778,7 +769,7 @@ impl<'a> Flow<'a, '_> {
             return None;
         }
         let mut field = None;
-        for pair in dict.named_children(&mut dict.walk()) {
+        for pair in dict.named_children() {
             let k =
                 super::patterns::simple_string(self.file.text(pair.child_by_field_name("key")?))?;
             if k == key && field.replace(pair.child_by_field_name("value")?).is_some() {
@@ -876,7 +867,7 @@ impl<'a> Flow<'a, '_> {
             }
             _ => {}
         }
-        for child in node.named_children(&mut node.walk()) {
+        for child in node.named_children() {
             self.no_sources(child, end)?;
         }
         Some(())
@@ -896,7 +887,7 @@ impl<'a> Flow<'a, '_> {
                 && branch.parent()?.kind() == "try_statement"
             {
                 let t = branch.parent()?;
-                if t.named_children(&mut t.walk())
+                if t.named_children()
                     .any(|n| matches!(n.kind(), "finally_clause" | "else_clause"))
                 {
                     return None;
@@ -932,9 +923,7 @@ impl<'a> Flow<'a, '_> {
                             dynamic
                         }) => {}
                 "not_operator" | "boolean_operator"
-                    if condition
-                        .named_children(&mut condition.walk())
-                        .any(|n| n.kind() == "call") => {}
+                    if condition.named_children().any(|n| n.kind() == "call") => {}
                 "call" | "named_expression" => {}
                 _ => return None,
             }
@@ -953,7 +942,7 @@ impl<'a> Flow<'a, '_> {
                         return None;
                     }
                 }
-                for statement in other.named_children(&mut other.walk()) {
+                for statement in other.named_children() {
                     *self.remaining = self.remaining.checked_sub(1)?;
                     if !matches!(
                         statement.kind(),
@@ -978,14 +967,12 @@ impl<'a> Flow<'a, '_> {
         }
         let params = self.function.child_by_field_name("parameters")?;
         if self.file.text(params.named_child(0)?) != "self"
-            || !params
-                .named_children(&mut params.walk())
-                .all(|n| n.kind() == "identifier")
+            || !params.named_children().all(|n| n.kind() == "identifier")
         {
             return None;
         }
         let i = params
-            .named_children(&mut params.walk())
+            .named_children()
             .skip(1)
             .position(|p| self.file.text(p) == name)?;
         let mut found = false;
@@ -1013,7 +1000,7 @@ impl<'a> Flow<'a, '_> {
                 return None;
             }
             let args = call.child_by_field_name("arguments")?;
-            if args.named_children(&mut args.walk()).any(|n| {
+            if args.named_children().any(|n| {
                 matches!(
                     n.kind(),
                     "comment" | "keyword_argument" | "dictionary_splat" | "list_splat"
@@ -1198,14 +1185,14 @@ impl<'a> Flow<'a, '_> {
             while let Some(p) = root.parent() {
                 root = p;
             }
-            for stmt in root.named_children(&mut root.walk()) {
+            for stmt in root.named_children() {
                 *self.remaining = self.remaining.checked_sub(1)?;
                 if stmt.start_byte() > self.function.start_byte() {
                     break;
                 }
                 if stmt.kind() == "import_from_statement"
                     && stmt
-                        .children_by_field_name("name", &mut stmt.walk())
+                        .children_by_field_name("name")
                         .any(|child| self.file.text(child) == name)
                 {
                     return Some(false);
