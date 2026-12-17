@@ -144,6 +144,9 @@ impl<'a> File<'a> {
             if function.start_byte() < offset {
                 return None;
             }
+            if imported.is_empty() {
+                return Some(Cow::Owned(format!("{module}{}", &name[head.len()..])));
+            }
             return Some(Cow::Owned(format!(
                 "{module}.{imported}{}",
                 &name[head.len()..]
@@ -360,6 +363,7 @@ impl<'a> File<'a> {
                 let arg = first()?;
                 if !literal(arg) {
                     if arg.kind() == "binary_operator"
+                        && arg.child_by_field_name("operator")?.kind() != "%"
                         && !arg
                             .named_children(&mut arg.walk())
                             .any(|n| n.kind() == "call")

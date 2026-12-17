@@ -241,6 +241,15 @@ fn finding(node: Node, rule: &'static str) -> Match {
     }
 }
 
+fn logger(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "logging"
+        || matches!(
+            name.strip_prefix("self.").unwrap_or(&name),
+            "log" | "_log" | "logger" | "_logger"
+        )
+}
+
 fn policy(name: &str, method: &str) -> Option<&'static str> {
     if matches!(name.rsplit_once('.'), Some(("subprocess", _))) {
         return Some(COMMAND);
@@ -316,6 +325,9 @@ impl<'a> File<'a> {
         }
         match node.kind() {
             "string" if !self.text(node).contains('{') => return Some(()),
+            // Opengrep reports partial parsing for starred subscripts and variadic types.
+            "splat_type" => return None,
+            "list_splat" if node.parent()?.kind() == "subscript" => return None,
             "import_from_statement" => {
                 let module = self.text(node.child_by_field_name("module_name")?);
                 if module.bytes().any(|b| b.is_ascii_whitespace()) {
@@ -329,14 +341,16 @@ impl<'a> File<'a> {
                         return None;
                     }
                     let imported = self.text(child.child_by_field_name("name").unwrap_or(child));
-                    let relevant = match module {
-                        "django" => matches!(
-                            imported,
-                            "db" | "http" | "shortcuts" | "template" | "urls" | "utils"
-                        ),
-                        "django.db" | "django.db.models" => imported == "RawSQL",
-                        _ => patterns::module(module),
-                    };
+                    let relevant = imported == "log"
+                        || (policy(imported, imported) == Some(LOG) && logger(module))
+                        || match module {
+                            "django" => matches!(
+                                imported,
+                                "db" | "http" | "shortcuts" | "template" | "urls" | "utils"
+                            ),
+                            "django.db" | "django.db.models" => imported == "RawSQL",
+                            _ => patterns::module(module),
+                        };
                     if relevant {
                         if (child.kind() != "dotted_name" && module != "django")
                             || node.parent()?.kind() != "module"
@@ -377,9 +391,31 @@ impl<'a> File<'a> {
                     return None;
                 }
             }
+            "import_statement" if !self.imports.is_empty() => {
+                for child in node.children_by_field_name("name", &mut node.walk()) {
+                    let bound = self.text(child.child_by_field_name("alias").unwrap_or(child));
+                    if self.imports.contains_key(bound.split('.').next()?) {
+                        return None;
+                    }
+                }
+            }
             "aliased_import" => {
                 let name = self.text(node.child_by_field_name("name")?);
-                if patterns::module(name)
+                let alias = self.text(node.child_by_field_name("alias")?);
+                if matches!(name, "numpy" | "pandas")
+                    && node.parent()?.kind() == "import_statement"
+                    && node.parent()?.parent()?.kind() == "module"
+                    && !patterns::module(alias)
+                    && policy(alias, alias).is_none()
+                {
+                    if self
+                        .imports
+                        .insert(alias, (name, "", node.end_byte()))
+                        .is_some()
+                    {
+                        return None;
+                    }
+                } else if patterns::module(name)
                     || name == "flask.request"
                     || policy(name, name).is_some()
                     || name.bytes().any(|b| b.is_ascii_whitespace())
@@ -716,19 +752,21 @@ impl<'a> File<'a> {
     }
 
     fn logs_secret(&self, function: Node, args: Node) -> Option<bool> {
-        let Some(object) = function.child_by_field_name("object") else {
+        let receiver = if let Some(object) = function.child_by_field_name("object") {
+            if !matches!(object.kind(), "identifier" | "attribute") || !self.text(object).is_ascii()
+            {
+                return args
+                    .named_children(&mut args.walk())
+                    .all(literal)
+                    .then_some(false);
+            }
+            self.text(object)
+        } else if let Some(&(module, imported, _)) = self.imports.get(self.text(function)) {
+            if imported == "log" { imported } else { module }
+        } else {
             return Some(false);
         };
-        if !matches!(object.kind(), "identifier" | "attribute") || !self.text(object).is_ascii() {
-            return None;
-        }
-        let receiver = self.text(object).to_ascii_lowercase();
-        if receiver != "logging"
-            && !matches!(
-                receiver.strip_prefix("self.").unwrap_or(&receiver),
-                "log" | "_log" | "logger" | "_logger"
-            )
-        {
+        if !logger(receiver) {
             return Some(false);
         }
         for arg in args.named_children(&mut args.walk()) {
@@ -916,6 +954,7 @@ mod tests {
             "checks.py",
             "expressions.py",
             "flows.py",
+            "panel.py",
             "queries.py",
             "requests_flow.py",
             "selection.py",
@@ -972,6 +1011,19 @@ mod tests {
         for src in [
             "from pickle import loads\ndef f(loads):\n    loads(data)\n",
             "from pickle import *\nloads(data)\n",
+            "from audit import log\ndef f(log):\n    log(token)\n",
+            "import numpy as np\nimport other as np\nnp.load(data, allow_pickle=True)\n",
+            "import pandas as pd\nimport pd\npd.read_pickle(path)\n",
+            "import numpy as np\ndef read(np):\n    np.load(data, allow_pickle=True)\n",
+            "class View:\n    def __init__(self, request):\n        self.url = request.path\n    def show(self, request):\n        return flask.redirect(self.url)\n",
+            "def f(x: tuple[*Ts]): pass\nrequests.get(url)\n",
+            "x = values[*args]\nrequests.get(url)\n",
+            "get_logger().info(token)\n",
+            "def f(x):\n    conn.execute('select %s' % (int(x),))\n",
+            "def f(x):\n    if x not in allowed: return\n    conn.execute('select ' + x)\n",
+            "def f(x):\n    if x: return\n    else: raise Error\n    conn.execute(f'select {x}')\n",
+            "def f(x):\n    try: return\n    finally: pass\n    conn.execute('select %s' % x)\n",
+            "def f(x):\n    while True: return\n    conn.execute('select %s' % x)\n",
             "from pickle import loads\nfrom other import loads\nloads(data)\n",
             "(pickle.loads(data))\n",
             "hashlib.sha256(data.encode(password))\n",

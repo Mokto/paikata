@@ -67,8 +67,15 @@ impl<'a> Flows<'a> {
             function.child_by_field_name("body")?,
             &mut self.remaining,
         )?;
+        let Some(writes) = scope.writes.get(file.text(arg)) else {
+            let params = function.child_by_field_name("parameters")?;
+            return params
+                .named_children(&mut params.walk())
+                .any(|param| param.kind() == "identifier" && file.text(param) == file.text(arg))
+                .then_some(true);
+        };
         let mut dynamic = false;
-        for &write in scope.writes.get(file.text(arg))?.iter().rev() {
+        for &write in writes.iter().rev() {
             if write.end_byte() > arg.start_byte() {
                 continue;
             }
@@ -148,7 +155,7 @@ impl<'a> Flows<'a> {
         } else {
             false
         };
-        if !format && !matches!(arg.kind(), "string" | "identifier") {
+        if !format && !matches!(arg.kind(), "string" | "identifier" | "binary_operator") {
             return Some(false);
         }
         let mut statement = call;
@@ -163,8 +170,31 @@ impl<'a> Flows<'a> {
                             | "raise_statement"
                             | "continue_statement"
                             | "break_statement"
+                            | "while_statement"
                     ) {
                         return None;
+                    }
+                    if sibling.kind() == "try_statement"
+                        || sibling.child_by_field_name("alternative").is_some()
+                    {
+                        self.remaining = self
+                            .remaining
+                            .checked_sub(sibling.byte_range().len() / 16)?;
+                        let exits = |stmt| {
+                            ["return", "raise", "continue", "break"]
+                                .iter()
+                                .any(|exit| file.text(stmt).contains(exit))
+                        };
+                        let may_exit = match sibling.kind() {
+                            "if_statement" => {
+                                exits(sibling.child_by_field_name("consequence")?)
+                                    && exits(sibling.child_by_field_name("alternative")?)
+                            }
+                            _ => exits(sibling),
+                        };
+                        if may_exit {
+                            return None;
+                        }
                     }
                     prev = sibling.prev_named_sibling();
                 }
@@ -227,6 +257,19 @@ impl<'a> Flows<'a> {
             {
                 return None;
             }
+        }
+        if query.kind() == "binary_operator" && literal(query.child_by_field_name("left")?) {
+            let rhs = query.child_by_field_name("right")?;
+            let simple = |n: Node| matches!(n.kind(), "identifier" | "attribute");
+            return Some(match query.child_by_field_name("operator")?.kind() {
+                "+" => simple(rhs),
+                "%" => {
+                    simple(rhs)
+                        || rhs.kind() == "dictionary"
+                        || rhs.kind() == "tuple" && rhs.named_children(&mut rhs.walk()).all(simple)
+                }
+                _ => false,
+            });
         }
         Some(
             format
@@ -344,6 +387,27 @@ impl<'a> Flows<'a> {
             remaining: &mut self.remaining,
             called: &self.called,
         };
+        // Opengrep carries constructor writes into other methods, even without an explicit call.
+        if parent.kind() == "block" && file.functions.contains_key("__init__") {
+            for stmt in parent.named_children(&mut parent.walk()) {
+                *flow.remaining = flow.remaining.checked_sub(1)?;
+                let method = stmt.child_by_field_name("definition").unwrap_or(stmt);
+                if method.kind() == "function_definition"
+                    && file.text(method.child_by_field_name("name")?) == "__init__"
+                {
+                    let init = file.text(method);
+                    *flow.remaining = flow.remaining.checked_sub(init.len() / 16)?;
+                    if rule == SQL
+                        || stmt != method
+                        || init.contains("req")
+                        || init.contains("event")
+                        || init.contains("evt")
+                    {
+                        return None;
+                    }
+                }
+            }
+        }
         let tainted = flow.value(arg, 0).or_else(|| {
             if !matches!(rule, REDIRECT | RESPONSE)
                 || !scope.parameters.contains("self")

@@ -27,6 +27,7 @@ struct Run {
     report: Value,
     /// Each Opengrep call's config and the targets after the options.
     calls: Vec<(String, Vec<String>)>,
+    jobs: Vec<usize>,
 }
 
 fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
@@ -114,10 +115,19 @@ if [ -d "$arg" ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
             .parse::<u32>()
             .unwrap()
     });
+    let mut jobs = Vec::new();
     let calls = calls
         .iter()
         .map(|call| {
             let args = fs::read_to_string(call.join("args")).unwrap();
+            jobs.push(
+                args.lines()
+                    .skip_while(|a| *a != "--jobs")
+                    .nth(1)
+                    .unwrap()
+                    .parse()
+                    .unwrap(),
+            );
             let targets = args
                 .lines()
                 .skip_while(|a| !a.starts_with("--max-target-bytes="))
@@ -131,7 +141,11 @@ if [ -d "$arg" ]; then cat "{dir}/main.json"; else cat "{dir}/fallback.json"; fi
             (fs::read_to_string(call.join("config")).unwrap(), targets)
         })
         .collect();
-    Run { report, calls }
+    Run {
+        report,
+        calls,
+        jobs,
+    }
 }
 
 fn ids(config: &str) -> Vec<&str> {
@@ -369,6 +383,23 @@ fn a_missing_fallback_target_keeps_native_findings_but_fails_coverage() {
             .iter()
             .any(|scope| scope == "sast:test")
     );
+}
+
+#[test]
+fn python_fallback_workers_follow_the_remaining_input_size() {
+    let native = "#".repeat(200_000);
+    let import = "from pickle import *\n#";
+    for (bytes, jobs) in [(128 * 1024, 1), (128 * 1024 + 1, 2)] {
+        let padded = format!("{import}{}", "x".repeat(bytes - 2 * import.len()));
+        let run = scan(
+            &[("native.py", &native), ("a.py", import), ("b.py", &padded)],
+            |_| vec![],
+            |_| vec![],
+        );
+        assert_eq!(run.jobs, [jobs]);
+        assert_eq!(run.calls[0].1, ["/a.py", "/b.py"]);
+        assert_eq!(ids(&run.calls[0].0).len(), 45);
+    }
 }
 
 #[test]
