@@ -2395,6 +2395,8 @@ change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
 
 Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
+CI runs it as four parallel shards per architecture; pass `parity`, `source`,
+`heldout` or `kubernetes` as the second argument to run one.
 The worker checks require a Linux Docker host with Landlock ABI 3 or newer.
 The suite downloads databases for a local fixture scan, verifies the prepared OSV
 snapshot and runs a hosted bundle scan and a source-free SBOM recheck offline.

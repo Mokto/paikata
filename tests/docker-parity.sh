@@ -2,15 +2,18 @@
 set -eu
 cd "$(dirname "$0")/.."
 image=${1:-$(docker build -q .)}
-docker run --rm -i --cap-drop ALL --security-opt=no-new-privileges \
+shard=${2:-all}
+case $shard in all | parity | source | heldout | kubernetes) ;; *) echo "unknown shard: $shard" >&2; exit 2 ;; esac
+docker run --rm -i -e SHARD="$shard" --cap-drop ALL --security-opt=no-new-privileges \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/engine/src/reachability/rustsec.json:/engine/src/reachability/rustsec.json:ro" \
     -v "$PWD/engine/src/scanners/perl.json:/engine/src/scanners/perl.json:ro" \
     -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
+want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
 cd "$(mktemp -d)"
-python3 /tests/changes.py
+want parity && python3 /tests/changes.py
 cp -R /fixtures/repo checkout
 cp /fixtures/malware/package-lock.json checkout/
 mkdir checkout/nested
@@ -23,12 +26,13 @@ git -C checkout bundle create ../source.bundle HEAD
 
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
 paikata scan checkout --target fixture --out local
-paikata sbom checkout --offline --target fixture --out inventory
+want parity && paikata sbom checkout --offline --target fixture --out inventory
 rm -rf checkout
 python3 /tests/ecosystems.py --warm
 python3 /prepare.py download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
+if want parity; then
 paikata run acme/demo "$commit" --bundle source.bundle --target fixture --offline --out hosted
 python3 /tests/bundles.py acme --repo demo "$commit" "$PWD/source.bundle" --repeat 2
 rm source.bundle
@@ -116,8 +120,12 @@ compare(packages, results("recheck"), "run -> sbom")
 assert not results("inventory")
 compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
+fi
+if want parity; then
 FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
 python3 /tests/managers.py
+fi
+if want source; then
 python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
 python3 /tests/accuracy.py > accuracy.json || { cat accuracy.json; exit 1; }
 python3 /tests/advisories.py > advisories.json || { cat advisories.json; exit 1; }
@@ -137,19 +145,27 @@ with open("usage.json") as src:
     for language, metrics in json.load(src)["scores"].items():
         print("usage", language, {k: v for k, v in metrics.items() if k not in ("controls", "upstream")})
 PY
+fi
+if want source; then
 python3 /tests/coverage.py --worker
 python3 /tests/rust_panel.py
 python3 /tests/rust_history.py
 python3 /tests/sast.py --worker
-python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
-python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"], d["php"]["scores"], d["java"]["scores"], d["go"]["scores"], d["ruby"]["scores"], d["csharp"]["scores"], d["c"]["scores"])'
 python3 /tests/worker.py
 python3 /tests/evidence.py
 python3 /tests/reachability.py
+fi
+if want heldout; then
+python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
+python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"], d["php"]["scores"], d["java"]["scores"], d["go"]["scores"], d["ruby"]["scores"], d["csharp"]["scores"], d["c"]["scores"])'
+fi
+if want kubernetes; then
 python3 /tests/kubernetes.py
 python3 /tests/cluster.py
+fi
 SH
 
+if [ "$shard" = all ] || [ "$shard" = source ]; then
 docker run --rm -i --network none --hostname localhost --cap-drop ALL --security-opt=no-new-privileges \
     --entrypoint python3 "$image" - <<'PY'
 import json
@@ -171,3 +187,4 @@ with tempfile.TemporaryDirectory() as root:
         rules = sorted(row["rule_id"] for row in report["findings"])
         assert rules == ["10020-1", "10021", "10036-2", "10038-1"], rules
 PY
+fi

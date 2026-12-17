@@ -42,14 +42,19 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -ldflags="-s -w -X github.com/zricethezav/gitleaks/v8/cmd.Version=8.28.0" -o /gitleaks . && \
     cp LICENSE /gitleaks.LICENSE
 
-FROM rust AS build
+FROM rust AS deps
 WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY engine/Cargo.toml ./engine/
+RUN mkdir -p src/bin engine/src && echo 'fn main() {}' > src/bin/paikata.rs && touch engine/src/lib.rs && \
+    cargo build --locked --release
+
+FROM deps AS build
 COPY --from=gitleaks /gitleaks-src/config/default.json /gitleaks-src/keywords.hs /libhs_runtime.a ./
-COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
+COPY rules.yaml gitleaks.toml ./
 COPY src ./src
 COPY engine ./engine
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/build/target \
-    touch src/bin/paikata.rs engine/src/lib.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
+RUN touch src/bin/paikata.rs engine/src/lib.rs engine/build.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
 
 FROM go AS osv
 WORKDIR /build
