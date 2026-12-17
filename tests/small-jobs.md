@@ -2488,3 +2488,130 @@ the windowed screen flagged at least what a whole-blob screen flags. [`secret_hi
 repeats the edge-case and four randomized comparisons through `paikata scan`.
 Native amd64 was unavailable; only the amd64 Gitleaks build and its standard
 input mode were checked under emulation.
+
+## Native Ruby policies
+
+All 26 policies use Prism 2.3.0. In a parser-only comparison with
+Tree-sitter Ruby 0.23.1, a single thread parsed the in-memory files from
+each archive three times, with a fresh parser per file. Median time on
+ARM64 was 104 vs 1,498 ms on Rails (3,253 files) and 131 vs 1,846 ms on
+Discourse (5,831 files). Neither parser reported errors on those two
+inputs. These are not scanner timings.
+
+### Ruby parity
+
+The reference was Opengrep 2.1 with the unchanged Ruby group from
+`rules.yaml`. The inputs were regular `.rb` files up to 1,000,000 bytes
+at the original paths, excluding files Opengrep didn't select. For
+Brakeman only the test applications were included. The parity example
+compared 425 findings in 12,964 files with no differences by rule, path
+or byte range. The last two columns are disjoint and excluded from
+those agreements. The revisions added after the initial four informed
+fixes, including a parse diagnostic for division across a newline.
+This is compatibility testing, not an independent accuracy score.
+
+| Archive | Native files | Native matches | Deferred | Opengrep error files |
+| --- | ---: | ---: | ---: | ---: |
+| sinatra/sinatra v4.1.1 `7b50a1b` | 97 | 3 | 0 | 0 |
+| rails/rails v8.0.2 `3235827` | 1,491 | 50 | 0 | 0 |
+| sidekiq/sidekiq v7.3.9 `bf9afa4` | 87 | 2 | 4 | 1 |
+| discourse/discourse v3.4.0 `4abee26` | 5,743 | 161 | 79 | 3 |
+| puma/puma v6.6.0 `5a58290` | 53 | 1 | 3 | 0 |
+| jekyll/jekyll v4.4.1 `1f319fb` | 107 | 0 | 0 | 0 |
+| heartcombo/devise v4.9.4 `d5a48b4` | 73 | 2 | 0 | 8 |
+| ruby-grape/grape v2.2.0 `f8ca202` | 279 | 0 | 3 | 0 |
+| rails/rails `e677d42` | 1,600 | 50 | 0 | 0 |
+| sinatra/sinatra `2e3f791` | 97 | 3 | 0 | 0 |
+| presidentbeef/brakeman `e91b901` | 297 | 124 | 12 | 1 |
+| lobsters/lobsters `4c72868` | 521 | 20 | 7 | 1 |
+| mastodon/mastodon v4.3.4 `c1f398a` | 2,519 | 9 | 7 | 0 |
+
+Separately, 5,094 synthetic files agreed on 2,736 matches; 453 deferred
+and 19 had Opengrep errors. The probes varied sink arguments, method
+receivers, local assignments, guards, escaping, interpolation, heredocs
+and malformed syntax. [Permanent checks](../engine/tests/ruby.rs)
+cover a positive range and a negative control for every policy. The
+existing 19-file Ruby fixture tree had 51 native matches in 16 files;
+three went back to Opengrep, including allowlist guards and CORS headers.
+
+A separate check sent the 33 error files to the provider without
+filtering out errors first. It deferred all 33. The packaged scanner
+still reports incomplete coverage on the unparseable inputs. An
+additional stress panel of 42 generated files exercised deep expressions,
+large collections, chained rescue clauses and analysis limits in both
+debug and release builds. With a deliberately failing Opengrep fallback,
+the packaged scanner retained a separate native control finding and
+marked SAST incomplete.
+
+A separate set of 27 single-job worker comparisons produced byte-identical
+JSON and SARIF, including the incomplete reports. They covered Ruby-only
+source trees, synthetic inputs, fixtures and all regular files from the
+Rails, Sidekiq and Sinatra release archives. The last three had unresolved
+dependencies. None of the incomplete scans contributed timings.
+
+Discourse illustrates why partial reports are not stable benchmarks.
+Both final reports retained 1,892 findings and marked three files with
+source analysis limits. Two earlier candidate runs had a fourth limit
+on a deferred file: Opengrep timed out on `post_spec.rb` too. Only the
+configuration issues differed in JSON, not the ordered findings, failed
+scope or diagnostic code. A separate Opengrep parity run under load
+reported errors on 11 files instead of three. The table uses the saved
+reference scan, not the union of errors from different runs.
+
+### Concurrent Ruby measurements
+
+Compared with `044eb53` (all Ruby policies in Opengrep) on a shared
+Apple M5 Max, OrbStack Linux ARM64, no network, two CPUs, 2 GiB with
+no swap, 1,200 MiB tmpfs and the same read-only advisory snapshots.
+The inputs were single-commit Git bundles of the Ruby-only trees above
+and `tests/sast/ruby`, not full repositories or histories. Each image
+ran two fresh workers per input and scheduling mode, three jobs per
+worker, in baseline/native/native/baseline order. Ordinary scheduling
+used the CPU quota alone; pinned also restricted the container to CPUs
+10–11. Other work ran on the host. Timings are local comparisons, not
+capacity estimates.
+
+The SAST column measures the entire concurrent stage. Job wall and
+cgroup CPU include the other checks and checkout, not worker startup.
+All three show median / nearest-rank p95 (the maximum of six) in ms.
+Startup and cgroup peak including file cache show the two workers'
+ranges. Arrows run from baseline to native. Ratios use unrounded medians.
+
+| Scheduling | Input | SAST ms | Speedup | Job ms | Job CPU ms | Startup ms | Peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ordinary | Sinatra | 4148 / 4789 → 16 / 22 | 253.3× | 4225 / 4837 → 182 / 212 | 7553 / 8223 → 304 / 343 | 492–682 → 493–749 | 301–318 → 172–186 |
+| ordinary | Rails | 17406 / 22272 → 182 / 214 | 95.9× | 17803 / 22602 → 1000 / 1118 | 31133 / 35396 → 1560 / 1732 | 562–756 → 481–528 | 343–354 → 261–265 |
+| ordinary | Fixtures | 671 / 785 → 471 / 513 | 1.4× | 721 / 829 → 514 / 560 | 912 / 1062 → 680 / 743 | 588–608 → 528–586 | 205–226 → 203–204 |
+| pinned | Sinatra | 2974 / 3775 → 25 / 48 | 116.9× | 3001 / 3828 → 153 / 207 | 5080 / 5947 → 241 / 275 | 347–447 → 321–484 | 271–307 → 190–219 |
+| pinned | Rails | 13224 / 16274 → 136 / 196 | 97.4× | 13491 / 16576 → 819 / 967 | 21084 / 26695 → 1131 / 1343 | 386–443 → 345–438 | 343–387 → 266–274 |
+| pinned | Fixtures | 489 / 537 → 420 / 455 | 1.2× | 535 / 605 → 461 / 510 | 647 / 729 → 582 / 691 | 478–515 → 377–435 | 216–231 → 233–298 |
+
+All 72 jobs completed with byte-identical JSON and SARIF across both
+images and scheduling modes for each input. Neither Rails nor Sinatra
+needed Ruby fallback. Both beat 5× and stayed under 500 ms for SAST
+even at p95. That is not a sub-500 ms Rails job: history alone took a
+median 700 ms ordinary and 577 ms pinned. These inputs had no dependency
+graph to follow; reachability took under 15 µs per job.
+
+The fixtures still pay for an Opengrep process. They missed the 5×
+target and exceeded 500 ms at ordinary p95. With affinity, their peak
+memory increased and the CPU p95 fell less than the median. Startup
+also varied between workers, with no consistent improvement.
+
+### Isolated Ruby measurements
+
+Diagnostic builds ran discovery and SAST alone, including process
+startup, any fallback and report writing. Three alternating pairs per
+input used the same limits, ordinary scheduling and a tmpfs source
+tree. Wall and CPU are median / maximum in ms. RSS is the median
+largest process high-water mark from `wait4`, not a cgroup total.
+
+| Input | Wall ms | CPU ms | RSS MiB |
+| --- | ---: | ---: | ---: |
+| Sinatra | 2376 / 2625 → 12 / 28 | 4328 / 4751 → 16 / 34 | 212 → 15 |
+| Fixtures | 457 / 474 → 361 / 375 | 464 / 473 → 364 / 377 | 119 → 145 |
+| Rails | 11390 / 12329 → 56 / 99 | 21012 / 22592 → 88 / 151 | 259 → 16 |
+
+JSON and SARIF matched in all nine pairs. The fixture run still had
+to start Opengrep, and its maximum-process RSS increased even as wall
+and CPU time fell.

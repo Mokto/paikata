@@ -99,6 +99,7 @@ pub const PROVIDERS: &[&dyn Provider] = &[
     &crate::scanners::opengrep::rust::Rust(None),
     &crate::scanners::opengrep::php::Php,
     &crate::scanners::opengrep::go::Go,
+    &crate::scanners::opengrep::ruby::Ruby,
 ];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {

@@ -305,6 +305,17 @@ shadowed or conflicting aliases, deeper server nesting and uncertain
 match ranges can require Opengrep for the file. This changes execution, not
 the policy inventory or default `*_test.go` exclusion.
 
+The [Ruby provider](../engine/src/scanners/opengrep/ruby.rs) checks 15
+structural and 11 taint policies. It tracks request data separately for each
+sink, so escaping a shell argument does not make it safe to evaluate as Ruby.
+Like the reference rules, it does not follow calls across method definitions.
+Prism reports a heredoc at its opening token; findings that include the
+heredoc extend through its terminator. Ambiguous flows, including potential
+allowlist guards, can defer the whole file to Opengrep. A failed fallback
+leaves SAST incomplete without discarding results from other files.
+The [range tests](../engine/tests/ruby.rs) check both sides of each policy
+without fallback. See [repository comparisons](../tests/small-jobs.md#native-ruby-policies).
+
 The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two
 Opengrep TLS policies in the annotated matrix below. Another 33 native policies
 use [paired cases](../tests/coverage.py) through scan, run and worker, not
@@ -386,6 +397,27 @@ validation or framework route discovery for other languages.
 - Opengrep's Bash parser rejects `for name do`, the POSIX loop over the
   positional parameters, and skips the loop. Paikata rescans a temporary copy
   with `for name;do`, which keeps every line and offset.
+- Opengrep's Bash parser also rejects `<`, `>`, `;`, `(`, `)`, `|` and `&`
+  in the word of a parameter expansion (`${v:-<unset>}`, `${v%;}`) and a
+  line starting with a nested brace expansion (`{{,us-}ascii,arabic}`).
+  Paikata rescans a copy with each such character, or the first brace,
+  replaced by `_`. Extensionless scripts with a `sh`, `bash`, `dash` or `ksh`
+  shebang get the same repairs. An operand with a command substitution or a
+  line break is not repaired.
+- Opengrep's Ruby parser rejects Ruby 3.1's anonymous block argument `&`
+  when a line break follows it in an argument list. Paikata rescans a copy
+  with `_` in its place.
+- Opengrep's C and C++ parser doesn't expand Windows SAL annotations
+  (`_In_`, `_Out_opt_` and similar ones without arguments), the calling
+  conventions `WINAPI`, `APIENTRY`, `CALLBACK`, `__stdcall`, `__cdecl`,
+  `__fastcall` and `__vectorcall`, or GLib's `g_autoptr(T)`. Paikata rescans
+  a copy with the annotations and conventions blanked and `g_autoptr(T)`
+  written as `T *` in the same span, outside comments, strings and
+  preprocessor lines.
+- Every repair keeps each line and offset and leaves the original file
+  unchanged. Paikata repairs at most 8 files per scan, and accepts a
+  repaired copy only if it parses without errors, so any other parse error
+  in that file still marks `sast` incomplete.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
 - Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable
@@ -421,7 +453,8 @@ validation or framework route discovery for other languages.
   repository above kept 3 to 43 files with a sink on a skipped line, so no
   repository would become complete. The project macros behind those spans
   (`CURLOPT(...)`, `OSSL_PACKAGE` string pasting, `CXX11_OVERRIDE`) differ
-  from project to project, so no general repair was found.
+  from project to project, so no general repair was found. Only the Windows
+  and GLib platform macros listed above are repaired.
 - Perl `.semgrepignore` and `.opengrepignore` entries are not applied to the native Perl analysis.
 
 ## Held-out evaluation

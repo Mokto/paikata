@@ -25,6 +25,7 @@ oxc_parser = { version = "=0.163.0", default-features = false }
 oxc_span = "=0.163.0"
 ra_ap_parser = "=0.0.372"
 regex = "1"
+ruby-prism = "=2.3.0"
 ruff_python_ast = "=0.0.24"
 ruff_python_parser = "=0.0.24"
 ruff_text_size = "=0.0.24"

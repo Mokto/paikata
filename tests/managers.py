@@ -466,14 +466,19 @@ with tempfile.TemporaryDirectory() as work:
     pom = manifests["java/pom.xml"].replace("<version>2.14.1</version>", "")
     fixtures = case("fixture-gaps", {"tests/Fixtures/repo/composer.json": '{"require":{"symfony/http-foundation":"^4.4"}}',
                                      "its/src/test/resources/mng/pom.xml": pom,
-                                     "pkg/testdata/package-lock.json": manifests["npm/npm-shrinkwrap.json"]}, failed=())
+                                     "pkg/testdata/package-lock.json": manifests["npm/npm-shrinkwrap.json"],
+                                     "packages/create-app/template-react/package.json": '{"dependencies":{"lodash":"^4.17.10"}}'},
+                    failed=())
     assert not fixtures["diagnostics"] and not issues(fixtures), (fixtures["diagnostics"], issues(fixtures))
     assert any(f.get("package") == "lodash" and f["file"] == "pkg/testdata/package-lock.json"
                for f in fixtures["findings"]), "fixture lockfiles are still checked"
     report = case("fixture-control", {"tests/Fixture-app/composer.json": '{"require":{"symfony/http-foundation":"^4.4"}}',
-                                      "its/src/test/java/pom.xml": pom}, failed=partial)
+                                      "its/src/test/java/pom.xml": pom,
+                                      "packages/app/template-react/package.json": '{"dependencies":{"lodash":"^4.17.10"}}'},
+                    failed=partial)
     assert issues(report) == {("tests/Fixture-app/composer.json", "unlocked_dependencies"),
-                              ("its/src/test/java/pom.xml", "unlocked_dependencies")}, issues(report)
+                              ("its/src/test/java/pom.xml", "unlocked_dependencies"),
+                              ("packages/app/template-react/package.json", "unlocked_dependencies")}, issues(report)
     ui = "name: ui\ndependencies:\n  http: ^0.13.0\n"
     app_lock = ('packages:\n  http:\n    dependency: transitive\n    description:\n      name: http\n'
                 '      url: "https://pub.dev"\n    source: hosted\n    version: "0.13.0"\n'
