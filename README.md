@@ -1153,6 +1153,13 @@ skipped without leaving `deps` incomplete. Registry entries in the same
 file are still checked. A Git entry without a full commit SHA leaves `deps`
 incomplete with `unresolved_dependency`.
 
+Manifests and lockfiles under a test data directory are still checked, but
+one that can't be read or resolved doesn't leave `deps` or `malware`
+incomplete and gets no configuration issue. A test data directory is any
+directory named `fixture`, `fixtures`, `__fixtures__` or `testdata`, in any
+case, or a `src/test/resources` directory. Scaffolding templates, such as
+`create-vite`'s `template-*` packages, are not excused.
+
 `pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
 `*.conda-lock.yml` are read with a strict reader for generated YAML.
 Anchors, aliases, tags, block scalars and multi-line values give
