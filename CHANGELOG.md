@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.15.0](https://github.com/Mokto/paikata/compare/v0.14.0...v0.15.0) (2026-12-17)
+
+
+### Features
+
+* **sast:** link Python flows across imported helpers, Django URL captures and FastAPI dependencies ([#141](https://github.com/Mokto/paikata/issues/141)) ([00b6157](https://github.com/Mokto/paikata/commit/00b6157739feae5852efecb1cbef2405054e28cb))
+* **sast:** link Python service flows, REST framework, Pydantic and Flask Blueprint routes, SQL interpolation and local receivers ([#144](https://github.com/Mokto/paikata/issues/144)) ([3688727](https://github.com/Mokto/paikata/commit/3688727ef12a1a22bc8eb9e443632ec70c6308c3))
+* **sast:** run Rust policies natively and tighten Cargo dependency evidence ([#147](https://github.com/Mokto/paikata/issues/147)) ([028141b](https://github.com/Mokto/paikata/commit/028141be01465976f4c38f7c993b6692bdf6eccf))
+
+
+### Performance Improvements
+
+* **sast:** screen JavaScript and TypeScript files with a bounded Oxc parse ([#142](https://github.com/Mokto/paikata/issues/142)) ([2b7ac0a](https://github.com/Mokto/paikata/commit/2b7ac0ac60608123eafabc71e3234bae81ee56b1))
+* **secrets:** screen working-tree files natively before Gitleaks verification ([#148](https://github.com/Mokto/paikata/issues/148)) ([c079a1f](https://github.com/Mokto/paikata/commit/c079a1f57c37406161e5893a66057a6598cd252e))
+
 ## [0.14.0](https://github.com/Mokto/paikata/compare/v0.13.0...v0.14.0) (2026-12-17)
 
 
