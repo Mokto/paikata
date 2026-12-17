@@ -35,6 +35,7 @@ rm source.bundle
 python3 /tests/bundles.py acme --sbom demo "$PWD/hosted/sbom.cdx.json" --repeat 2
 printf '%s\n' '#!/bin/sh' 'set -eu' \
     'test "$(wc -c < "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY/osv-scalibr/npm/all.zip")" -lt 1000000' \
+    'test "$PAIKATA_OSV_OUTPUT" = advisories-v1' \
     'exec osv-scanner "$@"' > check-subset
 chmod +x check-subset
 OSV_SCANNER_BIN="$PWD/check-subset" paikata sbom hosted/sbom.cdx.json --target fixture --offline --out recheck

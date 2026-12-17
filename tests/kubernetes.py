@@ -317,6 +317,19 @@ with tempfile.TemporaryDirectory() as working:
     native, _ = compare_iac(root, repo)
     rows = [r for r in native["findings"] if r["scope"] == "iac:pods"]
     assert [(r["file"], r["line"]) for r in rows if r["rule_id"] == "GCP-0078"] == [("storage.tofu", 5)]
+    composer = repo / "composer.json"
+    lock = repo / "composer.lock"
+    lock.write_text('{"packages":[{"name":"demo/lib","version":"1.0.0"}],"packages-dev":[]}')
+    composer.write_text('{"require":{"demo/lib":"^1"},"require-dev":{}}')
+    compare_iac(root, repo)
+    assert not (root / "calls").exists()
+    composer.write_text(json.dumps({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "demo"},
+                                    "spec": {"containers": [{"name": "app", "image": "example:1"}]}}))
+    mixed, _ = compare_iac(root, repo, mixed=True)
+    assert (root / "config-args").exists()
+    assert any(r["file"] == "composer.json" for r in mixed["findings"] if r["scope"] == "iac:pods")
+    composer.unlink()
+    lock.unlink()
     for body in [
         'resource "google_storage_bucket" "consumer" { name = module.archive.name }',
         'locals { nested = { project = var.project } }',

@@ -1,0 +1,604 @@
+use super::{Package, Row, Source, license, native, take_findings};
+use crate::{
+    Context, Finding,
+    upgrade::{self, advisories},
+};
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs::File,
+    io::{BufReader, Read},
+    time::{Duration, Instant},
+};
+
+fn uuid(random: &mut impl Read) -> Option<String> {
+    let mut bytes = [0; 16];
+    random.read_exact(&mut bytes).ok()?;
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    let s = format!("{:032x}", u128::from_be_bytes(bytes));
+    Some(format!(
+        "{}-{}-{}-{}-{}",
+        &s[..8],
+        &s[8..12],
+        &s[12..16],
+        &s[16..20],
+        &s[20..]
+    ))
+}
+
+fn property(name: &str, value: &str) -> Value {
+    json!({"name":format!("aquasecurity:trivy:{name}"), "value":value})
+}
+
+fn library(kind: &str, pkg: &Package, purl: &str, id: &str) -> Option<Value> {
+    let data = &pkg.metadata;
+    let name = data.get("Name")?.as_str()?;
+    let lower = (kind == "npm").then(|| name.to_ascii_lowercase());
+    let name = lower.as_deref().unwrap_or(name);
+    let mut c = json!({"type":"library", "bom-ref":id, "purl":purl, "name":name});
+    let split = match kind {
+        "gradle" | "pom" => Some(name.split_once(':')?),
+        "npm" | "yarn" | "pnpm" => name.split_once('/'),
+        _ => None,
+    };
+    if let Some((group, artifact)) = split {
+        c["group"] = json!(group);
+        c["name"] = json!(artifact);
+    }
+    if let Some(version) = data.get("Version") {
+        c["version"] = version.clone();
+    }
+    if let Some(licenses) = data.get("Licenses") {
+        c["licenses"] = Value::Array(
+            license::choices(licenses)?
+                .into_iter()
+                .map(|license| license.choice)
+                .collect(),
+        );
+    }
+    let mut props = Vec::new();
+    if let Some(id) = &pkg.id {
+        props.push(property("PkgID", id));
+    }
+    props.push(property("PkgType", kind));
+    if let Some(digests) = data.get("Digests") {
+        let digest = digests[0]["Digest"].as_str()?;
+        c["hashes"] = json!([{"alg":"SHA-256","content":digest.strip_prefix("sha256:")?}]);
+        props.push(property("SourcedDigest", &format!("go-module-h1:{digest}")));
+    }
+    c["properties"] = Value::Array(props);
+    Some(c)
+}
+
+fn read_library(c: &Value, kind: &str) -> Option<Package> {
+    let name = c["name"].as_str()?;
+    if name.len() > 512 {
+        return None;
+    }
+    let name = match (kind, c.get("group")) {
+        ("gomod", None) if name.contains(['/', '.']) && name.split('/').all(native::plain) => {
+            name.into()
+        }
+        ("composer", None) => name.into(),
+        ("gradle" | "pom", Some(group))
+            if native::plain(group.as_str()?) && native::plain(name) =>
+        {
+            format!("{}:{name}", group.as_str()?)
+        }
+        ("npm" | "pnpm" | "yarn", Some(group))
+            if native::plain(group.as_str()?.strip_prefix('@')?) && native::plain(name) =>
+        {
+            format!("{}/{name}", group.as_str()?)
+        }
+        ("npm" | "yarn" | "pnpm" | "pip" | "poetry" | "uv" | "cargo", None)
+            if native::plain(name) =>
+        {
+            name.into()
+        }
+        _ => return None,
+    };
+    let (version, relation) = match c.get("version") {
+        None if kind == "gomod" => ("", Some("root")),
+        Some(v) if v.as_str()?.len() <= 64 => (v.as_str()?, None),
+        _ => return None,
+    };
+    let mut pkg = if matches!(kind, "poetry" | "uv") {
+        super::python::package(&name, version, relation, vec![])?
+    } else {
+        native::package(upgrade::ecosystem(kind)?, &name, version, relation, vec![])?
+    };
+    if kind == "pom" {
+        let id = c["properties"][0]["value"].as_str()?;
+        let (gav, suffix) = id.rsplit_once("::")?;
+        if gav != pkg.id.as_deref()?
+            || suffix.len() != 8
+            || !suffix.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return None;
+        }
+        pkg.id = Some(id.into());
+    }
+    if kind == "pnpm" {
+        let id = c["properties"][0]["value"].as_str()?;
+        if id.contains('(') {
+            if super::node::peer_base(id)? != pkg.id.as_deref()? {
+                return None;
+            }
+            pkg.id = Some(id.to_owned());
+        }
+    }
+    if matches!(kind, "npm" | "yarn" | "composer" | "pom")
+        && let Some(licenses) = c.get("licenses")
+    {
+        let mut names = Vec::new();
+        for choice in licenses.as_array()? {
+            let name = choice["license"]["id"]
+                .as_str()
+                .or_else(|| choice["license"]["name"].as_str())
+                .or_else(|| choice["expression"].as_str())?;
+            if names.len() == 4 || names.contains(&name) {
+                return None;
+            }
+            names.push(name);
+        }
+        pkg.metadata.insert("Licenses".into(), json!(names));
+    }
+    if kind == "gomod"
+        && let Some(hashes) = c.get("hashes")
+    {
+        let hash = hashes[0]["content"].as_str()?;
+        if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return None;
+        }
+        pkg.metadata.insert(
+            "Digests".into(),
+            json!([{"Digest":format!("sha256:{hash}")}]),
+        );
+    }
+    // Re-encode to check the PURL, version, properties and any extra evidence together.
+    let expected = library(
+        kind,
+        &pkg,
+        pkg.metadata["Identifier"]["PURL"].as_str()?,
+        c["bom-ref"].as_str()?,
+    )?;
+    (expected == *c).then_some(pkg)
+}
+
+fn root_ref(bom: &Value) -> Option<&str> {
+    let meta = &bom["metadata"];
+    let root = &meta["component"];
+    let [tool] = meta["tools"]["components"].as_array()?.as_slice() else {
+        return None;
+    };
+    let mut expected = json!({"type":"application","name":tool["name"].as_str()?,"version":tool["version"].as_str()?});
+    if let Some(group) = tool.get("group") {
+        expected["group"] = json!(group.as_str()?);
+    }
+    if let Some(maker) = tool.get("manufacturer") {
+        expected["manufacturer"] = json!({"name":maker["name"].as_str()?});
+    }
+    if meta.as_object()?.len() != 3 + usize::from(meta.get("properties").is_some())
+        || !meta["timestamp"].is_string()
+        || meta["tools"].as_object()?.len() != 1
+        || *tool != expected
+        || root.as_object()?.len() != 4
+        || root["type"] != "application"
+        || !root["name"].is_string()
+        || root["properties"] != json!([property("SchemaVersion", "2")])
+    {
+        return None;
+    }
+    root["bom-ref"].as_str()
+}
+
+fn manifest(c: &Value) -> Option<(&str, &'static str)> {
+    let target = c["name"].as_str()?;
+    let kind = match target.rsplit('/').next()? {
+        "package-lock.json" => "npm",
+        "pnpm-lock.yaml" => "pnpm",
+        "yarn.lock" => "yarn",
+        "gradle.lockfile" => "gradle",
+        "pom.xml" => "pom",
+        "go.mod" => "gomod",
+        "Cargo.lock" => "cargo",
+        "requirements.txt" => "pip",
+        "poetry.lock" => "poetry",
+        "composer.lock" => "composer",
+        "uv.lock" => "uv",
+        _ => return None,
+    };
+    let props = c["properties"].as_array()?;
+    if c["type"] != "application"
+        || c.as_object()?.len() != 4
+        || target.len() > 1024
+        || target.contains('\\')
+        || target.chars().any(char::is_control)
+        || target.split('/').any(|p| matches!(p, "" | "." | ".."))
+        || props.first()? != &property("Class", "lang-pkgs")
+        || props.get(1)? != &property("Type", kind)
+        || props[2..].iter().any(|p| {
+            !p["name"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("paikata:dependency:"))
+                || !p["value"].is_string()
+                || p.as_object().is_none_or(|o| o.len() != 2)
+        })
+    {
+        return None;
+    }
+    Some((target, kind))
+}
+
+pub(crate) struct Saved(Vec<Row>);
+
+struct Exact<'a>(&'a [u8]);
+
+impl std::io::Write for Exact<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .strip_prefix(buf)
+            .ok_or(std::io::ErrorKind::InvalidData)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Saved {
+    pub(crate) fn decode(bom: &Value, bytes: &[u8]) -> Option<Self> {
+        if bom["specVersion"] != "1.7"
+            || bom["version"] != 1
+            || bom["bomFormat"] != "CycloneDX"
+            || bom["vulnerabilities"] != json!([])
+            || bom.as_object()?.len() != 9
+            || !bom["$schema"].is_string()
+            || !bom["serialNumber"].is_string()
+        {
+            return None;
+        }
+        let root_id = root_ref(bom)?;
+        let components = bom["components"].as_array()?;
+        let links = bom["dependencies"].as_array()?;
+        let properties = match bom["metadata"].get("properties") {
+            None => &[][..],
+            Some(p) if !p.as_array()?.is_empty() => p.as_array()?.as_slice(),
+            _ => return None,
+        };
+        let flat_count = components
+            .iter()
+            .rev()
+            .take_while(|c| c.get("bom-ref").is_none())
+            .count();
+        let (components, flat) = components.split_at(components.len() - flat_count);
+        if components.len() + flat.len() > 10_512 || links.len() != components.len() + 1 {
+            return None;
+        }
+        let mut edges = BTreeMap::new();
+        let mut budget = 100_000usize;
+        for link in links {
+            let id = link["ref"].as_str()?;
+            let children = link["dependsOn"].as_array()?;
+            budget = budget.checked_sub(children.len())?;
+            if link.as_object()?.len() != 2
+                || id.is_empty()
+                || id.len() > 1024
+                || edges.insert(id, children).is_some()
+            {
+                return None;
+            }
+        }
+        let mut remaining = BTreeMap::new();
+        for c in components {
+            let id = c["bom-ref"].as_str()?;
+            if id == root_id || !edges.contains_key(id) || remaining.insert(id, c).is_some() {
+                return None;
+            }
+        }
+        let apps = edges.get(root_id)?;
+        if apps.is_empty() || apps.len() > 512 {
+            return None;
+        }
+        let mut rows = BTreeMap::new();
+        let mut libraries = 10_000usize;
+        for app in *apps {
+            let id = app.as_str()?;
+            let c = remaining.remove(id)?;
+            let (target, kind) = manifest(c)?;
+            let mut queue: Vec<_> = edges.get(id)?.iter().collect();
+            let mut seen = BTreeSet::new();
+            let mut packages = BTreeMap::new();
+            while let Some(child) = queue.pop() {
+                let key = child.as_str()?;
+                if !seen.insert(key) {
+                    continue;
+                }
+                // A reference reached from two manifests has no unambiguous owner.
+                libraries = libraries.checked_sub(1)?;
+                let pkg = read_library(remaining.remove(key)?, kind)?;
+                let coordinate = (
+                    pkg.metadata.get("Name")?.as_str()?.to_owned(),
+                    pkg.metadata
+                        .get("Version")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned(),
+                );
+                if packages.insert(coordinate, pkg).is_some() {
+                    return None;
+                }
+                queue.extend(edges.get(key)?.iter());
+            }
+            if packages.is_empty()
+                || rows.contains_key(target)
+                || (!packages.keys().any(|(_, v)| !v.is_empty())
+                    && (kind != "gomod" || packages.len() != 1))
+            {
+                return None;
+            }
+            rows.insert(
+                target,
+                Row {
+                    target: target.into(),
+                    package_type: Some(kind.into()),
+                    class: Some("lang-pkgs".into()),
+                    packages: Some(packages.into_values().collect()),
+                    vulnerabilities: None,
+                    licenses: None,
+                },
+            );
+        }
+        if !flat.is_empty() {
+            use crate::scanners::osv;
+            if rows.len() != 1 || flat.len() > libraries || flat.len() != properties.len() {
+                return None;
+            }
+            let mut ids: BTreeSet<_> = rows
+                .get("Cargo.lock")?
+                .packages
+                .as_ref()?
+                .iter()
+                .map(|p| p.id.clone())
+                .collect();
+            let mut packages = Vec::new();
+            for (c, prop) in flat.iter().zip(properties) {
+                let name = c["name"].as_str()?;
+                let version = c["version"].as_str()?;
+                if name.len() > 128 || version.len() > 32 {
+                    return None;
+                }
+                let key = osv::Package::new("cargo", name, version)?;
+                let pkg = native::package("cargo", name, version, None, vec![])?;
+                if !ids.insert(pkg.id.clone())
+                    || *c
+                        != json!({"type":"library","name":name,"version":version,"purl":pkg.metadata["Identifier"]["PURL"]})
+                    || *prop
+                        != json!({"name":osv::EXTRA,"value":json!([key,"Cargo.lock"]).to_string()})
+                {
+                    return None;
+                }
+                packages.push(pkg);
+            }
+            // Trivy checks unreferenced crates as a separate flat result, without a manifest target.
+            rows.insert(
+                "",
+                Row {
+                    target: String::new(),
+                    package_type: Some("cargo".into()),
+                    class: Some("lang-pkgs".into()),
+                    packages: Some(packages),
+                    vulnerabilities: None,
+                    licenses: None,
+                },
+            );
+        }
+        if flat.is_empty() {
+            // OSV-only Maven scopes have a source property, not a Trivy component.
+            for prop in properties {
+                libraries = libraries.checked_sub(1)?;
+                let target = crate::scanners::osv::pom_property(prop)?;
+                if rows.get(target.as_str())?.package_type.as_deref()? != "pom" {
+                    return None;
+                }
+            }
+        }
+        // Value collapses duplicate JSON keys. Only accept the exact saved representation.
+        let mut exact = Exact(bytes);
+        serde_json::to_writer_pretty(&mut exact, bom).ok()?;
+        if !remaining.is_empty() || !exact.0.is_empty() {
+            return None;
+        }
+        Some(Self(rows.into_values().collect()))
+    }
+
+    pub(crate) fn check(mut self, ctx: &Context) -> Option<(Vec<Finding>, advisories::Snapshot)> {
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+        let snapshot = native::detect(ctx, &mut self.0, deadline)?;
+        let findings = take_findings(ctx, &mut self.0, "deps", true).ok()?;
+        Some((findings, snapshot))
+    }
+}
+
+impl Source {
+    pub(crate) fn cyclonedx(&self) -> Option<Value> {
+        if !self.native {
+            return None;
+        }
+        let rows = self.inventory.results.as_ref()?;
+        fn purl(pkg: &Package) -> Option<&str> {
+            pkg.metadata.get("Identifier")?.get("PURL")?.as_str()
+        }
+        let mut counts = BTreeMap::new();
+        for pkg in rows
+            .iter()
+            .filter_map(|row| row.packages.as_ref())
+            .flatten()
+        {
+            *counts.entry(purl(pkg)?).or_insert(0) += 1;
+        }
+        let mut random = BufReader::new(File::open("/dev/urandom").ok()?);
+        let root = uuid(&mut random)?;
+        let mut manifests = Vec::new();
+        let mut components = Vec::new();
+        let mut edges = Vec::new();
+        for row in rows {
+            let Some(packages) = &row.packages else {
+                continue;
+            };
+            let kind = row.package_type.as_deref()?;
+            let app = uuid(&mut random)?;
+            let mut ids = BTreeMap::new();
+            let mut children = BTreeSet::new();
+            let mut refs = Vec::with_capacity(packages.len());
+            for pkg in packages {
+                let url = purl(pkg)?;
+                let id = if counts[url] == 1 {
+                    url.to_owned()
+                } else {
+                    uuid(&mut random)?
+                };
+                components.push(library(kind, pkg, url, &id)?);
+                if let Some(key) = pkg.id.as_deref()
+                    && ids.insert(key, id.clone()).is_some()
+                {
+                    return None;
+                }
+                if let Some(deps) = pkg.metadata.get("DependsOn") {
+                    for dep in deps.as_array()? {
+                        children.insert(dep.as_str()?);
+                    }
+                }
+                refs.push(id);
+            }
+            let mut top = Vec::new();
+            for (pkg, id) in packages.iter().zip(refs) {
+                if (matches!(kind, "npm" | "pnpm" | "poetry" | "composer")
+                    && pkg.relationship.as_deref() == Some("direct"))
+                    || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
+                {
+                    top.push(id.clone());
+                }
+                let mut deps = Vec::new();
+                if let Some(values) = pkg.metadata.get("DependsOn") {
+                    for dep in values.as_array()? {
+                        deps.push(ids.get(dep.as_str()?)?);
+                    }
+                }
+                deps.sort_unstable();
+                edges.push(json!({"ref":id,"dependsOn":deps}));
+            }
+            if top.is_empty() {
+                return None;
+            }
+            top.sort_unstable();
+            edges.push(json!({"ref":app,"dependsOn":top}));
+            components.push(json!({"type":"application","bom-ref":app,"name":row.target,
+                "properties":[property("Class","lang-pkgs"),property("Type",kind)]}));
+            manifests.push(app);
+        }
+        manifests.sort_unstable();
+        edges.push(json!({"ref":root,"dependsOn":manifests}));
+        components.sort_unstable_by(|a, b| a["bom-ref"].as_str().cmp(&b["bom-ref"].as_str()));
+        edges.sort_unstable_by(|a, b| a["ref"].as_str().cmp(&b["ref"].as_str()));
+        let now = time::OffsetDateTime::now_utc();
+        let timestamp = format!(
+            "{}T{:02}:{:02}:{:02}+00:00",
+            now.date(),
+            now.hour(),
+            now.minute(),
+            now.second()
+        );
+        let mut bom = json!({
+            "$schema":"http://cyclonedx.org/schema/bom-1.7.schema.json",
+            "bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+            "serialNumber":format!("urn:uuid:{}",uuid(&mut random)?),
+            "metadata":{"timestamp":timestamp,
+                "tools":{"components":[{"type":"application","name":"paikata","version":env!("CARGO_PKG_VERSION")}]},
+                "component":{"type":"application","bom-ref":root,"name":self.inventory.metadata.get("ArtifactName")?,
+                "properties":[property("SchemaVersion","2")]}}
+        });
+        bom["components"] = Value::Array(components);
+        bom["dependencies"] = Value::Array(edges);
+        bom["vulnerabilities"] = json!([]);
+        Some(bom)
+    }
+}
+
+#[test]
+fn saved_inventory_requires_consistent_coordinates_and_one_owner_per_reference() {
+    let rows = ["package-lock.json", "sub/package-lock.json"].map(|target| Row {
+        target: target.into(),
+        package_type: Some("npm".into()),
+        class: Some("lang-pkgs".into()),
+        packages: Some(vec![
+            native::package("npm", "@demo/shared", "1.2.3", Some("direct"), vec![]).unwrap(),
+        ]),
+        licenses: None,
+        vulnerabilities: None,
+    });
+    let source = Source {
+        native: true,
+        labels: Default::default(),
+        snapshot: None,
+        inventory: super::TrivyReport {
+            schema_version: 2,
+            results: Some(rows.into()),
+            metadata: BTreeMap::from([("ArtifactName".into(), json!("fixture"))]),
+        },
+    };
+    let mut bom = source.cyclonedx().unwrap();
+    bom["metadata"]["tools"]["components"][0]["name"] = json!("another writer");
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    assert_eq!(decode(&bom).unwrap().0.len(), 2);
+    let duplicate =
+        serde_json::to_string_pretty(&bom)
+            .unwrap()
+            .replacen('{', "{\"components\":[],", 1);
+    assert!(Saved::decode(&bom, duplicate.as_bytes()).is_none());
+    let index = bom["components"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|c| c["type"] == "library")
+        .unwrap();
+    for (field, value) in [
+        ("purl", json!("pkg:npm/%40demo/shared@1.2.4")),
+        ("version", json!("1.2.4")),
+        ("properties", json!([])),
+        (
+            "licenses",
+            json!([{"license":{"id":"MIT","name":"GPL-3.0-only"}}]),
+        ),
+        ("licenses", json!([{"license":{"id":"MIT OR ISC"}}])),
+        ("licenses", json!([{"expression":"(MIT OR ISC)"}])),
+        (
+            "licenses",
+            json!([{"expression":"MIT OR ISC"},{"license":{"id":"ISC"}}]),
+        ),
+        ("components", json!([{"type":"library"}])),
+    ] {
+        let mut bad = bom.clone();
+        bad["components"][index][field] = value;
+        assert!(decode(&bad).is_none(), "{field}");
+    }
+    let apps: Vec<_> = bom["dependencies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row["dependsOn"].as_array().unwrap().len() == 1)
+        .map(|(i, _)| i)
+        .collect();
+    let other = bom["dependencies"][apps[1]]["dependsOn"][0].clone();
+    for edge in [json!(["missing"]), json!([]), json!([other])] {
+        let mut bad = bom.clone();
+        bad["dependencies"][apps[0]]["dependsOn"] = edge;
+        assert!(decode(&bad).is_none());
+    }
+    bom["dependencies"][0]["ref"] = bom["dependencies"][1]["ref"].clone();
+    assert!(decode(&bom).is_none());
+}

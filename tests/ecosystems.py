@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from zipfile import ZipFile
 
 
 cases = [
@@ -112,6 +113,73 @@ for suite, version in (("10.13", "3.7.3-2"), ("12", "3.7.3-2"), ("10", "3.7.3-2+
     })
 
 
+def check_osv_upgrades(root):
+    names = ["fixture-follow", "fixture-unfixed", "fixture-malware"]
+    path = root / "upgrades.cdx.json"
+    stamp = "2025-01-01T00:00:00Z"
+    snapshot = root / "raw/osv-scalibr/npm"
+    snapshot.mkdir(parents=True)
+    with ZipFile(snapshot / "all.zip", "w") as archive:
+        def advisory(rule, packages, **fields):
+            affected = [dict(package=dict(name=name, ecosystem="npm"), **packages[name]) for name in packages]
+            record = dict(schema_version="1.7.3", id=rule, modified=stamp, affected=affected, **fields)
+            archive.writestr(rule + ".json", json.dumps(record))
+
+        def interval(start, end):
+            return dict(ranges=[dict(type="SEMVER", events=[dict(introduced=start), dict(fixed=end)])])
+
+        advisory("OSV-1", {n: interval("0", "1.0.1") for n in names}, aliases=["CVE-2025-12345"],
+                 severity=[dict(type="CVSS_V3", score="CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:N/A:N")])
+        advisory("OSV-5", {names[0]: dict(versions=["1.0.0"])}, aliases=["CVE-2025-12346"],
+                 severity=[dict(type="CVSS_V4", score="CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:H/SI:H/SA:H")])
+        advisory("GHSA-bridge", {names[0]: dict(versions=["1.0.0"])}, aliases=["CVE-2025-12346", "CVE-2025-12345"])
+        advisory("OSV-2", {names[0]: interval("1.0.1", "1.0.2")})
+        advisory("OSV-6", {"fixture-pre": interval("1.0.0-rc.1", "1.0.0")})
+        advisory("OSV-7", {"fixture-notice": dict(versions=["1.0.0"],
+                                                   database_specific=dict(informational="unmaintained"))})
+        advisory("OSV-3", {names[0]: dict(versions=["1.0.2"])}, withdrawn=stamp)
+        advisory("OSV-4", {names[1]: dict(versions=["v1.0.1"])})
+        advisory("MAL-2025-12345", {names[2]: dict(versions=["1.0.1"])})
+    cache = root / "indexed"
+    subprocess.run(["python3", "/prepare.py", root / "raw", cache], check=True)
+    probe = root / "osv-scanner"
+    probe.write_text('#!/bin/sh\necho checked >> "$CALLS"\nexec /usr/local/bin/osv-scanner "$@"\n')
+    probe.chmod(0o700)
+    reports = []
+    calls = root / "osv-calls"
+    env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "CALLS": str(calls),
+           "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache)}
+    path.write_text(json.dumps(inventory([("npm", name, "1.0.0", None) for name in [*names, "fixture-notice"]])))
+    for native in (True, False):
+        out = root / f"upgrades-{native}"
+        subprocess.run(["paikata", "sbom", path, "--target", "upgrades", "--offline", "--ignore-unfixed", "--out", out],
+                       check=True, env=env if native else {**env, "OSV_SCANNER_BIN": str(probe)}, timeout=90)
+        rows = json.loads((out / "findings.json").read_bytes())
+        assert not rows["failed_scopes"]
+        assert {f["package"]: f.get("upgrade", {}).get("version") for f in rows["findings"]} == {
+            names[0]: "1.0.2", names[1]: None, names[2]: None}
+        first, = [f for f in rows["findings"] if f["package"] == names[0]]
+        assert first["severity"] == "CRITICAL"
+        assert first["ids"] == ["OSV-1", "OSV-5", "GHSA-bridge", "CVE-2025-12345", "CVE-2025-12346"]
+        if native:
+            assert not calls.exists()
+        else:
+            assert len(calls.read_text().splitlines()) > 1
+        reports.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
+    assert reports[0] == reports[1]
+    path.write_text(json.dumps(inventory([("npm", "fixture-pre", "1.0.0-rc.1", None),
+                                          ("npm", "fixture-pre", "1.0.0", None),
+                                          ("npm", "other", "1.0.0-01", None)])))
+    probe.write_text("#!/bin/sh\nexit 2\n")
+    out = root / "mixed-failure"
+    subprocess.run(["paikata", "sbom", path, "--target", "mixed", "--offline", "--out", out],
+                   check=True, env=env, timeout=90)
+    partial = json.loads((out / "findings.json").read_bytes())
+    assert "deps:mixed" in partial["failed_scopes"]
+    assert [(f["rule_id"], f["installed_version"]) for f in partial["findings"]] == [("OSV-6", "1.0.0-rc.1")]
+    probe.unlink()
+
+
 def check_boundaries(root):
     path = root / "pairs.cdx.json"
     pairs = [(kind, name, version, rule) for kind, name, affected, fixed, rule in boundaries
@@ -132,6 +200,441 @@ def commit(repo):
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
+
+
+def normalized_inventory(folder, fallback):
+    bom = json.loads((folder / "sbom.cdx.json").read_bytes())
+    del bom["serialNumber"], bom["metadata"]["timestamp"]
+    tool, = bom["metadata"].pop("tools")["components"]
+    assert tool["name"] == ("trivy" if fallback else "paikata")
+    refs = {bom["metadata"]["component"]["bom-ref"]: "root"}
+    by_ref = {item["bom-ref"]: item for item in bom["components"] if "bom-ref" in item}
+    flat = [item for item in bom["components"] if "bom-ref" not in item]
+    assert all(c["type"] == "library" and c["purl"].startswith("pkg:cargo/") for c in flat)
+    edges = {d["ref"]: d.get("dependsOn", []) for d in bom["dependencies"]}
+    for component in bom["components"]:
+        if component["type"] != "application":
+            continue
+        app = "manifest:" + component["name"]
+        refs[component["bom-ref"]] = app
+        todo = list(edges[component["bom-ref"]])
+        while todo:
+            child = todo.pop()
+            key = app + ":" + by_ref[child]["purl"]
+            if child in refs:
+                assert refs[child] == key
+                continue
+            refs[child] = key
+            todo.extend(edges[child])
+    assert len(set(refs.values())) == len(refs) == len(by_ref) + 1 == len(bom["components"]) - len(flat) + 1
+    for item in [bom["metadata"]["component"], *by_ref.values()]:
+        item["bom-ref"] = refs.get(item["bom-ref"], item["bom-ref"])
+    for edge in bom["dependencies"]:
+        edge["ref"] = refs.get(edge["ref"], edge["ref"])
+        edge["dependsOn"] = sorted(refs.get(v, v) for v in edge.get("dependsOn", []))
+    bom["components"].sort(key=lambda c: c.get("bom-ref", ""))
+    bom["dependencies"].sort(key=lambda edge: edge["ref"])
+    return bom
+
+
+def check_native_source(root, probe):
+    repo = root / "pins"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    for file in ("requirements.txt", "go.mod", "gradle.lockfile", "package-lock.json"):
+        (repo / file).write_text(manifests[file])
+    (repo / "main.py").write_text("import requests\n")
+    (repo / ".gitignore").write_text("node_modules/\n")
+    (repo / "index.mjs").write_text("export default 1;\n")
+    (repo / "go.mod").write_text(manifests["go.mod"].replace("1.22", "1.22.1"))
+    checksum = "h1:" + "A" * 43 + "="
+    (repo / "go.sum").write_text(f"github.com/golang-jwt/jwt/v4 v4.0.0 {checksum}\n"
+                                 f"github.com/golang-jwt/jwt/v4 v4.0.0/go.mod {checksum}\n")
+    (repo / "gradle.lockfile").write_text(manifests["gradle.lockfile"] + "empty=testCompileClasspath\n")
+    (repo / "package.json").write_text(json.dumps({"name": "fixture", "version": "1.0.0",
+                                               "dependencies": {"lodash": "4.17.10"}}))
+    for folder in ("classic", "berry", "pnpm"):
+        (repo / folder).mkdir()
+        (repo / folder / "package.json").write_text(json.dumps({
+            "name": folder, "version": "1.0.0", "dependencies": {"wrapper": "^1.0.0"},
+            "devDependencies": {"lodash": "^4.0.0"}}))
+    (repo / "classic/yarn.lock").write_text('''# yarn lockfile v1
+
+lodash@^4.0.0, lodash@^4.17.0:
+  version "4.17.10"
+  resolved "https://registry.yarnpkg.com/lodash/-/lodash-4.17.10.tgz"
+
+wrapper@^1.0.0:
+  version "1.0.0"
+  resolved "https://registry.yarnpkg.com/wrapper/-/wrapper-1.0.0.tgz"
+  dependencies:
+    lodash "^4.17.0"
+''')
+    (repo / "berry/yarn.lock").write_text('''__metadata:
+  version: 8
+
+"lodash@npm:^4.0.0":
+  version: 4.17.10
+  resolution: "lodash@npm:4.17.10"
+
+"wrapper@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "wrapper@npm:1.0.0"
+  dependencies:
+    lodash: "npm:^4.0.0"
+''')
+    (repo / "pnpm/pnpm-lock.yaml").write_text("""lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      wrapper:
+        specifier: ^1.0.0
+        version: 1.0.0(lodash@4.17.10)
+    devDependencies:
+      lodash:
+        specifier: ^4.0.0
+        version: 4.17.10
+packages:
+  wrapper@1.0.0:
+    peerDependencies:
+      lodash: ^4.0.0
+  lodash@4.17.10:
+    resolution: {integrity: sha512-AAAA}
+snapshots:
+  wrapper@1.0.0(lodash@4.17.10):
+    dependencies:
+      lodash: 4.17.10
+  lodash@4.17.10: {}
+""")
+    pom = repo / "pom.xml"
+    pom.write_text('''<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>example</groupId><artifactId>app</artifactId><version>1.0</version>
+  <properties><log.version>2.14.1</log.version></properties>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId>
+      <version>${log.version}</version></dependency>
+  </dependencies></dependencyManagement>
+  <dependencies>
+    <dependency><groupId>org.apache.logging.log4j</groupId><artifactId>log4j-core</artifactId></dependency>
+    <dependency><groupId>commons-collections</groupId><artifactId>commons-collections</artifactId>
+      <version>3.2.1</version><scope>test</scope></dependency>
+  </dependencies>
+</project>''')
+    php = repo / "php"
+    php.mkdir()
+    (php / "app.php").write_text("<?php\nuse Symfony\\Component\\HttpFoundation\\Request;\n")
+    (php / "composer.json").write_text(json.dumps({
+        "require": {"demo/client": "^1"}, "require-dev": {"phpunit/phpunit": "^7"}}))
+    composer = php / "composer.lock"
+    composer.write_text(json.dumps({
+        "packages": [
+            {"name": "demo/client", "version": "1.0.0", "license": "MIT or Apache-2.0",
+             "require": {"php": "^7", "ext-json": "*", "symfony/http-foundation": "^4"}},
+            {"name": "symfony/http-foundation", "version": "v4.4.0", "license": ["MIT"],
+             "dist": {"type": "zip", "reference": "a" * 40}}],
+        "packages-dev": [{"name": "phpunit/phpunit", "version": "7.5.0"}]}, indent=4))
+    for folder in ("poetry", "virtual", "editable"):
+        project = repo / folder
+        project.mkdir()
+        (project / "pyproject.toml").write_text('[project]\nname="app"\nversion="1.0"\ndependencies=["Requests>=2"]\n')
+        if folder == "poetry":
+            (project / "poetry.lock").write_text('''[[package]]
+name = "requests"
+version = "2.31.0"
+[package.dependencies]
+idna = ">=2.5,<4"
+[[package]]
+name = "idna"
+version = "3.4"
+[metadata]
+lock-version = "2.1"
+''')
+        else:
+            (project / "uv.lock").write_text(f'''version = 1
+[[package]]
+name = "app"
+version = "1.0"
+source = {{ {folder} = "." }}
+dependencies = [{{ name = "requests" }}]
+[[package]]
+name = "requests"
+version = "2.31.0"
+source = {{ registry = "https://pypi.org/simple" }}
+dependencies = [{{ name = "idna" }}]
+[[package]]
+name = "idna"
+version = "3.4"
+source = {{ registry = "https://pypi.org/simple" }}
+''')
+    (repo / "sub").mkdir()
+    (repo / "sub/requirements.txt").write_text("# pins\nPyYAML==5.3\nrequests==2.21.0\n")
+    (repo / "sub/go.mod").write_text("module example.org/empty\n\ngo 1.22\n")
+    (repo / "LICENSE").write_text("Fixture\n")
+    (repo / "build.sh").write_text("#!/bin/sh\nexit 1\n")
+    (repo / "build.sh").chmod(0o755)
+    legacy = repo / "legacy"
+    legacy.mkdir()
+    (legacy / "package-lock.json").write_text(json.dumps({"lockfileVersion": 1, "dependencies": {
+        "parent": {"version": "1.0.0", "requires": {"lodash": "4.17.10"},
+                   "dependencies": {"lodash": {"version": "4.17.10"}}},
+        "lodash": {"version": "4.17.21"}}}, indent=2))
+    (legacy / "go.mod").write_text("module example.org/legacy\nrequire (\n"
+                                   "gopkg.in/yaml.v3 v3.0.1\n"
+                                   "golang.org/x/crypto v0.25.0 // indirect; test\n"
+                                   "example.org/dep v0.0.0-20240101010101-012345abcdef\n)\ngo 1.22\n")
+    (repo / "sub/package-lock.json").write_text(json.dumps({"lockfileVersion": 2,
+        "dependencies": {"parent": {"version": "1.0.0"}}, "packages": {
+        "": {"dependencies": {"parent": "1.0.0", "lodash": "4.17.10"}, "devDependencies": {"shared": "1"}},
+        "node_modules/parent": {"version": "1.0.0", "license": "(MIT OR GPL-2.0+)", "engines": {"node": ">=18"},
+                                "optionalDependencies": {"@demo/child": "1.0.0"}},
+        "node_modules/parent/node_modules/@demo/child": {
+            "version": "1.0.0", "license": {"type": "GPL-3.0"}, "optional": True, "os": ["linux"],
+            "dependencies": {"lodash": "4.17.9", "shared": "1"}, "peerDependencies": {"parent": "1", "extra": "2"},
+            "peerDependenciesMeta": {"extra": {"optional": True}}},
+        "node_modules/parent/node_modules/lodash": {"version": "4.17.9", "license": "Apache-2.0"},
+        "node_modules/parent/node_modules/shared": {"version": "1.0.0", "license": [{"type": "MIT"}, {"type": "ISC"}]},
+        "node_modules/shared": {"version": "1.0.0", "dev": True, "license": [{"type": "MIT"}, {"type": "ISC"}]},
+        "node_modules/private": {"version": "1.0.0", "license": "UNLICENSED"},
+        "node_modules/lodash": {"version": "4.17.10", "license": "Apache-2.0"}}}, indent=2))
+    commit(repo)
+    full_osv = root / "full-osv"
+    full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec osv-scanner "$@"\n')
+    full_osv.chmod(0o700)
+    for i, args in enumerate([("scan",), ("scan", "--ignore-unfixed"), ("sbom",)]):
+        outputs = []
+        for fallback in (False, True):
+            out = root / f"pins-{i}-{fallback}"
+            markers = root / (out.name + "-markers")
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if fallback:
+                env["TRIVY_BIN"] = str(probe)
+                env["OSV_SCANNER_BIN"] = str(full_osv)
+            subprocess.run(["paikata", *args, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
+            assert (markers / "fs").exists() == fallback, (i, fallback)
+            assert (markers / "convert").exists() == fallback, (i, fallback)
+            report = json.loads((out / "findings.json").read_bytes())
+            assert not report["failed_scopes"]
+            if args[0] == "scan":
+                assert {r["rule_id"] for r in report["findings"] if r["scope"].startswith("license:")} == {
+                    "license/MIT", "license/ISC", "license/Apache-2.0", "license/GPL-3.0-only",
+                    "license/(MIT OR GPL-2.0+)", "license/UNLICENSED"}
+                maven = [f for f in report["findings"] if f.get("file") == "pom.xml" and f["scope"].startswith("deps:")]
+                assert {f["package"] for f in maven} == {"org.apache.logging.log4j:log4j-core",
+                                                         "commons-collections:commons-collections"}
+                assert all(f["dependency"]["kind"] == "direct" for f in maven if f["package"].endswith(":log4j-core"))
+                assert all(f["dependency"] == {"kind": "unknown"} for f in maven
+                           if f["package"].startswith("commons-collections:"))
+                for folder, kind in [("classic", "transitive"), ("berry", "transitive"), ("pnpm", "direct")]:
+                    assert {r["dependency"]["kind"] for r in report["findings"]
+                            if r.get("file", "").startswith(folder + "/") and r.get("package") == "lodash"
+                            and r["scope"].startswith("deps:")} == {kind}
+                assert {(r["package"], r["installed_version"], r["dependency"]["kind"]) for r in report["findings"]
+                        if r.get("file") == "php/composer.lock" and r["scope"].startswith("deps:")} == {
+                            ("symfony/http-foundation", "v4.4.0", "transitive"), ("phpunit/phpunit", "7.5.0", "direct")}
+                for file in ("poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock"):
+                    assert {(r["package"], r["dependency"]["kind"]) for r in report["findings"]
+                            if r.get("file") == file and r["scope"].startswith("deps:")} == {
+                                ("requests", "direct"), ("idna", "transitive")}
+                paths = {(r["installed_version"], r["dependency"]["kind"], tuple(r["dependency"]["path"]))
+                         for r in report["findings"] if r.get("file") == "sub/package-lock.json"
+                         and r.get("package") == "lodash" and r["scope"].startswith("deps:")}
+                assert paths == {("4.17.10", "direct", ("lodash@4.17.10",)),
+                                 ("4.17.9", "transitive", ("parent@1.0.0", "@demo/child@1.0.0", "lodash@4.17.9"))}
+            outputs.append((normalized_inventory(out, fallback), (out / "findings.json").read_bytes(),
+                            (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], f"native {args} differs from Trivy"
+    rechecks = []
+    for generated_by_trivy in (False, True):
+        source = root / f"pins-0-{generated_by_trivy}" / "sbom.cdx.json"
+        for mode in ("native", "forced"):
+            out = root / f"pins-recheck-{generated_by_trivy}-{mode}"
+            markers = root / (out.name + "-markers")
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if mode == "forced":
+                env["TRIVY_BIN"] = str(probe)
+                env["OSV_SCANNER_BIN"] = str(full_osv)
+            else:
+                env["PAIKATA_TRIVY_BIN"] = "/bin/false"
+            subprocess.run(["paikata", "sbom", source, "--target", "pins", "--offline", "--out", out],
+                           check=True, timeout=90, env=env)
+            assert (markers / "recheck").exists() == (mode != "native")
+            report = json.loads((out / "findings.json").read_bytes())
+            assert not report["failed_scopes"] and report["findings"]
+            assert any(row["rule_id"] == "license/MIT OR GPL-2.0-or-later" for row in report["findings"])
+            assert all("reachability" not in row for row in report["findings"])
+            rechecks.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
+    assert all(r == rechecks[0] for r in rechecks), "rechecking native and Trivy inventories differed"
+
+    (repo / "sub/requirements.txt").write_bytes(b"# pins\r\nPyYAML == 5.3\r\nrequests==2.21.0\r\n")
+    test_lock = repo / "sub/gradle.lockfile"
+    test_lock.write_text(manifests["gradle.lockfile"].replace("compileClasspath", "testRuntimeClasspath"))
+    lock = repo / "package-lock.json"
+    data = json.loads(lock.read_bytes())
+    lodash = data["packages"]["node_modules/lodash"]
+    lodash["resolved"] = "https://registry.npmjs.org/lodash/-/lodash-4.17.10.tgz"
+    lock.write_text(json.dumps(data))
+    commit(repo)
+    extractor = root / "osv-scanner"
+    extractor.write_text("""#!/bin/sh
+case " $* " in *" --recursive "*) touch "$MARKERS/extract";; esac
+exec /usr/local/bin/osv-scanner "$@"
+""")
+    extractor.chmod(0o700)
+    for mode in ("scan", "sbom"):
+        outputs = []
+        for forced in (False, True):
+            out = root / f"locked-{mode}-{forced}"
+            markers = root / (out.name + "-markers")
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if forced:
+                env["OSV_SCANNER_BIN"] = str(full_osv)
+            subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
+            assert (markers / "extract").exists() == forced
+            report = json.loads((out / "findings.json").read_bytes())
+            assert not report["failed_scopes"]
+            if mode == "scan":
+                files = {f.get("file") for f in report["findings"] if f["scope"].startswith("deps:")}
+                assert {"go.mod", "legacy/go.mod", "package-lock.json", "sub/package-lock.json",
+                        "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
+                        "gradle.lockfile", "sub/gradle.lockfile", "classic/yarn.lock", "berry/yarn.lock",
+                        "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
+                        "php/composer.lock", "pom.xml"} <= files
+            outputs.append((normalized_inventory(out, False), (out / "findings.json").read_bytes(),
+                            (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], mode
+
+    lodash["resolved"] = "git+https://example.invalid/repo.git#" + "a" * 40
+    lock.write_text(json.dumps(data))
+    out = root / "git-lock"
+    markers = root / "git-markers"
+    markers.mkdir()
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "extract").exists() and not (markers / "fs").exists()
+    report = json.loads((out / "findings.json").read_bytes())
+    assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
+    assert any(f.get("file") == "go.mod" for f in report["findings"])
+
+    del lodash["resolved"]
+    lock.write_text(json.dumps(data))
+    for path, body in [(test_lock, "org.Example:MyLib:1.0=test\n"),
+                       (repo / "requirements.txt", "my__pkg==1.0\n")]:
+        previous = path.read_bytes()
+        path.write_text(body)
+        (markers / "extract").unlink()
+        subprocess.run(["paikata", "sbom", repo, "--offline", "--out", root / (path.name + "-fallback")],
+                       check=True, timeout=90,
+                       env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+        assert (markers / "extract").exists() and not (markers / "fs").exists()
+        path.write_bytes(previous)
+
+    poetry = repo / "poetry/poetry.lock"
+    previous = poetry.read_text()
+    poetry.write_text(previous.replace('name = "requests"', 'name = "requests"\noptional = "false"'))
+    (markers / "extract").unlink()
+    out = root / "invalid-poetry"
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "extract").exists() and (markers / "fs").exists()
+    report = json.loads((out / "findings.json").read_bytes())
+    assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
+    assert any(f.get("file") == "virtual/uv.lock" for f in report["findings"])
+    poetry.write_text(previous)
+    (markers / "fs").unlink()
+    (markers / "extract").unlink()
+    previous = pom.read_text()
+    pom.write_text(previous.replace("<version>${log.version}</version>", ""))
+    out = root / "unresolved-pom"
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "extract").exists() and (markers / "fs").exists()
+    report = json.loads((out / "findings.json").read_bytes())
+    assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
+    assert any(f.get("file") == "gradle.lockfile" for f in report["findings"])
+    pom.write_text(previous)
+    (markers / "fs").unlink()
+    (markers / "extract").unlink()
+    previous = composer.read_text()
+    composer.write_text(previous.replace('"' + 'a' * 40 + '"', '42'))
+    out = root / "invalid-composer"
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "extract").exists() and (markers / "fs").exists()
+    report = json.loads((out / "findings.json").read_bytes())
+    assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
+    assert any(f.get("file") == "php/composer.lock" for f in report["findings"])
+    composer.write_text(previous)
+    (markers / "fs").unlink()
+    extractor.unlink()
+
+    lodash["license"] = "GPL-2.0-only WITH Classpath-exception-2.0"
+    lock.write_text(json.dumps(data))
+    out = root / "license-fallback"
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "fs").exists()
+    report = json.loads((out / "findings.json").read_bytes())
+    assert not report["failed_scopes"]
+    assert any(f["rule_id"] == "license/" + lodash["license"] for f in report["findings"])
+
+
+def check_native_cargo(root):
+    repo = root / "workspace"
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    (repo / "member").mkdir()
+    (repo / "member/Cargo.toml").write_text(
+        '[package]\nname = "local"\nversion = "1.0.0"\n[dev-dependencies]\nremove_dir_all = "0.5"\n')
+    (repo / "Cargo.toml").write_text(
+        '[package]\nname = "Demo"\nversion = "1.0.0"\n[workspace]\nmembers = ["member"]\n'
+        '[dependencies]\ncrossbeam-channel = {version = "0.5", features = ["std"]}\n')
+    source = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
+    lock = ('version = 4\n\n[[package]]\nname = "Demo"\nversion = "1.0.0"\ndependencies = ["crossbeam-channel"]\n'
+            '\n[[package]]\nname = "local"\nversion = "1.0.0"\ndependencies = ["remove_dir_all"]\n'
+            '\n[[package]]\nname = "crossbeam-channel"\nversion = "0.5.12"\n' + source +
+            'dependencies = ["shared 1.0.0", "indirect"]\n\n[[package]]\nname = "shared"\nversion = "1.0.0"\n' + source +
+            '\n[[package]]\nname = "indirect"\nversion = "1.0.0"\n' + source +
+            '\n[[package]]\nname = "shared"\nversion = "2.0.0"\n' + source +
+            '\n[[package]]\nname = "remove_dir_all"\nversion = "0.5.3"\n' + source + 'dependencies = ["shared 2.0.0"]\n')
+    (repo / "Cargo.lock").write_text(lock)
+    commit(repo)
+    guards = root / "guards"
+    guards.mkdir()
+    for name in ("trivy", "osv-scanner"):
+        tool = guards / name
+        tool.write_text('#!/bin/sh\ntouch "$MARKER"\nexit 2\n')
+        tool.chmod(0o700)
+    marker = guards / "called"
+    for mode in ("scan", "sbom", "recheck"):
+        outputs = []
+        for forced in (False, True):
+            out = root / f"workspace-{mode}-{forced}"
+            env = {**os.environ, "MARKER": str(marker), "PATH": f"{guards}:{os.environ['PATH']}"}
+            if forced:
+                env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN="/usr/local/bin/osv-scanner")
+            path = root / "workspace-scan-True/sbom.cdx.json" if mode == "recheck" else repo
+            subprocess.run(["paikata", "scan" if mode == "scan" else "sbom", path, "--target", "workspace",
+                            "--offline", "--out", out], env=env, check=True, timeout=90)
+            report = json.loads((out / "findings.json").read_bytes())
+            assert not report["failed_scopes"] and not marker.exists(), (mode, forced)
+            if mode != "sbom":
+                found = {(r.get("package"), r.get("dependency", {}).get("kind")) for r in report["findings"]}
+                assert {("crossbeam-channel", "direct"), ("remove_dir_all", "unknown")} <= found
+            bom = None if mode == "recheck" else normalized_inventory(out, forced)
+            outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], mode
+    bom = json.loads((root / "workspace-scan-False/sbom.cdx.json").read_bytes())
+    bom["metadata"]["properties"][0]["value"] = bom["metadata"]["properties"][0]["value"].replace(
+        "Cargo.lock", "other/Cargo.lock")
+    path = root / "changed.cdx.json"
+    path.write_text(json.dumps(bom, indent=2, sort_keys=True))
+    out = root / "changed"
+    subprocess.run(["paikata", "sbom", path, "--target", "workspace", "--offline", "--out", out],
+                   env={**os.environ, "MARKER": str(marker), "PATH": f"{guards}:{os.environ['PATH']}"},
+                   check=True, timeout=90)
+    assert marker.exists() and "deps:workspace" in json.loads((out / "findings.json").read_bytes())["failed_scopes"]
 
 
 def check_cargo_supplements(root):
@@ -220,8 +723,37 @@ with tempfile.TemporaryDirectory() as working:
                                 stdout=subprocess.DEVNULL)
         sys.exit(0 if result.returncode in (0, 1) else result.returncode)
     check_boundaries(root)
+    check_osv_upgrades(root)
     check_cargo_supplements(root)
-    run("sbom", path, root / "external")
+    probe = root / "trivy"
+    probe.write_text('''#!/bin/sh
+set -eu
+if [ "$1" = fs ] || [ "$1" = convert ]; then touch "$MARKERS/$1"; fi
+if [ "$1" = sbom ]; then
+    case " $* " in *" --list-all-pkgs=false "*) touch "$MARKERS/recheck" ;; esac
+    case " $* " in *" --list-all-pkgs=true "*)
+        for last do :; done
+        for name in npm/lodash pypi/requests golang/github.com/golang-jwt/jwt/v4 maven/org.apache.logging.log4j/log4j-core; do
+            if grep -Fq "pkg:$name@" "$last"; then touch "$MARKERS/${name%%/*}"; fi
+        done ;;
+    esac
+fi
+exec /usr/local/bin/trivy "$@"
+''')
+    probe.chmod(0o700)
+    check_native_source(root, probe)
+    check_native_cargo(root)
+    for mode in ("external", "fallback"):
+        markers = root / (mode + "-markers")
+        markers.mkdir()
+        env = {"PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+        if mode == "fallback":
+            env["TRIVY_BIN"] = str(probe)
+        run("sbom", path, root / mode, **env)
+        seen = {p.name for p in markers.iterdir()}
+        assert seen == ({"recheck"} if mode == "external" else {"recheck", "npm", "pypi", "golang", "maven"}), seen
+    for name in ("findings.json", "findings.sarif"):
+        assert (root / "external" / name).read_bytes() == (root / "fallback" / name).read_bytes()
     commit(repo)
     local = run("scan", repo, root / "local")
     if full := os.environ.get("FULL_OSV_CACHE"):

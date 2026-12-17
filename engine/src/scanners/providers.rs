@@ -13,6 +13,164 @@ use std::{
     time::Instant,
 };
 
+// Unlike individual source rules, a native inventory must account for the whole tree.
+pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec<PathBuf>> {
+    use std::os::unix::fs::PermissionsExt;
+    let mut dirs = vec![root.to_owned()];
+    let mut files = Vec::new();
+    let mut remaining = 100_000usize;
+    let mut scripts = 512usize;
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).ok()? {
+            remaining = remaining.checked_sub(1)?;
+            if Instant::now() >= deadline {
+                return None;
+            }
+            let entry = entry.ok()?;
+            let path = entry.path();
+            let rel = path.strip_prefix(root).ok()?;
+            let name = rel.file_name()?.to_str()?;
+            let kind = entry.file_type().ok()?;
+            if name.contains(".dist-info")
+                || name.contains('\\')
+                || name.chars().any(char::is_control)
+            {
+                return None;
+            }
+            if kind.is_dir() {
+                if name == ".git" {
+                    continue;
+                }
+                if rel.components().count() > 64
+                    || matches!(
+                        name,
+                        "proc"
+                            | "sys"
+                            | "dev"
+                            | "node_modules"
+                            | "vendor"
+                            | "site-packages"
+                            | "dist-packages"
+                    )
+                {
+                    return None;
+                }
+                dirs.push(path);
+                continue;
+            }
+            if !kind.is_file() {
+                return None;
+            }
+            if entry.metadata().ok()?.permissions().mode() & 0o111 != 0 {
+                scripts = scripts.checked_sub(1)?;
+                if path.canonicalize().ok()? != path {
+                    return None;
+                }
+                let script = crate::evidence(&path, 16 << 10).ok()?;
+                if !script.starts_with(b"#!") || !script.is_ascii() || script.contains(&0) {
+                    return None;
+                }
+            }
+            if matches!(
+                name,
+                ".gitignore"
+                    | ".gitattributes"
+                    | ".editorconfig"
+                    | ".eslintrc"
+                    | ".prettierignore"
+                    | ".deployment"
+                    | ".env.sample"
+                    | "LICENSE"
+                    | "PATENTS"
+                    | "Makefile"
+                    | "Dockerfile"
+                    | "pre-commit"
+                    | "changelog"
+                    | "devcontainer.json"
+                    | "settings.json"
+                    | "launch.json"
+                    | "tsconfig.json"
+                    | "_typos.toml"
+                    | "book.toml"
+                    | "renovate.json5"
+            ) || name.strip_prefix('v').is_some_and(|s| {
+                s.split('.')
+                    .take(2)
+                    .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+                    .count()
+                    == 2
+                    && s.ends_with(|c: char| c.is_ascii_digit())
+                    && s.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
+            }) {
+                continue;
+            } else if matches!(
+                name,
+                "requirements.txt"
+                    | "pyproject.toml"
+                    | "composer.json"
+                    | "composer.lock"
+                    | "poetry.lock"
+                    | "uv.lock"
+                    | "gradle.lockfile"
+                    | "pom.xml"
+                    | "Cargo.toml"
+                    | "Cargo.lock"
+                    | "go.mod"
+                    | "go.sum"
+                    | "package-lock.json"
+                    | "pnpm-lock.yaml"
+                    | "yarn.lock"
+                    | "package.json"
+            ) {
+                if files.len() == 512 {
+                    return None;
+                }
+                files.push(rel.to_owned());
+            } else if !match rel.extension()?.to_str()? {
+                "yaml" | "yml" => {
+                    !name.to_ascii_lowercase().contains(".spdx.")
+                        && !matches!(
+                            name,
+                            "environment.yml" | "environment.yaml" | "pubspec.yaml"
+                        )
+                }
+                "sh" | "tmpl" | "cfg" | "s" | "deflate" | "asciinema" => true,
+                "rs" | "py" | "php" | "go" | "java" | "kt" | "ts" | "tsx" | "js" | "jsx" | "md"
+                | "rst" | "mjs" | "cjs" | "mts" | "cts" | "css" | "scss" | "vue" | "svelte"
+                | "png" | "ico" | "html" | "svg" | "c" => crate::deps::unrelated(rel.to_str()?),
+                _ => false,
+            } {
+                return None;
+            }
+        }
+    }
+    files.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+    for file in &files {
+        let has = |name: &str| {
+            let path = file.with_file_name(name);
+            files
+                .binary_search_by(|p| p.as_os_str().cmp(path.as_os_str()))
+                .is_ok()
+        };
+        match file.file_name()?.to_str()? {
+            "go.sum" if !has("go.mod") => return None,
+            "composer.json" if !has("composer.lock") => return None,
+            "pyproject.toml" if !has("poetry.lock") && !has("uv.lock") => return None,
+            "poetry.lock" if has("uv.lock") => return None,
+            "package.json"
+                if !has("package-lock.json") && !has("pnpm-lock.yaml") && !has("yarn.lock") =>
+            {
+                return None;
+            }
+            "package-lock.json" if has("pnpm-lock.yaml") || has("yarn.lock") => return None,
+            "pnpm-lock.yaml" if has("yarn.lock") => return None,
+            _ => (),
+        }
+    }
+    (!files.is_empty()).then_some(files)
+}
+
 /// An external scanner whose policies providers take over.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {

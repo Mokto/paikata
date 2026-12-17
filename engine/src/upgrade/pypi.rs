@@ -10,7 +10,7 @@ use std::{
 use toml::{Table, Value};
 
 /// PEP 503 name normalization.
-fn normalize(name: &str) -> String {
+pub(crate) fn normalize(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
         if matches!(c, '-' | '_' | '.') {
@@ -100,6 +100,31 @@ fn accepts(constraint: &str, version: &[u64]) -> Option<bool> {
         any |= allowed;
     }
     Some(any)
+}
+
+// A Poetry lock edge uses PEP 440, not the broader manifest syntax accepted by accepts().
+pub(crate) fn locked(range: &str, version: &str) -> Option<bool> {
+    if range.len() > 1024 {
+        return None;
+    }
+    for term in range.split(',') {
+        let term = term.trim();
+        let op = ["==", "!=", "~=", "<=", ">=", "<", ">", "="]
+            .into_iter()
+            .find(|op| term.starts_with(op))
+            .unwrap_or("");
+        let bound = term[op.len()..].trim_start();
+        if bound == "*" && op.is_empty() && range == "*" {
+            continue;
+        }
+        let numeric = if matches!(op, "==" | "!=") {
+            bound.strip_suffix(".*").unwrap_or(bound)
+        } else {
+            bound
+        };
+        parts(numeric)?;
+    }
+    accepts(range, &parts(version)?)
 }
 
 /// A PEP 508 requirement as (normalized name, specifier); the specifier is None for a URL.

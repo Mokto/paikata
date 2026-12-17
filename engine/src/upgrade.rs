@@ -4,11 +4,12 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) mod advisories;
 mod cargo;
 mod composer;
 mod gem;
 mod npm;
-mod pypi;
+pub(crate) mod pypi;
 pub use npm::Compatibility;
 
 pub fn check_manifests(ctx: &Context, rows: &mut [Finding]) {
@@ -125,7 +126,15 @@ pub(crate) struct Release {
 }
 
 impl Release {
+    pub(crate) fn installed(eco: &'static str, name: &str, version: &str) -> Option<Self> {
+        Self::parse(eco, name, version, true)
+    }
+
     fn new(eco: &'static str, name: &str, version: &str) -> Option<Self> {
+        Self::parse(eco, name, version, false)
+    }
+
+    fn parse(eco: &'static str, name: &str, version: &str, installed: bool) -> Option<Self> {
         if eco == "cpan"
             || name.is_empty()
             || name.len() > 512
@@ -145,6 +154,7 @@ impl Release {
         };
         // Maven treats these qualifiers as the release itself; the artifact name keeps them.
         let suffix = match eco {
+            "maven" if installed && raw.ends_with("-SNAPSHOT") => "-SNAPSHOT",
             "maven" => [".Final", ".RELEASE"]
                 .into_iter()
                 .find(|s| raw.ends_with(s))
@@ -156,24 +166,46 @@ impl Release {
             "pypi" | "gem" | "maven" => 1..=4,
             _ => 3..=3,
         };
+        let mut number = &raw[..raw.len() - suffix.len()];
+        if installed
+            && matches!(eco, "golang" | "npm")
+            && let Some((base, pre)) = raw.split_once('-')
+        {
+            if raw.len() > 64 || pre.is_empty() || semver::Prerelease::new(pre).is_err() {
+                return None;
+            }
+            number = base;
+        }
+        // Preserve padded Maven versions in inventories, never synthesize them for upgrades.
+        let version = if installed && eco == "maven" && number.len() <= 40 {
+            Self::numeric_parts(number, parts)?
+        } else {
+            Self::parts(number, parts)?
+        };
         Some(Self {
             eco,
             name: name.into(),
-            version: Self::parts(&raw[..raw.len() - suffix.len()], parts)?,
+            version,
             suffix,
             text: raw.into(),
         })
     }
 
     fn parts(raw: &str, count: std::ops::RangeInclusive<usize>) -> Option<[u64; 4]> {
+        if raw.split('.').any(|s| s.starts_with('0') && s.len() > 1) {
+            return None;
+        }
+        Self::numeric_parts(raw, count)
+    }
+
+    pub(crate) fn numeric_parts(
+        raw: &str,
+        count: std::ops::RangeInclusive<usize>,
+    ) -> Option<[u64; 4]> {
         let mut version = [0; 4];
         let mut given = 0;
         for s in raw.split('.') {
-            if given == *count.end()
-                || s.is_empty()
-                || !s.bytes().all(|b| b.is_ascii_digit())
-                || (s.starts_with('0') && s.len() > 1)
-            {
+            if given == *count.end() || s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
                 return None;
             }
             version[given] = s.parse().ok()?;
@@ -235,7 +267,7 @@ impl Release {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq)]
 struct Checked {
     ids: BTreeSet<String>,
     fixes: BTreeSet<Release>,
@@ -253,7 +285,31 @@ fn inventory(requested: &BTreeSet<Release>) -> Result<tempfile::NamedTempFile> {
     Ok(inventory)
 }
 
-fn verify(ctx: &Context, requested: &BTreeSet<Release>) -> Result<BTreeMap<Release, Checked>> {
+fn verify(
+    ctx: &Context,
+    snapshot: &advisories::Snapshot,
+    requested: &BTreeSet<Release>,
+) -> Result<BTreeMap<Release, Checked>> {
+    let mut verified = advisories::verify(snapshot, requested);
+    if verified.len() < requested.len() {
+        let pending = requested
+            .iter()
+            .filter(|k| !verified.contains_key(*k))
+            .cloned()
+            .collect();
+        verified.extend(trivy_verify(ctx, &pending)?);
+    }
+    Ok(verified)
+}
+
+fn trivy_verify(
+    ctx: &Context,
+    requested: &BTreeSet<Release>,
+) -> Result<BTreeMap<Release, Checked>> {
+    checked(&trivy_packages(ctx, requested)?, requested)
+}
+
+pub(crate) fn trivy_packages(ctx: &Context, requested: &BTreeSet<Release>) -> Result<Value> {
     let inventory = inventory(requested)?;
     let mut cmd = deps::trivy(ctx, "sbom");
     cmd.args([
@@ -265,8 +321,7 @@ fn verify(ctx: &Context, requested: &BTreeSet<Release>) -> Result<BTreeMap<Relea
         "json",
         "--list-all-pkgs=true",
     ]);
-    let result: Value = tool::advisory_json(cmd.arg(inventory.path()), ctx.cli.timeout)?;
-    checked(&result, requested)
+    tool::advisory_json(cmd.arg(inventory.path()), ctx.cli.timeout)
 }
 
 fn checked(result: &Value, requested: &BTreeSet<Release>) -> Result<BTreeMap<Release, Checked>> {
@@ -335,7 +390,10 @@ pub fn apply(
     ctx: &Context,
     rows: &mut [Finding],
     mut confirmed: crate::scanners::osv::Matches,
+    snapshot: Option<advisories::Snapshot>,
 ) -> Result<()> {
+    let mut snapshot = snapshot.unwrap_or_default();
+    let mut first_trivy = true;
     let mut ahead = BTreeMap::<Release, Checked>::new();
     let mut first = ctx.cli.cached_databases();
     let osv_findings = rows
@@ -376,8 +434,27 @@ pub fn apply(
             BTreeSet::new()
         };
         let mut check_trivy = || {
+            if std::mem::take(&mut first_trivy) {
+                // OSV can propose upgrades for development crates absent from the production graph.
+                let missing = trivy
+                    .iter()
+                    .filter(|r| advisories::key(r).is_some_and(|k| !snapshot.contains_key(&k)));
+                let deadline = std::time::Instant::now()
+                    + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+                if let Some(extra) = advisories::load(missing, deadline, false)
+                    && snapshot.len() + extra.rows.len() <= 10_000
+                    && snapshot
+                        .values()
+                        .chain(extra.rows.values())
+                        .map(advisories::size)
+                        .sum::<usize>()
+                        <= 16 << 20
+                {
+                    snapshot.extend(extra.rows);
+                }
+            }
             fill(&mut ahead, &trivy, hints.iter().cloned(), |batch| {
-                verify(ctx, batch)
+                verify(ctx, &snapshot, batch)
             })?;
             trivy
                 .iter()
@@ -527,6 +604,24 @@ mod tests {
             ..Default::default()
         }
         .identify("1.2.3")
+    }
+
+    #[test]
+    fn snapshot_checks_installed_versions_and_follows_new_fixes() {
+        let db = serde_json::from_str(
+            r#"{"npm::@scope/module":{
+            "first":{"VulnerableVersions":[">=1.2.0 <1.2.4"],"PatchedVersions":["1.2.4"]},
+            "second":{"VulnerableVersions":[">=1.2.4-rc.1, <1.2.5", "=1.2.8"]},
+            "unfixed":{"VulnerableVersions":[">=1.2.6"]}
+        }}"#,
+        )
+        .unwrap();
+        let mut rows = [finding("first", "1.2.4")];
+        plan(&mut rows, |batch| Ok(advisories::verify(&db, batch))).unwrap();
+        assert_eq!(rows[0].upgrade.as_ref().unwrap().version, "1.2.5");
+        let mut rows = [finding("first", "1.2.6")];
+        plan(&mut rows, |batch| Ok(advisories::verify(&db, batch))).unwrap();
+        assert!(rows[0].upgrade.is_none());
     }
 
     #[test]

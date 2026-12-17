@@ -11,7 +11,7 @@ pub(super) struct Lock {
 /// Block YAML as lockfile generators write it: mappings, sequences and one-line scalars.
 /// Anchors, aliases, tags, block scalars, multi-line values and flow collections with content
 /// spanning lines are refused rather than guessed.
-pub(super) fn yaml(src: &str) -> Option<Value> {
+pub(crate) fn yaml(src: &str) -> Option<Value> {
     let mut lines = Vec::new();
     for (n, raw) in src.lines().enumerate() {
         let body = raw.trim_start_matches(' ');
