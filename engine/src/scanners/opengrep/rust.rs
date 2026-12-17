@@ -33,19 +33,6 @@ struct Results {
     cached_matches: usize,
 }
 
-pub(super) fn targets(root: &Path, paths: &[PathBuf], deadline: Instant) -> Option<Vec<Value>> {
-    let mut files = Vec::new();
-    for path in paths.iter().filter(|p| Rust(None).selects(p)) {
-        let path = root.join(path);
-        let metadata = path.symlink_metadata().ok()?;
-        if Instant::now() >= deadline || !metadata.is_file() || metadata.len() > super::MAX_BYTES {
-            return None;
-        }
-        files.push(Value::String(path.to_str()?.to_owned()));
-    }
-    Some(files)
-}
-
 impl Provider for Rust<'_> {
     fn tool(&self) -> Tool {
         Tool::Opengrep

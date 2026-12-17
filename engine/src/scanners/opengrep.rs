@@ -8,11 +8,12 @@ use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 pub(crate) mod javascript;
+pub(crate) mod php;
 pub(crate) mod python;
 pub(crate) mod rust;
 use super::perl;
@@ -201,6 +202,24 @@ impl Analysis for Sast {
     }
 }
 
+fn targets(
+    provider: &dyn providers::Provider,
+    root: &Path,
+    paths: &[PathBuf],
+    deadline: Instant,
+) -> Option<Vec<Value>> {
+    let mut files = Vec::new();
+    for path in paths.iter().filter(|p| provider.selects(p)) {
+        let path = root.join(path);
+        let metadata = path.symlink_metadata().ok()?;
+        if Instant::now() >= deadline || !metadata.is_file() || metadata.len() > MAX_BYTES {
+            return None;
+        }
+        files.push(Value::String(path.to_str()?.to_owned()));
+    }
+    Some(files)
+}
+
 impl Sast {
     fn opengrep(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let selected = self.selected();
@@ -248,16 +267,20 @@ impl Sast {
                 providers.retain(|p| p.policies() != javascript::RULES);
             }
         }
-        let mut rust_paths = Vec::new();
-        if providers.iter().any(|p| p.policies() == rust::RULES) {
-            if self.languages.len() < GROUPS.len()
-                && let Some(files) = rust::targets(root, &paths, deadline)
-            {
-                rust_paths = files;
-            } else {
-                providers.retain(|p| p.policies() != rust::RULES);
+        let mut native_paths = Vec::new();
+        providers.retain(|&provider| {
+            if provider.policies() != rust::RULES && provider.policies() != php::RULES {
+                return true;
             }
-        }
+            if self.languages.len() < GROUPS.len()
+                && let Some(files) = targets(provider, root, &paths, deadline)
+            {
+                native_paths.extend(files);
+                true
+            } else {
+                false
+            }
+        });
         let native: BTreeSet<&str> = providers
             .iter()
             .flat_map(|p| p.policies().iter().copied())
@@ -323,7 +346,7 @@ impl Sast {
             });
             (data, analysis)
         };
-        if !python_paths.is_empty() || !javascript_paths.is_empty() || !rust_paths.is_empty() {
+        if !python_paths.is_empty() || !javascript_paths.is_empty() || !native_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
                 .context("missing scanned paths")?
@@ -331,7 +354,7 @@ impl Sast {
                     python_paths
                         .into_iter()
                         .chain(javascript_paths)
-                        .chain(rust_paths),
+                        .chain(native_paths),
                 );
         }
         if !native_python && let Some(rows) = data["results"].as_array_mut() {
@@ -1380,6 +1403,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(python, python::RULES.iter().copied().collect());
+    let php: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [php]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(php, php::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1392,7 +1421,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "c5efe73b8b6e2ba2cbe49ba68f7fe3345d320aecfeb9fcca88da48cfab8923ca",
+        digest, "e23cb42f7b0c5a0d0cb6c966b017ab92fc1d01eee405255e3bd0bf8060388180",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1400,7 +1429,10 @@ fn native_policies_come_from_the_embedded_rules() {
             .lines()
             .filter(|l| l.starts_with("    languages: "))
             .all(|l| l == format!("    languages: [{JS}]")
-                || matches!(l, "    languages: [python]" | "    languages: [rust]"))
+                || matches!(
+                    l,
+                    "    languages: [python]" | "    languages: [rust]" | "    languages: [php]"
+                ))
     );
     for &id in &ids {
         let (message, severity, cwe) = metadata(id).unwrap();

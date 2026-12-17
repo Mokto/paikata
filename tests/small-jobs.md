@@ -1068,7 +1068,7 @@ annotations, and in every held-out suite of `tests/sast_heldout.py`
 NowInAndroid (8 → 6) and Halo (11 → 10), all in files that no policy could
 match; both scans stay incomplete on the remaining errors.
 
-C#, PHP and Ruby still parse every file. Their unfiltered policies
+At this point C#, PHP and Ruby still parsed every file. Their unfiltered policies
 (`csharp-hardcoded-secret`, `csharp-cors-any-origin-credentials`,
 `php-tls-verification-disabled`) match string contents, which constant
 folding can assemble from pieces, and `ruby-command-injection` matches
@@ -1645,3 +1645,164 @@ same build order), SAST was 77 / 1.4 / 1.4 ms, wall 111 / 110 / 110 ms and
 CPU 232 / 158 / 158 ms. Cgroup peaks were 200–206 / 183–207 / 177–192 MiB.
 Sampled anonymous peaks were 175–191 / 160–170 / 153–177 MiB: the highest
 sample increased by 7 MiB versus `a277d94`.
+
+## Native PHP policies
+
+The native provider uses Mago 1.66.3 for all 20 PHP policies. A parser-only
+trial on ARM64, fresh parser per file on one thread over in-memory bytes,
+took 22 ms vs Tree-sitter's 230 ms for Laravel and 1.8 vs 20 ms for
+HttpFoundation (medians of three passes). These exclude targeting, the
+safety limits, rule evaluation, fallback and reporting. They are not scan
+speedups.
+
+### Opengrep parity
+
+`tests/native-parity.sh` used Opengrep 2.1 and the unchanged rules.yaml.
+The trees contain regular PHP, phtml and tpl files up to 1,000,000 bytes
+from the following source archives, at their original relative paths.
+The last two revisions were added after the initial port and rerun during
+fallback tuning. Across the nine snapshots, the provider completed 5,220
+files with 140 matches. None differed by policy or byte range.
+
+| Snapshot | Native files | Native matches | Deferred | Opengrep errors |
+| --- | ---: | ---: | ---: | ---: |
+| laravel/framework v12.0.0 `bd8aeb6` | 1,426 | 55 | 0 | 0 |
+| symfony/http-foundation v7.3.0 `4236baf` | 115 | 1 | 0 | 0 |
+| nikic/PHP-Parser v5.5.0 `ae59794` | 265 | 1 | 0 | 0 |
+| sebastianbergmann/phpunit 12.0.0 `9912c83` | 920 | 7 | 2 | 3 |
+| composer/composer 2.8.8 `85ff84d` | 274 | 11 | 4 | 0 |
+| slimphp/Slim 4.14.0 `5943393` | 71 | 0 | 1 | 0 |
+| twigphp/Twig v3.21.1 `2851238` | 254 | 1 | 3 | 0 |
+| laravel/framework `c2dfbab` | 1,779 | 63 | 0 | 0 |
+| symfony/http-foundation `0eabb88` | 116 | 1 | 0 | 0 |
+
+Deferred and error files are **not** counted as native agreements. A second
+panel added after the initial Laravel tuning used the same extraction and
+comparison. It includes a related Laravel release, not six independent
+applications. The provider completed 1,939 more files with 66 matches;
+seven files deferred and none had Opengrep errors.
+
+| Snapshot | Native files | Native matches | Deferred |
+| --- | ---: | ---: | ---: |
+| laravel/framework v11.44.2 `f85216c` | 1,425 | 60 | 0 |
+| guzzle/guzzle 7.9.3 `7b2f29f` | 39 | 0 | 2 |
+| symfony/http-kernel v7.3.0 `ac7b8e1` | 163 | 3 | 2 |
+| Seldaek/monolog 3.9.0 `10d8574` | 121 | 1 | 0 |
+| symfony/routing v7.3.0 `8e21382` | 70 | 1 | 0 |
+| symfony/security-http v7.3.0 `8658634` | 121 | 1 | 3 |
+
+The four native files in `tests/sast/php` cover every policy with 35 exact matches.
+The guard and Symfony controller fixtures defer. On the separate DVWA
+`5c41a21` panel, 13 files completed natively with no findings, and
+12 went to Opengrep. This is a compatibility check, not an accuracy score.
+A local 755-file expression and argument matrix compared 717 matches in
+705 files, with 50 deferred. Disagreements over parentheses, array indexing,
+named arguments and statement boundaries motivated conservative fallback.
+A second matrix combined 400 source, method and caller arrangements.
+284 finished natively; 116 deferred, including all 96 Opengrep matches.
+Three more development panels exercised 2,632 combinations of arguments,
+returns, reassignment, guards, callbacks and fields. Earlier prototypes
+both missed matches and reported extra ones. The final comparison found
+239 matching ranges in 899 native files, 1,731 deferred files and two
+Opengrep errors. The [provider tests](../engine/tests/php.rs) retain
+positive and negative cases. The CLI test forces a fallback failure
+alongside a native finding.
+
+### Concurrent worker results
+
+Baseline: the ARM64 scanner built from the tree merged as `c079a1f`, with
+all PHP policies in Opengrep. Each input is a single-commit bundle of the
+selected files, not a full project or its history. Both images used the
+same read-only advisory snapshots, offline mode, two CPUs, 2 GiB and no
+swap. Other workloads shared the host. Findings JSON and SARIF were
+byte-identical across builds for all 25 inputs: the 15 snapshots, DVWA,
+the fixtures, five matrices, a syntax panel and two targeted panels for
+method calls and static receivers. PHPUnit, the syntax panel and the
+600-case flow panel kept their incomplete SAST scopes and are excluded
+from timing.
+
+Each schedule ran two batches in opposite order (baseline first, then native
+first). Per image and schedule: 20 complete warm jobs per HttpFoundation
+snapshot and six each for both Laravel revisions, PHP-Parser and the fixtures.
+Times are median / nearest-rank p95, baseline → native. For six jobs p95 is the
+maximum. Speedup compares unrounded median SAST times, not job wall time.
+Job wall excludes startup. Memory shows container cgroup peaks including
+file cache and sampled anonymous peaks across the two batches.
+
+Ordinary scheduling. Worker startup: 0.55–1.23 s.
+
+| Input | SAST wall s | Speedup | Job wall s | Job CPU s | Peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| HttpFoundation 7.3 | 1.5721 / 3.4993 → 0.0186 / 0.0243 | 84.6× | 1.6200 / 3.6960 → 0.2069 / 0.2624 | 2.4668 / 4.1039 → 0.3767 / 0.4444 | 259–269 → 194–198 | 239–243 → 158–171 |
+| HttpFoundation `0eabb88` | 1.2000 / 1.5550 → 0.0194 / 0.0332 | 61.8× | 1.2541 / 1.6309 → 0.2546 / 0.2692 | 2.0029 / 2.4974 → 0.4168 / 0.4576 | 254–292 → 183–195 | 241–253 → 168–183 |
+| Laravel 12 | 10.2317 / 11.8199 → 0.2233 / 0.3049 | 45.8× | 10.4175 / 12.0469 → 0.6904 / 0.8009 | 17.5599 / 18.6712 → 1.1225 / 1.1932 | 282–301 → 208–238 | 247–283 → 179–211 |
+| Laravel `c2dfbab` | 14.3469 / 17.6471 → 0.2589 / 0.2704 | 55.4× | 14.6107 / 17.8614 → 0.7684 / 0.9321 | 22.9812 / 25.3223 → 1.2577 / 1.4298 | 278–309 → 228 | 247–251 → 203–208 |
+| PHP-Parser 5.5 | 2.9990 / 3.3037 → 0.0326 / 0.0558 | 91.9× | 3.1033 / 3.3957 → 0.2632 / 0.4345 | 4.6569 / 4.8338 → 0.4839 / 0.6227 | 289–320 → 198–199 | 269–273 → 183–190 |
+| Six fixtures | 0.4725 / 0.5053 → 0.2913 / 0.3797 | 1.6× | 0.5128 / 0.5665 → 0.3336 / 0.4282 | 0.7865 / 0.8191 → 0.5593 / 0.6874 | 211–234 → 235–242 | 196–202 → 224–225 |
+
+Pinned to two logical CPUs. Worker startup: 0.41–1.09 s.
+
+| Input | SAST wall s | Speedup | Job wall s | Job CPU s | Peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| HttpFoundation 7.3 | 1.4081 / 2.0827 → 0.0432 / 0.0583 | 32.6× | 1.4805 / 2.1484 → 0.3094 / 0.4548 | 2.1573 / 2.6842 → 0.4817 / 0.6383 | 244–259 → 196–218 | 216–246 → 189–191 |
+| HttpFoundation `0eabb88` | 1.6432 / 1.9531 → 0.0409 / 0.0796 | 40.1× | 1.7038 / 2.0104 → 0.3127 / 0.4667 | 2.4212 / 2.8598 → 0.4757 / 0.6875 | 251–261 → 196–209 | 235–242 → 189–205 |
+| Laravel 12 | 12.1804 / 13.1370 → 0.3336 / 0.4362 | 36.5× | 12.3791 / 13.3079 → 0.7789 / 0.8823 | 17.8127 / 20.1832 → 1.1850 / 1.2950 | 275–298 → 220–241 | 257–276 → 205–226 |
+| Laravel `c2dfbab` | 14.6347 / 24.4175 → 0.3036 / 0.3593 | 48.2× | 14.8694 / 24.6307 → 0.7653 / 0.8665 | 22.5919 / 31.3128 → 1.1265 / 1.2680 | 286–369 → 209–275 | 264–287 → 186–214 |
+| PHP-Parser 5.5 | 1.9863 / 2.6545 → 0.0799 / 0.0849 | 24.9× | 2.0601 / 2.7323 → 0.3075 / 0.3110 | 2.9192 / 4.1071 → 0.4637 / 0.4868 | 261–281 → 183–200 | 249–250 → 169–187 |
+| Six fixtures | 0.3384 / 0.4935 → 0.3241 / 0.4007 | 1.0× | 0.3872 / 0.5573 → 0.3623 / 0.4585 | 0.5398 / 0.8217 → 0.5556 / 0.6059 | 195–239 → 237–262 | 177–186 → 231–235 |
+
+The first native pass deferred 18 Laravel 12 files and 26 on `c2dfbab`.
+Tracking arguments and returns within each file removed those launches
+without skipping syntax checks. Both Laravel snapshots, both HttpFoundation
+snapshots and PHP-Parser ran entirely natively. All five beat 5× and stayed
+under 500 ms at p95 for SAST in both schedules. Whole Laravel jobs still
+took longer: even on these single-commit bundles, native median history
+time was 0.50–0.56 s. These PHP-only inputs had no Composer graph, so
+they do not measure dependency reachability.
+
+The six fixtures still started Opengrep and missed 5×. Peak memory rose
+in both schedules and pinned median job CPU rose 16 ms. Host contention
+varied, especially for the baseline. Compare the paired results within
+each schedule, not absolute times between schedules or across experiments.
+
+### Effect of the second PHP pass
+
+A separate comparison used the initial native port rather than all-Opengrep
+as the baseline. Three warm jobs per build, initial port first, same
+single-commit bundles and limits. JSON and SARIF matched the reference.
+Times are median / maximum in milliseconds. This smaller run was not
+counterbalanced and had different host load from the tables above.
+
+| Schedule and snapshot | SAST wall ms | Job wall ms | Job CPU ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary, Laravel 12 | 1195 / 1278 → 146 / 169 | 1350 / 1459 → 480 / 498 | 2139 / 2329 → 794 / 864 | 321 → 234 |
+| Ordinary, Laravel `c2dfbab` | 1583 / 1651 → 200 / 215 | 1837 / 1875 → 652 / 658 | 3085 / 3512 → 1019 / 1160 | 287 → 230 |
+| Pinned, Laravel 12 | 1268 / 1709 → 172 / 187 | 1434 / 1931 → 457 / 458 | 2164 / 2922 → 680 / 682 | 275 → 231 |
+| Pinned, Laravel `c2dfbab` | 1611 / 1779 → 312 / 324 | 1830 / 1966 → 816 / 820 | 2828 / 2846 → 1200 / 1240 | 299 → 229 |
+
+The six-file job regressed in this comparison (ordinary median wall
+257 → 264 ms; pinned 256 → 407 ms). Both builds deferred the same two
+files. A follow-up reversed build order between two ten-job batches per
+schedule. Ordinary job wall was 207 / 214 → 259 / 308 ms (median / p95)
+and CPU 348 / 379 → 422 / 514 ms. Pinned wall was 308 / 365 → 283 / 361 ms
+and CPU 491 / 520 → 453 / 554 ms. Cgroup peaks were 228–257 → 227–244 MiB
+ordinary and 232–461 → 255–296 MiB pinned. The direction varied by batch;
+these runs do not establish a small-job speedup.
+
+### Isolated PHP measurements
+
+Separate diagnostic builds ran discovery and the SAST check without other
+scanner stages. Five alternating pairs per snapshot, ordinary scheduling,
+same limits, input files in tmpfs. The timer includes process startup,
+fallback and local report writing. JSON and SARIF matched for every pair.
+Wall and CPU are median / maximum in seconds. RSS is the median of the
+largest process high-water marks from `wait4`, not summed worker memory.
+
+| Input | Wall s | CPU s | Max RSS MiB |
+| --- | ---: | ---: | ---: |
+| HttpFoundation 7.3 | 0.6595 / 0.7439 → 0.0096 / 0.0243 | 1.0199 / 1.0579 → 0.0135 / 0.0292 | 180 → 15 |
+| HttpFoundation `0eabb88` | 0.6852 / 0.8320 → 0.0112 / 0.0153 | 1.0721 / 1.4223 → 0.0160 / 0.0219 | 179 → 15 |
+| PHP-Parser 5.5 | 1.2567 / 1.8390 → 0.0180 / 0.0267 | 2.0334 / 3.1197 → 0.0291 / 0.0431 | 214 → 35 |
+| Laravel 12 | 5.1412 / 6.7024 → 0.0655 / 0.1016 | 9.3033 / 12.3679 → 0.1116 / 0.1682 | 202 → 15 |
+| Laravel `c2dfbab` | 6.8411 / 11.6662 → 0.0696 / 0.1129 | 12.3372 / 18.9548 → 0.1193 / 0.1902 | 208 → 17 |
+| Six fixtures | 0.1540 / 0.2058 → 0.1187 / 0.1469 | 0.1541 / 0.2059 → 0.1188 / 0.1476 | 107 → 132 |

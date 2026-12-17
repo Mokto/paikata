@@ -7,6 +7,53 @@ pub(super) fn language() -> tree_sitter::Language {
     tree_sitter_php::LANGUAGE_PHP.into()
 }
 
+pub(crate) fn program<'a>(
+    arena: &'a mago_allocator::LocalArena,
+    src: &[u8],
+    deadline: Instant,
+) -> Option<&'a mago_syntax::cst::Program<'a>> {
+    use mago_database::file::FileId;
+    use mago_syntax::{lexer::Lexer, token::TokenKind::*};
+    use mago_syntax_core::input::Input;
+    if src.len() > 256 * 1024 || src.contains(&0) || Instant::now() >= deadline {
+        return None;
+    }
+    let id = FileId::new(b"source.php");
+    let mut lexer = Lexer::new(
+        Input::new(id, src),
+        mago_syntax::settings::LexerSettings::default(),
+    );
+    let (mut depth, mut run) = (0usize, 0);
+    // Mago's expression limit alone doesn't bound recursive statements or long member chains.
+    let mut controls = 0;
+    for i in 0..=72_000 {
+        if i == 72_000 || i % 512 == 0 && Instant::now() >= deadline {
+            return None;
+        }
+        let Some(token) = lexer.advance() else { break };
+        let kind = token.ok()?.kind;
+        if kind.is_trivia() || matches!(kind, Comma | LiteralInteger) {
+            continue;
+        }
+        run += 1;
+        match kind {
+            ShortOpenTag | HaltCompiler => return None,
+            If | For | Foreach | While | Do | Switch | Declare => controls += 1,
+            LeftBrace | LeftBracket | LeftParenthesis | HashLeftBracket | DollarLeftBrace => {
+                depth += 1
+            }
+            RightBrace | RightBracket | RightParenthesis => depth = depth.saturating_sub(1),
+            Semicolon | CloseTag => run = 0,
+            _ => {}
+        }
+        if depth > 64 || run > 768 || controls > 256 {
+            return None;
+        }
+    }
+    let program = mago_syntax::parser::parse_file_content(arena, id, src);
+    (!program.has_errors() && Instant::now() < deadline).then_some(program)
+}
+
 /// A class or function name resolved by PHP's compile-time rules, lowercased.
 pub struct Name {
     pub fqn: String,

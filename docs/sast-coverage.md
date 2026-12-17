@@ -243,6 +243,19 @@ mirrors their rules.yaml definitions and Opengrep's taint semantics for them;
 rules.yaml stays the reference, and Opengrep applies them to files the native
 pass can't parse. See [the comparison](../tests/small-jobs.md#native-javascript-taint-policies).
 
+The [PHP provider](../engine/src/scanners/opengrep/php.rs) evaluates all 20
+PHP policies against the original source. It tracks local request flows and
+keeps sanitizers specific to each sink. When local analysis cannot decide
+a flow, the [second pass](../engine/src/scanners/opengrep/php/flow.rs) tracks
+which positional arguments and returns can carry request data. It can
+resolve independent methods and report SQL injection and open redirects
+through supported method calls. Other possible sink paths, ambiguous
+dispatch, unsupported guards and non-converging flows defer the whole
+file to Opengrep. This pass shares the parsed tree and the file deadline
+and stops after ten traversals or 300,000 node visits.
+The [range test](../engine/tests/php.rs) checks native matches independently
+of fallback; the annotated matrix covers the combined scanner.
+
 The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two
 Opengrep TLS policies in the annotated matrix below. Another 33 native policies
 use [paired cases](../tests/coverage.py) through scan, run and worker, not

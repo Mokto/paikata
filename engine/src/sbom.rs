@@ -192,6 +192,7 @@ impl Analysis for Inventory<'_> {
                 Ok(())
             });
         }
+        v.sort_all_objects();
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
         metadata
     }
