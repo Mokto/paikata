@@ -1345,8 +1345,9 @@ The original finding stays on the manifest. For example:
 - `imported`: a literal import, without a resolved call.
 - `unknown`: no positive evidence, including ambiguous or indirect dependencies.
 
-Tree-sitter parses source locally. It never loads an imported package, runs
-a build or resolves a dependency online. For Go, Paikata uses exact import
+Paikata parses source locally with Tree-sitter and, for Python, Ruff. It never
+loads an imported package, runs a build or resolves a dependency online.
+For Go, Paikata uses exact import
 paths and package functions in OSV's `ecosystem_specific.imports` for one
 matching affected block. With a single dot import it only attributes an
 unqualified call if OSV lists the symbol for that exact import path and
@@ -1722,7 +1723,14 @@ arguments, scoped imports and configuration expressions, and follows
 request data through local bindings, calls and callbacks. The original
 rules remain the fallback for uncertain matches and incomplete parses.
 The [Python provider](engine/src/scanners/opengrep/python.rs)
-shares one parse across all 45 Python policies. Eight follow simple request
+checks all 45 Python policies together. A bounded [Ruff](https://github.com/astral-sh/ruff)
+parse ([license notices](engine/src/parsers/py/ruff.LICENSE)) can rule out files
+with no policy candidates. For possible matches the provider indexes the
+Ruff AST with source ranges, parents and argument order. If it cannot
+represent the syntax faithfully, it runs the same checks on Tree-sitter
+nodes. Unresolved policies still go to Opengrep. All findings use the
+original source bytes. See the [parser
+measurements](tests/python-parsing.md). Eight policies follow simple request
 values through consecutive local assignments. Redirect and reflected XSS
 checks also [trace values in view methods](engine/src/scanners/opengrep/python/flow.rs)
 through intervening statements, conditional writes and fields returned by
@@ -1743,10 +1751,14 @@ missing target or failed batch makes coverage incomplete without dropping
 other results. Custom ignore files keep the original policies in the main
 run. See the [Python measurements](tests/small-jobs.md#python-without-fallback-on-the-benchmark).
 
-When a Python dependency manifest is present, SAST and PyPI reachability can
-reuse a syntax tree for identical bytes within the same job. The second
-consumer takes the tree. Concurrent misses or a full cache (150,000 nodes or
-1,024 trees) cost another parse, never a skipped check. No trees survive the job.
+SAST, PyPI reachability and literal `setup.py` requirement extraction can
+share one Ruff parse for identical bytes within a job. A negative SAST
+screen says nothing about package usage. When SAST runs first it can
+hand off import and call offsets instead of retaining the tree. Nested
+imports and uncertain bindings still use Tree-sitter. The job can hold
+up to 1,024 documents covering 1 MiB of source, 150,000 fallback nodes
+and 150,000 usage records across 4,096 handoffs. Full caches cost another
+parse, never a skipped check. No trees or evidence survive the job.
 
 To port a policy, add or extend a provider, then compare it with the tool
 on pinned trees and review every difference:

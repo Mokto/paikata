@@ -156,7 +156,7 @@ impl<'a> File<'a> {
     }
 
     pub(super) fn keyword(&self, args: Node<'a>, key: &str) -> Option<Node<'a>> {
-        args.named_children(&mut args.walk()).find_map(|arg| {
+        args.named_children().find_map(|arg| {
             if arg.kind() == "keyword_argument"
                 && self.text(arg.child_by_field_name("name")?) == key
             {
@@ -308,7 +308,7 @@ impl<'a> File<'a> {
                 if match kw("timeout") {
                     Some(t) => self.is_none(t)?,
                     None => !args
-                        .named_children(&mut args.walk())
+                        .named_children()
                         .any(|n| n.kind() == "dictionary_splat"),
                 } {
                     emit("python-requests-timeout");
@@ -331,7 +331,7 @@ impl<'a> File<'a> {
                     }
                 } else if count < 6
                     && !args
-                        .named_children(&mut args.walk())
+                        .named_children()
                         .any(|n| n.kind() == "dictionary_splat")
                 {
                     emit("python-implicit-tls-version");
@@ -364,9 +364,7 @@ impl<'a> File<'a> {
                 if !literal(arg) {
                     if arg.kind() == "binary_operator"
                         && arg.child_by_field_name("operator")?.kind() != "%"
-                        && !arg
-                            .named_children(&mut arg.walk())
-                            .any(|n| n.kind() == "call")
+                        && !arg.named_children().any(|n| n.kind() == "call")
                     {
                         return None;
                     }
@@ -607,9 +605,7 @@ impl<'a> File<'a> {
                 "add_middleware" | "setFeature" | "set_missing_host_key_policy"
             ))
             && (args.kind() != "argument_list"
-                || args
-                    .named_children(&mut args.walk())
-                    .any(|n| n.kind() == "comment"))
+                || args.named_children().any(|n| n.kind() == "comment"))
         {
             return None;
         }
