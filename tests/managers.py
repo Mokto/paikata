@@ -463,6 +463,17 @@ with tempfile.TemporaryDirectory() as work:
         assert purl in inventory(name), (name, inventory(name))
         unpinned = case(name + "-unpinned", {lock: files[lock].replace(sha, "main")}, failed=partial)
         assert issues(unpinned) == {(lock, "unlocked_dependencies")}, (name, issues(unpinned))
+    pom = manifests["java/pom.xml"].replace("<version>2.14.1</version>", "")
+    fixtures = case("fixture-gaps", {"tests/Fixtures/repo/composer.json": '{"require":{"symfony/http-foundation":"^4.4"}}',
+                                     "its/src/test/resources/mng/pom.xml": pom,
+                                     "pkg/testdata/package-lock.json": manifests["npm/npm-shrinkwrap.json"]}, failed=())
+    assert not fixtures["diagnostics"] and not issues(fixtures), (fixtures["diagnostics"], issues(fixtures))
+    assert any(f.get("package") == "lodash" and f["file"] == "pkg/testdata/package-lock.json"
+               for f in fixtures["findings"]), "fixture lockfiles are still checked"
+    report = case("fixture-control", {"tests/Fixture-app/composer.json": '{"require":{"symfony/http-foundation":"^4.4"}}',
+                                      "its/src/test/java/pom.xml": pom}, failed=partial)
+    assert issues(report) == {("tests/Fixture-app/composer.json", "unlocked_dependencies"),
+                              ("its/src/test/java/pom.xml", "unlocked_dependencies")}, issues(report)
     ui = "name: ui\ndependencies:\n  http: ^0.13.0\n"
     app_lock = ('packages:\n  http:\n    dependency: transitive\n    description:\n      name: http\n'
                 '      url: "https://pub.dev"\n    source: hosted\n    version: "0.13.0"\n'
@@ -630,9 +641,9 @@ with tempfile.TemporaryDirectory() as work:
         "deno.lock": deno_lock,
         "packages/app/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
         "www/deno.json": '{"imports":{"pad":"npm:left_pad@^1"}}',
-        "packages/app/tests/fixture/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
+        "packages/app/tests/e2e/deno.json": '{"imports":{"utils":"npm:lodash@^4"}}',
     }, failed=partial)
-    assert issues(deno) == {("packages/app/tests/fixture/deno.json", "unlocked_dependencies")}, issues(deno)
+    assert issues(deno) == {("packages/app/tests/e2e/deno.json", "unlocked_dependencies")}, issues(deno)
     assert {(f["file"], f["package"], f["installed_version"]) for f in dependencies(deno).values()} == {
         ("deno.lock", "lodash", "4.17.10")}
     assert {"pkg:npm/lodash@4.17.10", "pkg:npm/left_pad@1.0.0"} <= inventory("deno-workspace"), inventory("deno-workspace")

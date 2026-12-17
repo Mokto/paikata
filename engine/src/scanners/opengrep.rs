@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
 pub(crate) mod python;
@@ -272,6 +273,7 @@ impl Sast {
         providers.retain(|&provider| {
             if provider.policies() != rust::RULES
                 && provider.policies() != php::RULES
+                && provider.policies() != go::RULES
                 && provider.policies() != ruby::RULES
             {
                 return true;
@@ -529,9 +531,13 @@ fn policies(config: &str, keep: impl Fn(&str) -> bool) -> String {
 
 /// A rule's message, severity and CWE from rules.yaml, as Opengrep reports them.
 fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    let chunk = RULES
-        .split("\n  - ")
-        .find(|c| c.strip_prefix("id: ").and_then(|c| c.lines().next()) == Some(id))?;
+    static BY_ID: std::sync::LazyLock<BTreeMap<&str, &str>> = std::sync::LazyLock::new(|| {
+        RULES
+            .split("\n  - ")
+            .filter_map(|chunk| Some((chunk.strip_prefix("id: ")?.lines().next()?, chunk)))
+            .collect()
+    });
+    let chunk = BY_ID.get(id)?;
     let field = |prefix: &str| {
         chunk
             .lines()
@@ -543,6 +549,17 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
         field("    severity: ")?,
         field("      cwe: ")?,
     ))
+}
+
+fn finding(n: tree_sitter::Node, rule: &'static str) -> providers::Match {
+    let point = n.start_position();
+    providers::Match {
+        start: n.start_byte(),
+        end: n.end_byte(),
+        rule,
+        line: point.row + 1,
+        column: point.column + 1,
+    }
 }
 
 fn native_match(path: &Path, m: &providers::Match) -> Result<Value> {
@@ -1413,6 +1430,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(php, php::RULES.iter().copied().collect());
+    let go: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [go]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(go, go::RULES.iter().copied().collect());
     let ruby: BTreeSet<_> = RULES
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [ruby]\n"))
@@ -1431,7 +1454,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "e39d25c628c36deb8dcb892dcdbba8b17fc767386403c3f2892b2483f2b95af0",
+        digest, "713453799410eb85050ba7c2faabba5e00bb0285f2e6db38b9c2c53bb333782b",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1444,6 +1467,7 @@ fn native_policies_come_from_the_embedded_rules() {
                     "    languages: [python]"
                         | "    languages: [rust]"
                         | "    languages: [php]"
+                        | "    languages: [go]"
                         | "    languages: [ruby]"
                 ))
     );

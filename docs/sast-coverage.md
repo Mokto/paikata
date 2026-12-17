@@ -256,6 +256,55 @@ and stops after ten traversals or 300,000 node visits.
 The [range test](../engine/tests/php.rs) checks native matches independently
 of fallback; the annotated matrix covers the combined scanner.
 
+The [Go provider](../engine/src/scanners/opengrep/go.rs) checks local
+bindings, typed HTTP parameters, selected decoding and builder calls,
+and simple allowlist and path guards. It follows up to five nested calls
+to unambiguous same-file functions with named parameters, local declarations,
+conditionals and a final return or sink. It passes flow through parameters,
+not the caller's local scope. A variadic parameter can carry a single flow
+when all its arguments agree. The provider also follows simple methods
+without return values when the receiver type is known and the method is
+unambiguous. It can fold short concatenations of unescaped string literals
+and known literal bindings in prefixes and format strings.
+
+The provider merges assignments to outer variables after `if`/`else` and
+simple expression switches, keeping early returns separate. It also
+recognises a forward jump that skips a single alternative assignment.
+It can track one tainted field or decimal index per local value, including
+a value passed to or returned by a helper. A setter can write one field
+through its first pointer parameter. Overwriting a member replaces its
+flow; writing a clean value to another member does not. Multiple tainted
+members, more complex indirect writes and switch fallthrough can require
+Opengrep.
+
+Like Opengrep, the provider follows writes to package variables within
+a function, not from package initializers or across functions. A direct
+`defer` call is not a taint sink. These limits can miss SQL injection.
+A local string method can match a SQL conversion exclusion by its
+written qualifier. The provider checks the receiver and method body
+and defers uncertain return flows.
+
+The timeout rule excludes an entire server declaration when a matching
+field receives a read timeout later. This can hide a sibling server
+without a timeout. An explicit zero header timeout is a separate check.
+See [Go compatibility limits](../tests/small-jobs.md#go-without-fallback-on-the-pinned-gosec-samples).
+
+For counted and range loops, the provider joins the initial value with
+updates to a single string accumulator. Branches can use different
+concatenations. A call that reads the accumulator before a later write
+requires fallback. For archive extraction it also tracks names collected
+by a final append in a range loop when nothing else in the loop reads the
+collection.
+
+The provider resolves explicit package aliases from plain import paths,
+including numeric major-version suffixes, without rewriting the source.
+For grouped arguments it reports the reference expression's token range.
+It recognises simple HTTP request forwarding to a member but does not
+resolve arbitrary method dispatch. Dot imports other than `strconv`,
+shadowed or conflicting aliases, deeper server nesting and uncertain
+match ranges can require Opengrep for the file. This changes execution, not
+the policy inventory or default `*_test.go` exclusion.
+
 The [Ruby provider](../engine/src/scanners/opengrep/ruby.rs) checks 15
 structural and 11 taint policies. It tracks request data separately for each
 sink, so escaping a shell argument does not make it safe to evaluate as Ruby.

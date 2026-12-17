@@ -1153,6 +1153,13 @@ skipped without leaving `deps` incomplete. Registry entries in the same
 file are still checked. A Git entry without a full commit SHA leaves `deps`
 incomplete with `unresolved_dependency`.
 
+Manifests and lockfiles under a test data directory are still checked, but
+one that can't be read or resolved doesn't leave `deps` or `malware`
+incomplete and gets no configuration issue. A test data directory is any
+directory named `fixture`, `fixtures`, `__fixtures__` or `testdata`, in any
+case, or a `src/test/resources` directory. Scaffolding templates, such as
+`create-vite`'s `template-*` packages, are not excused.
+
 `pixi.lock` (versions 4 to 7) and conda-lock v1 `conda-lock.yml` or
 `*.conda-lock.yml` are read with a strict reader for generated YAML.
 Anchors, aliases, tags, block scalars and multi-line values give
@@ -1724,6 +1731,13 @@ a custom ignore file leaves selection to Opengrep. A policy change must
 also update the [provider](engine/src/scanners/opengrep/javascript.rs)
 and its Opengrep parity tests. See [the JS/TS parity and timing results](tests/small-jobs.md#all-36-javascript-and-typescript-policies).
 
+The [Go provider](engine/src/scanners/opengrep/go.rs) evaluates all 21 Go
+policies in Rust. It parses each selected file with Tree-sitter, without
+invoking the Go toolchain. Supported Go-only trees need no Opengrep process.
+Unresolved files keep the original rules; custom ignores and uncertain
+discovery keep Opengrep's targeting. Both paths report `tool: opengrep`.
+See [Go parity and timings](tests/small-jobs.md#native-go-policies).
+
 #### Native analysis engine
 
 All analysis lives in the `paikata-engine` library under
@@ -1911,6 +1925,8 @@ Run the image checks in [Verification](AGENTS.md#verification) as well:
 findings must stay identical, fingerprints included.
 
 Each provider keeps a corpus whose expectations are the tool's own matches.
+The [Go test](engine/tests/go.rs) requires native results on the annotated
+Go fixtures and compares them with [recorded byte ranges](engine/tests/go.tsv).
 The [Python corpus](engine/tests/python/) checks positive matches and byte
 ranges for every Python policy, including focused arguments and full calls.
 [engine/tests/javascript.rs](engine/tests/javascript.rs) checks the

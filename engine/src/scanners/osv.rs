@@ -216,6 +216,9 @@ pub struct Scan {
 }
 impl Scan {
     fn gap(&mut self, file: &str, reason: Reason) {
+        if fixture(file) {
+            return;
+        }
         self.gaps.insert(reason);
         self.gap_files.insert((file.to_owned(), reason));
     }
@@ -545,6 +548,9 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 } else {
                     Reason::UnsupportedInput
                 };
+                if file.as_deref().is_some_and(fixture) {
+                    continue;
+                }
                 scan.problems.insert(reason);
                 // Trivy lists Git-sourced npm packages as registry purls; keep the gap for rechecks.
                 if let Some(file) = &file {
@@ -598,7 +604,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
         }
     }
     for (file, name) in versionless {
-        if !frozen(&file, &name, &scan.files) {
+        if !frozen(&file, &name, &scan.files) && !fixture(&file) {
             scan.unresolved_pypi.insert(name);
             scan.problems.insert(Reason::UnresolvedPythonVersion);
             scan.gap_files
@@ -842,6 +848,42 @@ fn bun_path(file: &str, text: &Option<String>, name: &str) -> bool {
     found
 }
 
+/// Test data that the project never installs. Its manifests are still checked, but one that can't
+/// be read or resolved doesn't leave the scope incomplete. The platform hides findings under the
+/// same directories, except Maven and Gradle test resources.
+pub(crate) fn fixture(file: &str) -> bool {
+    let dirs: Vec<_> = file.split('/').collect();
+    let dirs = &dirs[..dirs.len() - 1];
+    dirs.iter().any(|d| {
+        ["fixture", "fixtures", "__fixtures__", "testdata"]
+            .iter()
+            .any(|f| d.eq_ignore_ascii_case(f))
+    }) || dirs.windows(3).any(|w| w == ["src", "test", "resources"])
+}
+
+#[test]
+fn excuses_only_test_data_directories() {
+    for path in [
+        "tests/Fixtures/repo/composer.json",
+        "fixture/package.json",
+        "a/__fixtures__/x/package-lock.json",
+        "pkg/testdata/go.mod",
+        "its/src/test/resources/x/a.pom",
+    ] {
+        assert!(fixture(path), "{path}");
+    }
+    for path in [
+        "fixtures",
+        "fixtures.json",
+        "src/fixtures-app/package.json",
+        "src/test/java/pom.xml",
+        "resources/src/test/package.json",
+        "package.json",
+    ] {
+        assert!(!fixture(path), "{path}");
+    }
+}
+
 const EXTRA: &str = "paikata:osv:package";
 
 fn catalog(
@@ -852,7 +894,7 @@ fn catalog(
     let problems = &mut scan.problems;
     let mut files = BTreeMap::<Package, BTreeSet<String>>::new();
     let mut refs = BTreeMap::new();
-    let mut flagged = BTreeMap::new();
+    let mut flagged = Vec::new();
     let mut versionless_pypi = BTreeMap::new();
     let mut apps = Vec::new();
     for c in list(bom, "components")? {
@@ -879,8 +921,7 @@ fn catalog(
         let Some(version) = c["version"].as_str().filter(|s| !s.is_empty()) else {
             if c["type"] == "library" {
                 if path.contains('@') {
-                    problems.insert(Reason::ExtractionFailed);
-                    flagged.extend(key.map(|k| (k, Reason::ExtractionFailed)));
+                    flagged.push((key, Reason::ExtractionFailed));
                 } else if kind == "pypi" {
                     match key {
                         Some(k) => {
@@ -922,14 +963,12 @@ fn catalog(
                         | "golang-binary"
                 )
             {
-                problems.insert(Reason::UnsupportedInput);
-                flagged.extend(key.map(|k| (k, Reason::UnsupportedInput)));
+                flagged.push((key, Reason::UnsupportedInput));
             }
             continue;
         };
         if !pkg.valid() {
-            problems.insert(Reason::UnsupportedInput);
-            flagged.extend(key.map(|k| (k, Reason::UnsupportedInput)));
+            flagged.push((key, Reason::UnsupportedInput));
             continue;
         }
         files.entry(pkg.clone()).or_default();
@@ -944,6 +983,7 @@ fn catalog(
         }
     }
     let mut named = BTreeSet::new();
+    let refs_flagged: BTreeSet<_> = flagged.iter().filter_map(|f| f.0).collect();
     let mut reached = BTreeMap::<&str, BTreeSet<String>>::new();
     for (app, file) in apps {
         let mut queue = vec![app];
@@ -955,10 +995,7 @@ fn catalog(
             if let Some(pkg) = refs.get(k) {
                 files.get_mut(pkg).unwrap().insert(file.clone());
             }
-            if let Some(&reason) = flagged.get(k) {
-                named.insert((file.clone(), reason));
-            }
-            if versionless_pypi.contains_key(k) {
+            if versionless_pypi.contains_key(k) || refs_flagged.contains(k) {
                 reached.entry(k).or_default().insert(file.clone());
             }
             if let Some(children) = edges.get(k) {
@@ -988,8 +1025,26 @@ fn catalog(
             files.entry(pkg).or_default().insert(file);
         }
     }
+    let excused =
+        |sources: &BTreeSet<String>| !sources.is_empty() && sources.iter().all(|f| fixture(f));
+    for (key, reason) in flagged {
+        let sources = key.and_then(|k| reached.get(k));
+        if !sources.is_some_and(excused) {
+            problems.insert(reason);
+            named.extend(
+                sources
+                    .into_iter()
+                    .flatten()
+                    .filter(|f| !fixture(f))
+                    .map(|f| (f.clone(), reason)),
+            );
+        }
+    }
     for (k, name) in versionless_pypi {
         let sources = reached.remove(k).unwrap_or_default();
+        if excused(&sources) {
+            continue;
+        }
         if sources.is_empty()
             || !sources
                 .iter()

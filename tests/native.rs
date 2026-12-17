@@ -77,7 +77,7 @@ cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
 for arg do case "$arg" in */failed.py|*/failed.php|*/failed.rb) exit 2 ;; esac; done
 if [ -d "$arg" ]; then
-    test ! -f "$arg/main-error.go" || exit 2
+    test ! -f "$arg/main-error.java" || exit 2
     cat "{dir}/main.json"
 else
     cat "{dir}/fallback.json"
@@ -491,9 +491,122 @@ fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
 }
 
 #[test]
+fn go_uses_native_policies_and_limits_fallback_to_unresolved_files() {
+    let source = "package demo\nfunc sum(b []byte) { _ = md5.Sum(b) }\n";
+    let run = scan(
+        &[
+            ("sum.go", source),
+            (
+                "alias.go",
+                "package demo\nimport h \"crypto/md5\"\nfunc f(b []byte) { _ = h.Sum(b) }\n",
+            ),
+            ("sum_test.go", source),
+            ("vendor/copy.go", source),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("go-weak-hash".into(), "alias.go".into(), 3),
+            ("go-weak-hash".into(), "sum.go".into(), 2)
+        ]
+    );
+    let run = scan(
+        &[
+            ("sum.go", source),
+            (
+                "shadow.go",
+                "package demo\nimport h \"crypto/md5\"\nfunc f(b []byte) { _ = h.Sum(b) }\nfunc g(h Handler) { h.Sum(nil) }\n",
+            ),
+            ("broken.go", "package demo\nfunc broken( {\n"),
+            (
+                "carried.go",
+                "package demo\nfunc f(z *zip.Reader) {var paths []string; for _, f := range z.File {os.Create(paths[0]); paths = append(paths, f.Name)}}\n",
+            ),
+            (
+                "cycle.go",
+                "package demo\nfunc f(r *http.Request,n int){s:=\"\";for i:=0;i<n;i++{os.Open(s);s=r.URL.Path+s}}\n",
+            ),
+            (
+                "conversion.go",
+                "package demo\nvar r *http.Request\ntype T struct{}\nfunc (T) Itoa(i int) string {return r.URL.Path}\nfunc f(){strconv:=T{};db.Query(strconv.Itoa(1))}\n",
+            ),
+            (
+                "deferred.go",
+                "package demo\nfunc f(r *http.Request){defer func(){db.Query(r.URL.Path)}()}\n",
+            ),
+            (
+                "dispatch.go",
+                "package demo\nfunc (x *X) send(v string){os.Open(v)}\nfunc f(r *http.Request,x Sender){x.send(r.URL.Path)}\n",
+            ),
+            (
+                "fields.go",
+                "package demo\nfunc f(r *http.Request){ var p pair; p.A=r.URL.Path; p.B=r.Host }\n",
+            ),
+            (
+                "global.go",
+                "package demo\nvar q string\nfunc read(){db.Query(q)}\nfunc set(r *http.Request){q=r.URL.Path}\n",
+            ),
+            (
+                "jump.go",
+                "package demo\nfunc f(ok bool){repeat: if ok {goto repeat}}\n",
+            ),
+            (
+                "mixed.go",
+                "package demo\nfunc first(parts ...string) string {return parts[0]}\nfunc f(r *http.Request){ os.Open(first(\"local\", r.URL.Path)) }\n",
+            ),
+            (
+                "servers.go",
+                "package demo\nfunc f(){ x:=&app{A:&http.Server{}, B:&box{S:&http.Server{}}}; x.A.ReadTimeout=1 }\n",
+            ),
+            (
+                "recursive.go",
+                "package demo\nfunc loop(x string) string { return loop(x) }\nfunc f(r *http.Request){ os.Open(loop(r.URL.Path)) }\n",
+            ),
+        ],
+        |_| vec![],
+        |root| vec![row(&root.join("shadow.go"), "go-weak-hash", 3, 58, 66)],
+    );
+    let [(config, paths)] = run.calls.as_slice() else {
+        panic!("expected a single fallback")
+    };
+    assert_eq!(
+        paths,
+        &[
+            "/broken.go",
+            "/carried.go",
+            "/conversion.go",
+            "/cycle.go",
+            "/deferred.go",
+            "/dispatch.go",
+            "/fields.go",
+            "/jump.go",
+            "/mixed.go",
+            "/recursive.go",
+            "/servers.go",
+            "/shadow.go"
+        ]
+    );
+    assert_eq!(ids(config).len(), 21);
+    assert!(ids(config).iter().all(|id| id.starts_with("go-")));
+    let mut rows = sast(&run.report);
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("go-weak-hash".into(), "shadow.go".into(), 3),
+            ("go-weak-hash".into(), "sum.go".into(), 2)
+        ]
+    );
+}
+
+#[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
-        &[("app.js", ROUTE), ("main-error.go", "package main\n")],
+        &[("app.js", ROUTE), ("main-error.java", "class Main {}\n")],
         |_| vec![],
         |_| vec![],
     );
@@ -518,7 +631,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
         &[
             ("app.js", ROUTE),
             ("src/broken.ts", broken),
-            ("tool.go", "package main\n"),
+            ("tool.java", "class Tool {}\n"),
         ],
         // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
