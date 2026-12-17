@@ -1806,3 +1806,585 @@ largest process high-water marks from `wait4`, not summed worker memory.
 | Laravel 12 | 5.1412 / 6.7024 → 0.0655 / 0.1016 | 9.3033 / 12.3679 → 0.1116 / 0.1682 | 202 → 15 |
 | Laravel `c2dfbab` | 6.8411 / 11.6662 → 0.0696 / 0.1129 | 12.3372 / 18.9548 → 0.1193 / 0.1902 | 208 → 17 |
 | Six fixtures | 0.1540 / 0.2058 → 0.1187 / 0.1469 | 0.1541 / 0.2059 → 0.1188 / 0.1476 | 107 → 132 |
+
+## Native Go policies
+
+The reference is `028141b` (Opengrep 2.1.0, 21 Go rules). No new policies.
+[The Rust test](../engine/tests/go.rs) compares all 59 matches on the nine
+[annotated files](sast/go/) by rule and byte range and rejects fallback.
+[The image check](coverage.py) also requires no Opengrep invocation for that
+tree and compares both complete reports with forced Opengrep.
+
+The [pinned gosec samples](sast_heldout.py) are a compatibility check, not
+an independent accuracy estimate. `tests/native-parity.sh` compared all
+370 files natively (208 matching ranges, no differences). See the
+[remaining detection limits](#go-without-fallback-on-the-pinned-gosec-samples).
+Early differences involved concatenated format strings, shadowed or
+compound updates, package-level state and typed constants.
+The provider recognises literal string conversions and defers ambiguous
+cases. Without Opengrep, all 208 findings and both JSON and SARIF
+were byte-identical to the reference. A separate malformed input with a
+truncated call left SAST incomplete on both builds and preserved the
+finding in a neighbouring file.
+
+For timings, use one-commit bundles of these inert Go fixtures. Tiny is
+`archive.go`, medium is the nine files, and large repeats the nine ten
+times, changing the package identifier in each file. The files have distinct
+bytes but repeated structure. Mixed adds one Go file with an aliased import
+that required fallback before the [alias changes](#go-import-aliases).
+These are not measurements of production repositories.
+
+Linux arm64, two CPUs, 2 GiB with no swap, same read-only databases and no
+network. The isolated check launched either Opengrep with the 21 rules or a
+release probe calling `providers::analyse` with the Go provider. One warm-up,
+then five processes each, medians. Both paths checked the same file and match
+counts. This excludes Paikata report assembly. Values are **Opengrep / Rust**.
+
+| Files | Matches | Wall ms | CPU ms | Peak process RSS MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 84.4 / 0.8 | 84.6 / 0.7 | 132.1 / 10.5 |
+| 9 | 59 | 303.1 / 1.9 | 212.8 / 3.3 | 169.7 / 10.5 |
+| 90 | 590 | 741.5 / 11.0 | 978.9 / 19.9 | 181.3 / 11.2 |
+
+The first native build still spent 164 ms in SAST on the 90-file input.
+For each match, metadata lookup split the embedded policy file and searched
+from the beginning. An index over the compiled rules avoids that repeated
+work. It holds no source, matches or job data.
+
+Whole jobs before the helper changes below: **Opengrep / native / native
+with metadata index**. For
+`tests/bundles.py --mode warm --repeat 5` the build order was indexed,
+Opengrep, native, native, Opengrep, indexed. No other scanner container was
+observed at the 24 batch starts. Median of the two batch medians per build,
+10 jobs per cell. All 120 jobs completed with the same JSON and SARIF hashes
+per input. Idle worker RSS was 6.3 MiB on all three builds. Startup is
+separate from job latency. Peak is the container's cgroup peak including file
+cache, not process RSS. Anon is sampled anonymous memory.
+
+| Files | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 349 / 323 / 317 | 131 / 4 / 4 | 158 / 103 / 103 | 294 / 195 / 190 | 222 / 185 / 309 | 210 / 156 / 155 |
+| 9 | 273 / 267 / 270 | 198 / 19 / 5 | 236 / 106 / 107 | 363 / 185 / 181 | 255 / 184 / 194 | 188 / 144 / 166 |
+| 90 | 283 / 273 / 286 | 734 / 164 / 16 | 774 / 207 / 106 | 1201 / 346 / 209 | 240 / 194 / 198 | 228 / 179 / 169 |
+| 90 + 1 fallback | 268 / 266 / 262 | 719 / 235 / 126 | 757 / 270 / 158 | 1169 / 405 / 282 | 250 / 192 / 205 | 236 / 165 / 196 |
+
+The single-file cgroup peak increased. The two indexed runs peaked at 220
+and 398 MiB; sampled file memory reached 34 and 211 MiB respectively.
+A repeat under contention (4–7 other scanner containers, reference / indexed
+/ indexed / reference, five jobs per batch) did not reproduce that increase.
+All 40 reports matched. For one file, peak was 211 / 184 MiB, startup
+673 / 735 ms, warm wall 328 / 205 ms and CPU 564 / 366 ms. For nine files,
+peak was 196 / 187 MiB, startup 629 / 766 ms, warm wall 556 / 229 ms and CPU
+799 / 389 ms. Startup was slower in both repeats; neither batch establishes
+a consistent memory or startup improvement.
+
+### Go helper calls and configuration
+
+The indexed build initially deferred 134 of 370 gosec files. Fifty stopped
+at the same-file call check. Treating every helper as passing its arguments
+through would have flagged constant returns and dropped path- and HTML-specific
+sanitizers. Instead the provider visits bounded straight-line callees with
+their own bindings and preserves sink locations in the callee. It also checks
+literal TLS and cookie options structurally and looks for later writes to a
+server's read timeouts, including conditional writes. Ambiguous aggregates
+stay with Opengrep: in G112/21, one of two nested servers gets a timeout
+but the reference excludes both. This is a compatibility limitation.
+
+The new build handled 56 more files natively (31 G701, 15 G402, seven G124,
+three G112); none moved the other way. A separate 66-file synthetic control
+set frozen before implementation had 51 matching ranges and no fallback.
+It combined returns, constants and sanitizers with TLS, cookie and nested
+server settings. This is not a production false-positive estimate.
+
+Same setup, **indexed before / after helper and configuration changes**,
+after–before–before–after, five warm jobs per batch. One other scanner
+container was active at every batch start. All 60 jobs matched by JSON
+and SARIF hash. The helper input is 118 generated Go files exercising direct
+and wrapped calls, with 113 / 0 files sent to Opengrep. The gosec input
+still needs Opengrep, so avoiding fallback entirely on the synthetic tree
+overstates the benefit for mixed workloads.
+
+| Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tiny | 353 / 437 | 4 / 4 | 103 / 105 | 207 / 214 | 189 / 297 | 156 / 142 |
+| Helpers | 276 / 331 | 311 / 8 | 340 / 106 | 498 / 214 | 290 / 193 | 210 / 165 |
+| gosec | 323 / 296 | 464 / 387 | 518 / 438 | 683 / 557 | 244 / 250 | 232 / 229 |
+
+Idle worker RSS was 6.3 / 6.6 MiB. The two new tiny batches peaked at 401
+and 193 MiB, with 231 and 0 MiB of sampled file memory respectively.
+A reverse-order repeat (zero or one other scanner at batch starts, 40 jobs,
+all reports identical) did not reproduce that peak. Idle RSS was 6.3 / 6.5
+MiB. Neither small input showed a warm latency benefit.
+
+| Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Tiny | 312 / 297 | 4 / 4 | 105 / 105 | 185 / 189 | 191 / 186 | 154 / 163 |
+| Nine files | 298 / 306 | 6 / 6 | 104 / 105 | 187 / 188 | 185 / 179 | 146 / 130 |
+
+### Go import aliases
+
+Explicit aliases no longer force a second scan of the file. The provider
+uses the package name for calls, types and guards, keeping original nodes
+for ranges. Replacing every alias with the import's last component failed:
+Opengrep can match both the written qualifier and the resolved name. For
+example, `md5` as an alias of a different package still matched the hash
+policy. The provider defers collisions and shadowing. It also defers
+ambiguous token generation when both crypto/rand and math/rand are imported.
+
+Native gosec coverage rose from 292 to 299 of 370 files. All seven additional
+files (one G402 and six G404) had no matches; no previously native file
+moved to fallback. This is a coverage improvement, not seven new detections.
+In a separate 59-file synthetic set frozen before the changes, 44 files
+matched natively (56 ranges). The 15 deferred files used `net` for `net/http`,
+colliding with another policy receiver. [The image check](coverage.py)
+requires native handling of typed requests, a versioned import, a path
+sanitizer, response formatting, TLS and hashing in the same file.
+
+Same two-CPU warm setup as above, **before / after alias resolution**.
+The alias development tree has 147 generated files (99 / 12 deferred).
+Mixed is the original 91-file bundle (one / zero deferred). Each pass
+ran 10 jobs per build and input, in two batches of five. All 160 reports
+matched. Idle worker RSS was 6.6 / 6.4 MiB in both passes. No other scanner
+container was active at the first 16 batch starts; one was active at five
+of the 16 reverse-order starts.
+
+| Order | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| New first | Tiny | 324 / 392 | 4 / 4 | 103 / 103 | 195 / 201 | 186 / 382 | 167 / 147 |
+| New first | Mixed | 268 / 312 | 123 / 16 | 157 / 132 | 285 / 222 | 258 / 194 | 196 / 162 |
+| New first | gosec | 346 / 377 | 446 / 404 | 485 / 464 | 701 / 618 | 249 / 247 | 238 / 216 |
+| New first | Aliases | 367 / 377 | 313 / 169 | 351 / 209 | 536 / 377 | 252 / 242 | 222 / 214 |
+| Old first | Tiny | 274 / 291 | 3 / 4 | 106 / 105 | 180 / 189 | 239 / 174 | 157 / 155 |
+| Old first | Mixed | 285 / 348 | 132 / 18 | 181 / 156 | 339 / 268 | 234 / 201 | 193 / 171 |
+| Old first | gosec | 398 / 332 | 424 / 425 | 465 / 467 | 669 / 653 | 245 / 245 | 230 / 231 |
+| Old first | Aliases | 308 / 334 | 257 / 149 | 308 / 182 | 447 / 329 | 243 / 241 | 232 / 220 |
+
+Only Mixed and Aliases consistently got faster. Tiny CPU increased slightly
+in both passes. Its first new container peaked at 578 MiB with 402 MiB of
+sampled file memory, versus 186 MiB for the other new container in that pass.
+Startup was slower in seven of eight comparisons. A separate check with
+12 fresh workers per build, one tiny job each, no other scanner at batch
+starts, did not reproduce a median regression: startup 327 / 313 ms (ranges
+257–453 / 273–543), job wall 110 / 104 ms, job CPU 212 / 201 ms, peak
+179 / 179 MiB, sampled anon 139 / 147 MiB. All 24 jobs matched. These
+samples do not establish a general startup or memory improvement.
+
+### Go branches and archive extraction
+
+Compared with the alias build, 23 more gosec files ran natively (two G201,
+two G202, twelve G701 and seven G305). That moved 24 existing match ranges
+from Opengrep to Rust. All seven previously deferred archive files now
+complete natively. No file moved the other way. The 48 remaining fallbacks
+are SQL (38), HTTP server timeouts (8) and SSRF (2).
+
+The provider tracks writes to outer bindings separately from declarations
+inside each arm. It joins the possible values at the end of the conditional,
+including the original value for a missing arm. A return contributes to
+the helper's result, not the values visible after the conditional. Applying
+the same rule to `panic` and process exits lost reference matches in
+synthetic controls. Their special treatment stays limited to guard rules.
+Opengrep can retain a short initializer's binding beyond the `if`; a later
+read of an ambiguous value requires fallback.
+
+A separate frozen synthetic set combined conditional SQL, paths and HTTP
+requests with archive copy and error-handling variants. All 65 files and
+29 ranges matched natively, versus 25 files handled natively before. This
+tests compatibility, not how often these constructs occur in production.
+
+Two CPUs, same one-commit bundles and limits as above, **alias build /
+branch build**. In the isolated release probe, 20 alternating process pairs
+per input after one warm-up pair, medians:
+
+| Files | Wall ms | CPU ms | Peak process RSS MiB |
+| ---: | ---: | ---: | ---: |
+| 1 | 0.74 / 0.75 | 0.69 / 0.69 | 10.1 / 10.1 |
+| 9 | 1.85 / 1.86 | 3.21 / 3.20 | 10.1 / 10.1 |
+| 90 | 10.41 / 10.44 | 19.85 / 19.78 | 10.1 / 10.1 |
+
+Warm jobs, two batches of five per build and input in each pass. All 160
+completed with identical JSON and SARIF hashes per input. Idle worker RSS
+was 6.4 MiB on both builds. The first pass had one or two other scanner
+containers at 10 of 16 batch starts. The reverse pass and isolated probe
+had none at any batch start.
+
+| Pass | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Contended | Tiny | 591 / 739 | 7 / 6 | 206 / 206 | 358 / 332 | 196 / 280 | 175 / 154 |
+| Contended | Nine files | 414 / 533 | 7 / 8 | 131 / 182 | 253 / 297 | 171 / 174 | 148 / 157 |
+| Contended | gosec | 521 / 611 | 695 / 471 | 766 / 513 | 1224 / 734 | 252 / 233 | 236 / 219 |
+| Contended | Frozen 65 | 486 / 516 | 307 / 8 | 359 / 154 | 557 / 282 | 234 / 185 | 216 / 153 |
+| Reverse | Tiny | 290 / 286 | 4 / 4 | 107 / 106 | 180 / 174 | 190 / 187 | 148 / 166 |
+| Reverse | Nine files | 264 / 262 | 5 / 5 | 106 / 108 | 171 / 171 | 195 / 192 | 169 / 161 |
+| Reverse | gosec | 257 / 255 | 355 / 337 | 412 / 373 | 490 / 458 | 242 / 232 | 223 / 217 |
+| Reverse | Frozen 65 | 271 / 267 | 177 / 5 | 213 / 107 | 345 / 182 | 314 / 188 | 204 / 143 |
+
+The nine-file job slowed by 51 ms in the first pass, only 1 ms of that in
+SAST. The quiet repeat was 2 ms slower with unchanged job CPU. The first
+pass's startup and tiny cgroup peak regressions did not repeat. The main
+win was avoiding the fallback process on the synthetic 65-file tree. The
+gosec tree still needs Opengrep.
+
+### Go grouped expressions and HTTP wrappers
+
+Compared with the branch build, 14 more gosec files ran natively (seven
+G112, five G701 and both remaining G704). Eight existing matches moved
+to Rust. None moved back. The remaining 34 fallbacks are SQL (33) and
+the ambiguous two-server example G112/21.
+
+Matching the syntax node for `(*ptr).Text` gave the right rule and line
+but a different start byte. Opengrep starts at the first expression token
+(`*` here), omitting opening grouping parentheses. The provider follows
+the edges of the expression to preserve that range. The image check
+compares reports for grouped fields and calls, a variadic join, HTTP
+forwarding, a duration parameter, a zero timeout and nested server options.
+
+Treating every return ending in a same-named method call as a forwarder
+missed flows through early and multiple results. The native case requires
+a single request parameter passed directly to a member, a single result
+expression and no incoming taint. Mixed variadic flows also stay with
+Opengrep: selecting the first and second arguments can give different
+results. A separate 53-file synthetic set frozen before the changes moved
+from zero to 30 native files (20 matching ranges). The 23 deferred cases
+covered multiple servers, an unresolved timeout and mixed arguments.
+This is not a production accuracy estimate.
+
+Same two-CPU setup as above, **branch build / grouped build**. In the
+isolated probe (20 alternating process pairs per input after warm-up),
+median wall / CPU times in ms were 0.74 / 0.69 → 0.73 / 0.69 on one file,
+2.01 / 3.42 → 1.99 / 3.35 on nine, and 10.96 / 20.14 → 10.79 / 20.34 on
+90. Peak process RSS was 10.3 MiB throughout. No meaningful isolated win.
+
+Warm jobs, two batches of five per build and input in each pass. All 200
+completed with identical JSON and SARIF hashes per input. The grouped input
+is the single `grouped.go` regression from [the image check](coverage.py),
+previously deferred. One other scanner container was present at six of 20
+first-pass batch starts, none at the reversed batch starts or isolated probe.
+
+| Pass | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Tiny | 302 / 317 | 4 / 4 | 103 / 102 | 203 / 189 | 186 / 386 | 157 / 170 |
+| First | Nine files | 292 / 312 | 6 / 6 | 108 / 104 | 201 / 199 | 189 / 180 | 158 / 157 |
+| First | gosec | 268 / 275 | 354 / 335 | 399 / 390 | 472 / 469 | 237 / 284 | 219 / 224 |
+| First | Frozen 53 | 368 / 323 | 244 / 188 | 282 / 207 | 438 / 391 | 243 / 229 | 230 / 215 |
+| First | Grouped | 500 / 411 | 171 / 5 | 206 / 130 | 357 / 226 | 216 / 181 | 192 / 154 |
+| Reverse | Tiny | 277 / 265 | 4 / 4 | 107 / 107 | 167 / 167 | 201 / 179 | 171 / 137 |
+| Reverse | Nine files | 270 / 275 | 5 / 5 | 108 / 106 | 173 / 174 | 177 / 176 | 156 / 166 |
+| Reverse | gosec | 272 / 272 | 353 / 303 | 396 / 365 | 457 / 424 | 268 / 259 | 234 / 250 |
+| Reverse | Frozen 53 | 268 / 275 | 171 / 143 | 210 / 184 | 347 / 299 | 243 / 244 | 211 / 204 |
+| Reverse | Grouped | 305 / 265 | 114 / 4 | 157 / 106 | 264 / 168 | 210 / 188 | 185 / 152 |
+
+Idle worker RSS rose from 6.4 to 6.7 MiB in both passes. Tiny's first new
+container peaked at 587 MiB with 398 MiB sampled file memory, versus 186 MiB
+with less than 1 MiB sampled file memory on its repeat. The peak regression
+did not recur in reverse order. Startup was mixed. The largest repeatable
+wall-time reduction came from avoiding Opengrep entirely on Grouped.
+
+### Go member writes and switches
+
+Ten more existing gosec matches moved to Rust: six G701 samples with field
+or index writes, three G701 switches and one G202 compound assignment.
+A folded prefix no longer forces fallback at a SQL sink when the value
+already carries SQL flow. None of the previously native files moved back.
+The 24 remaining fallbacks include 23 SQL samples and G112/21.
+
+Tainting an entire struct on a field write would report clean siblings.
+Instead the value carries one affected member, including across a helper
+return. A second tainted member needs fallback. Taking the address of a
+partially tainted object and returning it alongside another result both
+changed which members Opengrep matched, so these also defer. For switches,
+joining every arm over-reported on constant tags, and shadowed declarations
+could change how the reference handled an outer binding. The provider
+defers these ambiguous cases and includes the pre-switch value if no
+default exists.
+
+A separate synthetic set frozen before the changes covered field writes,
+overwrites, fixed and dynamic index reads, helper returns and switches.
+Native coverage went from 2 to 67 of 67 files with all 32 ranges matching.
+This measures compatibility, not production accuracy.
+
+Same two-CPU limits and one-commit bundles as above, **grouped build /
+member build**. Warm jobs, two batches of five per build and input per
+pass. All 300 jobs completed with matching JSON and SARIF hashes. Members
+is `members.go` from [the image check](coverage.py). Idle worker RSS was
+6.6 / 6.3 MiB throughout. Other scanner containers were active at zero,
+three and fifteen of 20 batch starts respectively; the last two passes
+reversed the build order. The repeat had high host load even before other
+scanner containers appeared.
+
+| Pass | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Tiny | 347 / 357 | 4 / 4 | 103 / 102 | 198 / 202 | 179 / 372 | 135 / 164 |
+| First | Nine files | 330 / 303 | 6 / 6 | 107 / 105 | 199 / 200 | 184 / 177 | 165 / 163 |
+| First | gosec | 278 / 288 | 336 / 308 | 389 / 347 | 441 / 424 | 256 / 306 | 241 / 240 |
+| First | Frozen 67 | 374 / 318 | 283 / 7 | 317 / 104 | 493 / 210 | 250 / 178 | 241 / 149 |
+| First | Members | 304 / 310 | 136 / 4 | 159 / 105 | 299 / 200 | 202 / 182 | 178 / 154 |
+| Reverse | Tiny | 358 / 386 | 4 / 5 | 106 / 134 | 194 / 235 | 211 / 186 | 175 / 172 |
+| Reverse | Nine files | 357 / 365 | 7 / 7 | 132 / 156 | 233 / 242 | 189 / 174 | 170 / 151 |
+| Reverse | gosec | 729 / 464 | 634 / 455 | 688 / 528 | 1100 / 727 | 259 / 387 | 230 / 231 |
+| Reverse | Frozen 67 | 580 / 565 | 532 / 10 | 572 / 185 | 844 / 330 | 234 / 170 | 222 / 147 |
+| Reverse | Members | 902 / 1230 | 302 / 13 | 337 / 444 | 599 / 769 | 224 / 188 | 207 / 183 |
+| Repeat | Tiny | 889 / 728 | 10 / 7 | 291 / 242 | 513 / 402 | 188 / 183 | 179 / 174 |
+| Repeat | Nine files | 629 / 637 | 10 / 10 | 211 / 206 | 364 / 372 | 199 / 173 | 153 / 161 |
+| Repeat | gosec | 671 / 539 | 581 / 475 | 615 / 520 | 912 / 743 | 257 / 244 | 224 / 218 |
+| Repeat | Frozen 67 | 591 / 806 | 1031 / 24 | 1139 / 414 | 1391 / 679 | 225 / 196 | 212 / 190 |
+| Repeat | Members | 872 / 806 | 366 / 10 | 418 / 284 | 751 / 480 | 226 / 182 | 197 / 175 |
+
+Only gosec and Frozen 67 consistently improved whole-job latency. Tiny's
+first new container peaked at 565 MiB with 397 MiB sampled file memory;
+the next peaked at 179 MiB with less than 1 MiB sampled file memory. The
+reverse gosec peak included a 491 MiB container with 253 MiB sampled file
+memory. Neither peak regression was consistent across all three passes.
+
+The isolated release probe ran twice under load (20 alternating pairs per
+input per run). Tiny was slightly slower in both: wall 1.21 / 1.26 and
+1.64 / 1.76 ms, CPU 1.14 / 1.18 and 1.55 / 1.67 ms. Nine-file wall was
+2.97 / 2.98 and 4.66 / 4.70 ms, CPU 5.05 / 5.08 and 7.65 / 7.64 ms.
+On 90 files wall was 16.86 / 17.38 and 31.32 / 30.54 ms, CPU 32.02 /
+32.31 and 58.41 / 56.76 ms. Peak process RSS was identical within each
+run (10.4 then 10.2 MiB). This change avoids some Opengrep work; it does
+not make already-native scans faster.
+
+### Go loops, method calls and string prefixes
+
+Another 11 gosec files and 11 existing SQL ranges moved to Rust, with no
+previously native files lost. Four use loops (G701/17, 39, 44 and 77),
+two call methods (G701/82 and 86), and one converts a string pointer
+(G701/63). Four more involve a concatenated format, prefix or compound
+update (G201/20 and G202/6, 44 and 57).
+
+The loop join includes zero iterations and only accepts a single outer
+target with simple assignments or concatenations. A one-pass walk of a
+more general body missed sinks reading the previous iteration's result.
+Keeping a variable's initial literal inside a loop also missed URL and
+shell flows and produced extra SQL matches. A separate 120-file check
+combined these sinks, prefixes and loop shapes. Methods need a known
+receiver and unambiguous declaration: matching the method name alone
+would also pass arguments into unrelated types.
+
+On a synthetic panel frozen before implementation, native coverage rose
+from 13 to 44 of 72 files, with 40 matching ranges. The 28 deferred
+cases included conversions and sanitizer calls inside the loop. The
+[image check](coverage.py) also compares `loops.go` against forced
+Opengrep. These are compatibility tests, not independent accuracy data.
+
+At this point the remaining gosec fallbacks were:
+
+- G112/21: a timeout on one nested server excludes both in the reference.
+- G201/27, G202/20 and G701/69, 73, 79: package state. A write in one
+  function is not evidence that it reaches every read in another.
+- G201/35 and G202/62: Opengrep omitted the deferred SQL calls.
+  Blanket skipping would also lose syntactic matches.
+- G202/18, 45, 49: a shadowed update, dot import and local method named
+  like a standard conversion. Lexical scope and reference matches differ.
+- G701/72 and 85: a helper mutates a pointer argument, or a jump skips
+  a write. Neither is a simple return or branch join.
+
+Across 62 complete Go fixture trees, the reference and candidate produced
+byte-identical JSON and SARIF (5,773 findings). The malformed tree again
+preserved the neighbouring match and failed only SAST.
+
+Same two-CPU limits and one-commit bundles as above, **member build /
+loop build**. Two batches of five warm jobs per build, input and pass.
+All 240 jobs completed with matching reports. Idle worker RSS was 6.3 /
+6.2 MiB. Other scanner containers were active at seven of 20 first-pass
+batch starts and all 28 reverse and repeat starts. Loops is the single
+`loops.go` regression.
+
+| Pass | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Tiny | 653 / 647 | 8 / 8 | 230 / 204 | 365 / 315 | 184 / 347 | 162 / 154 |
+| First | Nine files | 863 / 704 | 18 / 11 | 307 / 204 | 471 / 341 | 405 / 187 | 184 / 163 |
+| First | gosec | 594 / 466 | 505 / 391 | 563 / 437 | 817 / 610 | 241 / 285 | 233 / 220 |
+| First | Frozen 72 | 946 / 520 | 970 / 396 | 1016 / 420 | 1201 / 638 | 250 / 235 | 239 / 225 |
+| First | Loops | 654 / 609 | 340 / 9 | 380 / 231 | 651 / 370 | 195 / 184 | 188 / 163 |
+| Reverse | Tiny | 869 / 909 | 8 / 10 | 283 / 291 | 448 / 464 | 183 / 188 | 168 / 174 |
+| Reverse | Nine files | 848 / 680 | 13 / 13 | 259 / 233 | 458 / 417 | 196 / 208 | 156 / 176 |
+| Reverse | gosec | 684 / 900 | 526 / 700 | 565 / 816 | 884 / 1159 | 256 / 257 | 236 / 234 |
+| Reverse | Frozen 72 | 817 / 841 | 715 / 547 | 763 / 591 | 1071 / 854 | 246 / 242 | 228 / 231 |
+| Reverse | Loops | 964 / 668 | 370 / 8 | 423 / 206 | 730 / 381 | 202 / 169 | 194 / 159 |
+| Repeat | Tiny | 918 / 941 | 8 / 8 | 283 / 260 | 452 / 464 | 297 / 189 | 172 / 165 |
+| Repeat | gosec | 814 / 759 | 668 / 565 | 740 / 632 | 1202 / 973 | 262 / 242 | 242 / 228 |
+
+The reverse pass regressed on Tiny and gosec. Neither wall regression
+repeated, but Tiny CPU was higher twice. The first new Tiny worker peaked
+at 525 MiB with 361 MiB sampled file memory. Peak memory and startup
+varied in both directions. Only the two synthetic inputs that exercise
+the new paths consistently reduced SAST and whole-job wall time. Loops
+avoids Opengrep entirely; gosec still pays for the fallback process.
+
+Two isolated release probes under contention (20 alternating pairs per
+input per run) measured Tiny wall 5.05 / 7.42 and 2.38 / 2.51 ms, CPU
+3.31 / 3.21 and 2.19 / 2.29 ms. Nine-file wall was 11.56 / 8.69 and
+7.86 / 8.20 ms, CPU 11.71 / 10.48 and 10.81 / 10.59 ms. On 90 files
+wall was 36.71 / 37.57 and 34.03 / 32.40 ms, CPU 62.58 / 61.09 and
+55.22 / 57.10 ms. Process peak RSS was equal within each run (10.1 then
+10.3 MiB). These measurements do not establish a general speedup.
+
+### Go package variables, setters and forward jumps
+
+Of the last 13 gosec fallbacks, seven now run natively: G202/18, 20 and
+45 and G701/72, 73, 79 and 85. They account for the last six existing
+matches. None of the previous native files went back to Opengrep.
+
+- Package variables are visible throughout the file, but Opengrep only
+  folds constants after their declaration. Treating package variables
+  like constants missed SQL, SSRF and redirect matches. A write in one
+  function still cannot establish a flow into another. This build
+  recorded potential package writes and unresolved sink reads by policy,
+  independent of declaration order. If those overlapped, it deferred the
+  file, sometimes for unrelated variables. A query already matched by
+  its SQL prefix does not depend on resolving the package value.
+- A single field assignment through a helper's first pointer parameter
+  can reach the caller and another helper. Tainting the entire argument
+  would also report reads of unrelated fields. Previously tainted
+  destinations and unsupported argument shapes stay with the tool.
+- A forward jump over one assignment to an immediately following label
+  can be checked as two branches. Treating arbitrary guards this way
+  lost path sanitization. Backward jumps and unsupported guards defer.
+- Opengrep can carry a shadowed name past a bare block. The provider
+  defers when doing so would lose existing flow. With a dot import of
+  `strconv`, an unqualified conversion does not match the reference's
+  qualified SQL exclusions.
+
+Six files still required fallback. The reference omits the deferred SQL
+calls in G201/35 and G202/62, the package-dependent sinks in G201/27 and
+G701/69 and the second server in G112/21. G202/49 uses a local method
+spelled like `strconv.Itoa`. Treating it as a trusted conversion or
+suppressing unresolved flows would not establish safety.
+
+Before implementation, a mixed synthetic panel had 6 of 78 files native.
+The first candidate handled 33, missing numeric comparisons in forward
+jumps. After that adjustment it handled 60 with 42 matching ranges; the
+18 nested-server cases deferred. Separate frozen panels for setters and
+forward jumps went from zero native to 48 and 54 files respectively
+(20 and 90 matching ranges). These are compatibility checks, not estimates
+of real-world precision.
+
+All 91 complete Go fixture trees produced byte-identical JSON and SARIF
+against the original tool (7,520 findings). The malformed tree matched
+too, including its failed scope and neighbouring finding.
+
+Same two-CPU limits and one-commit bundles, **loop build / package and
+setter build**. Setters is the 48-file panel. Flow is `flow.go` from
+[the image check](coverage.py). Two batches of five warm jobs per build,
+input and pass. All 200 jobs completed with matching reports. Idle worker
+RSS rose from 6.2 to 6.4 MiB. No other scanner was active at the first
+20 batch starts; one to three were active at all 20 reverse starts.
+
+| Pass | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Tiny | 545 / 525 | 6 / 4 | 154 / 128 | 282 / 226 | 220 / 300 | 161 / 140 |
+| First | Nine files | 310 / 361 | 6 / 6 | 107 / 113 | 203 / 188 | 193 / 188 | 144 / 160 |
+| First | gosec | 326 / 334 | 316 / 312 | 369 / 352 | 444 / 406 | 234 / 286 | 217 / 213 |
+| First | Setters | 283 / 263 | 218 / 6 | 262 / 107 | 366 / 182 | 240 / 180 | 217 / 153 |
+| First | Flow | 262 / 268 | 102 / 4 | 138 / 109 | 262 / 164 | 207 / 191 | 182 / 160 |
+| Reverse | Tiny | 512 / 487 | 5 / 5 | 182 / 157 | 304 / 264 | 208 / 185 | 175 / 159 |
+| Reverse | Nine files | 495 / 471 | 7 / 8 | 160 / 155 | 276 / 283 | 180 / 183 | 170 / 160 |
+| Reverse | gosec | 480 / 438 | 350 / 368 | 414 / 417 | 558 / 509 | 251 / 239 | 227 / 225 |
+| Reverse | Setters | 436 / 471 | 285 / 9 | 333 / 157 | 486 / 283 | 252 / 299 | 230 / 169 |
+| Reverse | Flow | 337 / 355 | 159 / 5 | 205 / 126 | 323 / 224 | 197 / 182 | 181 / 152 |
+
+Avoiding the last Opengrep invocation consistently reduced SAST and job
+time for Setters and Flow. The gosec job still needed Opengrep and had
+no consistent wall-time gain. The nine-file job was 6 ms slower in the
+first pass, 5 ms faster in reverse. The first new Tiny worker peaked at
+418 MiB with 245 MiB of sampled file memory. Its peak regression did not
+repeat. Startup was mixed.
+
+Three isolated release probes under contention (two other scanners at
+each start, 20 alternating pairs per input per run) showed a small cost
+on already-native inputs. On 90 files, median wall was 18.01 / 18.26,
+29.96 / 32.79 and 20.18 / 20.67 ms; CPU was 31.38 / 32.40, 52.47 /
+55.70 and 36.69 / 38.11 ms. Tiny wall was 1.04 / 1.09, 1.86 / 2.01 and
+1.77 / 1.73 ms; CPU 0.97 / 1.01, 1.67 / 1.65 and 1.55 / 1.60 ms.
+Nine-file wall was 2.98 / 3.18, 10.83 / 10.45 and 4.67 / 4.75 ms; CPU
+4.86 / 5.18, 8.66 / 8.52 and 7.12 / 7.06 ms. Peak process RSS matched
+within each run (10.5, 10.6 and 10.3 MiB).
+
+### Go without fallback on the pinned gosec samples
+
+The last six files have no Opengrep matches. That does **not** make them
+six true negatives. At gosec `6c70f4080af78ff259d58e42f1793c3db67900a3`,
+five are labelled positive and G701/69 negative. Across 366 labelled
+cases (370 files), both builds have 178 true positives, 100 true negatives,
+66 false negatives and 22 false positives against the rule mapping in
+[sast_heldout.py](sast_heldout.py). These are reviewed samples, not a
+production accuracy estimate.
+
+- G201/27 and G701/69: an initializer or a write in another function
+  does not feed the reference flow graph through package storage. A
+  write followed by a read in the same function still works. This
+  replaces the file-wide write and sink masks.
+- G201/35 and G202/62: direct deferred calls are not taint sinks in
+  the reference. The provider still visits arguments, checks syntactic
+  patterns and distinguishes ordinary and goroutine calls. A deferred
+  closure with a potential finding still requires Opengrep.
+- G112/21: the timeout rule's `pattern-not-inside` covers the enclosing
+  declaration. A later assignment must match a server field and the
+  rule's pointer or value form. It can exclude a sibling, but not a
+  separate explicit zero timeout match. Deeper nesting stays with the tool.
+- G202/49: the reference SQL exclusion matches the written qualifier,
+  even for a local method. Checking only explicitly typed variables
+  missed six ranges on four composite-literal controls. Both forms now
+  require a matching receiver and a checked method body for supported
+  string conversions. An unresolved return flow defers the file.
+
+The [image regression](coverage.py) compares `boundaries.go` against
+forced Opengrep. A separate 84-file synthetic panel had 80 native files
+and 74 matching ranges. A second 99-file panel had 75 native files and
+66 matching ranges; all 24 cases returning request data through a local
+method deferred. Fallback files are not counted as native matches.
+
+All 105 complete fixture trees matched the original JSON and SARIF
+byte for byte (8,936 findings). The malformed tree preserved its failed
+scope and neighbouring match. Setting `OPENGREP_BIN` to a nonexistent
+path on the pinned gosec tree left SAST incomplete on the previous build.
+This build completed with identical reports to the original tool.
+
+Isolated gosec SAST on two CPUs (ten alternating pairs after warmup,
+two other scanners active at start): the original 21-rule Opengrep
+process took 1,182.7 ms wall and 1,356.4 ms CPU with 179.4 MiB process
+peak RSS. The native provider took 45.0 ms wall and 65.9 ms CPU with
+17.0 MiB peak RSS. Both scanned all 370 files and returned 208 matches.
+This includes process launch, not worker startup.
+
+For whole jobs, **previous build with six fallbacks / current build**,
+same two-CPU limits and one-commit bundles. Servers has 192 combinations
+of sibling servers, pointer and value forms and timeout writes.
+Boundaries is the single image regression. Two batches of five warm
+jobs per input, build and pass; all 260 jobs completed with matching
+report hashes. Idle worker RSS was 6.5 / 6.2 MiB. Other scanner
+containers were active at 20/20 first, 19/20 reverse and 11/12 repeat
+batch starts.
+
+| Pass | Input | Startup ms | SAST ms | Warm wall ms | Job CPU ms | Peak MiB | Anon MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First | Tiny | 935 / 947 | 12 / 6 | 286 / 205 | 420 / 328 | 191 / 385 | 174 / 160 |
+| First | Nine files | 575 / 556 | 12 / 9 | 179 / 180 | 314 / 308 | 184 / 190 | 159 / 181 |
+| First | gosec | 975 / 630 | 618 / 28 | 719 / 231 | 1030 / 413 | 264 / 204 | 250 / 184 |
+| First | Servers | 558 / 501 | 631 / 12 | 662 / 179 | 929 / 303 | 229 / 186 | 211 / 162 |
+| First | Boundaries | 425 / 672 | 182 / 14 | 209 / 286 | 386 / 424 | 207 / 185 | 190 / 174 |
+| Reverse | Tiny | 552 / 628 | 6 / 7 | 182 / 206 | 313 / 340 | 188 / 180 | 171 / 166 |
+| Reverse | Nine files | 663 / 643 | 12 / 14 | 207 / 393 | 368 / 480 | 177 / 298 | 164 / 179 |
+| Reverse | gosec | 917 / 686 | 443 / 42 | 489 / 315 | 707 / 573 | 255 / 193 | 235 / 178 |
+| Reverse | Servers | 522 / 724 | 566 / 17 | 612 / 231 | 861 / 387 | 325 / 180 | 226 / 172 |
+| Reverse | Boundaries | 626 / 661 | 254 / 8 | 287 / 204 | 516 / 356 | 194 / 177 | 179 / 165 |
+| Repeat | Tiny | 352 / 352 | 4 / 4 | 107 / 106 | 227 / 215 | 176 / 184 | 158 / 171 |
+| Repeat | Nine files | 339 / 321 | 6 / 6 | 105 / 105 | 217 / 216 | 189 / 183 | 166 / 162 |
+| Repeat | Boundaries | 327 / 351 | 158 / 5 | 183 / 105 | 320 / 209 | 224 / 173 | 190 / 147 |
+
+Removing the last fallback reduced gosec and Servers SAST, job wall and
+CPU in both orders. Startup varied. Boundaries regressed on whole-job
+wall in the first pass despite faster SAST. Tiny and Nine files regressed
+in reverse. Those regressions did not repeat. The two new Tiny workers
+in the first pass peaked at 374 and 396 MiB with 205 and 218 MiB sampled
+file memory; one new Nine files worker in reverse peaked at 429 MiB
+with 221 MiB of file memory.
+
+Two isolated native probes on already supported inputs (20 alternating
+pairs each, two then one other scanner at start) measured Tiny wall
+1.27 / 1.35 and 0.89 / 0.87 ms, CPU 1.16 / 1.26 and 0.83 / 0.83 ms.
+Nine-file wall was 3.77 / 3.88 and 2.56 / 2.49 ms, CPU 6.13 / 5.94 and
+4.28 / 4.25 ms. On 90 files wall was 20.70 / 20.84 and 14.44 / 14.37 ms,
+CPU 38.58 / 38.27 and 26.53 / 26.45 ms. Peak process RSS matched within
+each run (10.3 then 10.5 MiB).

@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
 pub(crate) mod python;
@@ -269,7 +270,10 @@ impl Sast {
         }
         let mut native_paths = Vec::new();
         providers.retain(|&provider| {
-            if provider.policies() != rust::RULES && provider.policies() != php::RULES {
+            if provider.policies() != rust::RULES
+                && provider.policies() != php::RULES
+                && provider.policies() != go::RULES
+            {
                 return true;
             }
             if self.languages.len() < GROUPS.len()
@@ -525,9 +529,13 @@ fn policies(config: &str, keep: impl Fn(&str) -> bool) -> String {
 
 /// A rule's message, severity and CWE from rules.yaml, as Opengrep reports them.
 fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
-    let chunk = RULES
-        .split("\n  - ")
-        .find(|c| c.strip_prefix("id: ").and_then(|c| c.lines().next()) == Some(id))?;
+    static BY_ID: std::sync::LazyLock<BTreeMap<&str, &str>> = std::sync::LazyLock::new(|| {
+        RULES
+            .split("\n  - ")
+            .filter_map(|chunk| Some((chunk.strip_prefix("id: ")?.lines().next()?, chunk)))
+            .collect()
+    });
+    let chunk = BY_ID.get(id)?;
     let field = |prefix: &str| {
         chunk
             .lines()
@@ -539,6 +547,17 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
         field("    severity: ")?,
         field("      cwe: ")?,
     ))
+}
+
+fn finding(n: tree_sitter::Node, rule: &'static str) -> providers::Match {
+    let point = n.start_position();
+    providers::Match {
+        start: n.start_byte(),
+        end: n.end_byte(),
+        rule,
+        line: point.row + 1,
+        column: point.column + 1,
+    }
 }
 
 fn native_match(path: &Path, m: &providers::Match) -> Result<Value> {
@@ -1409,6 +1428,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(php, php::RULES.iter().copied().collect());
+    let go: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [go]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(go, go::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1421,7 +1446,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "e23cb42f7b0c5a0d0cb6c966b017ab92fc1d01eee405255e3bd0bf8060388180",
+        digest, "94cb5027ec43910cefabcbc39581ceab53ad6759425c589ddb137f4e2749dafb",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1431,7 +1456,10 @@ fn native_policies_come_from_the_embedded_rules() {
             .all(|l| l == format!("    languages: [{JS}]")
                 || matches!(
                     l,
-                    "    languages: [python]" | "    languages: [rust]" | "    languages: [php]"
+                    "    languages: [python]"
+                        | "    languages: [rust]"
+                        | "    languages: [php]"
+                        | "    languages: [go]"
                 ))
     );
     for &id in &ids {

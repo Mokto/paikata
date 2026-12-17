@@ -2,13 +2,13 @@ mod patterns;
 mod screen;
 mod taint;
 
+use super::finding;
 use crate::scanners::providers::{Match, Provider, Tool};
 use std::{
     io::Read,
     path::{Path, PathBuf},
     time::Instant,
 };
-use tree_sitter::Node;
 
 pub(crate) struct JavaScript;
 
@@ -76,17 +76,6 @@ pub(super) fn targets(
         files.push(serde_json::Value::String(path.to_str()?.to_owned()));
     }
     Some(files)
-}
-
-fn finding(n: Node, rule: &'static str) -> Match {
-    let point = n.start_position();
-    Match {
-        start: n.start_byte(),
-        end: n.end_byte(),
-        rule,
-        line: point.row + 1,
-        column: point.column + 1,
-    }
 }
 
 impl Provider for JavaScript {

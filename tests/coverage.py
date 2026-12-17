@@ -139,6 +139,19 @@ sample("go-disabled-tls-check", "client.go",
        "package example\nvar c = tls.Config{InsecureSkipVerify: true}",
        "package example\nvar c = tls.Config{InsecureSkipVerify: false}")
 
+sample("go-path-traversal", "upload.go",
+       'package demo\nfunc upload(r *http.Request) { _, h, _ := r.FormFile("file"); os.Create(h.Filename) }',
+       'package demo\nfunc upload(r *http.Request) { _, h, _ := r.FormFile("file"); os.Create(filepath.Base(h.Filename)) }')
+sample("go-sql-injection", "query.go",
+       'package demo\nfunc lookup(db *sql.DB) { r := new(http.Request); db.Query(r.FormValue("q")) }',
+       'package demo\nfunc lookup(db *sql.DB) { r := new(http.Request); db.Query("SELECT id FROM items WHERE id = ?", r.FormValue("q")) }')
+sample("go-reflected-xss", "write.go",
+       'package demo\nfunc f(w http.ResponseWriter, r *http.Request) { w.Write([]byte(r.FormValue("q"))) }',
+       'package demo\nfunc f(w http.ResponseWriter, r *http.Request) { w.Write([]byte(html.EscapeString(r.FormValue("q")))) }')
+sample("go-open-redirect", "next.go",
+       'package demo\nfunc f(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, r.FormValue("next"), 302) }',
+       'package demo\nfunc f(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "/"+strings.Trim(r.FormValue("next"), "/"), 302) }')
+
 for ext in ("js", "ts"):
     sample("node-https-legacy-minimum", f"agent.{ext}",
            'new https.Agent({minVersion: "TLSv1.1"})', 'new https.Agent({minVersion: "TLSv1.2"})')
@@ -805,6 +818,8 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)
+            if languages == {"go"}:
+                native.update(r["id"] for r in rules if "go" in r["languages"])
             if jobs > 1 and "python" in languages:
                 native.update(r["id"] for r in rules if "python" in r["languages"])
         expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
@@ -844,6 +859,327 @@ script.unlink()
 assert compare_rules({"javascript", "dockerfile"}) == {"node-https-request-tls", "docker-mutable-base"}
 (tiny / ".semgrepignore").write_text("*.js\n")
 assert compare_rules(all_languages, jobs=3) == {"docker-mutable-base"}
+
+tiny = fixture_repo("go")
+for path in Path("/tests/sast/go").glob("*.go"):
+    (tiny / path.name).write_bytes(path.read_bytes())
+assert compare_rules({"go"}) == {r["id"] for r in rules if "go" in r["languages"]}
+
+tiny = fixture_repo("go-flow")
+(tiny / "helpers.go").write_text("""package sample
+import "net/http"
+func input(r *http.Request) string { return r.FormValue("file") }
+func name(s string) string { local := s; return local }
+func base(s string) string { return filepath.Base(s) }
+func fixed(s string) string { return "asset" }
+func read(s string) { os.Open(s) }
+func serve(r *http.Request, flag bool) {
+    path := input(r)
+    os.Open(name(path))
+    os.Open(base(path))
+    os.Open(fixed(path))
+    read(path)
+    _ = tls.Config{InsecureSkipVerify: !flag, MinVersion: 0x0301}
+    _ = http.Cookie{Secure: !flag}
+    _ = http.Server{ReadHeaderTimeout: 0x0}
+    s := &app{Server: &http.Server{}}
+    if flag { s.Server.ReadTimeout = 1 }
+    other := &app{Server: &http.Server{}}
+    other.Metrics.ReadTimeout = 1
+}
+""")
+(tiny / "branches.go").write_text("""package sample
+import ("net/http";"database/sql";"archive/zip";"archive/tar";"path/filepath";"os";"io")
+func choose(s string, ok bool) string {
+    if ok { return s }
+    return "SELECT 1"
+}
+func query(r *http.Request, db *sql.DB, ok bool) {
+    value := r.FormValue("q")
+    text := "SELECT 1"
+    if ok { text = value } else { db.Query(text) }
+    db.Query(text)
+    if ok { text = "SELECT 2" } else { text = "SELECT 3" }
+    db.Query(text)
+    if ok { text = value; return }
+    db.Query(text)
+    db.Query(choose(value, ok))
+}
+func extract(z *zip.Reader, tr *tar.Reader, input io.Reader) {
+    var names []string
+    for _, f := range z.File {
+        names = append(names, f.Name)
+    }
+    os.Create(names[0])
+    os.Create(filepath.Base(names[0]))
+    h, err := tr.Next()
+    if err != nil {return}
+    out, err := os.Create(h.Name)
+    if _, err := io.Copy(out, input); err != nil {return}
+    os.Create(filepath.Base(h.Name))
+}
+""")
+(tiny / "boundaries.go").write_text("""package sample
+
+import ("database/sql"; "fmt"; "net/http"; "os")
+
+var query = fmt.Sprintf("SELECT * FROM books WHERE id=%s", os.Args[1])
+
+func read(db *sql.DB) {
+    db.Query(query)
+}
+
+func store(db *sql.DB, r *http.Request) {
+    query = r.FormValue("query")
+    read(db)
+    db.Query(query)
+    defer db.Exec("DELETE FROM books WHERE id="+os.Args[1])
+    defer db.Exec(fmt.Sprintf("DELETE FROM books WHERE id=%s", os.Args[1]))
+    go db.Exec("DELETE FROM books WHERE id="+os.Args[1])
+}
+
+type number struct{}
+func (number) Itoa(i int) string { return os.Args[i] }
+
+func format(db *sql.DB, i int) {
+    var strconv, local number
+    db.Exec("SELECT * FROM books WHERE id="+strconv.Itoa(i))
+    db.Exec("SELECT * FROM books WHERE id="+local.Itoa(i))
+}
+
+type pair struct{ Front, Back *http.Server }
+func start() {
+    a := &pair{Front:&http.Server{}, Back:&http.Server{}}
+    a.Back.ReadHeaderTimeout = 1
+    b := &pair{Front:&http.Server{ReadHeaderTimeout:0}, Back:&http.Server{}}
+    b.Back.ReadTimeout = 1
+    c := &pair{Front:&http.Server{}, Back:&http.Server{}}
+    c.Back.WriteTimeout = 1
+}
+""")
+(tiny / "flow.go").write_text("""package sample
+
+import ("database/sql";"net/http";"os";. "strconv")
+
+type criteria struct{ Filter, Other string }
+var suffix string
+func setFilter(dst *criteria,r *http.Request) {
+    dst.Filter = r.FormValue("term")
+}
+func search(db *sql.DB, c *criteria) {
+    db.Query(c.Filter)
+    db.Query(c.Other)
+}
+func handler(r *http.Request,db *sql.DB,n int) {
+    c := &criteria{}
+    setFilter(c,r)
+    search(db,c)
+    var path string
+    if n > 0 {
+        path = r.URL.Path
+        goto ready
+    }
+    path = "local"
+ready:
+    os.Open(path)
+    text := "base"
+    { text := "inner"; text += os.Args[1]; _ = text }
+    db.Query(text)
+    stmt := "SELECT * FROM t"
+    stmt += Itoa(n)
+    db.Query(stmt)
+    suffix = r.FormValue("suffix")
+}
+func read(db *sql.DB) {
+    db.Query("SELECT * FROM t WHERE k="+suffix)
+    db.Query("SELECT * FROM t WHERE k="+fixed)
+}
+const fixed = "local"
+func later(db *sql.DB) {
+    db.Query("SELECT * FROM t WHERE k="+fixed)
+}
+""")
+(tiny / "loops.go").write_text("""package sample
+
+import ("database/sql";"fmt";"net/http";"os";"strconv";"unsafe")
+
+type store struct{}
+type writer interface { save(*sql.DB, string) }
+func (s *store) save(db *sql.DB, value string) {
+    db.Query(value)
+}
+func collect(items []string) string {
+    value := ""
+    for i, item := range items {
+        if i == 0 { value = item } else { value = value + "," + item }
+    }
+    return value
+}
+func repeat(input string, count int) string {
+    value := ""
+    for i := 0; i < count; i++ {
+        value = input + value
+    }
+    return value
+}
+func handle(r *http.Request, db *sql.DB, n int) {
+    input := r.FormValue("term")
+    var dst writer = &store{}
+    dst.save(db, collect([]string{input, "fixed"}))
+    os.Open(repeat(input, n))
+    os.Open(repeat("local", n))
+    base := "SELECT * FROM items"
+    db.Query(fmt.Sprintf(base+" WHERE id=%s", os.Args[1]))
+    db.Query(fmt.Sprintf(base+" WHERE id=%d", n))
+    db.Query("SELECT * FROM "+"items WHERE id="+os.Args[1])
+    db.Query("SELECT * FROM "+"items WHERE id="+strconv.Itoa(n))
+    value := *(*string)(unsafe.Pointer(&input))
+    db.Query(value)
+    query := base
+    query += (input + " ")
+    db.Query(query)
+}
+func fixed(db *sql.DB) {
+    db.Query(collect([]string{"safe"}))
+}
+""")
+(tiny / "members.go").write_text("""package sample
+import ("net/http";"database/sql";"os";"path/filepath")
+type pair struct { Key, Label string }
+func makePair(key string) *pair {
+    p := &pair{}
+    p.Key = key
+    p.Label = "local"
+    return p
+}
+func choose(mode string, key string) string {
+    var value string
+    switch mode {
+    case "raw": value = key
+    case "fixed": value = "fixed"
+    default: return "fixed"
+    }
+    return value
+}
+func handle(r *http.Request, db *sql.DB) {
+    key := r.FormValue("key")
+    p := makePair(key)
+    db.Query(p.Key)
+    db.Query(p.Label)
+    p.Key = "fixed"
+    db.Query(p.Key)
+    var names [2]string
+    names[1] = key
+    os.Open(names[1])
+    os.Open(names[0])
+    names[1] = filepath.Base(names[1])
+    os.Open(names[1])
+    db.Query(names[1])
+    value := choose(r.Method, key)
+    db.Query(value)
+    switch r.Method {
+    case "GET": value = "static"
+    default: value = "fixed"
+    }
+    db.Query(value)
+}
+""")
+(tiny / "grouped.go").write_text("""package sample
+import ("net/http";"database/sql";"time";"strings")
+type config struct { Label string; Service *http.Server }
+type proxy struct { inner *http.Client }
+func (p *proxy) Do(req *http.Request) (*http.Response, error) {
+    req.Header.Set("Accept", "text/plain")
+    return p.inner.Do(req)
+}
+func collect(parts ...string) string {
+    return strings.Join(parts, ",")
+}
+func handle(p *proxy, r *http.Request, db *sql.DB) {
+    q := r.FormValue("query")
+    ptr := &struct{ Text string }{Text:q}
+    db.Query((*ptr).Text)
+    db.Query(collect(q, q))
+    db.Query(collect("SELECT 1", "SELECT 2"))
+    http.NewRequest("GET", (r.URL.Query().Get("url")), nil)
+    request, _ := http.NewRequest("GET", "https://example.test/", nil)
+    p.Do(request)
+}
+func serve(timeout time.Duration) {
+    (&http.Server{ReadHeaderTimeout:timeout}).ListenAndServe()
+    (&http.Server{ReadHeaderTimeout:0}).ListenAndServe()
+    obj := &config{Label:"local", Service:&http.Server{}}
+    obj.Service.ReadTimeout = time.Second
+    _ = &config{Label:"local", Service:&http.Server{}}
+}
+""")
+(tiny / "aliases.go").write_text("""package sample
+import (
+    web "net/http"
+    files "os"
+    names "path/filepath"
+    security "crypto/tls"
+    digest "crypto/md5"
+    output "fmt"
+    endpoints "github.com/go-chi/chi/v5"
+)
+func route(w web.ResponseWriter, r *web.Request) {
+    p := endpoints.URLParam(r, "file")
+    files.Open(p)
+    files.Open(names.Base(p))
+    web.Get(r.FormValue("url"))
+    web.Get("https://example.test/")
+    _ = digest.Sum(nil)
+    _ = security.Config{MinVersion:security.VersionTLS11}
+    _ = security.Config{MinVersion:security.VersionTLS13}
+    w.Write([]byte(output.Sprintf("hello %s", p)))
+    w.Write([]byte(output.Sprintf("<p>%s</p>", p)))
+}
+""")
+compare_rules({"go"})
+go_report = json.loads((root / "selected/findings.json").read_bytes())
+assert sorted((r["file"], r["line"], r["rule_id"]) for r in go_report["findings"] if r["scope"] == "sast:tiny") == [
+    ("aliases.go", 13, "go-path-traversal"),
+    ("aliases.go", 15, "go-ssrf"),
+    ("aliases.go", 17, "go-weak-hash"),
+    ("aliases.go", 18, "go-legacy-tls-minimum"),
+    ("aliases.go", 21, "go-reflected-xss"),
+    ("boundaries.go", 14, "go-sql-injection"),
+    ("boundaries.go", 17, "go-sql-injection"),
+    ("boundaries.go", 26, "go-sql-injection"),
+    ("boundaries.go", 33, "go-http-server-timeouts"),
+    ("boundaries.go", 35, "go-http-server-timeouts"),
+    ("boundaries.go", 35, "go-http-server-timeouts"),
+    ("branches.go", 11, "go-sql-injection"),
+    ("branches.go", 16, "go-sql-injection"),
+    ("branches.go", 23, "go-archive-path-traversal"),
+    ("branches.go", 27, "go-archive-path-traversal"),
+    ("flow.go", 11, "go-sql-injection"),
+    ("flow.go", 25, "go-path-traversal"),
+    ("flow.go", 28, "go-sql-injection"),
+    ("flow.go", 31, "go-sql-injection"),
+    ("flow.go", 35, "go-sql-injection"),
+    ("flow.go", 36, "go-sql-injection"),
+    ("grouped.go", 15, "go-sql-injection"),
+    ("grouped.go", 16, "go-sql-injection"),
+    ("grouped.go", 18, "go-ssrf"),
+    ("grouped.go", 24, "go-http-server-timeouts"),
+    ("grouped.go", 27, "go-http-server-timeouts"),
+    ("helpers.go", 7, "go-path-traversal"),
+    ("helpers.go", 10, "go-path-traversal"),
+    ("helpers.go", 16, "go-http-server-timeouts"),
+    ("helpers.go", 19, "go-http-server-timeouts"),
+    ("loops.go", 8, "go-sql-injection"),
+    ("loops.go", 28, "go-path-traversal"),
+    ("loops.go", 31, "go-sql-injection"),
+    ("loops.go", 33, "go-sql-injection"),
+    ("loops.go", 36, "go-sql-injection"),
+    ("loops.go", 39, "go-sql-injection"),
+    ("members.go", 22, "go-sql-injection"),
+    ("members.go", 28, "go-path-traversal"),
+    ("members.go", 32, "go-sql-injection"),
+    ("members.go", 34, "go-sql-injection"),
+]
 
 tiny = fixture_repo("overloads")
 (tiny / "overloads.ts").write_text("""export interface Select {
