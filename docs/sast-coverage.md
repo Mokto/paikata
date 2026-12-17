@@ -22,7 +22,7 @@ Parser availability is not language support.
 | Language | Status | Frameworks with policies | Main gaps |
 | --- | --- | --- | --- |
 | JavaScript, TypeScript, Node.js | Tested | Express, Koa, Fastify, hapi, NestJS, Next.js route handlers, AWS Lambda, React, Angular, Electron, jsonwebtoken, express-session, cors, helmet, Prisma, Knex, TypeORM, Sequelize, MongoDB/Mongoose, pg, mysql2 | Cross-file flow, destructured request parameters, template engines (EJS, Pug, Handlebars unescaped output), prototype pollution, Vue `v-html`, GraphQL, CSRF and authorization middleware, mass assignment |
-| Python | Tested | Flask, Django, FastAPI/Starlette, AWS Lambda, DB-API, SQLAlchemy, pandas, Jinja2, Mako, markupsafe, PyJWT, python-jose, PyYAML, pickle/dill/joblib, PyTorch, NumPy, lxml, pycryptodome, cryptography, paramiko, Requests, HTTPX, urllib3, ssl, pyOpenSSL, flask-cors, django-cors-headers | Cross-file flow, Django URL parameters as sources, guard-based validation, ORM `extra` with plain variables, Jinja2 environments that omit `autoescape`, `tarfile` extraction, `tempfile` permissions, Django `@csrf_exempt` |
+| Python | Tested | Flask, Django, FastAPI/Starlette, AWS Lambda, DB-API, SQLAlchemy, pandas, Jinja2, Mako, markupsafe, PyJWT, python-jose, PyYAML, pickle/dill/joblib, PyTorch, NumPy, lxml, pycryptodome, cryptography, paramiko, Requests, HTTPX, urllib3, ssl, pyOpenSSL, flask-cors, django-cors-headers | Dynamic imports and dispatch, class-based Django routes, custom path converters, ORM `extra` with plain variables, Jinja2 environments that omit `autoescape`, `tarfile` extraction, `tempfile` permissions, Django `@csrf_exempt` |
 | Perl | Tested (native) | CGI, Mojolicious, Dancer, Plack, DBI, LWP, IO::Socket::SSL, Mojo::UserAgent, XML::LibXML, Storable, Digest::MD5/SHA, File::Temp, CGI::Cookie | Cross-file and inter-subroutine flow, Catalyst and DBIx::Class specifics, `s///e`, string `eval` through aliases, template engines (Template Toolkit, Mason), taint mode (`-T`) awareness |
 | PHP | Tested | Plain PHP superglobals, Laravel (`Request`, `DB`, query builder, `Http`, `Storage`, redirects), Symfony `Request` and responses, mysqli, PDO, pgsql, cURL, OpenSSL, libxml | Cross-file flow (included files, output assembled elsewhere), backtick operator, validation guards, WordPress `$wpdb`, Twig/Blade raw output, `preg_replace` `/e`, CSRF middleware, session fixation |
 | Java | Tested | Spring MVC (`@RequestParam`, `@PathVariable`, `@RequestBody` and other binding annotations), JAX-RS parameters, Servlet API, JDBC, JdbcTemplate, JPA/Hibernate, RestTemplate, WebClient, Spring Security, auth0 java-jwt, jjwt, Jackson, SnakeYAML, XStream, JAXP parser factories, Apache HttpClient, Netty, Android WebView | Cross-file flow (helper classes returning request data), validation guards, LDAP and XPath injection, `java.util.Random` secrets, algorithms read from configuration, Thymeleaf/JSP unescaped output, Spring Boot properties files |
@@ -217,6 +217,8 @@ constant propagation and taint tracking. Paikata uses it as follows:
   clears a local variable, but not a request field path such as
   `req.body.id`.
 - **Not used**: Opengrep 2.1's cross-file taint (`--enable-interfile`).
+  The [Python project pass](#python-project-flows) runs in Rust and
+  does not enable this mode.
   It was measured on 20 projects (Ghost, WordPress, outline, koel,
   phpMyAdmin, NetBox, Wagtail, spring-petclinic, mall, Halo, chi,
   gin-gonic/examples, golang-gin-realworld-example-app, ktor-samples,
@@ -385,6 +387,37 @@ does not see that guard on a field path (also a `todook` fixture). The two
 XSS misses call non-existent Angular methods. Both open redirect labels are
 flawed allowlist logic, which taint cannot judge, and the handler
 destructures `{ query }` from the request, which the sources don't follow.
+
+### Python project flows
+
+The file-level rules still run independently. The project pass links
+the summaries of functions actually scanned, including calls with
+positional and named arguments, local assignments, simple returns and
+`await`. It adds evidence to the same eight data-flow policies where
+the destination and first positional argument are statically known.
+It does not carry an entire Python execution environment between files.
+It stores no runtime values, and no function is called by the scanner.
+
+| Pattern | Supported | Outside the current model |
+| --- | --- | --- |
+| Imports | Direct imports, aliases and relative imports between modules under the scan root | Re-exports, wildcard imports, `sys.path` changes, arbitrary source roots |
+| Django | Named `path()` captures in literal `urlpatterns`, including a view imported from another module | `re_path()`, class-based views, dynamically constructed routes |
+| FastAPI | Direct router decorators, `Depends` and `Security` in defaults or `Annotated`, named providers, simple typed parameters | Factory-produced or callable-object dependencies, dependency overrides |
+| Validation | Constant-list, tuple or set membership; numeric and UUID conversions; Django host guards; context-specific HTML escaping | General predicates, arbitrary boolean combinations and joins after conditional writes |
+
+Modules with conditional imports, top-level control flow or assignment
+expressions (`:=`) keep their file-local analysis but are not linked.
+Ambiguous names, recursion, unsupported control flow and calls beyond
+six hops do not establish that a value is safe. For a positive Django
+host check the accepted host list must be explicit, with string literals
+or `request.get_host()`. Merely calling a validator, logging a rejected
+value or checking a different name does not sanitize the value.
+The check does not attest that an application configured its allowed
+hosts correctly. Repeated calls to one sink are deduplicated by location.
+
+The paired examples in [coverage.py](../tests/coverage.py) exercise
+source, hosted bundle and worker scans. They are synthetic regressions,
+not an independent estimate of recall.
 
 ### Python: Ruff flake8-bandit tests
 

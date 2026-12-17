@@ -9,6 +9,7 @@ use std::{
 
 mod flow;
 mod patterns;
+mod project;
 mod receivers;
 mod screen;
 use patterns::http_method;
@@ -16,7 +17,13 @@ pub(super) use receivers::refine;
 
 // An empty set means the whole policy group is unresolved, never that the file is clean.
 pub(super) type Pending = HashMap<PathBuf, (usize, BTreeSet<&'static str>)>;
-pub(crate) struct Python<'a>(pub Option<(&'a Trees, &'a Mutex<Pending>)>);
+#[derive(Default)]
+pub(crate) struct Session {
+    pub(super) pending: Pending,
+    pub(super) project: project::Project,
+}
+
+pub(crate) struct Python<'a>(pub Option<(&'a Trees, &'a Mutex<Session>)>);
 
 const COMMAND: &str = "python-command-injection";
 const CODE: &str = "python-code-injection";
@@ -122,11 +129,11 @@ impl Provider for Python<'_> {
         }
         let (_, fallback) = self.0?;
         let mut files = fallback.lock().ok()?;
-        if files.len() < super::MAX_EXPLICIT_TARGETS {
+        if files.pending.len() < super::MAX_EXPLICIT_TARGETS {
             if result.is_none() {
                 pending.clear();
             }
-            files.insert(path.to_owned(), (src.len(), pending));
+            files.pending.insert(path.to_owned(), (src.len(), pending));
         }
         None
     }
@@ -158,6 +165,13 @@ impl Python<'_> {
         let local = Trees::default();
         let trees = self.0.map_or(&local, |(trees, _)| trees);
         trees.analyse(src, deadline, path.ends_with("setup.py"), |doc| {
+            if let Some((_, session)) = self.0
+                && path.extension().is_some_and(|ext| ext == "py")
+                && let Some(parsed) = doc.parsed()
+                && let Some(module) = project::Module::collect(path, src, parsed)
+            {
+                session.lock().ok()?.project.insert(path, src.len(), module);
+            }
             let irrelevant = doc
                 .parsed()
                 .is_some_and(|parsed| screen::irrelevant(path, src, parsed));

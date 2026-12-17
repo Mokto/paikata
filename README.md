@@ -1749,6 +1749,36 @@ positional arguments at every local call to a method. Ambiguous branches,
 mutations and unresolved calls still go to Opengrep. The other 37 policies
 check calls, arguments, configuration and names.
 
+The [Python project pass](engine/src/scanners/opengrep/python/project.rs)
+links direct calls and returns between top-level functions in scanned
+`.py` modules. It uses the same bounded Ruff parse to record parameter,
+call and sink locations, not source text or inferred runtime objects.
+Relative imports resolve within the package; absolute imports start at
+the scan root. Findings still point to the argument in the receiving
+file and use the existing rule IDs and severity. A matching file-local
+result is reported only once.
+
+- Django: literal `urlpatterns` lists and tuples using `django.urls.path`
+  bind named string, slug and path captures to function views. Integer,
+  UUID and unknown converters are not treated as unrestricted strings.
+- FastAPI: `FastAPI` and `APIRouter` endpoints can receive values from
+  `Depends` and `Security`, including `Annotated` and nested dependencies.
+  A direct use of a dependency parameter can be cleared only with complete
+  SAST coverage and evidence of a fixed or validated return. An unresolved
+  dependency never clears a finding.
+- A literal allowlist protects the tested name in the matching branch
+  or after a negative test that returns a literal or raises. Django host
+  checks protect redirect targets only. HTML escaping protects HTML
+  responses only. Reassigning the name replaces its previous evidence.
+
+The pass follows up to six calls. It does not import packages, run
+decorators or evaluate dynamic dispatch. It keeps at most 8,192
+module summaries covering 16 MiB of input and 150,000 summary entries.
+The interpreter has a 500,000-step job budget. When Opengrep selects
+the files itself, the pass reads only its scanned paths, up to 64 MiB
+in total. Exceeding these job budgets marks SAST incomplete.
+See [coverage and limitations](docs/sast-coverage.md#python-project-flows).
+
 Before reporting Flask debug and Paramiko host-key candidates, the scanner
 checks the receiver against the bounded Ruff parse. It excludes calls to
 an unshadowed import of `asyncio.run` and standalone calls immediately
@@ -1906,8 +1936,11 @@ and the remaining gaps. Most non-taint policies check explicit settings.
 Injection policies use Opengrep taint mode with intra-file inter-procedural
 flow (`taint_intrafile`): sources are request objects named by convention
 (`req`, `request`, `ctx`, `event`), NestJS parameter decorators and FastAPI
-route parameters. Python SQL policies also treat string formatting as a source. They
-don't follow data across files or through destructured request parameters.
+route parameters. Python SQL policies also treat string formatting as a source.
+The native [Python project pass](docs/sast-coverage.md#python-project-flows)
+adds flows through direct imports, Django URL captures and FastAPI dependencies.
+Other languages don't follow data across files. Destructured request
+parameters remain a gap.
 Outside JavaScript and TypeScript, allowlist checks, prefix checks on
 normalized paths and Django's URL validators clear a value in the branch
 they guard. Every source policy has a CWE
