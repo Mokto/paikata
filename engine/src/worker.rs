@@ -39,6 +39,7 @@ struct Request {
     repository: String,
     commit: Option<String>,
     diff_base: Option<String>,
+    history_base: Option<String>,
     sbom_sha256: Option<String>,
 }
 
@@ -188,10 +189,17 @@ impl Worker {
                     }
                     cmd.arg("--diff-base").arg(base);
                 }
+                if let Some(base) = &req.history_base {
+                    if req.diff_base.is_some() || !runner::valid_commit(base) {
+                        return Ok(("failed", false));
+                    }
+                    cmd.arg("--history-base").arg(base);
+                }
                 bundle
             }
             (None, Some(digest))
                 if req.diff_base.is_none()
+                    && req.history_base.is_none()
                     && digest.len() == 64
                     && digest.bytes().all(|b| b.is_ascii_hexdigit()) =>
             {
