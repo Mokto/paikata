@@ -57,6 +57,97 @@ measurements, not stages to sum with concurrent worker timings.
 | Medium | 16.4 / 624 | 31.8 / 61 | 16.8 / 666 | 33.1 / 110 |
 | Large | 21.2 / 1,852 | 34.5 / 183 | 17.2 / 1,852 | 35.7 / 335 |
 
+## Working-tree secret scanning
+
+Compared `00b6157` with the [Gitleaks patch](../gitleaks.patch) updated to
+reuse directory read buffers, lowercase once even on mixed UTF-8 input
+and reuse the regex offsets already computed for each match. The last two
+changes also apply to history. The buffer pool belongs to one traversal;
+reads still stop at 100,000 bytes before the usual 25,000-byte lookahead.
+On three Outline profiles, buffer reuse alone cut sampled Go allocations
+from 1,264 to 366 MiB **in total**, not peak memory. Native calls including
+RE2 still accounted for about half the sampled CPU.
+
+Isolated `gitleaks dir`, ten runs per build per tree, alternating order.
+Medians include launch, the embedded policy, redacted JSON output and exit,
+not checkout. CPU and peak RSS are from `wait4`. Both builds returned the
+same records after sorting. All runs used offline Linux arm64 containers
+with two CPUs and 2 GiB, no swap. These isolated runs also pinned the CPU
+pair. The host was shared with other workloads.
+
+| Input | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| Outline `805537b` | 441 → 384 | 534 → 481 | 71 → 70 |
+| Excalidraw `0d01218` | 336 → 301 | 418 → 398 | 63 → 63 |
+| Outline JS/TS, 2,601 files | 335 → 286 | 393 → 351 | 68 → 64 |
+| Jasmine `ae32926`, 282 JS files | 79 → 77 | 86 → 84 | 50 → 42 |
+| Express Local Library `a95e1e0` | 47 → 46 | 49 → 47 | 37 → 36 |
+| [Synthetic tip](history.md#workload), 8,192 JS files plus lockfiles | 328 → 264 | 459 → 437 | 61 → 49 |
+
+For the concurrent stages below, ran two warm workers with the same
+read-only advisory snapshot and CPU quota, without pinning. Alternated
+one job at a time, reversing order each pair. The repository bundles have
+one commit; only the synthetic bundle has 1,001 commits. Medians in ms
+except p95 and cgroup peak (MiB, includes file cache). Startup was separate:
+331–459 → 354–474 ms over four workers per build.
+
+| Input | Jobs/build | Tree | History | SAST | Reachability | Job / p95 | Job CPU | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Outline | 10 | 1,052 → 903 | 1,929 → 1,736 | 2,026 → 1,995 | 1,362 → 1,278 | 4,047 / 4,834 → 3,782 / 4,563 | 6,138 → 5,793 | 622 → 657 |
+| Outline JS/TS | 10 | 614 → 532 | 840 → 762 | 789 → 734 | 0 → 0 | 1,158 / 1,326 → 1,032 / 1,252 | 2,060 → 1,884 | 268 → 293 |
+| Library | 20 | 114 → 116 | 100 → 74 | 295 → 287 | 5 → 5 | 429 / 463 → 409 / 498 | 794 → 790 | 336 → 307 |
+| Synthetic history | 6 | 570 → 485 | 3,113 → 3,133 | 710 → 680 | 0 → 0 | 4,385 / 5,993 → 4,689 / 5,110 | 6,343 → 6,601 | 547 → 517 |
+
+Working-tree time fell 13–15% on the three larger trees. Do not infer a
+consistent job or memory saving: the synthetic job got slower, Library's
+p95 rose and both Outline cgroup peaks increased. In a separate pinned
+run (two batches of three jobs per build, ABBA), the mean of the batch
+medians for Outline's tree stage fell 1,043 → 837 ms but **job latency
+rose** 3,396 → 3,645 ms. All 140 jobs across both comparisons completed;
+JSON and SARIF were byte-identical per input across builds and repetitions
+within each comparison. The [worker test](worker.py) also checks a match
+spanning the read boundary, a Unicode keyword, locations and redaction.
+
+### Native screening and candidate verification
+
+The next comparison used the buffer and offset changes above (`2683a1d`)
+as the baseline. This is a measurement of the arm64 prototype on that
+revision, **not** of the subsequent integration with newer SAST providers.
+The screen works on original bytes. It shares at most 16 MiB of source with
+SAST in one job and sends only candidate paths to Gitleaks. On two CPUs
+the worker starts the directory scan and OSV together, then starts the
+remaining tools when either finishes. All directory work, including
+verification, stays in the tree timer.
+
+Same offline snapshots, two CPUs, 2 GiB and no swap. Rotated three warm
+workers (baseline, prototype with the original stopword trie, prototype
+with the compact suffix index), one job at a time. Six jobs per build and
+CPU setting on each full tree and three on each of the JS/TS and Python
+projections, Library and synthetic history. All 144 jobs completed with
+byte-identical JSON and SARIF per input. The first pinned group shared the
+host with another scanner. Ordinary quota allows bursts across more cores;
+the pinned comparison also restricted each worker to the same two CPUs.
+
+Baseline → compact index, medians in ms except cgroup peak MiB (includes
+file cache). Startup was measured once per worker, outside job latency.
+
+| Input | CPU setting | Tree | Job | Job CPU | Startup | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Outline | Quota | 896.0 → 28.4 | 2,909 → 2,519 | 4,636 → 4,090 | 266 → 347 | 892 → 875 |
+| Excalidraw | Quota | 610.2 → 21.5 | 2,363 → 2,277 | 4,119 → 3,771 | 267 → 257 | 794 → 796 |
+| Outline | Pinned | 589.8 → 53.6 | 2,643 → 2,300 | 4,028 → 3,591 | 504 → 324 | 928 → 557 |
+| Excalidraw | Pinned | 425.0 → 34.9 | 2,212 → 2,108 | 3,566 → 3,287 | 266 → 271 | 730 → 1,012 |
+
+The ratio of tree medians exceeded 10× across all six inputs in both
+settings, but only three of six pinned Outline pairs did. This is not a
+10× job or CPU improvement. Most of the gain preceded the index change:
+without it the ordinary tree medians were 29.0 and 23.0 ms. Compared with
+that intermediate build, ordinary Python job time rose 12% and pinned
+Library rose 3%. In 24 alternating isolated directory runs per build,
+the index reduced maximum individual process RSS from 35.7 to 26.5 MiB
+on Outline and 35.5 to 26.9 MiB on Excalidraw (`wait4`); the worker's
+cgroup peak did not consistently decline.
+
 ## Scheduling experiment
 
 Keep native RE2. Instead of making Opengrep wait for both Gitleaks processes,

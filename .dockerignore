@@ -8,7 +8,9 @@
 !src
 !src/**
 !engine
+!scripts/secret-policy.py
 !engine/Cargo.toml
+!engine/build.rs
 !engine/src
 !engine/src/**
 !psa

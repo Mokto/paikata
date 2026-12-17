@@ -107,8 +107,8 @@ fn scope(raw: &str) -> &str {
     match raw.split_once(':').map(|(name, _)| name) {
         Some(
             name @ ("deps" | "license" | "malware" | "image" | "sbom" | "eol" | "remediation"
-            | "reachability" | "iac" | "sast" | "secrets" | "history" | "agent" | "k8s"
-            | "rbac" | "deployed" | "web" | "epss" | "kev" | "provenance"),
+            | "reachability" | "iac" | "sast" | "secrets" | "native_screen" | "history"
+            | "agent" | "k8s" | "rbac" | "deployed" | "web" | "epss" | "kev" | "provenance"),
         ) => name,
         Some(name) if name.starts_with("psa-") => "psa",
         Some(name) if name.starts_with("cloud-") => "cloud",

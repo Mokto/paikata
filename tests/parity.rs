@@ -229,6 +229,7 @@ fn recorded_findings_survive_job_boundaries() {
     }
     fs::create_dir_all(root.join("checkout/.git")).unwrap();
     fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
+    fs::write(root.join("checkout/replay.p12"), "fixture").unwrap();
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
     for file in ["native.yaml", "other.yaml"] {

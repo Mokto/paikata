@@ -1,18 +1,25 @@
---- a/detect.go
-+++ b/detect.go
-@@ -87,4 +87,5 @@
+--- a/detect/detect.go
++++ b/detect/detect.go
+@@ -10,4 +10,6 @@
+ 	"sync/atomic"
+ 	"time"
++	"unicode"
++	"unicode/utf8"
+
+ 	"github.com/zricethezav/gitleaks/v8/config"
+@@ -87,4 +89,5 @@
  	// matching given a set of words (keywords from the rules in the config)
  	prefilter ahocorasick.Trie
 +	patterns  []string
 
  	// a list of known findings that should be ignored
-@@ -114,4 +115,5 @@
+@@ -114,4 +117,5 @@
  // NewDetector creates a new detector with the given config
  func NewDetector(cfg config.Config) *Detector {
 +	patterns := maps.Keys(cfg.Keywords)
  	return &Detector{
  		commitMap:      make(map[string]bool),
-@@ -121,5 +123,6 @@
+@@ -121,5 +125,6 @@
  		findings:       make([]report.Finding, 0),
  		Config:         cfg,
 -		prefilter:      *ahocorasick.NewTrieBuilder().AddStrings(maps.Keys(cfg.Keywords)).Build(),
@@ -20,30 +27,32 @@
 +		prefilter:      *ahocorasick.NewTrieBuilder().AddStrings(patterns).Build(),
  		Sema:           semgroup.NewGroup(context.Background(), 40),
  	}
-@@ -302,9 +305,18 @@
+@@ -302,9 +307,19 @@
  		// build keyword map for prefiltering rules
  		keywords := make(map[string]bool)
 -		normalizedRaw := strings.ToLower(currentRaw)
 -		matches := d.prefilter.MatchString(normalizedRaw)
 -		for _, m := range matches {
 -			keywords[normalizedRaw[m.Pos():int(m.Pos())+len(m.Match())]] = true
-+		normalized := []byte(currentRaw)
-+		for i, c := range normalized {
-+			if c >= 128 {
-+				normalized = []byte(strings.ToLower(currentRaw))
-+				break
+-		}
++		normalized := make([]byte, 0, len(currentRaw))
++		for _, c := range currentRaw {
++			if c >= utf8.RuneSelf {
++				normalized = utf8.AppendRune(normalized, unicode.ToLower(c))
++				continue
 +			}
 +			if 'A' <= c && c <= 'Z' {
-+				normalized[i] = c + ('a' - 'A')
++				c += 'a' - 'A'
 +			}
- 		}
++			normalized = append(normalized, byte(c))
++		}
 +		d.prefilter.Walk(normalized, func(_, _, pattern int64) bool {
 +			keywords[d.patterns[pattern]] = true
 +			return true
 +		})
 
  		for _, rule := range d.Config.Rules {
-@@ -316,4 +328,7 @@
+@@ -316,4 +331,7 @@
  			}
 
 +			if len(keywords) == 0 {
@@ -51,3 +60,233 @@
 +			}
  			// check if keywords are in the fragment
  			for _, k := range rule.Keywords {
+@@ -368,4 +386,7 @@
+ 	}
+
++	if r.Build != nil {
++		r.Regex = r.Build()
++	}
+ 	if r.Path != nil {
+ 		if r.Regex == nil && len(encodedSegments) == 0 {
+@@ -427,5 +448,5 @@
+ 	// use currentRaw instead of fragment.Raw since this represents the current
+ 	// decoding pass on the text
+-	for _, matchIndex := range r.Regex.FindAllStringIndex(currentRaw, -1) {
++	for _, matchIndex := range matches {
+ 		// Extract secret from match
+ 		secret := strings.Trim(currentRaw[matchIndex[0]:matchIndex[1]], "\n")
+--- a/sources/files.go
++++ b/sources/files.go
+@@ -2,6 +2,8 @@
+
+ import (
++	"bufio"
+ 	"context"
+ 	"errors"
++	"io"
+ 	"io/fs"
+ 	"os"
+@@ -58,4 +60,49 @@
+ // scanTargets yields scan targets to a callback func
+ func (s *Files) scanTargets(yield func(ScanTarget, error) error) error {
++	if os.Getenv("PAIKATA_SCREENED") == "1" {
++		const limit = 16 << 20
++		r := bufio.NewReader(io.LimitReader(os.Stdin, limit+2))
++		used := 0
++		for {
++			raw, err := r.ReadSlice(0)
++			used += len(raw)
++			if err != nil || used > limit+1 {
++				return errors.New("invalid candidate list")
++			}
++			if len(raw) == 1 {
++				if _, err = r.ReadByte(); err != io.EOF || used == 1 {
++					return errors.New("invalid terminator")
++				}
++				return nil
++			}
++			path := string(raw[:len(raw)-1])
++			rel, err := filepath.Rel(s.Path, path)
++			if err != nil || !filepath.IsLocal(rel) || filepath.Join(s.Path, rel) != path {
++				return errors.New("invalid candidate path")
++			}
++			skip := false
++			for p := path; ; p = filepath.Dir(p) {
++				info, err := os.Lstat(p)
++				if err != nil || (p != path && !info.IsDir()) || (p == path && !info.Mode().IsRegular()) {
++					return errors.New("invalid candidate")
++				}
++				if shouldSkipPath(s.Config, p) || (p == path && info.Size() == 0) {
++					skip = true
++					break
++				}
++				if p == s.Path {
++					break
++				}
++				if p == filepath.Dir(p) {
++					return errors.New("invalid root")
++				}
++			}
++			if !skip {
++				if err := yield(ScanTarget{Path: path}, nil); err != nil {
++					return err
++				}
++			}
++		}
++	}
+ 	return filepath.WalkDir(s.Path, func(path string, d fs.DirEntry, err error) error {
+ 		scanTarget := ScanTarget{Path: path}
+@@ -141,4 +188,6 @@
+ func (s *Files) Fragments(ctx context.Context, yield FragmentsFunc) error {
+ 	var wg sync.WaitGroup
++	type readBuffer [defaultBufferSize + maxPeekSize]byte
++	buffers := sync.Pool{New: func() any { return new(readBuffer) }}
+
+ 	err := s.scanTargets(func(scanTarget ScanTarget, err error) error {
+@@ -157,6 +206,7 @@
+ 			}
+
+-			// Convert this to a file source
++			buf := buffers.Get().(*readBuffer)
+ 			file := File{
++				Buffer:          buf[:defaultBufferSize],
+ 				Content:         f,
+ 				Path:            scanTarget.Path,
+@@ -167,4 +217,5 @@
+
+ 			err = file.Fragments(ctx, yield)
++			buffers.Put(buf)
+ 			// Avoiding a defer in a hot loop
+ 			_ = f.Close()
+--- a/config/config.go
++++ b/config/config.go
+@@ -3,8 +3,11 @@
+ import (
+ 	_ "embed"
++	"encoding/json"
+ 	"errors"
+ 	"fmt"
++	"os"
+ 	"sort"
+ 	"strings"
++	"sync"
+
+ 	"github.com/spf13/viper"
+@@ -17,4 +20,6 @@
+ 	//go:embed gitleaks.toml
+ 	DefaultConfig string
++	//go:embed default.json
++	defaultJSON []byte
+
+ 	// use to keep track of how many configs we can extend
+@@ -109,4 +114,5 @@
+
+ 	// Validate individual rules.
++	lazy := os.Getenv("PAIKATA_SCREENED") == "1"
+ 	for _, vr := range vc.Rules {
+ 		var (
+@@ -117,6 +123,12 @@
+ 			pathPat = regexp.MustCompile(vr.Path)
+ 		}
++		var build func() *regexp.Regexp
+ 		if vr.Regex != "" {
+-			regexPat = regexp.MustCompile(vr.Regex)
++			if lazy {
++				expr := vr.Regex
++				build = sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(expr) })
++			} else {
++				regexPat = regexp.MustCompile(vr.Regex)
++			}
+ 		}
+ 		if vr.Keywords == nil {
+@@ -136,4 +148,5 @@
+ 			Description: vr.Description,
+ 			Regex:       regexPat,
++			Build:       build,
+ 			SecretGroup: vr.SecretGroup,
+ 			Entropy:     vr.Entropy,
+@@ -316,4 +329,19 @@
+
+ func (c *Config) extendDefault(parent *ViperConfig) error {
++	if os.Getenv("PAIKATA_SCREENED") == "1" {
++		var config ViperConfig
++		if err := json.Unmarshal(defaultJSON, &config); err != nil {
++			return err
++		}
++		if len(config.Rules) != 217 || config.AllowList == nil || len(config.AllowList.Paths) != 25 {
++			return errors.New("invalid rule set")
++		}
++		cfg, err := config.Translate()
++		if err != nil {
++			return err
++		}
++		c.extend(cfg)
++		return nil
++	}
+ 	extendDepth++
+ 	viper.SetConfigType("toml")
+--- a/config/rule.go
++++ b/config/rule.go
+@@ -28,4 +28,5 @@
+ 	// Regex is a golang regular expression used to detect secrets.
+ 	Regex *regexp.Regexp
++	Build func() *regexp.Regexp
+
+ 	// Path is a golang regular expression used to
+@@ -82,5 +83,5 @@
+
+ 	// Ensure the rule actually matches something.
+-	if r.Regex == nil && r.Path == nil {
++	if r.Regex == nil && r.Build == nil && r.Path == nil {
+ 		return errors.New(r.RuleID + ": both |regex| and |path| are empty, this rule will have no effect")
+ 	}
+--- a/config/allowlist.go
++++ b/config/allowlist.go
+@@ -3,4 +3,6 @@
+ import (
+ 	"errors"
++	"os"
++	"sort"
+ 	"strings"
+
+@@ -66,4 +68,5 @@
+ 	pathPat      *regexp.Regexp
+ 	stopwordTrie *ahocorasick.Trie
++	stopwordEnds map[string][]string
+ }
+
+@@ -99,5 +102,18 @@
+ 		values := maps.Keys(uniqueStopwords)
+ 		a.StopWords = values
+-		a.stopwordTrie = ahocorasick.NewTrieBuilder().AddStrings(values).Build()
++		if os.Getenv("PAIKATA_SCREENED") == "1" && len(values) > 128 {
++			// The trie reports the earliest end, then the longest matching suffix.
++			sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
++			if len(values[len(values)-1]) >= 3 {
++				a.stopwordEnds = make(map[string][]string)
++				for _, word := range values {
++					key := word[len(word)-3:]
++					a.stopwordEnds[key] = append(a.stopwordEnds[key], word)
++				}
++			}
++		}
++		if a.stopwordEnds == nil {
++			a.stopwordTrie = ahocorasick.NewTrieBuilder().AddStrings(values).Build()
++		}
+ 	}
+
+@@ -165,4 +181,14 @@
+
+ 	s = strings.ToLower(s)
++	if a.stopwordEnds != nil {
++		for end := 3; end <= len(s); end++ {
++			for _, word := range a.stopwordEnds[s[end-3:end]] {
++				if strings.HasSuffix(s[:end], word) {
++					return true, word
++				}
++			}
++		}
++		return false, ""
++	}
+ 	if a.stopwordTrie != nil {
+ 		if m := a.stopwordTrie.MatchFirstString(s); m != nil {
