@@ -747,7 +747,7 @@ if "--worker" in sys.argv:
 out = root / "partial"
 result = subprocess.run(["paikata", "scan", tree, "--offline", "--out", out], capture_output=True, check=True)
 report = json.loads((out / "findings.json").read_bytes())
-assert "iac:repo" in report["failed_scopes"]
+assert "iac:repo" in report["failed_scopes"] and {"iac:repo", "sast:repo"} <= set(report["skipped_scopes"])
 assert any(f["rule_id"] == "KSV-0001" for f in report["findings"])
 assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["file"].startswith("bad.")} == {
     ("bad.tf", "invalid_terraform_syntax"), ("bad.yaml", "invalid_kubernetes_syntax"),
@@ -762,8 +762,18 @@ binary.mkdir()
 out = root / "binary-out"
 subprocess.run(["paikata", "scan", binary, "--offline", "--out", out], capture_output=True, check=True)
 report = json.loads((out / "findings.json").read_bytes())
-assert "sast:binary" in report["failed_scopes"]
+assert "sast:binary" in report["failed_scopes"] and "skipped_scopes" not in report
 assert report["configuration_issues"] == [{"file": "fake.js", "code": "unparsed_source_file", "line": 1}], report
+# Next to a file Opengrep parsed, the same file is skipped. As test data it isn't a gap at all.
+(binary / "app.js").write_text("const http = require('http');\nhttp.get(process.argv[2]);\n")
+subprocess.run(["paikata", "scan", binary, "--offline", "--out", root / "binary-skipped"], capture_output=True, check=True)
+report = json.loads((root / "binary-skipped/findings.json").read_bytes())
+assert report["skipped_scopes"] == ["sast:binary"] and "sast:binary" in report["failed_scopes"], report
+(binary / "testdata").mkdir()
+(binary / "fake.js").rename(binary / "testdata/fake.js")
+subprocess.run(["paikata", "scan", binary, "--offline", "--out", root / "binary-test-data"], capture_output=True, check=True)
+report = json.loads((root / "binary-test-data/findings.json").read_bytes())
+assert "sast:binary" not in report["failed_scopes"] and "configuration_issues" not in report, report
 
 # Opengrep parse errors on valid code that Paikata repairs in a same-length copy and rescans.
 repaired = root / "repaired"

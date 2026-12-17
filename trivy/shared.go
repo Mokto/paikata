@@ -28,7 +28,7 @@ type review struct {
 	Issues     []issue
 	Checks     []check
 	Private    map[string][]int
-	Incomplete bool
+	Incomplete bool // a failure that no syntax issue in Issues accounts for
 	scanner    *rego.Scanner
 	load       func() (*rego.Scanner, error)
 }

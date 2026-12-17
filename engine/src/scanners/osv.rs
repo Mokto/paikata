@@ -213,6 +213,7 @@ pub struct Scan {
     explicit: bool,
     problems: BTreeSet<Reason>,
     malware: BTreeSet<Reason>,
+    malware_gaps: BTreeSet<Reason>,
     sbom_failed: bool,
     needs_source: bool,
 }
@@ -236,12 +237,19 @@ impl Scan {
         Some(())
     }
 
+    /// A gap in one named file. The scope is still checked; see `merge`.
     fn gap(&mut self, file: &str, reason: Reason) {
         if fixture(file) {
             return;
         }
         self.gaps.insert(reason);
         self.gap_files.insert((file.to_owned(), reason));
+    }
+
+    /// A gap that isn't attributed to one file, which fails the scope.
+    fn unnamed(&mut self, reason: Reason) {
+        self.gaps.insert(reason);
+        self.problems.insert(reason);
     }
 }
 
@@ -448,8 +456,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     let mut errors = tempfile::tempfile()?;
     cmd.stderr(errors.try_clone()?);
     let result = tool::json_status::<Output>(&mut cmd, ctx.cli.timeout, &[0, 1, 127]);
-    let unreadable = unreadable_files(ctx, &mut errors);
-    let reason = tool::diagnose(errors)?;
+    let (unreadable, reason) = stderr(ctx, &mut errors)?;
     let (output, status) = result.map_err(|error| {
         if let Some(reason) = reason
             && reason != Reason::InternalError
@@ -587,13 +594,12 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                 } else {
                     Reason::UnsupportedInput
                 };
-                if file.as_deref().is_some_and(fixture) {
-                    continue;
-                }
-                scan.problems.insert(reason);
                 // Trivy lists Git-sourced npm packages as registry purls; keep the gap for rechecks.
-                if let Some(file) = &file {
-                    scan.gap(file, reason);
+                match &file {
+                    Some(file) => scan.gap(file, reason),
+                    None => {
+                        scan.problems.insert(reason);
+                    }
                 }
                 continue;
             }
@@ -645,7 +651,6 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     for (file, name) in versionless {
         if !frozen(&file, &name, &scan.files) && !fixture(&file) {
             scan.unresolved_pypi.insert(name);
-            scan.problems.insert(Reason::UnresolvedPythonVersion);
             scan.gap_files
                 .insert((file, Reason::UnresolvedPythonVersion));
         }
@@ -662,31 +667,44 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
 /// Files named by OSV-Scanner's "Error running <plugin> extractor: <path>: <error>" log lines. It
 /// prints paths without the leading slash, so each is resolved against the input and kept only if
 /// it is a regular file there.
-fn unreadable_files(ctx: &Context, errors: &mut std::fs::File) -> BTreeSet<String> {
+/// Files OSV-Scanner could not extract, and the reason for any other error it logged. A failure
+/// attributed to a file is that file's gap, not a failure of the whole run.
+fn stderr(ctx: &Context, errors: &mut std::fs::File) -> Result<(BTreeSet<String>, Option<Reason>)> {
     use std::io::{Read, Seek};
     let mut bytes = Vec::new();
-    if errors.rewind().is_err() || errors.take(64 * 1024).read_to_end(&mut bytes).is_err() {
-        return BTreeSet::new();
+    errors.rewind()?;
+    errors.take(64 * 1024).read_to_end(&mut bytes)?;
+    let text = String::from_utf8_lossy(&bytes);
+    let mut files = BTreeSet::new();
+    let mut other = String::new();
+    for line in text.lines() {
+        match extractor_failure(line).and_then(|path| existing(ctx, path)) {
+            Some(file) => {
+                files.insert(file);
+            }
+            None => {
+                other.push_str(line);
+                other.push('\n');
+            }
+        }
     }
-    extractor_failures(&String::from_utf8_lossy(&bytes))
-        .filter_map(|path| {
-            [format!("/{path}"), path.to_owned()]
-                .iter()
-                .filter_map(|p| ctx.file(p))
-                .find(|rel| {
-                    std::fs::symlink_metadata(std::path::Path::new(&ctx.input).join(rel))
-                        .is_ok_and(|m| m.is_file())
-                })
-        })
-        .collect()
+    Ok((files, tool::diagnose_text(&other)))
 }
 
-fn extractor_failures(text: &str) -> impl Iterator<Item = &str> {
-    text.lines().filter_map(|line| {
-        let rest = line.strip_prefix("Error running ")?;
-        let (_, rest) = rest.split_once(" extractor: ")?;
-        Some(rest.split_once(": ")?.0)
-    })
+fn existing(ctx: &Context, path: &str) -> Option<String> {
+    [format!("/{path}"), path.to_owned()]
+        .iter()
+        .filter_map(|p| ctx.file(p))
+        .find(|rel| {
+            std::fs::symlink_metadata(std::path::Path::new(&ctx.input).join(rel))
+                .is_ok_and(|m| m.is_file())
+        })
+}
+
+fn extractor_failure(line: &str) -> Option<&str> {
+    let rest = line.strip_prefix("Error running ")?;
+    let (_, rest) = rest.split_once(" extractor: ")?;
+    Some(rest.split_once(": ")?.0)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -742,6 +760,7 @@ fn scan_source(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
         && let Some(root) = index::root()
         && let Ok(inventory) = extract(ctx, native)
         && inventory.problems.is_empty()
+        && inventory.gap_files.is_empty()
     {
         if inventory.files.is_empty() {
             return Ok(inventory);
@@ -755,7 +774,10 @@ fn scan_source(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
         }
         let view = index::select(&root, inventory.files.keys());
         let mut matched = run(ctx, Input::Source, view)?;
-        if matched.files != inventory.files && matched.problems.is_empty() {
+        if matched.files != inventory.files
+            && matched.problems.is_empty()
+            && matched.gap_files.is_empty()
+        {
             matched.problems.insert(Reason::ExtractionFailed);
         }
         return Ok(matched);
@@ -923,9 +945,10 @@ fn bun_path(file: &str, text: &Option<String>, name: &str) -> bool {
     found
 }
 
-/// Test data and scaffolding templates, which the project never installs. Their manifests are still
-/// checked, but one that can't be read or resolved doesn't leave the scope incomplete. The platform
-/// hides findings under the same test data directories, but not templates.
+/// Test data and scaffolding templates, which the project never installs. Their manifests and
+/// sources are still checked, but one that can't be read, resolved or parsed doesn't leave the
+/// scope incomplete. The platform hides findings under the same test data directories, but not
+/// templates.
 pub(crate) fn fixture(file: &str) -> bool {
     let dirs: Vec<_> = file.split('/').collect();
     let dirs = &dirs[..dirs.len() - 1];
@@ -1128,7 +1151,9 @@ fn catalog(
     for (key, reason) in flagged {
         let sources = key.and_then(|k| reached.get(k));
         if !sources.is_some_and(excused) {
-            problems.insert(reason);
+            if sources.is_none_or(BTreeSet::is_empty) {
+                problems.insert(reason);
+            }
             named.extend(
                 sources
                     .into_iter()
@@ -1148,7 +1173,9 @@ fn catalog(
                 .iter()
                 .all(|f| name.as_ref().is_some_and(|n| frozen(f, n, &files)))
         {
-            problems.insert(Reason::UnresolvedPythonVersion);
+            if sources.is_empty() {
+                problems.insert(Reason::UnresolvedPythonVersion);
+            }
             named.extend(
                 sources
                     .into_iter()
@@ -1271,7 +1298,8 @@ pub fn inventory(ctx: &Context, bom: &mut Value, native: Option<Scan>) -> Result
     manifests::collect(ctx, &mut scan);
     let files = catalog(ctx, bom, &mut scan)?;
     supplement(bom, &scan, &files)?;
-    if let Some(reason) = scan.problems.first() {
+    let gaps = scan.gap_files.iter().map(|(_, reason)| reason);
+    if let Some(reason) = scan.problems.iter().chain(gaps).min() {
         return Err((*reason).into());
     }
     Ok(())
@@ -1283,6 +1311,7 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
     let pending_source = scan.alerts.len() < scan.files.len();
     if native {
         scan.malware = scan.problems.clone();
+        scan.malware_gaps = scan.gap_files.iter().map(|&(_, r)| r).collect();
     }
     if let Some(bom) = bom {
         if let Ok(files) = catalog(ctx, bom, &mut scan) {
@@ -1336,6 +1365,7 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
     }
     if native && pending_source {
         scan.malware = scan.problems.clone();
+        scan.malware_gaps = scan.gap_files.iter().map(|&(_, r)| r).collect();
     }
     scan
 }
@@ -1590,14 +1620,23 @@ pub fn merge(
     if scan.sbom_failed {
         report.fail(ctx.scope("sbom"), Reason::InternalError);
     }
-    for reason in scan.malware {
-        report.fail(ctx.scope("malware"), reason);
-    }
-    if !scan.problems.is_empty() {
-        eprintln!("OSV package coverage: incomplete");
-        for &reason in &scan.problems {
-            report.fail(ctx.scope(kind), reason);
+    let gaps: BTreeSet<_> = scan.gap_files.iter().map(|&(_, reason)| reason).collect();
+    // Only a source scan names the files behind a gap. If no dependency file could be checked,
+    // the scope failed rather than skipped a few files.
+    let skipped = native && !scan.files.is_empty();
+    let mut flag = |scope: &str, global: &BTreeSet<Reason>, gaps: &BTreeSet<Reason>| {
+        for &reason in global.union(gaps) {
+            if skipped && !global.contains(&reason) {
+                report.skip(ctx.scope(scope), reason);
+            } else {
+                report.fail(ctx.scope(scope), reason);
+            }
         }
+    };
+    flag("malware", &scan.malware, &scan.malware_gaps);
+    if !scan.problems.is_empty() || !gaps.is_empty() {
+        eprintln!("OSV package coverage: incomplete");
+        flag(kind, &scan.problems, &gaps);
     }
     let rows = &mut report.findings;
     let mut index = BTreeMap::<_, BTreeMap<Option<String>, Vec<usize>>>::new();
@@ -1742,7 +1781,7 @@ pub fn merge(
         }
     }
     coalesce(rows, start, &redundant);
-    if scan.explicit && scan.problems.is_empty() {
+    if scan.explicit && scan.problems.is_empty() && scan.gap_files.is_empty() {
         scan.alerts
     } else {
         Matches::new()
@@ -1757,7 +1796,9 @@ mod tests {
                    Error running javascript/packagelockjson extractor: repo/b: c/package-lock.json: bad\n\
                    Scanned repo/x\nError running nothing\n";
         assert_eq!(
-            super::extractor_failures(log).collect::<Vec<_>>(),
+            log.lines()
+                .filter_map(super::extractor_failure)
+                .collect::<Vec<_>>(),
             ["repo/a/poetry.lock", "repo/b"]
         );
     }

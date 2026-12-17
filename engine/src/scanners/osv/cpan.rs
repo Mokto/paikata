@@ -202,7 +202,7 @@ pub(super) fn resolve(scan: &mut Scan) {
         return;
     }
     let db = load().map_err(|e| {
-        scan.gaps.insert(Reason::classify(&e));
+        scan.unnamed(Reason::classify(&e));
     });
     for ((module, version), paths) in modules {
         let dist = db.as_ref().ok().and_then(|db| {
@@ -220,7 +220,7 @@ pub(super) fn resolve(scan: &mut Scan) {
                     .extend(paths);
             }
             (Some((name, _)), version) => {
-                scan.gaps.insert(if version.is_some() {
+                scan.unnamed(if version.is_some() {
                     Reason::UnsupportedInput
                 } else {
                     Reason::UnresolvedDependency

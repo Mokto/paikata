@@ -608,10 +608,15 @@ fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool
             report.findings.sort_by(|a, b| a.file.cmp(&b.file));
         }
     });
-    if manifests {
-        review(ctx, report)?;
+    let reviewed = if manifests {
+        review(ctx, report)
+    } else {
+        Ok(())
+    };
+    match reviewed {
+        Err(error) if !error.is::<crate::report::Skipped>() => Err(error),
+        reviewed => config.and(reviewed),
     }
-    config
 }
 
 fn manifests(ctx: &Context) -> Result<Review> {
@@ -658,8 +663,17 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
                 .is_some_and(|key| invalid_buckets.contains(&key))
     });
     findings.extend(finish(ctx, deployments));
+    let syntax = data.issues.iter().any(|i| {
+        matches!(
+            i.code,
+            IssueCode::InvalidKubernetesSyntax | IssueCode::InvalidTerraformSyntax
+        )
+    });
     report.configuration_issues = data.issues;
     anyhow::ensure!(!data.incomplete, crate::Reason::ExtractionFailed);
+    if syntax {
+        return Err(crate::report::Skipped(crate::Reason::ExtractionFailed).into());
+    }
     Ok(())
 }
 
