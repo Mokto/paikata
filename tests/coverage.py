@@ -742,6 +742,16 @@ assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["fil
 for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
     assert b"SENTINEL" not in data
 
+binary = root / "binary"
+binary.mkdir()
+# Opengrep copies the bytes it can't parse into its JSON report.
+(binary / "fake.js").write_bytes(b"\x89PNG\r\n\x1a\n\x00\xff\xfe")
+out = root / "binary-out"
+subprocess.run(["paikata", "scan", binary, "--offline", "--out", out], capture_output=True, check=True)
+report = json.loads((out / "findings.json").read_bytes())
+assert "sast:binary" in report["failed_scopes"]
+assert report["configuration_issues"] == [{"file": "fake.js", "code": "unparsed_source_file", "line": 1}], report
+
 
 def fixture_repo(name):
     tiny = root / name / "tiny"
