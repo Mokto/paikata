@@ -68,7 +68,11 @@ echo '{"results":[],"errors":[]}'
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let mut job = cmd.spawn().unwrap();
-        job.stdin.take().unwrap().write_all(b"SENTINEL\n").unwrap();
+        // A rejected job can exit before reading the token.
+        match job.stdin.take().unwrap().write_all(b"SENTINEL\n") {
+            Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+            result => result.unwrap(),
+        }
         let output = job.wait_with_output().unwrap();
         assert!(!String::from_utf8_lossy(&output.stderr).contains("SENTINEL"));
         assert!(output.stdout.is_empty());
