@@ -95,6 +95,7 @@ enum Phase {
     Beginning,
     Semver(semver::Prerelease),
     Pre(u8, u64),
+    Gem(String, [u64; 2]),
     Stable,
     Post(u64),
 }
@@ -148,6 +149,23 @@ fn bound(eco: &str, text: &str) -> Option<Bound> {
     let suffix = &text[number.len()..];
     if suffix.is_empty() || (eco == "Maven" && matches!(suffix, ".Final" | ".RELEASE" | ".GA")) {
         return Some(Bound(parts, Phase::Stable));
+    }
+    if eco == "RubyGems" {
+        let suffix = suffix.strip_prefix('.').unwrap_or(suffix);
+        let at = suffix
+            .find(|c: char| c == '.' || c.is_ascii_digit())
+            .unwrap_or(suffix.len());
+        let (label, rest) = suffix.split_at(at);
+        let word = label.strip_prefix('-').unwrap_or(label);
+        if word.is_empty() || !word.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return None;
+        }
+        let mut serial = [0; 2];
+        if !rest.is_empty() {
+            let digits = rest.strip_prefix('.').unwrap_or(rest);
+            serial.copy_from_slice(&Release::numeric_parts(digits, 1..=2)?[..2]);
+        }
+        return Some(Bound(parts, Phase::Gem(label.into(), serial)));
     }
     if eco == "Maven"
         && let Some(build) = suffix.strip_prefix(".v")
@@ -206,21 +224,6 @@ fn bound(eco: &str, text: &str) -> Option<Bound> {
                 "post" => Phase::Post(n),
                 _ => return None,
             }
-        }
-        "RubyGems" => {
-            let label = if digits.is_empty() {
-                label
-            } else {
-                label.strip_suffix('.').unwrap_or(label)
-            };
-            let rank = match label {
-                ".alpha" => 1,
-                ".beta" => 2,
-                ".pre" => 3,
-                ".rc" => 4,
-                _ => return None,
-            };
-            Phase::Pre(rank, n)
         }
         "Maven" => {
             let label = label.to_ascii_lowercase();
@@ -698,6 +701,7 @@ fn verify_all_versions_and_withhold_ambiguous_intervals() {
     for (eco, before, stable) in [
         ("NuGet", "1.0.0.1-preview.2", "1.0.0.1"),
         ("NuGet", "1.0.0-RC.2", "1.0.0-rc.11"),
+        ("RubyGems", "5.0.0.beta1", "5.0.0.beta1.1"),
         ("RubyGems", "3.0.0.beta1", "3.0.0.rc2"),
         ("RubyGems", "7.0.4", "7.0.4.1"),
         ("Maven", "9.0.0-M1", "9.0.0"),

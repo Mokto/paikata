@@ -10,6 +10,7 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
     let mut direct = BTreeSet::new();
     let mut edges = 50_000usize;
     let mut declared = false;
+    let mut bundled_with = false;
     for (i, line) in text.lines().enumerate() {
         if line.len() > 8192 || line.contains(['\t', '\r', '\0']) {
             return None;
@@ -53,7 +54,8 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
                     return None;
                 }
             }
-            ("PLATFORMS" | "CHECKSUMS", 2) | ("RUBY VERSION" | "BUNDLED WITH", 3) => (),
+            ("BUNDLED WITH", 3) => bundled_with = semver::Version::parse(body).is_ok(),
+            ("PLATFORMS" | "CHECKSUMS", 2) | ("RUBY VERSION", 3) => (),
             _ => return None,
         }
     }
@@ -82,6 +84,10 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         };
         let mut deps = Vec::new();
         for child in children {
+            // BUNDLED WITH records the resolver version, not an installed gem.
+            if *child == "bundler" && bundled_with && !locked.contains_key(child) {
+                continue;
+            }
             graph[i].insert(*indices.get(child)?);
             deps.push(format!("{child}@{}", locked[child].0));
         }
@@ -104,6 +110,10 @@ fn platform_variants_must_agree_on_versions_and_edges() {
     assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
     assert_eq!(rows[1].metadata["Locations"][0]["StartLine"], 6);
     assert!(parse(lock, 2).is_none());
+    let tool = lock.replace("      rack", "      bundler (>= 1.0)\n      rack");
+    assert!(parse(&tool, 3).is_none());
+    let rows = parse(&format!("{tool}\nBUNDLED WITH\n   2.2.0\n"), 3).unwrap();
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
     for bad in [
         lock.replace("2.0.5-java", "2.0.6-java"),
         lock.replace("-java)", "-java)\n      app"),
