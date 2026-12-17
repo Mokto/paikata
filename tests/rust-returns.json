@@ -1,0 +1,92 @@
+[
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Query;\nfn label(s: &str) -> &str { s.trim() }\nasync fn rows(Query(q): Query<String>) {\n    let sql = format!(\"SELECT id FROM bins WHERE label = '{}'\", label(&q));\n    let _ = sqlx::query(&sql);\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn column(name: String) -> String { name.to_lowercase() }\nasync fn list(axum::extract::Path(key): axum::extract::Path<String>) {\n    let _ = sqlx::query(&format!(\"SELECT title FROM books ORDER BY {}\", column(key)));\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Query;\nstruct Filter { town: String }\nfn town(f: &Filter) -> &str { &f.town }\nasync fn places(Query(filter): Query<Filter>) {\n    let stmt = format!(\"SELECT code FROM stops WHERE town = '{t}'\", t = town(&filter));\n    let _query = sqlx::query(stmt.as_str());\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Query;\nfn label(s: &str) -> &str { s.trim() }\nasync fn rows(Query(q): Query<String>) {\n    let value = format!(\"{}\", label(&q));\n    let _ = sqlx::query(\"SELECT id FROM bins WHERE label = $1\").bind(value);\n}",
+    "positive": false
+  },
+  {
+    "category": "sql-injection",
+    "src": "fn column(name: String) -> &'static str {\n    match name.as_str() { \"title\" => \"title\", _ => \"id\" }\n}\nasync fn list(axum::extract::Path(key): axum::extract::Path<String>) {\n    let _ = sqlx::query(&format!(\"SELECT title FROM books ORDER BY {}\", column(key)));\n}",
+    "positive": false
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Path;\nfn index(raw: &str) -> u32 { raw.parse().unwrap_or_default() }\nasync fn page(Path(p): Path<String>) {\n    let stmt = format!(\"SELECT code FROM stops LIMIT 10 OFFSET {}\", index(&p));\n    let _ = sqlx::query(&stmt);\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn block() -> Vec<u8> {\n    let mut bytes = Vec::with_capacity(24);\n    unsafe { bytes.set_len(24); }\n    bytes\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn slab(n: usize) {\n    let mut data: Vec<u8> = Vec::new();\n    data.reserve_exact(n);\n    unsafe { data.set_len(n) }\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn prefix() {\n    let mut buf = Vec::<u8>::with_capacity(12);\n    unsafe { Vec::set_len(&mut buf, 6); }\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn block() -> Vec<u8> {\n    let mut bytes = Vec::with_capacity(24);\n    bytes.resize(24, 0);\n    bytes\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn slab(n: usize) {\n    let mut data: Vec<u8> = Vec::new();\n    data.reserve_exact(n);\n    data.extend(std::iter::repeat_n(7, n));\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn prefix() {\n    let mut buf = Vec::<u8>::with_capacity(12);\n    for slot in &mut buf.spare_capacity_mut()[..6] { slot.write(1); }\n    unsafe { Vec::set_len(&mut buf, 6); }\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "use std::mem;\nmacro_rules! blank { () => { unsafe { mem::uninitialized::<u16>() } }; }\nfn sample() -> u16 { blank!() }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! make_word {\n    ($ty:ty) => {{ unsafe { std::mem::uninitialized::<$ty>() } }}\n}\nfn word() { let _: i32 = make_word![i32]; }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "use std::mem;\nmacro_rules! choose {\n    (empty) => { unsafe { mem::uninitialized() } };\n    (filled) => { 9u8 };\n}\nfn item() -> u8 { choose! { empty } }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "use std::mem;\nmacro_rules! blank { () => { unsafe { mem::zeroed::<u16>() } }; }\nfn sample() -> u16 { blank!() }",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! make_word {\n    ($ty:ty) => {{ unsafe { std::mem::uninitialized::<$ty>() } }}\n}\nfn word() { let _: i32 = i32::default(); }",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "use std::mem;\nmacro_rules! choose {\n    (empty) => { unsafe { mem::uninitialized() } };\n    (filled) => { 9u8 };\n}\nfn item() -> u8 { choose! { filled } }",
+    "positive": false
+  }
+]

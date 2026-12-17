@@ -1,0 +1,242 @@
+[
+  {
+    "category": "weak_hash",
+    "positive": true,
+    "src": "fn sign_message(key: &[u8], msg: &[u8]) -> Vec<u8> { use hmac::{Hmac, Mac}; let mut mac = Hmac::<md5::Md5>::new_from_slice(key).unwrap(); mac.update(msg); mac.finalize().into_bytes().to_vec() }"
+  },
+  {
+    "category": "archive_name",
+    "positive": false,
+    "src": "fn unpack(entry: &mut zip::read::ZipFile, root: &std::path::Path) -> std::io::Result<u64> { let dest = root.join(entry.enclosed_name().unwrap()); let mut file = std::fs::File::create_new(dest)?; std::io::copy(entry, &mut file) }"
+  },
+  {
+    "category": "outbound_url",
+    "positive": true,
+    "src": "async fn fetch(axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>) -> Result<String, reqwest::Error> { let target = &params[\"target\"]; let client = reqwest::Client::new(); client.get(target).send().await?.text().await }"
+  },
+  {
+    "category": "outbound_url",
+    "positive": false,
+    "src": "async fn fetch(axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>) -> Result<String, reqwest::Error> { let target = &params[\"target\"]; let client = reqwest::Client::new(); client.get(\"https://catalog.invalid/search\").query(&[(\"target\", target)]).send().await?.text().await }"
+  },
+  {
+    "category": "session_key",
+    "positive": true,
+    "src": "fn new_session_token() -> String { format!(\"session-{}\", std::process::id()) }"
+  },
+  {
+    "category": "path",
+    "positive": true,
+    "src": "#[rocket::get(\"/docs/<name>\")] async fn page(name: &str) -> Option<String> { let root = std::path::Path::new(\"docs\"); let path = root.join(name); tokio::fs::read_to_string(path).await.ok() }"
+  },
+  {
+    "category": "logs",
+    "positive": true,
+    "src": "fn record(access_token: &str) { tracing::debug!(token = %access_token, \"session\"); }"
+  },
+  {
+    "category": "logs",
+    "positive": false,
+    "src": "fn audit(password: &str) { log::info!(\"login: {}\", \"attempt\"); }"
+  },
+  {
+    "category": "jwt",
+    "positive": true,
+    "src": "fn accept_session(token: &str, key: &jsonwebtoken::DecodingKey) -> bool { let mut policy = jsonwebtoken::Validation::default(); policy.validate_exp = false; jsonwebtoken::decode::<serde_json::Value>(token, key, &policy).is_ok() }"
+  },
+  {
+    "category": "weak_hash",
+    "positive": true,
+    "src": "use sha2::Digest; fn integrity(data: &[u8]) -> Vec<u8> { sha1::Sha1::digest(data).to_vec() }"
+  },
+  {
+    "category": "session_key",
+    "positive": false,
+    "src": "fn new_session_token() -> String { uuid::Uuid::new_v4().to_string() }"
+  },
+  {
+    "category": "session_key",
+    "positive": false,
+    "src": "use rand::{RngCore, SeedableRng}; fn session_key() -> [u8; 32] { let mut rng = rand::rngs::OsRng; let mut bytes = [0; 32]; rng.fill_bytes(&mut bytes); bytes }"
+  },
+  {
+    "category": "command",
+    "positive": false,
+    "src": "async fn report(axum::extract::Path(tool): axum::extract::Path<String>) -> String { let output = std::process::Command::new(\"date\").output().unwrap(); format!(\"{}\", output.status) }"
+  },
+  {
+    "category": "tls",
+    "positive": true,
+    "src": "fn client() -> reqwest::Client { reqwest::Client::builder().danger_accept_invalid_certs(true).build().unwrap() }"
+  },
+  {
+    "category": "sql",
+    "positive": true,
+    "src": "async fn find(axum::extract::Path(name): axum::extract::Path<String>, pool: &sqlx::PgPool) -> Result<(), sqlx::Error> { sqlx::query(&format!(\"SELECT id FROM items WHERE name = '{}'\", name)).execute(pool).await?; Ok(()) }"
+  },
+  {
+    "category": "sql",
+    "positive": true,
+    "src": "async fn lookup(id: actix_web::web::Path<String>, db: actix_web::web::Data<tokio_postgres::Client>) -> usize { let key = id.into_inner(); db.query(&format!(\"SELECT title FROM books WHERE code = '{}'\", key), &[]).await.unwrap().len() }"
+  },
+  {
+    "category": "logs",
+    "positive": false,
+    "src": "fn record(access_token: &str) { tracing::debug!(present = !access_token.is_empty(), \"session\"); }"
+  },
+  {
+    "category": "archive_name",
+    "positive": true,
+    "src": "fn unpack<R: std::io::Read>(mut entry: tar::Entry<R>, root: &std::path::Path) -> std::io::Result<()> { let name = entry.path()?.into_owned(); entry.unpack(root.join(name))?; Ok(()) }"
+  },
+  {
+    "category": "unsafe_init",
+    "positive": false,
+    "src": "fn counter() -> u64 { let mut slot = std::mem::MaybeUninit::<u64>::uninit(); slot.write(7); unsafe { slot.assume_init() } }"
+  },
+  {
+    "category": "unsafe_init",
+    "positive": false,
+    "src": "fn buffer() -> Vec<u8> { let mut bytes = Vec::with_capacity(64); bytes.resize(64, 0); bytes }"
+  },
+  {
+    "category": "archive_name",
+    "positive": false,
+    "src": "fn unpack<R: std::io::Read>(mut entry: tar::Entry<R>, root: &std::path::Path) -> std::io::Result<()> { entry.unpack_in(root)?; Ok(()) }"
+  },
+  {
+    "category": "tls",
+    "positive": false,
+    "src": "fn connector() -> native_tls::TlsConnector { let mut b = native_tls::TlsConnector::builder(); b.use_sni(true); b.build().unwrap() }"
+  },
+  {
+    "category": "command",
+    "positive": true,
+    "src": "async fn report(axum::extract::Path(tool): axum::extract::Path<String>) -> String { let output = std::process::Command::new(tool).output().unwrap(); format!(\"{}\", output.status) }"
+  },
+  {
+    "category": "jwt",
+    "positive": true,
+    "src": "use jsonwebtoken::{decode, DecodingKey, Validation}; fn authenticate(token: &str, key: &DecodingKey) -> bool { let mut v = Validation::default(); v.insecure_disable_signature_validation(); decode::<serde_json::Value>(token, key, &v).is_ok() }"
+  },
+  {
+    "category": "sql",
+    "positive": false,
+    "src": "async fn lookup(id: actix_web::web::Path<String>, db: actix_web::web::Data<tokio_postgres::Client>) -> usize { let key = id.into_inner(); db.query(\"SELECT title FROM books WHERE code = $1\", &[&key]).await.unwrap().len() }"
+  },
+  {
+    "category": "sql",
+    "positive": false,
+    "src": "async fn find(axum::extract::Path(name): axum::extract::Path<String>, pool: &sqlx::PgPool) -> Result<(), sqlx::Error> { sqlx::query(\"SELECT id FROM items WHERE name = $1\").bind(name).execute(pool).await?; Ok(()) }"
+  },
+  {
+    "category": "path",
+    "positive": true,
+    "src": "async fn read(file: actix_web::web::Path<String>) -> std::io::Result<String> { let name = file.into_inner();  std::fs::read_to_string(std::path::Path::new(\"reports\").join(name)) }"
+  },
+  {
+    "category": "jwt",
+    "positive": false,
+    "src": "use jsonwebtoken::{decode, DecodingKey, Validation}; fn authenticate(token: &str, key: &DecodingKey) -> bool { let mut v = Validation::default(); v.validate_exp = true; decode::<serde_json::Value>(token, key, &v).is_ok() }"
+  },
+  {
+    "category": "path",
+    "positive": false,
+    "src": "#[rocket::get(\"/docs/<name>\")] async fn page(name: &str) -> Option<String> { let root = std::path::Path::new(\"docs\"); let path = root.join(std::path::Path::new(name).file_name()?); tokio::fs::read_to_string(path).await.ok() }"
+  },
+  {
+    "category": "temp_file",
+    "positive": false,
+    "src": "fn scratch() -> std::io::Result<std::fs::File> { let p = std::env::temp_dir().join(\"work.tmp\"); std::fs::OpenOptions::new().write(true).create_new(true).open(p) }"
+  },
+  {
+    "category": "tls",
+    "positive": true,
+    "src": "fn connector() -> native_tls::TlsConnector { let mut b = native_tls::TlsConnector::builder(); b.danger_accept_invalid_hostnames(true); b.build().unwrap() }"
+  },
+  {
+    "category": "tls",
+    "positive": false,
+    "src": "fn client() -> reqwest::Client { reqwest::Client::builder().danger_accept_invalid_certs(false).build().unwrap() }"
+  },
+  {
+    "category": "session_key",
+    "positive": true,
+    "src": "use rand::{RngCore, SeedableRng}; fn session_key() -> [u8; 32] { let mut rng = rand::rngs::StdRng::seed_from_u64(42); let mut bytes = [0; 32]; rng.fill_bytes(&mut bytes); bytes }"
+  },
+  {
+    "category": "jwt",
+    "positive": false,
+    "src": "fn accept_session(token: &str, key: &jsonwebtoken::DecodingKey) -> bool { let mut policy = jsonwebtoken::Validation::default(); policy.validate_exp = true; jsonwebtoken::decode::<serde_json::Value>(token, key, &policy).is_ok() }"
+  },
+  {
+    "category": "weak_hash",
+    "positive": false,
+    "src": "use sha2::Digest; fn integrity(data: &[u8]) -> Vec<u8> { sha2::Sha256::digest(data).to_vec() }"
+  },
+  {
+    "category": "unsafe_init",
+    "positive": true,
+    "src": "fn buffer() -> Vec<u8> { let mut bytes = Vec::with_capacity(64); unsafe { bytes.set_len(64); } bytes }"
+  },
+  {
+    "category": "archive_name",
+    "positive": true,
+    "src": "fn unpack(entry: &mut zip::read::ZipFile, root: &std::path::Path) -> std::io::Result<u64> { let dest = root.join(entry.name()); let mut file = std::fs::File::create_new(dest)?; std::io::copy(entry, &mut file) }"
+  },
+  {
+    "category": "outbound_url",
+    "positive": true,
+    "src": "#[rocket::get(\"/preview?<url>\")] async fn preview(url: &str) -> Option<String> { reqwest::get(url).await.ok()?.text().await.ok() }"
+  },
+  {
+    "category": "command",
+    "positive": true,
+    "src": "async fn display(value: actix_web::web::Path<String>) -> String { let text = value.into_inner(); let mut cmd = tokio::process::Command::new(\"sh\"); cmd.arg(\"-c\"); cmd.arg(text); format!(\"{:?}\", cmd.status().await) }"
+  },
+  {
+    "category": "temp_file",
+    "positive": true,
+    "src": "fn scratch() -> std::io::Result<std::fs::File> { std::fs::File::create(std::env::temp_dir().join(\"panel.tmp\")) }"
+  },
+  {
+    "category": "command",
+    "positive": false,
+    "src": "async fn display(value: actix_web::web::Path<String>) -> String { let text = value.into_inner(); let mut cmd = tokio::process::Command::new(\"echo\"); cmd.arg(text); format!(\"{:?}\", cmd.status().await) }"
+  },
+  {
+    "category": "outbound_url",
+    "positive": false,
+    "src": "#[rocket::get(\"/preview?<url>\")] async fn preview(url: &str) -> Option<String> { reqwest::get(\"https://catalog.invalid/summary\").await.ok()?.text().await.ok() }"
+  },
+  {
+    "category": "logs",
+    "positive": true,
+    "src": "fn audit(password: &str) { log::info!(\"login: {}\", password); }"
+  },
+  {
+    "category": "path",
+    "positive": false,
+    "src": "async fn read(file: actix_web::web::Path<String>) -> std::io::Result<String> { let name = file.into_inner(); if !matches!(name.as_str(), \"daily.txt\" | \"weekly.txt\") { return Ok(String::new()); } std::fs::read_to_string(std::path::Path::new(\"reports\").join(name)) }"
+  },
+  {
+    "category": "unsafe_init",
+    "positive": true,
+    "src": "fn counter() -> u64 { let mut slot = std::mem::MaybeUninit::<u64>::uninit();  unsafe { slot.assume_init() } }"
+  },
+  {
+    "category": "temp_file",
+    "positive": true,
+    "src": "fn scratch() -> std::io::Result<std::fs::File> { let p = std::env::temp_dir().join(\"work.tmp\"); std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(p) }"
+  },
+  {
+    "category": "weak_hash",
+    "positive": false,
+    "src": "fn sign_message(key: &[u8], msg: &[u8]) -> Vec<u8> { use hmac::{Hmac, Mac}; let mut mac = Hmac::<sha2::Sha512>::new_from_slice(key).unwrap(); mac.update(msg); mac.finalize().into_bytes().to_vec() }"
+  },
+  {
+    "category": "temp_file",
+    "positive": false,
+    "src": "fn scratch() -> std::io::Result<std::fs::File> { tempfile::tempfile() }"
+  }
+]

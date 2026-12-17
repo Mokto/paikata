@@ -1,0 +1,92 @@
+[
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Path;\nfn tidy(s: &str) -> &str { s.trim() }\nasync fn album(Path(name): Path<String>) {\n    let sql = format!(\"SELECT id FROM albums WHERE name = '{}'\", tidy(&name));\n    let _query = sqlx::query(&sql);\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct Filter { region: String }\nfn normalize(value: String) -> String { value.to_lowercase() }\nasync fn areas(Query(f): Query<Filter>) {\n    let _q = sqlx::query(&format!(\"SELECT city FROM areas WHERE region = '{r}'\", r = normalize(f.region)));\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Path;\nfn column(key: String) -> String { key }\nasync fn books(Path(sort): Path<String>) {\n    let statement = std::format!(\"SELECT title FROM books ORDER BY {0}\", column(sort));\n    let _q = sqlx::query(statement.as_str());\n}",
+    "positive": true
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Path;\nfn tidy(s: &str) -> &str { s.trim() }\nasync fn album(Path(name): Path<String>) {\n    let label = format!(\"{}\", tidy(&name));\n    let _q = sqlx::query(\"SELECT id FROM albums WHERE name = $1\").bind(label);\n}",
+    "positive": false
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Query;\n#[derive(serde::Deserialize)]\nstruct View { sort: String }\nfn column(key: &str) -> &'static str {\n    match key { \"date\" => \"published\", _ => \"title\" }\n}\nasync fn books(Query(v): Query<View>) {\n    let sql = format!(\"SELECT title FROM books ORDER BY {}\", column(&v.sort));\n    let _q = sqlx::query(&sql);\n}",
+    "positive": false
+  },
+  {
+    "category": "sql-injection",
+    "src": "use axum::extract::Path;\nfn clean(s: &str) -> &str { s.trim() }\nasync fn city(Path(region): Path<String>) {\n    let _caption = format!(\"Area: {}\", clean(&region));\n    let sql = format!(\"SELECT city FROM areas WHERE region = $1 ORDER BY {}\", clean(\"city\"));\n    let _q = sqlx::query(&sql).bind(region);\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! empty_word {\n    () => { unsafe { std::mem::uninitialized::<u32>() } };\n}\nfn word() -> u32 { empty_word!() }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! placeholder {\n    ($kind:ty) => {{\n        let item: $kind = unsafe { core::mem::uninitialized() };\n        item\n    }};\n}\nfn slot() -> i16 { placeholder!(i16) }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! sample {\n    (blank) => { unsafe { ::std::mem::uninitialized::<[u8; 4]>() } };\n    (filled) => { [1; 4] };\n}\nfn pixel() -> [u8; 4] { sample![blank] }",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! example {\n    () => { r#\"unsafe { std::mem::uninitialized::<u32>() }\"# };\n}\nfn description() -> &'static str { example!() }",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! sample {\n    (blank) => { unsafe { core::mem::uninitialized::<i64>() } };\n    (filled) => { 42_i64 };\n}\nfn reading() -> i64 { sample!(filled) }",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-value",
+    "src": "macro_rules! label {\n    ($e:expr) => { stringify!($e) };\n}\nfn text() -> &'static str {\n    label!(unsafe { std::mem::uninitialized::<u8>() })\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn buffer(n: usize) -> Vec<u8> {\n    let mut bytes = Vec::<u8>::with_capacity(n);\n    unsafe { bytes.set_len(n); }\n    bytes\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn block() -> Vec<u8> {\n    let mut block: Vec<u8> = Vec::new();\n    block.reserve_exact(24);\n    unsafe { block.set_len(24) };\n    block\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn prefix(requested: usize) -> Vec<u8> {\n    let mut out = Vec::<u8>::with_capacity(64);\n    let used = requested.min(64);\n    unsafe { Vec::set_len(&mut out, used); }\n    out\n}",
+    "positive": true
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn buffer(n: usize) -> Vec<u8> {\n    let mut bytes = Vec::<u8>::with_capacity(n);\n    bytes.resize(n, 0);\n    bytes\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn block() -> Vec<u8> {\n    let mut block: Vec<u8> = Vec::with_capacity(24);\n    for cell in &mut block.spare_capacity_mut()[..24] {\n        cell.write(7);\n    }\n    unsafe { block.set_len(24); }\n    block\n}",
+    "positive": false
+  },
+  {
+    "category": "uninitialized-vector",
+    "src": "fn prefix(requested: usize) -> Vec<u8> {\n    let mut out = vec![0_u8; 64];\n    let used = requested.min(out.len());\n    unsafe { out.set_len(used); }\n    out\n}",
+    "positive": false
+  }
+]

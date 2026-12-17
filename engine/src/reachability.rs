@@ -1,3 +1,5 @@
+mod cargo;
+
 use crate::parsers::{self, php};
 
 use crate::{
@@ -541,7 +543,25 @@ impl Analysis for Usage {
                 "pyproject.toml",
                 py,
             );
-            rust = select(&["Cargo.lock"], "Cargo.toml", rust);
+            let locked = has("Cargo.lock");
+            if locked {
+                rust = manifests
+                    .get(&dir.join("Cargo.lock"))
+                    .filter(|p| !p.is_empty())
+                    .map(|p| std::sync::Arc::new(cargo::Crate::locked(p)));
+            }
+            if has("Cargo.toml")
+                && let Some(parent) = &rust
+            {
+                rust = parent
+                    .manifest(&root.join(&dir), locked, rows, &mut remaining)
+                    .unwrap_or_else(|_| {
+                        complete = false;
+                        skipped.insert(dir.join("Cargo.toml"), Reason::ExtractionFailed);
+                        None
+                    });
+            }
+            let crates = rust.as_ref().filter(|c| c.active());
             let lock = dir.join("composer.lock");
             php = select(&["composer.lock"], "composer.json", php.map(|(p, _)| p))
                 .and_then(|p| Some((p, namespaces.get(&lock).or(php.map(|(_, n)| n))?)));
@@ -560,7 +580,7 @@ impl Analysis for Usage {
                             } else {
                                 py
                             };
-                        let child_rust = if name == "target" { None } else { rust };
+                        let child_rust = if name == "target" { None } else { rust.clone() };
                         pending.push((dir.join(name), go, js, child_py, child_rust, php));
                     }
                     continue;
@@ -576,7 +596,7 @@ impl Analysis for Usage {
                 let Some(packages) = (match ext {
                     "go" => go,
                     "py" => py,
-                    "rs" => rust,
+                    "rs" => crates.map(|c| c.packages),
                     "php" => php.map(|(p, _)| p),
                     "js" | "jsx" | "ts" | "tsx" | "cjs" | "mjs" | "cts" | "mts" => js,
                     _ => None,
@@ -632,10 +652,22 @@ impl Analysis for Usage {
                     let src = std::str::from_utf8(&bytes)?;
                     let usages = if ext == "py" && !src.contains('\0') {
                         ctx.python.usages(src, deadline)?
+                    } else if ext == "rs" {
+                        ctx.rust.usages(src, deadline, || {
+                            crates.is_none_or(|c| c.mentioned(src, file.ends_with("build.rs")))
+                        })?
                     } else {
                         parsers::parse(src, ext, deadline)?
                     };
-                    for usage in usages {
+                    for mut usage in usages {
+                        if ext == "rs" {
+                            let Some(name) = crates
+                                .and_then(|c| c.module(usage.module, file.ends_with("build.rs")))
+                            else {
+                                continue;
+                            };
+                            usage.module = name;
+                        }
                         if ext == "py" {
                             let name = usage.module.split('.').next().unwrap();
                             if has(name) || has(&format!("{name}.py")) {

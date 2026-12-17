@@ -1,0 +1,18 @@
+[
+  {"category":"slice_length","src":"pub fn view(xs: &[u16]) -> &[u16] { unsafe { std::slice::from_raw_parts(xs.as_ptr(), xs.len() + 1) } }","positive":true},
+  {"category":"slice_length","src":"pub fn edit(xs: &mut [i32]) -> &mut [i32] { let n = xs.len(); unsafe { core::slice::from_raw_parts_mut(xs.as_mut_ptr(), n) } }","positive":false},
+  {"category":"slice_length","src":"use std::slice::from_raw_parts as borrow; pub fn prefix(xs: &[u8], limit: usize) -> &[u8] { let count = limit.min(xs.len()); unsafe { borrow(xs.as_ptr(), count) } }","positive":false},
+  {"category":"slice_length","src":"use core::slice; pub fn words(data: &mut [u32]) -> &mut [u32] { let bytes = core::mem::size_of_val(data); let p = data.as_mut_ptr(); unsafe { slice::from_raw_parts_mut(p, bytes) } }","positive":true},
+  {"category":"slice_length","src":"pub fn window(buf: &[i8], count: usize) -> &[i8] { if count > buf.len() { return &[]; } unsafe { core::slice::from_raw_parts(buf.as_ptr(), count) } }","positive":false},
+  {"category":"slice_length","src":"use std::slice::from_raw_parts_mut; pub fn block(buf: &mut [u8]) -> &mut [u8] { unsafe { from_raw_parts_mut(buf.as_mut_ptr(), 16) } }","positive":true},
+  {"category":"slice_length","src":"pub fn take(values: &[f64], requested: usize) -> &[f64] { let ptr = values.as_ptr(); let n = values.len().max(requested); unsafe { core::slice::from_raw_parts(ptr, n) } }","positive":true},
+  {"category":"slice_length","src":"use std::slice; pub fn trim_end(items: &mut [u64]) -> &mut [u64] { let keep = items.len().saturating_sub(2); unsafe { slice::from_raw_parts_mut(items.as_mut_ptr(), keep) } }","positive":false},
+  {"category":"session_key","src":"pub fn session_key() -> String { format!(\"session-{:08x}\", std::process::id()) }","positive":true},
+  {"category":"session_key","src":"use std::process; pub fn worker_label() -> String { let pid = process::id(); format!(\"worker-{pid}\") }","positive":false},
+  {"category":"session_key","src":"use std::process::id as pid; pub fn session_token() -> u64 { let worker = u64::from(pid()); (worker << 16) | 37 }","positive":true},
+  {"category":"session_key","src":"pub fn session_token() -> std::io::Result<String> { use std::io::Read; let mut random = [0u8; 32]; std::fs::File::open(\"/dev/urandom\")?.read_exact(&mut random)?; Ok(format!(\"{}-{:02x?}\", std::process::id(), random)) }","positive":false},
+  {"category":"session_key","src":"use std::process; pub fn issue_session_key() -> String { let n = process::id().wrapping_mul(31); let key = n ^ 0x1357; key.to_string() }","positive":true},
+  {"category":"session_key","src":"pub fn owns_job(owner_pid: u32) -> bool { owner_pid == std::process::id() }","positive":false},
+  {"category":"session_key","src":"use std::process::id; pub fn session_key() -> [u8; 32] { let mut key = [0; 32]; for chunk in key.chunks_exact_mut(4) { chunk.copy_from_slice(&id().to_le_bytes()); } key }","positive":true},
+  {"category":"session_key","src":"use std::io::{self, Read}; pub fn new_session_key() -> io::Result<[u8; 32]> { let mut key = [0; 32]; let mut rng = std::fs::File::open(\"/dev/urandom\")?; rng.read_exact(&mut key)?; Ok(key) }","positive":false}
+]

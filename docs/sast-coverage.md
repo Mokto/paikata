@@ -30,7 +30,7 @@ Parser availability is not language support.
 | Go | Tested | net/http (including `PathValue`), gorilla/mux, chi, httprouter, Gin, Echo, Fiber, database/sql, sqlx, GORM, pgx, os/exec, html/template and text/template, archive/zip and archive/tar, crypto/md5, sha1, des and rc4, math/rand, golang-jwt, rs/cors, gorilla/sessions, crypto/tls | Cross-file and global-variable flow, calls in `defer` statements, field-sensitive flow through struct constructors, validation guards other than archive prefix checks, log injection, SSH host key callbacks, TLS cipher suites, decompression bombs, integer conversion overflow, gRPC handlers |
 | Ruby | Tested | Rails (controller `params`, cookies and request headers, ActiveRecord including legacy `find(:all, :conditions => ...)` options, `render`, `redirect_to`, `send_file`, strong parameters, `protect_from_forgery`, environment and session store configuration), Sinatra, Rack, Open3, Kernel, IO, File and Pathname, ERB, Haml, Slim, Tilt, Psych/YAML, Marshal, Oj, CSV, Nokogiri, LibXML, OpenSSL, Digest, ruby-jwt, rack-cors, Net::HTTP, open-uri, Faraday, HTTParty, RestClient, Excon, Typhoeus, pg, mysql2, sqlite3, Sequel | Cross-file and inter-method flow (instance variables set in `before_action`, helpers returning `params`), model attributes as sources, view templates (ERB, Haml), validation guards other than `include?` allowlists, `link_to` href XSS, symbol creation, unscoped finds, Rails version advisories |
 | C#, .NET | Tested | ASP.NET Core MVC, Web API and Razor Pages (action parameters, `[From*]` binding, minimal API handlers, `HttpRequest`), classic ASP.NET (`Request.QueryString`, `Params`, `Form`, `Response.Write`, `IHttpHandler`), SignalR hubs, ADO.NET (SqlClient, Npgsql, MySql, SQLite, Oracle, OleDb, Odbc), Entity Framework and EF Core raw SQL, Dapper, NHibernate, `Process`, `System.IO`, `HttpClient`, `WebClient`, `WebRequest`, RestSharp, DirectoryServices, XPath, `Regex`, Roslyn scripting, CodeDom, RazorEngine, RazorLight, MongoDB driver, BinaryFormatter and other formatters, Json.NET, `XmlReaderSettings`, `XmlDocument`, XSLT, `System.Security.Cryptography`, Microsoft.IdentityModel tokens, cookies, CORS, antiforgery, developer exception page | Cross-file flow, fields, services and expression-bodied helper methods, Razor views (`.cshtml`), WebForms controls (`Label.Text`), validation by `int.TryParse` or similar before using the original string, cookies created without `Secure` (only an explicit `false` is reported), version-dependent XML parser defaults |
-| Rust | Partial | reqwest | `unsafe` misuse, `Command` with shell, SQL string building in sqlx and diesel raw queries |
+| Rust | Tested (native pairs) | Axum, Actix Web, Rocket, Hyper requests, one same-file helper call, Tokio, Reqwest, SQLx, Diesel, Postgres, rkyv, OpenSSL, cURL, jsonwebtoken, ZIP, tar, selected unsafe APIs | Cross-file flow, macro expansion, custom guards, trait resolution, authorization logic, general unsafe-code soundness |
 | C, C++ | Tested | libc and POSIX (`system`, `popen`, `exec*` with `sh -c`, the printf family, `syslog`, `err`/`warn`, string copies, `scanf`, temporary names, `access`, `chmod`, `umask`, `rand`), C++ `std::` equivalents and `std::cin`, OpenSSL, libcurl, mbed TLS, Windows CryptoAPI and CNG, CommonCrypto | No taint tracking (all policies are structural), calls hidden behind macros (`#define SYSTEM system`), `v*printf` wrappers, buffer sizes and integer overflow, memory lifetime (use after free, double free), parse errors on macro-heavy code (see below) |
 | Shell | Tested | Bash and POSIX `sh` scripts (`.sh`, `.bash`, and extensionless executables with a shell shebang): curl, wget, git, npm, yarn, ssh, scp, rsync, `eval`, `chmod`, `mktemp` | Values from arguments or the environment are not tracked, `eval` of strings built in the same command, zsh/fish, shell in Dockerfile `RUN` and CI `run:` steps (GitHub Actions interpolation is covered separately), parse errors (see below) |
 | Scala, Swift, Dart, Elixir, Lua, Solidity, Apex, Julia, OCaml, Clojure | Parser only | — | No policies |
@@ -41,34 +41,34 @@ Rows follow OWASP Top 10 (2021) and common CWE classes. "—" means no policy.
 
 | Category | CWE | JS/TS | Python | PHP | Java, Kotlin | Go | Ruby | C# | Rust | Perl | C, C++ | Shell |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | Taint | Taint | — | Taint | Shell with a command built at run time | — |
+| OS command injection | 78 | Taint | Taint | Taint | Taint | Taint, shell with built command | Taint | Taint | Request-supplied executable or shell command | Taint | Shell with a command built at run time | — |
 | Code injection | 94, 95 | Taint, `new Function` | Taint | Taint, file inclusion | — | — | Taint, `load`/`require`, unsafe reflection | Taint (Roslyn, CodeDom), unsafe reflection, XSLT scripts | — | Taint | — | `eval` of a variable |
-| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | Taint, interpolated or concatenated SQL (ActiveRecord, pg, mysql2, sqlite3, Sequel) | Taint, interpolated or concatenated SQL (ADO.NET, EF, Dapper) | — | Interpolated or concatenated DBI SQL | — | — |
+| SQL injection | 89 | Taint | Taint, formatted SQL | Taint | Taint, concatenated SQL, Kotlin string templates | Taint, formatted or concatenated SQL (database/sql, sqlx, GORM, pgx) | Taint, interpolated or concatenated SQL (ActiveRecord, pg, mysql2, sqlite3, Sequel) | Taint, interpolated or concatenated SQL (ADO.NET, EF, Dapper) | SQLx, Diesel, Postgres | Interpolated or concatenated DBI SQL | — | — |
 | NoSQL injection | 943 | Taint | — | — | — | — | — | MongoDB | — | — | — | — |
-| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | Taint | Taint | — | Taint | — | — |
-| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | — | — | — | — |
-| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | — | Taint | — | — |
-| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | Taint, `html_safe`/`raw` on interpolated strings | Taint | — | Taint | — | — |
+| Path traversal | 22 | Taint | Taint | Taint | Taint | Taint, archive entries (zip slip) | Taint | Taint | Request paths, ZIP and tar entries | Taint | — | — |
+| SSRF | 918 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | Reqwest | — | — | — |
+| Open redirect | 601 | Taint | Taint | Taint | Taint | Taint | Taint | Taint | Axum, Rocket | Taint | — | — |
+| Reflected and DOM XSS | 79 | Taint, React, Angular | Taint, `mark_safe`/`Markup`, Jinja2 autoescape | Taint | Servlet writers, Ktor HTML responses, kotlinx.html `unsafe` | Taint (ResponseWriter, Gin, Echo, `template.HTML`), text/template pages | Taint, `html_safe`/`raw` on interpolated strings | Taint | Reflected HTML | Taint | — | — |
 | ReDoS from input | 1333 | Taint | — | — | — | — | Taint | Taint | — | — | — | — |
-| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | YAML, Marshal, Oj, CSV | BinaryFormatter family, Json.NET `TypeNameHandling` | — | Storable | — | — |
+| Unsafe deserialization | 502 | node-serialize | pickle family, PyYAML, PyTorch, NumPy | `unserialize` | Java serialization, XMLDecoder, Jackson default typing, SnakeYAML, XStream | — | YAML, Marshal, Oj, CSV | BinaryFormatter family, Json.NET `TypeNameHandling` | Unchecked rkyv | Storable | — | — |
 | XXE | 611 | libxmljs | lxml, SAX | libxml flags | JAXP factories | — | Nokogiri, LibXML | `DtdProcessing.Parse`, resolvers | — | XML::LibXML | — | — |
 | TLS verification | 295, 297 | Yes | Yes | cURL, streams, Laravel HTTP | Trust-all managers and verifiers | Yes | Yes | Callbacks | Yes | Yes | OpenSSL, libcurl, mbed TLS | curl, wget, git, npm, yarn, environment switches |
 | Legacy TLS versions | 327 | Yes | Yes | — | — | Yes | — | Yes | — | — | OpenSSL, libcurl | — |
-| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers, RSA keys, PBKDF2 | — | Hashes | Hashes, ciphers, ECB | — |
-| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | Yes | Yes | — | Yes | `rand` in secret contexts | — |
-| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | Yes | Yes | — | — | — | — |
-| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | JWT, Rails secrets | JWT, keys, connection strings | — | Mojolicious | — | — |
-| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | Yes | Yes | — | Yes | — | — |
+| Weak hash, cipher, password hashing | 327, 328, 916 | Yes | Yes | Yes | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers | Hashes, ciphers, RSA keys, PBKDF2 | Hashes, ciphers, ECB | Hashes | Hashes, ciphers, ECB | — |
+| Insecure randomness | 338 | Yes | Yes | Yes | — | math/rand in secret contexts | Yes | Yes | Selected credential contexts | Yes | `rand` in secret contexts | — |
+| JWT verification | 347, 613 | Yes | Yes | — | `none` | `none` | Yes | Yes | Signature, expiry | — | — | — |
+| Hard-coded signing secrets | 798 | JWT, sessions | JWT, Flask, Django | — | JWT | JWT | JWT, Rails secrets | JWT, keys, connection strings | JWT and cookies (321) | Mojolicious | — | — |
+| Cookie flags | 614, 1004 | Yes | Django, Flask | Yes | Yes | Yes | Yes | Yes | Actix sessions | Yes | — | — |
 | CORS, CSP, framing, postMessage | 942, 693, 345 | Yes | CORS, HSTS | — | Spring CORS (Java call syntax), WebView mixed content | CORS | CORS | CORS | — | — | — | — |
 | Debug or development mode | 489 | Electron | Django, Flask | `display_errors` | WebView | Gin | Rails, Sinatra | ASP.NET Core | — | — | — | — |
 | HTTPS enforcement | 319 | — | Django | — | — | — | Rails | JWT metadata | — | — | — | — |
 | Mass assignment of variables | 621 | — | — | `extract`, `parse_str` | — | — | Rails `permit!` (915) | `TryUpdateModel` (915) | — | — | — | — |
 | CSRF protection disabled | 352 | — | — | — | Spring Security, Kotlin DSL | — | Rails | ASP.NET Core | — | — | — | — |
-| Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | — | — | — | — |
+| Secrets in logs or client bundles | 532, 200 | Yes | Logs | — | — | — | — | — | Logs | — | — | — |
 | Missing timeouts | 400 | — | Requests, HTTPX | — | — | HTTP server read timeouts | — | — | — | — | — | — |
 | Server-side template injection | 1336 | — | Taint | — | — | Taint | Taint | Razor | — | Mojolicious `inline` | — | — |
 | SSH host key verification | 295 | — | paramiko | — | — | — | — | — | — | — | — | ssh, scp, rsync, `GIT_SSH_COMMAND` |
-| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | — | `mktemp`, `tmpnam` | `tmpnam`, `tempnam`, `mktemp` | `mktemp -u` |
+| Insecure temporary files | 377 | — | `mktemp` | — | — | — | — | — | Predictable creation | `mktemp`, `tmpnam` | `tmpnam`, `tempnam`, `mktemp` | `mktemp -u` |
 | World-writable file permissions | 732 | — | — | — | — | `os.Chmod` | — | — | — | — | `chmod`, `umask(0)` | `chmod` |
 | Format string | 134 | — | — | — | — | — | — | — | — | — | `printf` family with a non-literal format | — |
 | Unbounded copy or read | 120, 242 | — | — | — | — | — | — | — | — | — | `gets`, `strcpy`/`strcat`, `sprintf %s`, `scanf %s`, `cin >>` into arrays | — |
@@ -242,6 +242,19 @@ The JavaScript and TypeScript taint policies are evaluated by
 mirrors their rules.yaml definitions and Opengrep's taint semantics for them;
 rules.yaml stays the reference, and Opengrep applies them to files the native
 pass can't parse. See [the comparison](../tests/small-jobs.md#native-javascript-taint-policies).
+
+The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two
+Opengrep TLS policies in the annotated matrix below. Another 33 native policies
+use [paired cases](../tests/coverage.py) through scan, run and worker, not
+that matrix. They include credentials derived from process IDs, null slice
+pointers, unchecked raw-slice lengths in safe wrappers, uninitialized values,
+invalid zeroed references and temporary CString lifetimes. Neither an unsafe
+block nor a possible panic from ordinary slice indexing is enough to report
+a memory violation. See [measurements and remaining gaps](../tests/rust-analysis.md),
+including eleven synthetic panels and seven historical RustSec fix pairs.
+The scanner inspects selected helper calls in formatting arguments and
+direct uninitialized-value calls in invoked declarative macro templates.
+It does not expand macros.
 
 Perl has no Opengrep parser, so [engine/src/scanners/perl.rs](../engine/src/scanners/perl.rs) parses
 it with tree-sitter-perl in Rust. Policies are in

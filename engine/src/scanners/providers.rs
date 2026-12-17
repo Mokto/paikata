@@ -96,6 +96,7 @@ pub trait Provider: Sync {
 pub const PROVIDERS: &[&dyn Provider] = &[
     &crate::scanners::opengrep::javascript::JavaScript,
     &crate::scanners::opengrep::python::Python(None),
+    &crate::scanners::opengrep::rust::Rust(None),
 ];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
@@ -255,7 +256,7 @@ mod tests {
         std::os::unix::fs::symlink(root.join("app.js"), root.join("link.js")).unwrap();
         let providers: Vec<_> = providers(Tool::Opengrep).collect();
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        let [complete, python] = analyse(root, Tool::Opengrep, &providers, 2, deadline)
+        let [complete, python, _] = analyse(root, Tool::Opengrep, &providers, 2, deadline)
             .try_into()
             .unwrap();
         let files: Vec<_> = complete.keys().filter_map(|p| p.to_str()).collect();
@@ -274,7 +275,7 @@ mod tests {
         std::fs::write(root.join("ok.js"), "const s = 1;\n").unwrap();
         let providers: Vec<_> = providers(Tool::Opengrep).collect();
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        let [complete, _] = analyse(root, Tool::Opengrep, &providers, 1, deadline)
+        let [complete, _, _] = analyse(root, Tool::Opengrep, &providers, 1, deadline)
             .try_into()
             .unwrap();
         assert_eq!(complete.keys().collect::<Vec<_>>(), [Path::new("ok.js")]);

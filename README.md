@@ -690,7 +690,7 @@ is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
 `tool` identifies the policy family, not a process log. Matches of
-[rules.yaml](rules.yaml) keep `tool: opengrep` and native Perl policies use
+[rules.yaml](rules.yaml) keep `tool: opengrep`. Native-only Rust and Perl policies use
 `tool: paikata`, so an issue ID stays stable when a rule's implementation changes.
 
 #### Occurrences and issues
@@ -1381,6 +1381,18 @@ block **and** requires the installed stable Cargo version to match a
 [pinned function requirement](engine/src/reachability/rustsec.json) for the same
 RustSec ID and path. Missing requirements or unsupported versions leave the
 call at package level.
+
+For Cargo.lock findings with direct dependency evidence, a neighboring
+Cargo.toml limits call attribution to matching registry declarations. The
+source name can differ from the package (`package =`, hyphens, inherited
+workspace declarations). Explicit workspace members and one trailing
+`/*` are supported, with corresponding exclusions. The default `build.rs`
+uses build dependencies separately. Optional, development and target-specific
+dependencies can have static evidence; this does not establish that a feature,
+test or platform is active. Conflicting aliases, patches and unsupported
+workspace patterns can leave usage unknown. This does not reclassify a
+dependency or remove an advisory.
+
 In `.php` files, names are resolved with PHP's compile-time rules: the namespace,
 `use` imports (including groups, aliases and `use function`) and fully
 qualified names. A name belongs to the package whose PSR-4 or PSR-0 prefix
@@ -1679,7 +1691,7 @@ External tools and data retain their own licences.
 
 `scan`, `run` and `worker` apply [rules.yaml](rules.yaml) under the `sast`
 scope, including the `terraform-*` rules, and the native
-[Perl policies](docs/sast-coverage.md#engine-assessment).
+[Perl policies](docs/sast-coverage.md#engine-assessment) and [Rust checks](tests/rust-analysis.md).
 Trivy checks infrastructure separately under `iac`.
 
 All 36 JavaScript and TypeScript policies in rules.yaml run in Rust, with
@@ -1820,6 +1832,25 @@ up to 1,024 documents covering 1 MiB of source, 150,000 fallback nodes
 and 150,000 usage records across 4,096 handoffs. Full caches cost another
 parse, never a skipped check. No trees or evidence survive the job.
 
+The [Rust provider](engine/src/scanners/opengrep/rust.rs) runs two original
+TLS policies and 33 native-only checks. A bounded syntax pass using
+[ra_ap_parser](https://crates.io/crates/ra_ap_parser/0.0.372) (MIT or Apache-2.0)
+can finish files that parse cleanly and contain no candidate APIs or sources.
+Candidates and uncertain files use the cancellable Tree-sitter analysis.
+For a recognized Rust 2015 `try!(expr)` parse error it retries at the same
+byte offsets, without rewriting the scanned file. Literal TLS switches keep the
+Opengrep match ranges; uncertain calls go to Opengrep. Custom ignores and
+uncertain targeting keep its file selection. If the native checks cannot
+finish, the SAST scope is incomplete even if Opengrep finishes the TLS checks.
+With Cargo.lock present, SAST shares syntax validation for up to 4,096 source
+digests with reachability (at most 1,024 trees, 2 MiB of source, 400,000 nodes).
+A possible crate reference still needs the usage parser.
+Separately, identical Rust files can reuse completed local checks in the
+same scan (4,096 source digests, 1,024 matches). Each path keeps its own
+findings and fingerprints. A miss costs another parse. Paikata never invokes
+Cargo, rustc, build scripts or procedural macros on scan inputs.
+See [Rust validation and benchmarks](tests/rust-analysis.md).
+
 To port a policy, add or extend a provider, then compare it with the tool
 on pinned trees and review every difference:
 
@@ -1923,7 +1954,7 @@ unless Opengrep confirms it scanned each affected file without errors.
 | PHP | Request data flowing into shell commands, `eval`/`assert`/`call_user_func`, `include`/`require`, SQL (mysqli, PDO, pgsql, Laravel `DB` and raw query builder methods), file paths, outgoing requests, redirects and echoed output (superglobals, Laravel and Symfony requests); `unserialize`, `extract` on request data, libxml entity flags, weak hashes, password hashing, obsolete ciphers and predictable tokens, disabled stream and HTTP client verification, `display_errors`, insecure cookie flags, cURL peer and host verification |
 | Go | Request data flowing into SQL (database/sql, sqlx, GORM, pgx, plus formatted or concatenated SQL), process commands, file paths, outgoing requests, redirects, HTML responses and template parsing (net/http, gorilla/mux, chi, httprouter, Gin, Echo, Fiber); shells running built command strings; zip and tar entry names used as extraction paths; text/template rendering web pages; `math/rand` in secret contexts; MD5, SHA-1, DES, 3DES, RC4 and Blowfish; JWT `none` and literal signing keys; HTTP servers without read timeouts; Gin debug mode; insecure cookie flags; CORS any origin with credentials; world-writable `os.Chmod`; TLS verification and minimum versions |
 | Ruby | Request data flowing into SQL (ActiveRecord string conditions and legacy finder options, `connection.execute`, pg, mysql2, sqlite3, Sequel, plus interpolated or concatenated SQL), shell commands and backticks (plus shell strings built at run time), `eval`/`instance_eval`/`load`, `constantize`/`send`, file paths, outgoing requests, redirects, HTML responses, template compilation, deserialization and regular expressions (Rails, Sinatra, Rack); `html_safe`/`raw` on interpolated strings; YAML, Marshal, Oj and CSV loading; Nokogiri and LibXML external entities; `permit!` mass assignment; disabled CSRF protection; `rand` secrets, MD5/SHA-1 and obsolete ciphers; unverified and literal-key JWTs; literal Rails secrets; insecure cookies and session stores; CORS any origin with credentials; production exception pages (Rails, Sinatra); TLS peer verification (Net::HTTP, OpenSSL, Faraday, HTTParty, RestClient, Excon, Typhoeus) and Rails production HTTPS |
-| Rust | TLS peer and hostname verification settings |
+| Rust | Request flows from Axum, Actix Web, Rocket and Hyper, including one same-file helper call, to process and shell commands, SQLx, Diesel and Postgres SQL, file paths, Reqwest, redirects, HTML, unchecked UTF-8 and rkyv access; TLS, JWT and session settings; weak hashes, ciphers and predictable credentials (including process IDs); logged secrets; predictable temporary files and archive paths; specific uninitialized values, null pointers, unchecked raw-slice lengths and dangling CString pointers |
 | Perl (native Rust, tree-sitter-perl) | Request data flowing into shell commands, backticks and two-argument or piped `open`, string `eval`, `require` and Mojolicious inline templates, file paths, redirects and printed or rendered responses (CGI, Mojolicious, Dancer, Plack); DBI SQL built by interpolation or concatenation; disabled TLS verification in LWP, IO::Socket::SSL, HTTP::Tiny and Mojo::UserAgent; Storable thaw; XML::LibXML entity expansion; MD5/SHA-1 and fast password hashes; `rand` secrets; `mktemp`/`tmpnam`; literal Mojolicious secrets; insecure cookie flags |
 | Java and Kotlin | Request data flowing into JDBC, JdbcTemplate, JPA, Exposed and R2DBC SQL (plus concatenated SQL and Kotlin string templates), process commands, file paths, outgoing requests, redirects and HTML responses (Spring MVC, JAX-RS, Micronaut, Servlet API, Ktor routes and kotlinx.html `unsafe`); Java serialization, XMLDecoder, Jackson default typing, SnakeYAML and XStream; JAXP parser factories without XXE hardening; weak hashes and ciphers, trust-all certificate checks and verifier lambdas, Spring Security CSRF disabled (including the Kotlin DSL) and CORS any origin with credentials, insecure cookie flags, literal JWT keys and `none`, Android WebView debugging and mixed content |
 | C# | Request data flowing into SQL (ADO.NET commands and `CommandText`, EF and EF Core raw SQL, Dapper, NHibernate, plus interpolated, concatenated or `string.Format` SQL), process commands (plus shell command strings built at run time), Roslyn and CodeDom compilation, type and assembly loading, file paths, outgoing requests, redirects, HTML responses, LDAP filters, XPath, regular expressions, Razor templates and MongoDB filters (ASP.NET Core controllers, Razor Pages, minimal APIs and SignalR hubs, classic ASP.NET); BinaryFormatter-family deserializers and Json.NET `TypeNameHandling`; DTD processing and XML resolvers; XSLT scripts; certificate callbacks that accept everything and legacy TLS; MD5/SHA-1, DES/3DES/RC2, ECB, short RSA keys and weak PBKDF2; `System.Random` secrets; disabled JWT signature checks; literal keys and connection-string passwords; insecure cookies; CORS any origin with credentials; developer exception pages outside development; disabled antiforgery and request validation; `TryUpdateModel` without a property list; .NET cookie transport and HTTP-only settings, HTTPS metadata |
@@ -1944,7 +1975,7 @@ These are targeted policies, not comprehensive language analysis. The
 [source coverage matrix](docs/sast-coverage.md) lists what each language
 covers, the measured fixture counts, known false negatives and positives,
 and the remaining gaps. Most non-taint policies check explicit settings.
-Injection policies use Opengrep taint mode with intra-file inter-procedural
+Opengrep injection policies use taint mode with intra-file inter-procedural
 flow (`taint_intrafile`): sources are request objects named by convention
 (`req`, `request`, `ctx`, `event`), NestJS parameter decorators and FastAPI
 route parameters. Python SQL policies also treat string formatting as a source.
@@ -1952,10 +1983,11 @@ The native [Python project pass](docs/sast-coverage.md#python-project-flows)
 adds flows through direct imports, Django URL captures and FastAPI dependencies.
 Other languages don't follow data across files. Destructured request
 parameters remain a gap.
-Outside JavaScript and TypeScript, allowlist checks, prefix checks on
+For applicable Opengrep policies, allowlist checks, prefix checks on
 normalized paths and Django's URL validators clear a value in the branch
-they guard. Every source policy has a CWE
-in `ids` and annotated fixtures in [tests/sast](tests/sast); run
+they guard. Every source policy has a CWE in `ids`. Native-only Rust pairs
+run in [tests/coverage.py](tests/coverage.py). For the annotated fixtures in
+[tests/sast](tests/sast), run
 `python3 tests/sast.py --local` with `paikata` and `opengrep` on `PATH` for
 an exact rule, file and line comparison. The timeout rules distinguish Requests (no default timeout)
 from HTTPX (finite default) and don't assume an unpacked options dictionary
@@ -2222,9 +2254,9 @@ produce a job summary. The audit uses no customer data.
 See the [small-job measurements](tests/small-jobs.md) for Gitleaks startup
 costs, scheduling trade-offs, [rule selection](tests/small-jobs.md#opengrep-language-selection),
 [Opengrep parsing and retry costs](tests/small-jobs.md#opengrep-parsing-and-retry-costs)
-and report parity checks. The native JavaScript and TypeScript evaluator
-measured there was removed when the JavaScript policies grew beyond its six
-rules; Opengrep evaluates every source policy.
+and report parity checks. See [Rust analysis](tests/rust-analysis.md) for
+parser comparisons, isolated SAST timings and offline worker measurements
+against the two-policy Opengrep baseline.
 
 Run `python3 /tests/performance.py --repeat 5` inside the Linux worker
 with `tests` and `fixtures` mounted at `/tests` and `/fixtures`, a warm Trivy
@@ -2299,10 +2331,10 @@ Small samples and demo repositories aren't production estimates.
 
 ### External accuracy scorecards
 
-The Docker suite also runs five checksum-pinned benchmarks. Run each script
-with Python 3.11+ in a worker with warm databases to get the full JSON
-scorecard. For network-isolated runs, pass the pinned tar.gz as a positional
-argument (a directory of archives for usage evidence or whole repositories). Scans are offline and
+The Docker suite also runs checksum-pinned benchmarks. Run each script
+with Python 3.11+ in a worker with warm databases. For network-isolated
+runs, pass the pinned archive as a positional argument (a directory of
+archives for Rust source, usage evidence or whole repositories). Scans are offline and
 never run upstream code. An incomplete scan is not a negative result.
 
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
@@ -2328,6 +2360,13 @@ never run upstream code. An incomplete scan is not a negative result.
   Requests snippets using reviewed call-line labels, not Ruff's diagnostics.
   The conditional NumPy fallback now resolves to package evidence only.
   These measure static package calls, not affected functions or exploitability.
+- [Rust source history](tests/rust_history.py) compares a source file from
+  each of seven RustSec-affected crate releases with its patched counterpart.
+  Checksums pin all 14 crates.io archives; the test reads only the selected
+  Rust file, not package metadata. [Reviewed cases and disagreements](tests/rust-analysis.md#published-rustsec-fixes)
+  cover uninitialized memory, not all Rust policies. All seven affected
+  examples and their fixed controls now match the reviewed labels. These
+  are regression tests, not an independent production accuracy estimate.
 - [Whole teaching repositories](tests/repositories.md) compare 880 package/version
   entries from six complete source snapshots with CycloneDX components and
   Paikata's supplementary inventory. Check 15 reviewed advisory controls

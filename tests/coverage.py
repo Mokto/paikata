@@ -159,6 +159,64 @@ sample("rust-reqwest-certificates", "client.rs",
 sample("rust-reqwest-hostnames", "client.rs",
        "fn main() { builder.danger_accept_invalid_hostnames(true); }",
        "fn main() { builder.danger_accept_invalid_hostnames(false); }")
+rust_cases = {
+    "command-program": (78, 'tokio::process::Command::new(q.0)', 'tokio::process::Command::new("ls").arg(q.0)'),
+    "shell-injection": (78, 'Cmd::new("sh").arg("-c").arg(q.0)', 'Cmd::new("echo").arg(q.0)'),
+    "sql-injection": (89, 'let s = format!("select {}", q.0); sqlx::query(&s)', 'sqlx::query("select $1").bind(q.0)'),
+    "path-traversal": (22, 'tokio::fs::read(base.join(q.0)).await', 'let q = "fixed"; tokio::fs::read(q).await'),
+    "ssrf": (918, 'client.get(q.0)', 'client.get("https://example.invalid").query(&q.0)'),
+    "open-redirect": (601, 'axum::response::Redirect::to(&q.0)', 'axum::response::Redirect::to("/")'),
+    "reflected-xss": (79, 'axum::response::Html(q.0)', 'axum::response::Html(escape(q.0))'),
+    "unchecked-archive": (502, 'unsafe { rkyv::access_unchecked::<Data>(&bytes) }', 'rkyv::access::<Data, Error>(&bytes)'),
+    "unchecked-request-utf8": (20, 'unsafe { std::str::from_utf8_unchecked(&bytes) }', 'std::str::from_utf8(&bytes)'),
+    "predictable-temp-file": (377, 'std::fs::File::create(std::env::temp_dir().join("job"))', 'tempfile::NamedTempFile::new()'),
+    "archive-path": (22, 'std::fs::write(base.join(entry.name()), data)', 'std::fs::write(base.join(entry.enclosed_name()?), data)'),
+    "jwt-signature": (347, 'v.insecure_disable_signature_validation()', 'v.set_issuer(&["issuer"])'),
+    "jwt-expiration": (613, 'v.validate_exp = false', 'v.validate_exp = true'),
+    "literal-jwt-key": (321, 'jsonwebtoken::EncodingKey::from_secret(b"fixture")', 'jsonwebtoken::EncodingKey::from_secret(key)'),
+    "literal-cookie-key": (321, 'cookie::Key::derive_from(b"fixture")', 'cookie::Key::generate()'),
+    "session-secure": (614, 'session.cookie_secure(false)', 'session.cookie_secure(true)'),
+    "session-http-only": (1004, 'session.cookie_http_only(false)', 'session.cookie_http_only(true)'),
+    "openssl-peer-verification": (295, 'tls.set_verify(Mode::NONE)', 'tls.set_verify(Mode::PEER)'),
+    "curl-peer-verification": (295, 'easy.ssl_verify_peer(false)', 'easy.ssl_verify_peer(true)'),
+    "curl-host-verification": (297, 'easy.ssl_verify_host(false)', 'easy.ssl_verify_host(true)'),
+    "md5": (328, 'md5::compute(data)', 'sha2::Sha256::digest(data)'),
+    "sha1": (328, 'sha1::Sha1::new()', 'sha2::Sha256::new()'),
+    "obsolete-cipher": (327, 'Cipher::des_cbc()', 'Cipher::aes_256_gcm()'),
+    "aes-ecb": (327, 'Cipher::aes_128_ecb()', 'Cipher::aes_128_gcm()'),
+    "weak-secret-randomness": (338, 'let reset_token = fastrand::u128(..)', 'let retry_delay = fastrand::u64(..)'),
+    "credential-log": (532, 'log::info!("key={api_key}")', 'log::info!("key={key_id}")'),
+    "dangling-c-string": (416, 'let p = CString::new(data).unwrap().as_ptr()', 'let s = CString::new(data).unwrap(); let p = s.as_ptr()'),
+    "null-slice": (476, 'unsafe { std::slice::from_raw_parts::<u8>(std::ptr::null(), 0) }', 'unsafe { std::slice::from_raw_parts(p, 0) }'),
+    "unchecked-slice-length": (805, 'unsafe { core::slice::from_raw_parts_mut(buf.as_mut_ptr(), n) }', 'assert!(n <= buf.len()); unsafe { core::slice::from_raw_parts_mut(buf.as_mut_ptr(), n) }'),
+    "uninitialized-value": (457, 'unsafe { std::mem::uninitialized::<u32>() }', 'std::mem::MaybeUninit::<u32>::uninit()'),
+    "assume-uninitialized": (457, 'unsafe { MaybeUninit::<u8>::uninit().assume_init() }', 'unsafe { MaybeUninit::new(1).assume_init() }'),
+    "zeroed-reference": (476, 'unsafe { std::mem::zeroed::<&u8>() }', 'unsafe { std::mem::zeroed::<u32>() }'),
+    "uninitialized-vector": (457, 'unsafe { Vec::<u8>::with_capacity(2).set_len(2) }', 'unsafe { Vec::<u8>::with_capacity(2).set_len(0) }'),
+}
+rust_parameters = {
+    "buf.as_mut_ptr": "buf: &mut [u8], n: usize",
+    "q.0": "q: axum::extract::Query<String>",
+    "client.": "client: reqwest::Client",
+    "&bytes": "bytes: actix_web::web::Bytes",
+    "entry.": "entry: zip::read::ZipFile",
+    "easy.": "mut easy: curl::easy::Easy",
+    "v.": "mut v: jsonwebtoken::Validation",
+}
+rust_setup = {
+    "Cmd::": "use std::process::Command as Cmd;",
+    "CString::": "use std::ffi::CString;",
+    "MaybeUninit::": "use std::mem::MaybeUninit;",
+    "Cipher::": "use openssl::symm::Cipher;",
+    "tls.": "use openssl::ssl::{SslConnector, SslVerifyMode as Mode}; let mut tls = SslConnector::builder(method)?;",
+    "session.": "let session = actix_session::SessionMiddleware::builder(store, key);",
+}
+for rule, (_, bad, good) in rust_cases.items():
+    params = ", ".join(value for name, value in rust_parameters.items() if name in bad)
+    setup = " ".join(value for name, value in rust_setup.items() if name in bad)
+    header = f"async fn handler({params}) {{\n    {setup}\n    "
+    sample("rust-" + rule, "app.rs", header + bad + ";\n}", header + good + ";\n}")
+
 sample("ruby-openssl-peer", "client.rb",
        "http.verify_mode = OpenSSL::SSL::VERIFY_NONE", "http.verify_mode = OpenSSL::SSL::VERIFY_PEER")
 sample("rails-production-ssl", "config/environments/production.rb",
@@ -452,6 +510,9 @@ assert len(rules) == len({r["id"] for r in rules}), "duplicate rules"
 assert {r["id"] for r in rules} <= {rule for rule, _ in expected} | annotated, "rules without samples"
 levels = {"INFO": "LOW", "WARNING": "MEDIUM", "ERROR": "HIGH"}
 severities = {r["id"]: levels[r["severity"]] for r in rules}
+for rule in rust_cases:
+    severities["rust-" + rule] = "MEDIUM" if rule in {"md5", "sha1", "credential-log", "jwt-expiration",
+        "session-http-only", "session-secure", "predictable-temp-file"} else "HIGH"
 sast_count = len(expected)
 
 contexts = {
@@ -635,6 +696,10 @@ for row in local:
     path = row.get("file", "")
     if row["scope"] == "sast:acme/policy":
         assert row["severity"] == severities[rule], (rule, path)
+        if rule.removeprefix("rust-") in rust_cases and rule.startswith("rust-"):
+            cwe, _, _ = rust_cases[rule.removeprefix("rust-")]
+            assert row["tool"] == "paikata" and row["ids"] == [f"CWE-{cwe}"], rule
+            assert row["line"] == 3 and row["remediation"], rule
         assert row.get("line", 0) > 0, (rule, path)
         actual[rule, path] += 1
     elif row["scope"] == "iac:acme/policy" and f"/{rule}/" in path:

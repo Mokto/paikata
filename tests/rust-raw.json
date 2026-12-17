@@ -1,0 +1,122 @@
+[
+  {
+    "src": "fn preview(buf: &[u8], requested: usize) -> &[u8] { unsafe { std::slice::from_raw_parts(buf.as_ptr(), requested) } }",
+    "category": "slice_length",
+    "positive": true
+  },
+  {
+    "src": "fn samples(input: &[i16]) -> &[i16] { let bytes = std::mem::size_of_val(input); unsafe { core::slice::from_raw_parts(input.as_ptr(), bytes) } }",
+    "category": "slice_length",
+    "positive": true
+  },
+  {
+    "src": "fn writable(dst: &mut [u8]) -> &mut [u8] { let count = dst.len() + 1; unsafe { std::slice::from_raw_parts_mut(dst.as_mut_ptr(), count) } }",
+    "category": "slice_length",
+    "positive": true
+  },
+  {
+    "src": "fn payload(frame: &[u8]) -> &[u8] { let rest = &frame[2..]; unsafe { core::slice::from_raw_parts(rest.as_ptr(), frame.len()) } }",
+    "category": "slice_length",
+    "positive": true
+  },
+  {
+    "src": "fn row(pixels: &mut [u32], width: usize) -> &mut [u32] { let n = width.max(pixels.len()); unsafe { core::slice::from_raw_parts_mut(pixels.as_mut_ptr(), n) } }",
+    "category": "slice_length",
+    "positive": true
+  },
+  {
+    "src": "fn header(data: &[u8]) -> &[u8] { assert!(!data.is_empty()); unsafe { std::slice::from_raw_parts(data.as_ptr(), 8) } }",
+    "category": "slice_length",
+    "positive": true
+  },
+  {
+    "src": "fn prefix(data: &[u8], n: usize) -> &[u8] { let part = &data[..n]; unsafe { std::slice::from_raw_parts(part.as_ptr(), n) } }",
+    "category": "slice_length",
+    "positive": false
+  },
+  {
+    "src": "fn edit(words: &mut [u16], limit: usize) -> &mut [u16] { let used = limit.min(words.len()); unsafe { core::slice::from_raw_parts_mut(words.as_mut_ptr(), used) } }",
+    "category": "slice_length",
+    "positive": false
+  },
+  {
+    "src": "fn record(src: &[u8]) -> Option<&[u8]> { if src.len() < 12 { return None; } Some(unsafe { core::slice::from_raw_parts(src.as_ptr(), 12) }) }",
+    "category": "slice_length",
+    "positive": false
+  },
+  {
+    "src": "fn tail(data: &mut [i32], skip: usize) -> &mut [i32] { let (_, right) = data.split_at_mut(skip); unsafe { std::slice::from_raw_parts_mut(right.as_mut_ptr(), right.len()) } }",
+    "category": "slice_length",
+    "positive": false
+  },
+  {
+    "src": "fn view(values: &[f64], count: usize) -> &[f64] { assert!(count <= values.len()); unsafe { std::slice::from_raw_parts(values.as_ptr(), count) } }",
+    "category": "slice_length",
+    "positive": false
+  },
+  {
+    "src": "fn remaining(buf: &[u8], start: usize) -> Option<&[u8]> { let n = buf.len().checked_sub(start)?; Some(unsafe { core::slice::from_raw_parts(buf.as_ptr().add(start), n) }) }",
+    "category": "slice_length",
+    "positive": false
+  },
+  {
+    "src": "fn session_token() -> String { format!(\"sid-{}\", std::process::id()) }",
+    "category": "session_key",
+    "positive": true
+  },
+  {
+    "src": "fn new_session_key() -> [u8; 4] { let pid = std::process::id(); pid.to_le_bytes() }",
+    "category": "session_key",
+    "positive": true
+  },
+  {
+    "src": "fn issue_login_cookie() -> String { use std::process::id as process_id; let session_id = process_id(); format!(\"{session_id:08x}\") }",
+    "category": "session_key",
+    "positive": true
+  },
+  {
+    "src": "fn session_secret() -> u64 { let worker = u64::from(std::process::id()); worker * 65537 + 17 }",
+    "category": "session_key",
+    "positive": true
+  },
+  {
+    "src": "fn create_session_token() -> String { let tag = std::process::id().rotate_left(7) ^ 12345; tag.to_string() }",
+    "category": "session_key",
+    "positive": true
+  },
+  {
+    "src": "fn generate_session_key() -> [u8; 32] { use rand::{Rng, SeedableRng}; let seed = std::process::id() as u64; rand::rngs::StdRng::seed_from_u64(seed).r#gen() }",
+    "category": "session_key",
+    "positive": true
+  },
+  {
+    "src": "fn session_log_prefix() -> String { format!(\"session-worker-{}\", std::process::id()) }",
+    "category": "session_key",
+    "positive": false
+  },
+  {
+    "src": "fn diagnostic_label() -> String { let pid = std::process::id(); format!(\"pid={pid:08x}\") }",
+    "category": "session_key",
+    "positive": false
+  },
+  {
+    "src": "fn metrics_shard() -> u32 { std::process::id() % 16 }",
+    "category": "session_key",
+    "positive": false
+  },
+  {
+    "src": "fn issue_session_token() -> String { let nonce = uuid::Uuid::new_v4(); format!(\"{}-{nonce}\", std::process::id()) }",
+    "category": "session_key",
+    "positive": false
+  },
+  {
+    "src": "fn new_session_key() -> [u8; 32] { use rand::RngCore; let mut key = [0; 32]; rand::rngs::OsRng.fill_bytes(&mut key); key }",
+    "category": "session_key",
+    "positive": false
+  },
+  {
+    "src": "fn login_cookie() -> Result<String, getrandom::Error> { let mut bytes = [0u8; 24]; getrandom::fill(&mut bytes)?; Ok(hex::encode(bytes)) }",
+    "category": "session_key",
+    "positive": false
+  }
+]
