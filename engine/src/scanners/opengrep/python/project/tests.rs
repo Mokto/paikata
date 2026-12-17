@@ -221,6 +221,196 @@ def use_value(arg):
 }
 
 #[test]
+fn string_builders_only_propagate_used_values() {
+    let source = "from helpers import show
+def f(request): show(request.GET['name'])";
+    let helpers = "from django.http import HttpResponse
+from html import escape
+def show(name):
+    HttpResponse(f'Hello {name}')
+    HttpResponse('Hello ' + name)
+    HttpResponse('Hello %s' % (name,))
+    HttpResponse('{1}'.format('fixed', name))
+    HttpResponse('{value}'.format(value=name))
+    HttpResponse('{0}'.format('fixed', name))
+    HttpResponse('{{value}}'.format(value=name))
+    HttpResponse(f'Hello {escape(name)}')
+    HttpResponse('Hello ' + escape(name))
+    HttpResponse('Hello {}'.format('fixed'))";
+    let rows = check(&[("view.py", source), ("helpers.py", helpers)], vec![]);
+    let lines: BTreeSet<_> = rows
+        .iter()
+        .map(|r| r["start"]["line"].as_u64().unwrap())
+        .collect();
+    assert_eq!(lines, BTreeSet::from([4, 5, 6, 7, 8]));
+    assert!(rows.iter().all(|r| r["check_id"] == RESPONSE));
+}
+
+#[test]
+fn service_fields_follow_the_instance_and_the_last_write() {
+    let services = "from django.shortcuts import redirect
+class Service:
+    def __init__(self, value):
+        self.target = value
+    def load(self):
+        return self.target
+    def go(self):
+        return redirect(self.load())
+class Other:
+    def go(self):
+        return redirect(self.target)";
+    let view = "from services import Service as Handler
+from django.shortcuts import redirect
+def run(request):
+    first=Handler(request.GET['next'])
+    second=Handler('/')
+    redirect(second.load())
+    redirect(first.load())
+    first.go()
+    first.target='/'
+    redirect(first.load())
+    first=unknown()
+    redirect(first.load())";
+    let rows = check(&[("app.py", view), ("services.py", services)], vec![]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["path"], "/fixture/app.py");
+    assert_eq!(rows[0]["start"]["line"], 7);
+    assert_eq!(rows[1]["path"], "/fixture/services.py");
+    assert_eq!(rows[1]["start"]["line"], 8);
+}
+
+#[test]
+fn model_fields_are_not_inferred_from_arbitrary_annotations() {
+    let model = "from pydantic import BaseModel
+class Post(BaseModel):
+    dest: str
+    count: int
+class Plain:
+    dest: str";
+    let route = "from fastapi import APIRouter
+from models import Post, Plain
+from actions import send
+router=APIRouter()
+@router.post('/')
+def show(item: Post, other: Plain):
+    send(item.dest, item.count, other.dest)";
+    let actions = "from django.shortcuts import redirect
+def send(dest, count, other):
+    redirect(dest)
+    redirect(count)
+    redirect(other)";
+    let rows = check(
+        &[
+            ("models.py", model),
+            ("app.py", route),
+            ("actions.py", actions),
+        ],
+        vec![],
+    );
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["path"], "/fixture/actions.py");
+    assert_eq!(rows[0]["start"]["line"], 3);
+}
+
+#[test]
+fn django_keyword_captures_need_an_explicit_matching_route() {
+    let urls = "from django.urls import path
+from views import Go
+urlpatterns=[path('jump/<path:target>/<int:pk>/', Go.as_view())]";
+    let views = "from django.views import View
+from django.shortcuts import redirect
+class Go(View):
+    def get(self, request, **fields):
+        redirect(fields['target'])
+        redirect(self.kwargs.get('target'))
+        redirect(fields['pk'])
+        redirect(self.kwargs['other'])
+        fields={}
+        redirect(fields['target'])";
+    let rows = check(&[("urls.py", urls), ("views.py", views)], vec![]);
+    assert_eq!(
+        rows.iter()
+            .map(|r| r["start"]["line"].as_u64().unwrap())
+            .collect::<BTreeSet<_>>(),
+        BTreeSet::from([5, 6])
+    );
+    assert!(check(&[("views.py", views)], vec![]).is_empty());
+}
+
+#[test]
+fn model_validation_does_not_survive_unknown_mutation_or_custom_validators() {
+    let route = "from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from models import Post
+api=FastAPI()
+@api.post('/')
+def submit(item: Post):
+    RedirectResponse(item.count)
+    external.update(item)
+    RedirectResponse(item.count)";
+    let model = "from pydantic import BaseModel
+class Post(BaseModel):
+    count: int";
+    let candidates:Vec<_>=route.match_indices("item.count").map(|(start,field)|
+        json!({"path":"/fixture/api.py","check_id":REDIRECT,"start":{"offset":start},"end":{"offset":start+field.len()}})
+    ).collect();
+    let rows = check(
+        &[("api.py", route), ("models.py", model)],
+        candidates.clone(),
+    );
+    assert_eq!(rows, candidates[1..]);
+    let custom = format!(
+        "{model}\n    @validator('count')\n    def change(cls, value): return convert(value)"
+    );
+    assert_eq!(
+        check(
+            &[("api.py", route), ("models.py", &custom)],
+            candidates.clone()
+        ),
+        candidates
+    );
+}
+
+#[test]
+fn sql_removal_requires_all_interpolations_to_be_validated() {
+    let src = "from fastapi import FastAPI
+from sqlalchemy import text
+api=FastAPI()
+@api.get('/')
+def page(limit: int, name: str):
+    text(f'SELECT 1 LIMIT {limit}')
+    text(f'SELECT {name} LIMIT {limit}')
+    text(f'SELECT {unknown} LIMIT {limit}')
+    limit=name
+    text(f'SELECT 2 LIMIT {limit}')
+def query(request):
+    text('SELECT 3 LIMIT %d' % int(request.GET['n']))
+def other(limit: int):
+    text(f'SELECT 4 LIMIT {limit}')
+def shadow(int, value):
+    text(f'SELECT 5 LIMIT {int(value)}')";
+    let mut rows = Vec::new();
+    let mut start = 0;
+    for (i, line) in src.lines().enumerate() {
+        if line.starts_with("    text(") {
+            rows.push(
+                json!({"path":"/fixture/app.py","check_id":super::super::SQL,
+                "start":{"line":i+1,"offset":start+9},"end":{"offset":start+line.len()-1}}),
+            );
+        }
+        start += line.len() + 1;
+    }
+    let remaining = check(&[("app.py", src)], rows);
+    assert_eq!(
+        remaining
+            .iter()
+            .map(|r| r["start"]["line"].as_u64().unwrap())
+            .collect::<Vec<_>>(),
+        [7, 8, 10, 14, 16]
+    );
+}
+
+#[test]
 fn exhausted_project_does_not_clear_existing_results() {
     let mut project = Project::default();
     project.insert(Path::new("one.py"), 17 * 1024 * 1024, Module::default());

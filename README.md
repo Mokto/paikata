@@ -1750,22 +1750,31 @@ mutations and unresolved calls still go to Opengrep. The other 37 policies
 check calls, arguments, configuration and names.
 
 The [Python project pass](engine/src/scanners/opengrep/python/project.rs)
-links direct calls and returns between top-level functions in scanned
-`.py` modules. It uses the same bounded Ruff parse to record parameter,
-call and sink locations, not source text or inferred runtime objects.
+links direct calls and returns between functions and instance methods
+in scanned `.py` modules. It uses the same bounded Ruff parse to record
+parameter, call and sink locations. It tracks fields per construction
+and follows string formatting, concatenation and path building without
+storing source text or evaluating Python.
 Relative imports resolve within the package; absolute imports start at
 the scan root. Findings still point to the argument in the receiving
 file and use the existing rule IDs and severity. A matching file-local
 result is reported only once.
 
 - Django: literal `urlpatterns` lists and tuples using `django.urls.path`
-  bind named string, slug and path captures to function views. Integer,
-  UUID and unknown converters are not treated as unrestricted strings.
+  bind named string, slug and path captures to function views and
+  `View.as_view()` handlers. REST framework views also expose request
+  data and query parameters. Flask and Blueprint routes bind string and
+  path captures. Integer, UUID and unknown converters are not treated
+  as unrestricted strings.
 - FastAPI: `FastAPI` and `APIRouter` endpoints can receive values from
   `Depends` and `Security`, including `Annotated` and nested dependencies.
   A direct use of a dependency parameter can be cleared only with complete
   SAST coverage and evidence of a fixed or validated return. An unresolved
-  dependency never clears a finding.
+  dependency never clears a finding. Direct Pydantic model fields are
+  tracked separately, so a validated count does not clear a string field.
+- SQL: a numeric-only interpolation can be cleared when all its inputs
+  are accounted for. A mixed or unresolved interpolation stays reportable.
+  Django raw queries and `extra` clauses are checked separately from bound values.
 - A literal allowlist protects the tested name in the matching branch
   or after a negative test that returns a literal or raises. Django host
   checks protect redirect targets only. HTML escaping protects HTML
@@ -1783,9 +1792,11 @@ Before reporting Flask debug and Paramiko host-key candidates, the scanner
 checks the receiver against the bounded Ruff parse. It excludes calls to
 an unshadowed import of `asyncio.run` and standalone calls immediately
 after the receiver was assigned a scalar literal in the same block.
-It keeps unknown receivers. For Opengrep results the same check reads
-up to 256 matching files per batch, within the scan deadline. Missing or
-unsupported source leaves the candidate intact.
+It also recognises a direct or immediately assigned instance of a
+plain local class defining the matching method. Inherited, decorated,
+shadowed and unknown receivers stay reportable. For Opengrep results
+the same check reads up to 256 matching files per batch, within the
+scan deadline. Missing or unsupported source leaves the candidate intact.
 
 Rust selects `.py` and `.pyi` targets using Opengrep's default exclusions.
 A Python-only scan needs no Opengrep process when discovery and all checks

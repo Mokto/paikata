@@ -17,8 +17,7 @@ api.add_middleware(CORSMiddleware, allow_origins=["https://app.example.invalid"]
 async def items(q: str, limit: int = 10):
     # ruleid: python-sql-injection
     stmt = text(f"SELECT * FROM items WHERE name LIKE '%{q}%'")
-    # Formatting is a source on its own, so a validated int parameter in an f-string is still reported.
-    # todook: python-sql-injection
+    # ok: python-sql-injection
     paged = text(f"SELECT * FROM items LIMIT {limit}")
     # ok: python-sql-injection
     bound = text("SELECT * FROM items WHERE name = :q").bindparams(q=q)

@@ -1,9 +1,9 @@
 use super::super::{
     CODE, COMMAND, Match, PATH, REDIRECT, RESPONSE, SQL, SSRF, TEMPLATE, policy, request_field,
 };
-use super::{Function, Module, Origin, Parameter, Step};
+use super::{Class, Function, Module, Origin, Parameter, Step};
 use ruff_python_ast::{
-    CmpOp, Expr, ExprCall, ModModule, Stmt, StmtFunctionDef, UnaryOp, token::TokenKind,
+    CmpOp, Expr, ExprCall, ModModule, Operator, Stmt, StmtFunctionDef, UnaryOp, token::TokenKind,
 };
 use ruff_python_parser::Parsed;
 use ruff_text_size::Ranged;
@@ -16,6 +16,8 @@ struct Names<'a> {
     module: String,
     imports: HashMap<&'a str, String>,
     routers: BTreeSet<&'a str>,
+    blueprints: BTreeSet<&'a str>,
+    instances: HashMap<&'a str, String>,
     lines: Vec<usize>,
 }
 
@@ -63,6 +65,9 @@ impl<'a> Names<'a> {
     }
 
     fn bind(&mut self, local: &'a str, path: String) {
+        self.blueprints.remove(local);
+        self.routers.remove(local);
+        self.instances.remove(local);
         self.imports
             .entry(local)
             .and_modify(|v| v.clear())
@@ -75,6 +80,8 @@ impl<'a> Names<'a> {
             module,
             imports: HashMap::new(),
             routers: BTreeSet::new(),
+            blueprints: BTreeSet::new(),
+            instances: HashMap::new(),
             lines: vec![0],
         };
         for stmt in body {
@@ -126,19 +133,31 @@ impl<'a> Names<'a> {
                 Stmt::FunctionDef(f) => {
                     names.bind(f.name.as_str(), format!("{}.{}", names.module, f.name))
                 }
-                Stmt::ClassDef(c) => names.bind(c.name.as_str(), String::new()),
+                Stmt::ClassDef(c) => {
+                    names.bind(c.name.as_str(), format!("{}.{}", names.module, c.name))
+                }
                 Stmt::Assign(a) => {
                     for target in &a.targets {
                         if let Expr::Name(name) = target {
-                            names.routers.remove(name.id.as_str());
-                            names.bind(name.id.as_str(), String::new());
-                            if let Expr::Call(call) = &*a.value
-                                && matches!(
-                                    names.resolve(&call.func).as_deref(),
-                                    Some("fastapi.FastAPI" | "fastapi.APIRouter")
-                                )
+                            let local = name.id.as_str();
+                            let fresh = !names.imports.contains_key(local);
+                            names.bind(local, String::new());
+                            if fresh
+                                && let Expr::Call(call) = &*a.value
+                                && let Some(target) = names.resolve(&call.func)
                             {
-                                names.routers.insert(name.id.as_str());
+                                match target.as_str() {
+                                    "fastapi.FastAPI" | "fastapi.APIRouter" => {
+                                        names.routers.insert(local);
+                                    }
+                                    "flask.Blueprint" | "flask.Flask" => {
+                                        names.blueprints.insert(local);
+                                    }
+                                    _ if call.arguments.is_empty() => {
+                                        names.instances.insert(local, target);
+                                    }
+                                    _ => {}
+                                }
                             }
                         } else {
                             return None;
@@ -147,7 +166,6 @@ impl<'a> Names<'a> {
                 }
                 Stmt::AnnAssign(a) => {
                     let name = a.target.as_name_expr()?.id.as_str();
-                    names.routers.remove(name);
                     names.bind(name, String::new());
                 }
                 Stmt::Expr(_) | Stmt::Pass(_) => {}
@@ -180,7 +198,13 @@ impl<'a> Names<'a> {
             let Some(view) = call
                 .arguments
                 .find_argument_value("view", 1)
-                .and_then(|v| self.resolve(v))
+                .and_then(|v| match v {
+                    Expr::Call(c) if c.arguments.is_empty() => {
+                        let attr = c.func.as_attribute_expr()?;
+                        (attr.attr.as_str() == "as_view").then(|| self.resolve(&attr.value))?
+                    }
+                    _ => self.resolve(v),
+                })
             else {
                 continue;
             };
@@ -234,6 +258,7 @@ impl<'a> Names<'a> {
             ) => Parameter::Typed,
             Some("str") => Parameter::Input,
             _ if ty.is_none() => Parameter::Input,
+            Some(name) => Parameter::Model(name.to_owned()),
             _ => Parameter::Unknown,
         }
     }
@@ -254,7 +279,12 @@ fn sink(name: &str, call: &ExprCall) -> Option<&'static str> {
         SSRF if method != "request" => Some(rule),
         SQL if matches!(
             name,
-            "sqlalchemy.text" | "django.db.models.expressions.RawSQL"
+            "sqlalchemy.text"
+                | "sqlalchemy.sql.text"
+                | "django.db.models.expressions.RawSQL"
+                | "django.db.models.RawSQL"
+                | "pandas.read_sql"
+                | "pandas.read_sql_query"
         ) =>
         {
             Some(rule)
@@ -314,37 +344,73 @@ struct Builder<'a> {
     names: &'a Names<'a>,
     vars: HashMap<&'a str, Origin>,
     function: Function,
+    rest_request: Option<&'a str>,
+    kwargs: Option<&'a str>,
 }
 
 impl<'a> Builder<'a> {
-    fn build(names: &'a Names<'a>, f: &'a StmtFunctionDef) -> Option<Function> {
-        let endpoint = f.decorator_list.iter().any(|d| {
-            let Expr::Call(call) = &d.expression else {
-                return false;
-            };
-            let Expr::Attribute(attr) = &*call.func else {
-                return false;
-            };
-            matches!(
-                attr.attr.as_str(),
-                "get" | "post" | "put" | "delete" | "patch" | "api_route" | "websocket"
-            ) && attr
-                .value
-                .as_name_expr()
-                .is_some_and(|n| names.routers.contains(n.id.as_str()))
-        });
-        if (!endpoint && !f.decorator_list.is_empty())
-            || f.decorator_list.len() > 1
-            || f.parameters.vararg.is_some()
-            || f.parameters.kwarg.is_some()
-        {
+    fn build(
+        names: &'a Names<'a>,
+        f: &'a StmtFunctionDef,
+        class: Option<&Class>,
+    ) -> Option<Function> {
+        let view = class.is_some_and(|c| c.view)
+            && matches!(
+                f.name.as_str(),
+                "get" | "post" | "put" | "patch" | "delete" | "head" | "options"
+            );
+        if class.is_some() && f.parameters.args.first()?.parameter.name.as_str() != "self" {
+            return None;
+        }
+        let mut endpoint = false;
+        let mut flask = None;
+        let mut rest = view;
+        if let [decorator] = f.decorator_list.as_slice() {
+            if class.is_some() {
+                return None;
+            }
+            let call = decorator.expression.as_call_expr()?;
+            if names.resolve(&call.func).as_deref() == Some("rest_framework.decorators.api_view") {
+                rest = true;
+            } else {
+                let attr = call.func.as_attribute_expr()?;
+                let router = attr.value.as_name_expr()?.id.as_str();
+                let http = matches!(
+                    attr.attr.as_str(),
+                    "get" | "post" | "put" | "delete" | "patch"
+                );
+                if names.routers.contains(router)
+                    && (http || matches!(attr.attr.as_str(), "api_route" | "websocket"))
+                {
+                    endpoint = true;
+                } else if names.blueprints.contains(router)
+                    && (http || attr.attr.as_str() == "route")
+                {
+                    flask = Some(
+                        call.arguments
+                            .find_argument_value("rule", 0)?
+                            .as_string_literal_expr()?
+                            .value
+                            .to_str(),
+                    );
+                } else {
+                    return None;
+                }
+            }
+        } else if !f.decorator_list.is_empty() {
+            return None;
+        }
+        if !view && (f.parameters.vararg.is_some() || f.parameters.kwarg.is_some()) {
             return None;
         }
         let mut builder = Self {
             names,
+            rest_request: None,
+            kwargs: f.parameters.kwarg.as_ref().map(|p| p.name.as_str()),
             vars: HashMap::new(),
             function: Function {
-                endpoint,
+                endpoint: endpoint || flask.is_some(),
+                view,
                 positional: f.parameters.posonlyargs.len() + f.parameters.args.len(),
                 ..Default::default()
             },
@@ -355,12 +421,43 @@ impl<'a> Builder<'a> {
             }
             let name = p.parameter.name.as_str();
             builder.vars.insert(name, Origin::Param(i));
-            builder.function.params.push((
-                name.to_owned(),
-                names.parameter(p.annotation(), p.default()),
-            ));
+            if rest && i == usize::from(view) {
+                builder.rest_request = Some(name);
+            }
+            let kind = if let Some(route) = flask {
+                if route
+                    .split('<')
+                    .skip(1)
+                    .filter_map(|s| s.split_once('>'))
+                    .any(|(field, _)| {
+                        let (kind, key) = field.split_once(':').unwrap_or(("string", field));
+                        key == name && matches!(kind, "path" | "string")
+                    })
+                {
+                    Parameter::Capture
+                } else {
+                    Parameter::Unknown
+                }
+            } else {
+                names.parameter(p.annotation(), p.default())
+            };
+            builder.function.params.push((name.to_owned(), kind));
         }
         builder.body(&f.body);
+        builder.function.cost = 1
+            + builder.function.params.len()
+            + builder
+                .function
+                .steps
+                .iter()
+                .map(|step| {
+                    1 + match step {
+                        Step::Call(_, args) | Step::Method(_, _, args) => args.len(),
+                        Step::Build(parts) => parts.len(),
+                        _ => 0,
+                    }
+                })
+                .sum::<usize>();
         Some(builder.function)
     }
 
@@ -381,24 +478,74 @@ impl<'a> Builder<'a> {
         self.names.resolve(expr)
     }
 
+    fn capture(&mut self, receiver: &Expr, key: &Expr) -> Option<Origin> {
+        if !self.function.view {
+            return None;
+        }
+        let name = dotted(receiver)?;
+        if name != "self.kwargs"
+            && (Some(name.as_str()) != self.kwargs || self.vars.contains_key(name.as_str()))
+        {
+            return None;
+        }
+        let key = key.as_string_literal_expr()?.value.to_str();
+        Some(self.step(Step::Capture(key.to_owned())))
+    }
+
     fn value(&mut self, expr: &'a Expr) -> Origin {
         match expr {
             Expr::Name(n) => self.vars.get(n.id.as_str()).copied().unwrap_or_default(),
             Expr::Await(a) => self.value(&a.value),
-            Expr::Attribute(a)
-                if request_field(a.attr.as_str())
-                    && matches!(
-                        dotted(&a.value).as_deref(),
-                        Some("request" | "req" | "flask.request")
-                    )
-                    && a.value.as_name_expr().is_none_or(|n| {
-                        matches!(self.vars.get(n.id.as_str()), None | Some(Origin::Param(_)))
-                    }) =>
-            {
-                Origin::Request
+            Expr::Attribute(a) => {
+                if request_field(a.attr.as_str()) {
+                    if let Some(name) = dotted(&a.value) {
+                        if self.rest_request == Some(&name)
+                            && matches!(self.vars.get(name.as_str()), Some(Origin::Param(_)))
+                            || self.function.view && name == "self.request"
+                        {
+                            return Origin::Input;
+                        }
+                        if matches!(name.as_str(), "request" | "req" | "flask.request")
+                            && matches!(self.vars.get(name.as_str()), None | Some(Origin::Param(_)))
+                        {
+                            return Origin::Request;
+                        }
+                    }
+                    if self.resolve(&a.value).as_deref() == Some("flask.request") {
+                        return Origin::Input;
+                    }
+                }
+                let base = self.value(&a.value);
+                self.step(Step::Field(base, a.attr.to_string()))
             }
-            Expr::Subscript(s) if matches!(s.value.as_ref(), Expr::Attribute(_)) => {
-                self.value(&s.value)
+            Expr::Subscript(s) => {
+                if let Some(value) = self.capture(&s.value, &s.slice) {
+                    value
+                } else if s.value.is_attribute_expr() {
+                    self.value(&s.value)
+                } else {
+                    Origin::Unknown
+                }
+            }
+            Expr::BinOp(b) if matches!(b.op, Operator::Add | Operator::Mod | Operator::Div) => {
+                let left = self.value(&b.left);
+                let mut parts = vec![left];
+                if let (Operator::Mod, Expr::Tuple(t)) = (b.op, &*b.right) {
+                    parts.extend(t.elts.iter().map(|e| self.value(e)));
+                } else {
+                    parts.push(self.value(&b.right));
+                }
+                self.step(Step::Build(parts))
+            }
+            Expr::FString(s) => {
+                let mut parts = Vec::new();
+                for part in s.value.elements().filter_map(|e| e.as_interpolation()) {
+                    parts.push(self.value(&part.expression));
+                    if part.format_spec.is_some() {
+                        parts.push(Origin::Unknown);
+                    }
+                }
+                self.step(Step::Build(parts))
             }
             Expr::Call(call) => self.call(call).unwrap_or_default(),
             _ if expr.is_literal_expr() => Origin::Literal,
@@ -406,60 +553,168 @@ impl<'a> Builder<'a> {
         }
     }
 
+    fn report(&mut self, arg: &'a Expr, rule: &'static str) {
+        let value = match arg {
+            Expr::List(l) if rule == SQL => {
+                let parts = l.elts.iter().map(|e| self.value(e)).collect();
+                self.step(Step::Build(parts))
+            }
+            Expr::Dict(d) if rule == SQL => {
+                let parts = d.items.iter().map(|item| self.value(&item.value)).collect();
+                self.step(Step::Build(parts))
+            }
+            _ => self.value(arg),
+        };
+        let start = arg.start().to_usize();
+        let line = self.names.lines.partition_point(|&p| p <= start);
+        self.step(Step::Sink(
+            value,
+            Match {
+                start,
+                end: arg.end().to_usize(),
+                line,
+                column: start - self.names.lines[line - 1] + 1,
+                rule,
+            },
+        ));
+    }
+
     fn call(&mut self, call: &'a ExprCall) -> Option<Origin> {
-        if let Expr::Attribute(a) = &*call.func
-            && a.attr.as_str() == "get"
-            && matches!(&*a.value, Expr::Attribute(_))
-            && matches!(self.value(&a.value), Origin::Request)
-        {
-            return Some(Origin::Request);
+        let args = &call.arguments;
+        let name = self.resolve(&call.func);
+        let mut method = None;
+        if let Expr::Attribute(attr) = &*call.func {
+            let member = attr.attr.as_str();
+            let receiver = &*attr.value;
+            if member == "get"
+                && let Some(key) = args.find_positional(0)
+                && let Some(value) = self.capture(receiver, key)
+            {
+                return Some(value);
+            }
+            if member == "get" && receiver.is_attribute_expr() {
+                let value = self.value(receiver);
+                if matches!(value, Origin::Input | Origin::Request) {
+                    return Some(value);
+                }
+                method = Some((value, member));
+            }
+            if member == "format"
+                && let Expr::StringLiteral(fmt) = receiver
+            {
+                let mut text = fmt.value.to_str();
+                let mut index = 0;
+                let mut parts = Vec::new();
+                if args.len() > 32 {
+                    return None;
+                }
+                let positional: Vec<_> = args.args.iter().map(|e| self.value(e)).collect();
+                let named: HashMap<_, _> = args
+                    .keywords
+                    .iter()
+                    .map(|kw| (kw.arg.as_deref(), self.value(&kw.value)))
+                    .collect();
+                while let Some((_, tail)) = text.split_once('{') {
+                    if let Some(rest) = tail.strip_prefix('{') {
+                        text = rest;
+                        continue;
+                    }
+                    let (field, rest) = tail.split_once('}')?;
+                    let key = field.split(['!', ':']).next()?;
+                    if field.contains('{') || parts.len() >= 32 {
+                        return None;
+                    }
+                    let value = if key.is_empty() {
+                        index += 1;
+                        positional.get(index - 1)
+                    } else if let Ok(i) = key.parse::<usize>() {
+                        positional.get(i)
+                    } else {
+                        named.get(&Some(key))
+                    };
+                    parts.push(value.copied().unwrap_or_default());
+                    text = rest;
+                }
+                return Some(self.step(Step::Build(parts)));
+            }
+            let manager = matches!(receiver, Expr::Attribute(a) if a.attr.as_str() == "objects");
+            if member == "extra" && manager {
+                for key in ["where", "select"] {
+                    if let Some(kw) = args.find_keyword(key) {
+                        self.report(&kw.value, SQL);
+                    }
+                }
+                return None;
+            }
+            if (member == "raw" && manager)
+                || matches!(
+                    member,
+                    "execute" | "executemany" | "executescript" | "exec_driver_sql"
+                ) && dotted(receiver).is_some_and(|s| super::super::sql_receiver(&s))
+            {
+                self.report(args.find_positional(0)?, SQL);
+                return None;
+            }
+            if name.is_none() && method.is_none() {
+                let base = if let Expr::Name(n) = receiver
+                    && !self.vars.contains_key(n.id.as_str())
+                    && let Some(class) = self.names.instances.get(n.id.as_str())
+                {
+                    self.step(Step::Call(class.clone(), vec![]))
+                } else {
+                    self.value(receiver)
+                };
+                method = Some((base, member));
+            }
         }
-        let name = self.resolve(&call.func)?;
-        if let Some(first) = call.arguments.find_positional(0) {
-            if let Some(rule) = sink(&name, call) {
-                let value = self.value(first);
-                let start = first.start().to_usize();
-                let line = self.names.lines.partition_point(|&p| p <= start);
-                self.step(Step::Sink(
-                    value,
-                    Match {
-                        start,
-                        end: first.end().to_usize(),
-                        line,
-                        column: start - self.names.lines[line - 1] + 1,
-                        rule,
-                    },
-                ));
+        if let Some(name) = name.as_deref() {
+            if let Some(rule) = sink(name, call) {
+                let arg = if name.ends_with(".RawSQL") {
+                    args.find_argument_value("sql", 0)
+                } else {
+                    args.find_positional(0)
+                };
+                self.report(arg?, rule);
                 return None;
             }
             if matches!(
-                name.as_str(),
-                "int"
-                    | "float"
-                    | "bool"
-                    | "uuid.UUID"
-                    | "django.utils.html.escape"
-                    | "html.escape"
-                    | "markupsafe.escape"
+                name,
+                "os.path.join" | "pathlib.Path" | "pathlib.PurePath" | "str"
             ) {
-                let value = self.value(first);
-                return Some(self.step(Step::Check(
-                    value,
-                    name.ends_with(".escape").then_some(RESPONSE),
-                )));
+                if !args.keywords.is_empty() {
+                    return None;
+                }
+                let parts = args.args.iter().map(|e| self.value(e)).collect();
+                return Some(self.step(Step::Build(parts)));
+            }
+            if matches!(name, "int" | "float" | "bool" | "uuid.UUID") {
+                self.value(args.find_positional(0)?);
+                return Some(Origin::Number);
+            }
+            if matches!(
+                name,
+                "django.utils.html.escape" | "html.escape" | "markupsafe.escape"
+            ) {
+                let value = self.value(args.find_positional(0)?);
+                return Some(self.step(Step::Check(value, Some(RESPONSE))));
             }
         }
-        if call.arguments.len() > 32 || call.arguments.args.iter().any(Expr::is_starred_expr) {
+        if args.len() > 32 || args.args.iter().any(Expr::is_starred_expr) {
             return None;
         }
-        let mut args = Vec::new();
-        for arg in &call.arguments.args {
-            args.push((None, self.value(arg)));
+        let mut actual = Vec::new();
+        for arg in &args.args {
+            actual.push((None, self.value(arg)));
         }
-        for kw in &call.arguments.keywords {
-            args.push((Some(kw.arg.as_ref()?.to_string()), self.value(&kw.value)));
+        for kw in &args.keywords {
+            actual.push((Some(kw.arg.as_ref()?.to_string()), self.value(&kw.value)));
         }
-        Some(self.step(Step::Call(name, args)))
+        if name.is_none()
+            && let Some((base, member)) = method
+        {
+            return Some(self.step(Step::Method(base, member.to_owned(), actual)));
+        }
+        Some(self.step(Step::Call(name.unwrap_or_default(), actual)))
     }
 
     fn guard(&self, test: &'a Expr) -> Option<(&'a str, bool, Option<&'static str>)> {
@@ -526,6 +781,11 @@ impl<'a> Builder<'a> {
                     let origin = self.value(&a.value);
                     self.vars.insert(n.id.as_str(), origin);
                 }
+                Stmt::Assign(a) if let [Expr::Attribute(attr)] = a.targets.as_slice() => {
+                    let value = self.value(&a.value);
+                    let base = self.value(&attr.value);
+                    self.step(Step::Store(base, attr.attr.to_string(), value));
+                }
                 Stmt::Expr(e) => {
                     self.value(&e.value);
                 }
@@ -586,7 +846,11 @@ impl Module {
         parsed: &Parsed<ModModule>,
     ) -> Option<Self> {
         let body = parsed.suite();
-        if !body.iter().any(Stmt::is_function_def_stmt) && !src.contains("urlpatterns") {
+        if !body
+            .iter()
+            .any(|s| matches!(s, Stmt::FunctionDef(_) | Stmt::ClassDef(_)))
+            && !src.contains("urlpatterns")
+        {
             return None;
         }
         if src.contains(":=")
@@ -607,15 +871,71 @@ impl Module {
                 Stmt::FunctionDef(f) => {
                     let name = format!("{}.{}", names.module, f.name);
                     if names.imports.get(f.name.as_str()) == Some(&name)
-                        && let Some(func) = Builder::build(&names, f)
+                        && let Some(func) = Builder::build(&names, f, None)
                         && (!func.steps.is_empty() || !matches!(func.result, Origin::Unknown))
                     {
                         module.functions.push((name, func));
                     }
                 }
+                Stmt::ClassDef(c)
+                    if c.decorator_list.is_empty()
+                        && c.keywords().is_empty()
+                        && c.name.len() <= 256 =>
+                {
+                    let name = format!("{}.{}", names.module, c.name);
+                    if names.imports.get(c.name.as_str()) != Some(&name) {
+                        continue;
+                    }
+                    let mut class = Class::default();
+                    match c.bases() {
+                        [] => {}
+                        [base] => match names.resolve(base).as_deref() {
+                            Some("pydantic.BaseModel" | "pydantic.v1.BaseModel") => {
+                                class.model = true
+                            }
+                            Some(
+                                "django.views.View"
+                                | "django.views.generic.View"
+                                | "django.views.generic.base.View"
+                                | "rest_framework.views.APIView"
+                                | "rest_framework.generics.GenericAPIView",
+                            ) => class.view = true,
+                            _ => continue,
+                        },
+                        _ => continue,
+                    }
+                    let simple = c
+                        .body
+                        .iter()
+                        .all(|stmt| matches!(stmt,Stmt::AnnAssign(field) if field.value.is_none()));
+                    for stmt in &c.body {
+                        if class.model {
+                            if let Stmt::AnnAssign(field) = stmt
+                                && let Expr::Name(n) = &*field.target
+                                && !n.id.starts_with('_')
+                            {
+                                match names.parameter(Some(&field.annotation), None) {
+                                    Parameter::Input => {
+                                        class.inputs.insert(n.id.to_string());
+                                    }
+                                    Parameter::Typed if simple => {
+                                        class.validated.insert(n.id.to_string());
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        } else if let Stmt::FunctionDef(f) = stmt
+                            && let Some(func) = Builder::build(&names, f, Some(&class))
+                        {
+                            module.functions.push((format!("{name}.{}", f.name), func));
+                        }
+                    }
+                    module.classes.push((name, class));
+                }
                 _ => {}
             }
         }
-        (!module.functions.is_empty() || !module.routes.is_empty()).then_some(module)
+        (!module.functions.is_empty() || !module.routes.is_empty() || !module.classes.is_empty())
+            .then_some(module)
     }
 }

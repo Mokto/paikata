@@ -335,6 +335,116 @@ def guarded(dest: str = Depends(allowed)):
 for module, count in (("views", 2), ("helpers", 1), ("api", 1)):
     expected["python-open-redirect", f"portal/{module}.py"] = count
 
+services = tree / "siteapp"
+services.mkdir()
+(services / "__init__.py").touch()
+(services / "services.py").write_text("""from django.shortcuts import redirect
+from pathlib import Path
+import os
+
+class Links:
+    def __init__(self, value):
+        self.target = value
+    def send(self):
+        return self.forward(self.target)
+    def forward(self, dest):
+        return redirect(dest)
+
+def load(name):
+    return open(Path("/srv") / name)
+def read(name):
+    return open(os.path.join("/srv", name))
+def search(value):
+    Item.objects.extra(where=[value])
+    Item.objects.extra(where=["id = %s"], params=[value])
+    Item.objects.extra(select={"flag": value})
+    Item.objects.raw("SELECT * FROM items WHERE id = %s", [value])
+""")
+(services / "views.py").write_text("""from django.views import View
+from rest_framework.views import APIView
+from rest_framework.decorators import api_view
+from .services import Links, load, read, search
+
+class Go(View):
+    def get(self, request, dest):
+        worker = Links(dest)
+        return worker.send()
+class Read(APIView):
+    def post(self, payload, *args, **kwargs):
+        return load(payload.data["file"])
+
+@api_view(["POST"])
+def from_form(incoming):
+    return read(incoming.query_params["name"])
+
+def query(request):
+    return search(request.GET["filter"])
+""")
+(services / "urls.py").write_text("""from django.urls import path
+from .views import Go
+urlpatterns = [path("go/<path:dest>/", Go.as_view())]
+""")
+(services / "forms.py").write_text("""from pydantic import BaseModel
+class Payload(BaseModel):
+    dest: str
+    count: int
+""")
+(services / "api.py").write_text("""from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from sqlalchemy import text
+from .forms import Payload
+
+api = FastAPI()
+@api.post("/go")
+def go(payload: Payload):
+    RedirectResponse(payload.dest)
+    return RedirectResponse(payload.count)
+@api.get("/list")
+def listing(limit: int, name: str):
+    text(f"SELECT * FROM items LIMIT {limit}")
+    text(f"SELECT * FROM items WHERE name = '{name}' LIMIT {limit}")
+    text("SELECT * FROM items LIMIT {}".format(limit))
+    return text("SELECT * FROM items WHERE name=:name").bindparams(name=name)
+""")
+(services / "blue.py").write_text("""from flask import Blueprint, redirect
+routes = Blueprint("routes", __name__)
+@routes.route("/go/<path:dest>")
+def go(dest):
+    return redirect(dest)
+@routes.route("/show/<int:dest>")
+def fixed(dest):
+    return redirect(dest)
+""")
+(services / "receivers.py").write_text("""import paramiko
+from flask import Flask
+class Job:
+    def run(self, debug=False): pass
+class Records:
+    def set_missing_host_key_policy(self, policy): pass
+
+job = Job()
+job.run(debug=True)
+Records().set_missing_host_key_policy(paramiko.AutoAddPolicy())
+app = Flask(__name__)
+app.run(debug=True)
+client = paramiko.SSHClient()
+client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+""")
+linked = {
+    ("services", 11): "python-open-redirect",
+    ("services", 14): "python-path-traversal",
+    ("services", 16): "python-path-traversal",
+    ("services", 18): "python-sql-injection",
+    ("services", 20): "python-sql-injection",
+    ("blue", 5): "python-open-redirect",
+    ("api", 9): "python-open-redirect",
+    ("api", 14): "python-sql-injection",
+    ("receivers", 12): "flask-debug-enabled",
+    ("receivers", 14): "python-ssh-auto-add-host-key",
+}
+for (module, line), rule in linked.items():
+    expected[rule, f"siteapp/{module}.py"] += 1
+
 rules = yaml.safe_load(Path("/rules.yaml").read_text())["rules"]
 annotated = {rule.strip() for f in Path("/tests/sast").rglob("*") if f.is_file()
              for m in re.finditer(r"\bruleid: ([\w, -]+)", f.read_text(errors="replace")) for rule in m[1].split(",")}
@@ -533,6 +643,8 @@ assert actual == expected, {"missing": expected - actual, "unexpected": actual -
 assert sorted((r["file"], r["line"]) for r in local if r.get("file", "").startswith("portal/")) == [
     ("portal/api.py", 9), ("portal/helpers.py", 3), ("portal/views.py", 8), ("portal/views.py", 14)
 ]
+assert {(Path(r["file"]).stem, r["line"]): r["rule_id"] for r in local
+        if r.get("file", "").startswith("siteapp/")} == linked
 print(f"{len(rules)} original rules: {sast_count} pairs + {len(contexts)} context controls; "
       f"Trivy: {len(expected) - sast_count} targeted pairs")
 

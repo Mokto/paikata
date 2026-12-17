@@ -1,5 +1,34 @@
 # Native Python parsing
 
+## Service and framework flow regression checks
+
+The comparison with `00b6157` kept the same 16 development trees,
+offline cache and report formats. All JSON and SARIF pairs were
+byte-identical. Fourteen were partial in both runs and count only as
+output regressions. For the [new service cases](../docs/sast-coverage.md#python-project-flows)
+the ordinary and forced-Opengrep runs gave identical complete reports
+at 1, 2 and 4 CPUs. All analysis uses the existing MIT-licensed Ruff
+parser. No additional policy source or dependency was needed.
+
+The warm check used one-commit bundles, offline with 2 CPUs and 2 GiB,
+in baseline/candidate/candidate/baseline order. Wall and cgroup CPU
+are per-container job medians, excluding startup. Peak is the cgroup
+memory peak including file cache, not process RSS.
+
+| Bundle | Build | Jobs per container | Wall (ms) | CPU (ms) | Peak (MiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Python | Baseline | 4 | 641 / 524 | 1214 / 987 | 216 / 227 |
+| Python | Service flows | 4 | 666 / 672 | 1239 / 1213 | 241 / 227 |
+| Tiny | Baseline | 8 | 153 / 104 | 239 / 216 | 187 / 192 |
+| Tiny | Service flows | 8 | 155 / 153 | 290 / 237 | 176 / 182 |
+
+All 48 jobs were complete with identical report hashes per bundle.
+Startup took 368–486 ms. Maximum sampled idle worker RSS was 6.2 MiB,
+excluding the helper. The candidate had higher Python wall times and
+higher CPU use on the tiny job. Three to four other scanner containers
+ran during sampling and the baseline varied substantially. These runs
+do not isolate the cost of the new checks.
+
 ## Project flow regression checks
 
 The comparison with `3f95bb9` used the same scanner version, snapshots
