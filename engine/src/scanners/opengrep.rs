@@ -209,8 +209,8 @@ impl Sast {
         }
         // A root ignore file replaces the built-in list the native walk follows, so Opengrep keeps
         // the rules instead of falling back for each file the walk skipped.
-        let pending = std::sync::Mutex::default();
-        let python = python::Python(Some((&ctx.python, &pending)));
+        let session = std::sync::Mutex::default();
+        let python = python::Python(Some((&ctx.python, &session)));
         let mut providers: Vec<&dyn providers::Provider> = providers::providers(Tool::Opengrep)
             .filter(|_| selected.is_some() && !self.custom_ignore)
             .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
@@ -319,7 +319,7 @@ impl Sast {
                 providers: &providers,
                 policies: &native,
                 analysis: &analysis,
-                pending: &pending.lock().unwrap_or_else(|e| e.into_inner()),
+                pending: &session.lock().unwrap_or_else(|e| e.into_inner()).pending,
             };
             fallback = native.merge(ctx, &mut data, &mut status, jobs, deadline);
         }
@@ -414,7 +414,18 @@ impl Sast {
             .lock()
             .unwrap()
             .extend(unanalysed_files(ctx, errors.chain(skipped.iter().copied())));
+        let mut session = session.into_inner().unwrap_or_else(|e| e.into_inner());
+        if !native_python && all.contains("\n    languages: [python]\n") {
+            session.project.read_scanned(root, &data, deadline);
+        }
+        let complete = opengrep_failure.is_ok()
+            && fallback.is_ok()
+            && status.is_array()
+            && unexplained.is_empty()
+            && skipped.is_empty();
+        let linked = session.project.finish(root, &mut data, deadline, complete);
         findings.extend(parse(ctx, &data)?);
+        linked?;
         opengrep_failure?;
         fallback?;
         ensure!(
@@ -470,6 +481,17 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
         field("    severity: ")?,
         field("      cwe: ")?,
     ))
+}
+
+fn native_match(path: &Path, m: &providers::Match) -> Result<Value> {
+    let (message, severity, cwe) = metadata(m.rule).context("missing rule metadata")?;
+    Ok(serde_json::json!({
+        "check_id": m.rule,
+        "path": path,
+        "start": {"line": m.line, "col": m.column, "offset": m.start},
+        "end": {"offset": m.end},
+        "extra": {"message": message, "severity": severity, "metadata": {"cwe": cwe}},
+    }))
 }
 
 /// Native analysis of some of the selected policies.
@@ -604,15 +626,7 @@ impl Native<'_> {
                     continue;
                 };
                 for m in matches.iter().filter(|m| self.policies.contains(m.rule)) {
-                    let (message, severity, cwe) =
-                        metadata(m.rule).context("missing rule metadata")?;
-                    rows.push(serde_json::json!({
-                        "check_id": m.rule,
-                        "path": path,
-                        "start": {"line": m.line, "col": m.column, "offset": m.start},
-                        "end": {"offset": m.end},
-                        "extra": {"message": message, "severity": severity, "metadata": {"cwe": cwe}},
-                    }));
+                    rows.push(native_match(Path::new(path), m)?);
                 }
             }
         }

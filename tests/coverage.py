@@ -263,6 +263,78 @@ rules:
     key = next(line for line in role.splitlines() if field + ":" in line)
     sample("kube-rbac-wildcard", field + ".yaml", role.replace(key, key[:-1] + ', "*"]'), role)
 
+portal = tree / "portal"
+portal.mkdir()
+(portal / "__init__.py").touch()
+(portal / "urls.py").write_text("""from django.urls import path
+from . import views as v
+urlpatterns = [
+    path("go/<path:dest>/", v.direct),
+    path("id/<int:dest>/", v.typed),
+    path("checked/<dest>/", v.checked),
+    path("escaped/<str:dest>/", v.escaped),
+]
+""")
+(portal / "views.py").write_text("""from django.http import HttpResponse
+from django.shortcuts import redirect
+from django.utils.http import url_has_allowed_host_and_scheme as allowed
+from django.utils.html import escape
+from .helpers import forward, read_next, safe_redirect
+
+def direct(request, dest):
+    return redirect(dest)
+def typed(request, dest):
+    return HttpResponse(dest)
+def delegated(request):
+    return forward(target=request.GET.get("next"))
+def returned(request):
+    return redirect(read_next(request))
+def checked(request, dest):
+    if not allowed(dest, allowed_hosts={request.get_host()}):
+        return "/"
+    return safe_redirect(dest)
+def escaped(request, dest):
+    return HttpResponse(escape(dest))
+def unrelated(request, dest):
+    return redirect(dest)
+""")
+(portal / "helpers.py").write_text("""from django.shortcuts import redirect
+def forward(target):
+    return redirect(target)
+def read_next(req):
+    return req.GET.get("next")
+def safe_redirect(target):
+    return redirect(target)
+""")
+(portal / "deps.py").write_text("""from fastapi import Header, Query
+def source(dest: str = Query(...)):
+    return dest
+def allowed(dest: str = Header(...)):
+    if dest not in ("/ok", "/"):
+        return "/"
+    return dest
+def fixed():
+    return "/home"
+""")
+(portal / "api.py").write_text("""from fastapi import APIRouter, Depends
+from fastapi.responses import RedirectResponse
+from typing import Annotated
+from .deps import source, fixed, allowed
+from .helpers import safe_redirect
+api = APIRouter()
+@api.get("/go")
+async def go(dest: Annotated[str, Depends(source)]):
+    return RedirectResponse(dest)
+@api.get("/fixed")
+def safe(dest: str = Depends(fixed)):
+    return RedirectResponse(dest)
+@api.get("/guard")
+def guarded(dest: str = Depends(allowed)):
+    return safe_redirect(dest)
+""")
+for module, count in (("views", 2), ("helpers", 1), ("api", 1)):
+    expected["python-open-redirect", f"portal/{module}.py"] = count
+
 rules = yaml.safe_load(Path("/rules.yaml").read_text())["rules"]
 annotated = {rule.strip() for f in Path("/tests/sast").rglob("*") if f.is_file()
              for m in re.finditer(r"\bruleid: ([\w, -]+)", f.read_text(errors="replace")) for rule in m[1].split(",")}
@@ -458,6 +530,9 @@ for row in local:
     elif row["scope"] == "iac:acme/policy" and f"/{rule}/" in path:
         actual[rule, path] += 1
 assert actual == expected, {"missing": expected - actual, "unexpected": actual - expected}
+assert sorted((r["file"], r["line"]) for r in local if r.get("file", "").startswith("portal/")) == [
+    ("portal/api.py", 9), ("portal/helpers.py", 3), ("portal/views.py", 8), ("portal/views.py", 14)
+]
 print(f"{len(rules)} original rules: {sast_count} pairs + {len(contexts)} context controls; "
       f"Trivy: {len(expected) - sast_count} targeted pairs")
 
