@@ -326,6 +326,10 @@ snapshots:
         '<package id="System.Text.Json" version="6.0.0" developmentDependency="true" /></packages>')
     (dotnet / "Directory.Packages.props").write_text(
         '<Project><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="12.0.1" /></ItemGroup></Project>')
+    (repo / "Gemfile").write_text("source 'https://rubygems.org'\ngem 'parent'\n")
+    (repo / "Gemfile.lock").write_text(
+        "GEM\n  remote: https://rubygems.org/\n  specs:\n    parent (1.0.0)\n      rack (~> 2.0)\n"
+        "    rack (2.0.5)\n    rack (2.0.5-x86_64-linux)\n\nDEPENDENCIES\n  parent\n")
     pom = repo / "pom.xml"
     pom.write_text('''<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -448,6 +452,9 @@ source = {{ registry = "https://pypi.org/simple" }}
                 assert nuget["dotnet/Directory.Packages.props"]["dependency"] == {"kind": "unknown"}
                 assert nuget["dotnet/packages.config"]["package"] == "system.text.json"
                 assert nuget["dotnet/packages.config"]["dependency"] == {"kind": "unknown"}
+                gems = [f for f in report["findings"] if f.get("file") == "Gemfile.lock" and f.get("package") == "rack"]
+                assert gems and all(f["dependency"] == {
+                    "kind": "transitive", "path": ["parent@1.0.0", "rack@2.0.5"]} for f in gems)
                 maven = [f for f in report["findings"] if f.get("file") == "pom.xml" and f["scope"].startswith("deps:")]
                 assert {f["package"] for f in maven} == {"org.apache.logging.log4j:log4j-core",
                                                          "commons-collections:commons-collections"}
@@ -530,7 +537,7 @@ exec /usr/local/bin/osv-scanner "$@"
                         "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
                         "gradle.lockfile", "sub/gradle.lockfile", "classic/yarn.lock", "berry/yarn.lock",
                         "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
-                        "php/composer.lock", "pom.xml"} <= files
+                        "php/composer.lock", "pom.xml", "Gemfile.lock"} <= files
             outputs.append((normalized_inventory(out, False), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], mode

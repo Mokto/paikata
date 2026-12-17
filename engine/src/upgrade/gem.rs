@@ -28,7 +28,7 @@ pub(super) fn compare(a: &[u64], b: &[u64]) -> Ordering {
 }
 
 /// Whether a Gem::Requirement accepts a release; none for prereleases or unknown operators.
-fn accepts(requirement: &str, version: &[u64]) -> Option<bool> {
+pub(super) fn accepts(requirement: &str, version: &[u64]) -> Option<bool> {
     if requirement.is_empty() {
         return Some(true);
     }

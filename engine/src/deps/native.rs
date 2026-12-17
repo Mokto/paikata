@@ -51,7 +51,7 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
         let name = file.file_name()?.to_str()?;
         if matches!(
             name,
-            "go.sum" | "package.json" | "pyproject.toml" | "composer.json"
+            "go.sum" | "package.json" | "pyproject.toml" | "composer.json" | "Gemfile"
         ) || (cargo && name == "Cargo.toml")
         {
             continue;
@@ -268,7 +268,7 @@ pub(super) fn package(
         match eco {
             "pypi" => name.to_ascii_lowercase().replace('_', "-"),
             "maven" => name.replace(':', "/"),
-            "cargo" | "nuget" => name.to_owned(),
+            "cargo" | "nuget" | "gem" => name.to_owned(),
             _ => name.to_ascii_lowercase().replace('@', "%40"),
         }
     );
@@ -340,6 +340,7 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
             ("npm", packages, registry)
         }
         "pnpm-lock.yaml" => ("pnpm", super::node::pnpm(text, limit)?, true),
+        "Gemfile.lock" => ("bundler", super::bundler::parse(text, limit)?, true),
         "go.mod" => ("gomod", modules(text, limit)?, true),
         "requirements.txt" | "gradle.lockfile" => {
             let pip = file == "requirements.txt";
@@ -1262,6 +1263,8 @@ mod tests {
         fs::write(root.join("requirements.txt"), "demo==1").unwrap();
         assert_eq!(files().unwrap().len(), 1);
         for file in [
+            "Gemfile",
+            "gems.locked",
             "go.sum",
             "Dockerfile.cdx.json",
             "environment.yml",

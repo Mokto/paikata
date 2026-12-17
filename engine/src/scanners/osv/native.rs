@@ -207,6 +207,21 @@ fn bound(eco: &str, text: &str) -> Option<Bound> {
                 _ => return None,
             }
         }
+        "RubyGems" => {
+            let label = if digits.is_empty() {
+                label
+            } else {
+                label.strip_suffix('.').unwrap_or(label)
+            };
+            let rank = match label {
+                ".alpha" => 1,
+                ".beta" => 2,
+                ".pre" => 3,
+                ".rc" => 4,
+                _ => return None,
+            };
+            Phase::Pre(rank, n)
+        }
         "Maven" => {
             let label = label.to_ascii_lowercase();
             let kind = label.strip_prefix(['.', '-']).unwrap_or(&label);
@@ -470,6 +485,7 @@ pub(super) fn lookup(
         "Maven",
         "Packagist",
         "NuGet",
+        "RubyGems",
     ] {
         let mut batches = BTreeMap::<String, Vec<_>>::new();
         for pkg in keys.iter().filter(|k| k.ecosystem == eco && k.valid()) {
@@ -682,6 +698,8 @@ fn verify_all_versions_and_withhold_ambiguous_intervals() {
     for (eco, before, stable) in [
         ("NuGet", "1.0.0.1-preview.2", "1.0.0.1"),
         ("NuGet", "1.0.0-RC.2", "1.0.0-rc.11"),
+        ("RubyGems", "3.0.0.beta1", "3.0.0.rc2"),
+        ("RubyGems", "7.0.4", "7.0.4.1"),
         ("Maven", "9.0.0-M1", "9.0.0"),
         ("PyPI", "4.1rc1", "4.1"),
         ("Packagist", "v1.2", "1.2.0"),

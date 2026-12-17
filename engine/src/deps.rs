@@ -9,6 +9,7 @@ use std::{
 
 mod cyclonedx;
 pub(crate) use cyclonedx::Saved;
+mod bundler;
 mod cargo;
 mod composer;
 mod license;

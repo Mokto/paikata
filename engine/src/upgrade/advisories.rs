@@ -58,6 +58,7 @@ pub(crate) fn key(release: &Release) -> Option<String> {
             Some(format!("go::{name}"))
         }
         "nuget" if plain(name) => Some(format!("nuget::{lower}")),
+        "gem" if plain(name) => Some(format!("rubygems::{lower}")),
         "pypi" if plain(name) => {
             let normalized = lower.replace('_', "-");
             (!normalized.starts_with("seal-")).then(|| format!("pip::{normalized}"))
@@ -188,6 +189,7 @@ fn lookup(db: &mut bolt::Database, keys: &BTreeSet<String>, details: bool) -> Op
         "cargo::",
         "composer::",
         "nuget::",
+        "rubygems::",
     ] {
         let names: Vec<_> = keys.iter().filter_map(|k| k.strip_prefix(prefix)).collect();
         if names.is_empty() {
@@ -292,6 +294,9 @@ fn compare(release: &Release, raw: &str) -> Option<std::cmp::Ordering> {
         cmp::Ordering::{Equal, Greater, Less},
         sync::LazyLock,
     };
+    static GEM_PRE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"^[.-][a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9]+)*$").unwrap()
+    });
     static PYTHON: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(
             r"^(?:[.-]?(?:a|b|c|rc)(?:[.-]?[0-9]{1,9})?(?:\.dev[0-9]{1,9})?|\.dev[0-9]{1,9})$",
@@ -349,13 +354,14 @@ fn compare(release: &Release, raw: &str) -> Option<std::cmp::Ordering> {
             }
             (parts, tie)
         }
-        "pypi" | "maven" => {
+        "pypi" | "maven" | "gem" => {
             let at = raw
                 .find(|c: char| !c.is_ascii_digit() && c != '.')
                 .unwrap_or(raw.len());
             let number = raw[..at].strip_suffix('.').unwrap_or(&raw[..at]);
             let tie = match (release.eco, &raw[number.len()..]) {
                 (_, "") | ("maven", ".Final" | ".RELEASE" | ".GA") => Equal,
+                ("gem", s) if GEM_PRE.is_match(s) => Greater,
                 ("pypi", s) if PYTHON.is_match(s) => Greater,
                 ("pypi", s)
                     if s.strip_prefix(".post")
@@ -417,6 +423,20 @@ fn matches(release: &Release, range: &str) -> Option<bool> {
                 } else {
                     major != 0 || (minor == v.minor && (minor != 0 || patch == v.patch))
                 };
+            continue;
+        }
+        if release.eco == "gem"
+            && op.is_empty()
+            && let Some(bound) = raw.strip_prefix("~>")
+        {
+            let bound = bound.trim_start();
+            compare(release, bound)?;
+            // For a stable installation, ~> 3.1.0.rc6 has the same bounds as ~> 3.1.0.
+            let number = bound
+                .split(|c: char| !c.is_ascii_digit() && c != '.')
+                .next()?
+                .trim_end_matches('.');
+            matched &= super::gem::accepts(&format!("~> {number}"), &release.version)?;
             continue;
         }
         let order = compare(release, raw)?;
@@ -529,6 +549,10 @@ mod tests {
             ("cargo", "1.2.3", ">1.2, <1.3.0-rc.1", Some(true)),
             ("nuget", "4.4.0", ">4.4, <4.5", Some(false)),
             ("nuget", "4.4.0", "<4.4.0.1", Some(true)),
+            ("gem", "7.0.4.1", "~> 7.0.4, >= 7.0.4.1", Some(true)),
+            ("gem", "7.1.0", "~> 7.0.4", Some(false)),
+            ("gem", "3.2.0", "~> 3.1.0.rc6", Some(false)),
+            ("gem", "3.0", ">= 3.0.0.beta1", Some(true)),
             ("composer", "v4.4.0", ">4.4, <4.5", Some(false)),
             ("composer", "4.4.0", ">=4.4, <4.4.1", Some(true)),
             ("golang", "v17.6.0", ">17.06.0-ce", Some(true)),

@@ -112,6 +112,8 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                     | "composer.lock"
                     | "poetry.lock"
                     | "uv.lock"
+                    | "Gemfile.lock"
+                    | "Gemfile"
                     | "gradle.lockfile"
                     | "pom.xml"
                     | "packages.lock.json"
@@ -140,9 +142,9 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                         )
                 }
                 "sh" | "tmpl" | "cfg" | "s" | "deflate" | "asciinema" => true,
-                "rs" | "py" | "php" | "go" | "java" | "kt" | "ts" | "tsx" | "js" | "jsx" | "md"
-                | "rst" | "mjs" | "cjs" | "mts" | "cts" | "css" | "scss" | "vue" | "svelte"
-                | "png" | "ico" | "html" | "svg" | "c" | "cs" => {
+                "rb" | "rs" | "py" | "php" | "go" | "java" | "kt" | "ts" | "tsx" | "js" | "jsx"
+                | "md" | "rst" | "mjs" | "cjs" | "mts" | "cts" | "css" | "scss" | "vue"
+                | "svelte" | "png" | "ico" | "html" | "svg" | "c" | "cs" => {
                     crate::deps::unrelated(rel.to_str()?)
                 }
                 _ => false,
@@ -166,6 +168,7 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
             {
                 return None;
             }
+            "Gemfile" if !has("Gemfile.lock") => return None,
             "go.sum" if !has("go.mod") => return None,
             "composer.json" if !has("composer.lock") => return None,
             "pyproject.toml" if !has("poetry.lock") && !has("uv.lock") => return None,
