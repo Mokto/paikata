@@ -585,7 +585,7 @@ impl Matcher {
 
     /// Screens one whole-line window of a historical blob without knowing its path. Returns
     /// path-class flags and the triggers its keywords arm.
-    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8]) -> (u8, u16) {
+    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8], utf8: bool) -> (u8, u16) {
         let Some(hits) = vs.hits(src) else {
             return (ANY, 0);
         };
@@ -601,7 +601,7 @@ impl Matcher {
                 != 0
         });
         if (special || tail.iter().any(|b| *b == 11 || *b >= 128))
-            && (src.contains(&11) || std::str::from_utf8(src).is_err())
+            && (src.contains(&11) || !utf8 && std::str::from_utf8(src).is_err())
         {
             return (ANY, 0);
         }
@@ -1021,7 +1021,7 @@ fn history_windows_flag_unicode_triggers_and_wide_rules() {
         m.allowed(b"web/yarn.lock") && m.allowed(b"a/node_modules/x.js") && m.allowed(b"i.PNG")
     );
     assert!(!m.allowed(b"src/yarn.lock.js") && !m.allowed(b"web/\xffyarn.lock"));
-    let mut flags = |s: &str| m.flags(&mut vs, s.as_bytes());
+    let mut flags = |s: &str| m.flags(&mut vs, s.as_bytes(), false);
     assert_eq!(flags("\u{212a}ey = 1").0, ANY);
     assert_eq!(flags("\u{17f}ecret = 1").0, ANY);
     assert_eq!(flags("İstanbul"), (0, FLOATING));
@@ -1032,7 +1032,7 @@ fn history_windows_flag_unicode_triggers_and_wide_rules() {
     assert_eq!(flags("api_key = \"Zq8vT3mK9pL2xR7wN4bY6cJ1\"").0, ANY);
     assert_eq!(flags("password:\n  \"aaaaaaaaaaaab\"\n"), (YAML | TF, 0));
     assert_eq!(flags("token = getToken()").0, 0);
-    assert_eq!(m.flags(&mut vs, b"key \xff").0, ANY);
+    assert_eq!(m.flags(&mut vs, b"key \xff", false).0, ANY);
     let sg = 1 << 4;
     assert_eq!(
         m.resolve(

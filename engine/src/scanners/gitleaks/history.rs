@@ -29,11 +29,15 @@ const BINARY: u32 = 1 << 30;
 type Oid = [u8; 20];
 
 fn hex(h: &[u8]) -> Option<Oid> {
-    let mut o = [0; 20];
-    for (i, b) in o.iter_mut().enumerate() {
-        *b = u8::from_str_radix(std::str::from_utf8(h.get(2 * i..2 * i + 2)?).ok()?, 16).ok()?;
+    let nibble = |c: u8| (c as char).to_digit(16).map(|d| d as u8);
+    if h.len() != 40 {
+        return None;
     }
-    (h.len() == 40).then_some(o)
+    let mut o = [0; 20];
+    for (b, pair) in o.iter_mut().zip(h.as_chunks::<2>().0) {
+        *b = nibble(pair[0])? << 4 | nibble(pair[1])?;
+    }
+    Some(o)
 }
 fn to_hex(o: &Oid) -> String {
     o.iter().map(|b| format!("{b:02x}")).collect()
@@ -109,7 +113,8 @@ fn spans(t: &[u8], ranges: &[(usize, usize)], out: &mut Vec<(usize, usize)>) {
 }
 
 /// Screens spans in whole-line pieces of about PIECE bytes, each with R counted lines of overlap.
-fn screen(m: &Matcher, vs: &mut Scan, t: &[u8], spans: &[(usize, usize)]) -> (u8, u16) {
+/// `utf8`: the whole blob is valid UTF-8, so every whole-line piece is.
+fn screen(m: &Matcher, vs: &mut Scan, t: &[u8], spans: &[(usize, usize)], utf8: bool) -> (u8, u16) {
     let (mut flags, mut triggers) = (0, 0);
     for &(s, e) in spans {
         let mut pos = s;
@@ -131,7 +136,7 @@ fn screen(m: &Matcher, vs: &mut Scan, t: &[u8], spans: &[(usize, usize)]) -> (u8
                 n += usize::from(!blank(&t[z..q]));
                 z = q;
             }
-            let (f, tr) = m.flags(vs, &t[a..z]);
+            let (f, tr) = m.flags(vs, &t[a..z], utf8);
             flags |= f;
             triggers |= tr;
             if flags & ANY != 0 {
@@ -225,11 +230,12 @@ fn traverse(
                 continue;
             }
             spans(&data, &[(0, data.len())], &mut sp);
-            let (f, tr) = screen(m, &mut vs, &data, &sp);
+            let utf8 = std::str::from_utf8(&data).is_ok();
+            let (f, tr) = screen(m, &mut vs, &data, &sp, utf8);
             let r = finish(m, &data, f, tr, 0, &sp, yaml[root]);
             res[root].store(r, Relaxed);
             let mut held = data.len();
-            let mut stack = vec![(root, data, r, 0)];
+            let mut stack = vec![(root, data, r, 0, utf8)];
             while let Some(top) = stack.last_mut() {
                 let kids = p.kids(top.0);
                 if top.3 == kids.len() {
@@ -248,10 +254,11 @@ fn traverse(
                     continue;
                 }
                 let mut out = Vec::new();
+                let mut utf8 = top.4;
                 if p.entries[c].size > LARGE
                     || held + p.entries[c].size > BUDGET
                     || p.inflate(c, &mut delta).is_none()
-                    || pack::apply(&top.1, &delta, &mut out, &mut dirty).is_none()
+                    || pack::apply(&top.1, &delta, &mut out, &mut dirty, &mut utf8).is_none()
                 {
                     continue;
                 }
@@ -262,12 +269,12 @@ fn traverse(
                 }
                 let (mut f, old) = ((inherited & 0xff) as u8, (inherited >> 8) as u16);
                 spans(&out, &dirty, &mut sp);
-                let (x, y) = screen(m, &mut vs, &out, &sp);
+                let (x, y) = screen(m, &mut vs, &out, &sp, utf8);
                 f |= x;
                 let r = finish(m, &out, f, y & !old, old, &sp, yaml[c]);
                 res[c].store(r, Relaxed);
                 held += out.len();
-                stack.push((c, out, r, 0));
+                stack.push((c, out, r, 0, utf8));
             }
         }
     };
@@ -304,7 +311,14 @@ fn entries(t: &[u8]) -> Option<Vec<Entry<'_>>> {
     while i < t.len() {
         let sp = i + memchr::memchr(b' ', &t[i..])?;
         let nul = sp + memchr::memchr(0, &t[sp..])?;
-        let mode = u32::from_str_radix(std::str::from_utf8(&t[i..sp]).ok()?, 8).ok()?;
+        let digits = &t[i..sp];
+        if digits.is_empty()
+            || digits.len() > 7
+            || !digits.iter().all(|d| (b'0'..=b'7').contains(d))
+        {
+            return None;
+        }
+        let mode = digits.iter().fold(0, |m, d| m << 3 | u32::from(d - b'0'));
         // Canonical modes, as git uses when comparing entries.
         let mode = match mode & 0o170000 {
             0o040000 => DIR,
@@ -359,7 +373,7 @@ fn objects(p: &Pack) -> Option<Vec<Vec<u8>>> {
                 for &c in p.kids(e) {
                     let mut out = Vec::new();
                     p.inflate(c as usize, &mut buf)?;
-                    pack::apply(&d, &buf, &mut out, &mut dirty)?;
+                    pack::apply(&d, &buf, &mut out, &mut dirty, &mut false)?;
                     st.push((c as usize, out));
                 }
                 got.push((p.pos[e], d));
@@ -682,20 +696,25 @@ fn run(
     shallow: BTreeSet<Oid>,
     end: Instant,
 ) -> Result<Option<Vec<Finding>>> {
-    let refs = output(
-        ctx,
-        end,
-        &["for-each-ref", "--format=%(objectname) %(refname)"],
-        None,
-        &[0],
-    )?;
-    let head = output(
-        ctx,
-        end,
-        &["rev-parse", "--verify", "--quiet", "HEAD"],
-        None,
-        &[0, 1],
-    )?;
+    let (git, (matcher, data)) = std::thread::scope(|s| {
+        let git = s.spawn(|| -> Result<_> {
+            let config = &["config", "--get-regexp", r"^(diff|log|color)\."];
+            let refs = &["for-each-ref", "--format=%(objectname) %(refname)"];
+            let head = &["rev-parse", "--verify", "--quiet", "HEAD"];
+            Ok((
+                output(ctx, end, config, None, &[0, 1])?,
+                output(ctx, end, refs, None, &[0])?,
+                output(ctx, end, head, None, &[0, 1])?,
+            ))
+        });
+        let local = (Matcher::load(), objects(p));
+        (git.join().unwrap(), local)
+    });
+    let (config, refs, head) = git?;
+    // Rename pairing, prefixes and section headers below assume Git's default diff output.
+    if !config.is_empty() {
+        return Ok(None);
+    }
     let head: Vec<Oid> = head.split(|&b| b == b'\n').filter_map(hex).collect();
     let mut tips = head.clone();
     for line in refs.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
@@ -714,10 +733,7 @@ fn run(
         }
         None => Vec::new(),
     };
-    let Some(matcher) = Matcher::load() else {
-        return Ok(None);
-    };
-    let Some(data) = objects(p) else {
+    let (Some(matcher), Some(data)) = (matcher, data) else {
         return Ok(None);
     };
     let walk = || Walk {
@@ -859,36 +875,55 @@ fn verify(
         p.find(oid)
             .and_then(|k| p.object_size(p.entry_of[k] as usize))
     };
+    let regular = |c: &Change| c.mode & 0o170000 == 0o100000;
     let mut deleted: HashMap<u32, Vec<(Oid, Option<usize>, bool)>> = HashMap::new();
-    for c in changes.iter().filter(|c| matches!(c.status, b'D' | b'T')) {
-        let regular = c.status == b'D' && c.mode & 0o170000 == 0o100000;
-        deleted.entry(c.commit).or_default().push((
-            c.old,
-            if regular { size(&c.old) } else { None },
-            regular,
-        ));
+    let mut identical: HashMap<(u32, Oid), (usize, usize)> = HashMap::new();
+    for c in changes {
+        match c.status {
+            b'D' | b'T' => {
+                let file = c.status == b'D' && regular(c);
+                deleted.entry(c.commit).or_default().push((
+                    c.old,
+                    if file { size(&c.old) } else { None },
+                    file,
+                ));
+                if file {
+                    identical.entry((c.commit, c.old)).or_default().0 += 1;
+                }
+            }
+            b'A' if regular(c) => identical.entry((c.commit, c.new)).or_default().1 += 1,
+            _ => {}
+        }
     }
-    // Git 2.39 pairs an added file with a deleted one only if they are identical, or both regular
-    // with the smaller at least half the larger (estimate_similarity at the default 50%).
+    // Git pairs each added file with an unused identical deleted one first (find_exact_renames),
+    // so with at least as many identical deletions as additions, the section has no added lines.
+    let exact = |c: &Change| {
+        c.status == b'A'
+            && regular(c)
+            && identical
+                .get(&(c.commit, c.new))
+                .is_some_and(|(d, a)| d >= a)
+    };
+    // Otherwise only a regular file can pair inexactly, and estimate_similarity at the default
+    // 50% skips pairs where the smaller file is less than half the larger.
     let renamed = |c: &Change| {
         let Some(sources) = deleted.get(&c.commit) else {
             return false;
         };
-        let added = (c.mode & 0o170000 == 0o100000)
-            .then(|| size(&c.new))
-            .flatten();
-        sources.iter().any(|(oid, s, regular)| {
+        let added = regular(c).then(|| size(&c.new)).flatten();
+        sources.iter().any(|(oid, s, file)| {
             *oid == c.new
-                || *regular
+                || *file
                     && match (s, added) {
-                        (Some(s), Some(a)) => 3 * s.min(&a) >= *s.max(&a),
-                        _ => c.mode & 0o170000 == 0o100000,
+                        (Some(s), Some(a)) => 2 * s.min(&a) >= *s.max(&a),
+                        _ => regular(c),
                     }
         })
     };
+    let candidates: Vec<&Change> = candidates.iter().copied().filter(|c| !exact(c)).collect();
     let mut wide: BTreeSet<u32> = BTreeSet::new();
     let mut narrow: BTreeMap<u32, BTreeSet<&[u8]>> = BTreeMap::new();
-    for c in candidates {
+    for c in &candidates {
         if c.path.contains(&b'\n') || c.status == b'T' || c.status == b'A' && renamed(c) {
             wide.insert(c.commit);
         } else {
@@ -896,17 +931,39 @@ fn verify(
         }
     }
     narrow.retain(|k, _| !wide.contains(k));
-    let wide_paths: BTreeSet<&[u8]> = changes
-        .iter()
-        .filter(|c| wide.contains(&c.commit) && c.status != b'M')
-        .map(|c| &c.path[..])
-        .chain(
-            candidates
-                .iter()
-                .filter(|c| wide.contains(&c.commit))
-                .map(|c| &c.path[..]),
-        )
-        .collect();
+    // Rename detection dominates a wide commit, roughly in proportion to added times deleted
+    // paths; spread the commits over parallel processes, largest first.
+    let mut cost: BTreeMap<u32, (usize, usize)> = BTreeMap::new();
+    for c in changes.iter().filter(|c| wide.contains(&c.commit)) {
+        let e = cost.entry(c.commit).or_default();
+        match c.status {
+            b'A' => e.0 += 1,
+            b'D' | b'T' => e.1 += 1,
+            _ => {}
+        }
+    }
+    let mut order: Vec<u32> = wide.iter().copied().collect();
+    order.sort_by_key(|k| std::cmp::Reverse((cost[k].0 + 1) * (cost[k].1 + 1)));
+    let mut batches: Vec<(usize, Vec<u32>)> =
+        vec![(0, Vec::new()); tool::parallelism().clamp(1, order.len().max(1))];
+    for k in order {
+        let b = batches.iter_mut().min_by_key(|b| b.0).unwrap();
+        b.0 += (cost[&k].0 + 1) * (cost[&k].1 + 1);
+        b.1.push(k);
+    }
+    let paths = |batch: &[u32]| -> BTreeSet<&[u8]> {
+        changes
+            .iter()
+            .filter(|c| batch.contains(&c.commit) && c.status != b'M')
+            .map(|c| &c.path[..])
+            .chain(
+                candidates
+                    .iter()
+                    .filter(|c| batch.contains(&c.commit))
+                    .map(|c| &c.path[..]),
+            )
+            .collect()
+    };
     let log = |list: Vec<u32>, paths: BTreeSet<&[u8]>| -> Result<Vec<u8>> {
         if list.is_empty() {
             return Ok(Vec::new());
@@ -936,18 +993,10 @@ fn verify(
         }
         output(ctx, end, &args, Some(&input), &[0])
     };
-    let (full, part) = std::thread::scope(|s| {
-        let full = s.spawn(|| log(wide.iter().copied().collect(), wide_paths));
-        let part = log(
-            narrow.keys().copied().collect(),
-            narrow.values().flatten().copied().collect(),
-        );
-        (full.join().unwrap(), part)
-    });
     // Keep the candidates' sections: `diff --git a/P b/P` under a narrow pathspec, and any
     // section ending in `b/P` among the exact sections of a wide commit, which may be a rename.
     let mut keep: HashMap<String, (bool, BTreeSet<Vec<u8>>)> = HashMap::new();
-    for c in candidates {
+    for c in &candidates {
         let exact = !wide.contains(&c.commit);
         let mut header = if exact {
             let mut h = b"diff --git ".to_vec();
@@ -963,9 +1012,12 @@ fn verify(
             .1
             .insert(header);
     }
-    let mut stream = Vec::new();
-    for out in [full?, part?] {
+    if keep.is_empty() {
+        return Ok(Vec::new());
+    }
+    let filter = |out: Vec<u8>| {
         let (mut commit, mut on) = (String::new(), true);
+        let mut stream = Vec::new();
         for line in out.split_inclusive(|&b| b == b'\n') {
             if let Some(c) = line.strip_prefix(b"commit ") {
                 commit = String::from_utf8_lossy(c.get(..40).unwrap_or_default()).into_owned();
@@ -984,18 +1036,41 @@ fn verify(
                 stream.extend_from_slice(line);
             }
         }
-    }
-    let mut input = tempfile::tempfile()?;
-    input.write_all(&stream)?;
-    input.rewind()?;
-    super::run(
-        ctx,
-        "git",
-        "history",
-        None,
-        super::Input::History(input),
-        remaining(end)?,
-    )
+        stream
+    };
+    // Gitleaks starts while Git produces the sections, and reads each batch from a pipe as soon
+    // as it is ready; it reports findings in its own order, which the report sorts.
+    let (reader, mut writer) = std::io::pipe()?;
+    std::thread::scope(|s| {
+        let gitleaks = s.spawn(move || {
+            super::run(
+                ctx,
+                "git",
+                "history",
+                None,
+                super::Input::History(std::fs::File::from(std::os::fd::OwnedFd::from(reader))),
+                remaining(end)?,
+            )
+        });
+        let (log, paths) = (&log, &paths);
+        let (done, ready) = std::sync::mpsc::channel();
+        for (_, batch) in &batches {
+            let done = done.clone();
+            s.spawn(move || done.send(log(batch.clone(), paths(batch))));
+        }
+        s.spawn(move || {
+            done.send(log(
+                narrow.keys().copied().collect(),
+                narrow.values().flatten().copied().collect(),
+            ))
+        });
+        let wrote = ready
+            .iter()
+            .try_for_each(|out| Ok::<_, anyhow::Error>(writer.write_all(&filter(out?))?));
+        drop(writer);
+        let found = gitleaks.join().unwrap()?;
+        wrote.map(|()| found)
+    })
 }
 
 /// Compares the native path with the full Gitleaks scan on one repository, record by record:
@@ -1058,6 +1133,13 @@ fn unusual_layouts_use_the_full_scan() {
         git(&["add", "-A"]);
         git(&["commit", "-qm", &n.to_string()]);
     }
+    // An exact rename adds no lines; of two identical copies of one deleted file, one is new.
+    git(&["mv", "a.txt", "b.txt"]);
+    git(&["commit", "-qm", "rename"]);
+    std::fs::copy(dir.path().join("b.txt"), dir.path().join("c.txt")).unwrap();
+    git(&["mv", "b.txt", "d.txt"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "copy"]);
     let ctx = Context {
         input: input.into(),
         ..crate::fixture()
@@ -1075,7 +1157,7 @@ fn unusual_layouts_use_the_full_scan() {
     git(&["repack", "-adq"]);
     git(&["prune-packed"]);
     let found = records(scan(&ctx, None).unwrap().unwrap());
-    assert_eq!(found.len(), 3);
+    assert_eq!(found.len(), 4);
     assert_eq!(
         found,
         records(super::scan(&ctx, "git", "history", None).unwrap())
@@ -1104,6 +1186,10 @@ fn unusual_layouts_use_the_full_scan() {
         panic!("expected a timeout")
     };
     assert!(matches!(error.downcast_ref(), Some(Reason::Timeout)));
+    // Non-default diff output, such as copy detection, is left to the full scan.
+    git(&["config", "diff.renames", "copies"]);
+    assert!(scan(&ctx, None).is_none());
+    git(&["config", "--unset", "diff.renames"]);
     // A full scan of a shallow history is unsupported; a range above the boundary is native.
     std::fs::write(dir.path().join(".git/shallow"), format!("{first}\n")).unwrap();
     assert!(scan(&ctx, None).is_none());
