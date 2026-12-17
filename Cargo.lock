@@ -399,6 +399,7 @@ dependencies = [
  "clap",
  "landlock",
  "libc",
+ "regex",
  "semver",
  "serde",
  "serde_json",

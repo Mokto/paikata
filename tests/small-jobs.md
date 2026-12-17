@@ -1052,6 +1052,102 @@ native pass itself peaked at 19 MiB RSS on Outline with one thread. A tree
 whose JavaScript fails to parse natively starts Opengrep a second time for
 those files.
 
+## All 36 JavaScript and TypeScript policies
+
+The [JavaScript provider](../engine/src/scanners/opengrep/javascript.rs)
+now selects JS/TS targets and shares one parse between the structural and
+taint checks. It leaves files to Opengrep when the parse, literal flow,
+matching scope or analysis budget is uncertain. Custom ignores, oversized
+files and uncertain shebang targeting keep Opengrep's target selection. A
+syntax error still takes the existing Opengrep recovery path; it does not
+become a clean check. A cheap syntax check for possible sources and sinks
+avoids running the taint evaluator on files that cannot reach a sink.
+
+The 26 remaining policies took 2.45 s of Opengrep core wall time on a
+second Outline snapshot (`df653dd`), with two CPUs and 2 GiB. Individual
+runs ranked CORS (0.875 s), JWT `none` (0.662 s), insecure random (0.610 s)
+and sensitive logging (0.506 s) highest. Those times are not additive:
+removing the four plus weak hash and JWT hardcoded secret from the combined
+run saved about 1.17 s of core time. A follow-up single-threaded local
+profile of the 2,601 Outline targets timed reads, parsing, structural
+checks and taint separately. Reusing the traversal's scope stack and
+reading each object's fields once cut median structural time from 825 to
+553 ms (eight warmed runs per build). Parse time was 793–907 ms across
+the two medians and was unchanged by design. Reusing parser instances in
+a separate trial did not produce a repeatable gain. The provider still
+parses clean files to preserve syntax coverage.
+
+### Parity and the broad taint probe
+
+Opengrep 2.1 and Rust matched policy IDs and byte ranges on 11,627 files
+across the pinned panel above and two additional trees: tRPC `5f78df5`
+and Hono `aa9467b`. The comparison left 103 files to Opengrep, all because
+Tree-sitter rejected the syntax, and set aside 28 with reference parser
+errors. No compared file fell back for ambiguity or budget. Outline
+completed all 2,601 JS/TS files natively. Full Outline still needed one
+Opengrep call for other languages. The JS/TS-only Outline snapshot and
+tiny job needed none. Excalidraw's TypeScript setup file needed one
+fallback call. The synthetic shadowing control falls back because
+Opengrep can propagate a constant past a standalone block.
+
+Full-report comparisons check ordering, occurrence fingerprints and SARIF,
+not just the policy counts. Outline, Excalidraw's JS/TS snapshot, the tiny
+job, and the fixture reports were byte-identical to the previous scanner.
+Two differences from the previous scanner matched the all-Opengrep
+reference: tRPC reports the path sink inside a callback and no XSS on the
+imported file-read result; Hono retains a parser diagnostic for
+`src/types.ts`. A changed ordinal for a later tRPC path finding follows
+Opengrep's ordering. Against the full Opengrep run, Hono's JSON and SARIF
+were identical. tRPC's SAST findings, SARIF results and diagnostics
+matched; non-SAST findings differed and are outside the byte-range panel.
+A failed Opengrep process or a timed-out fallback keeps completed native
+matches without marking the SAST scope complete.
+
+The diagnostic `$F($X, ...)` probe is broader than any shipped policy. On
+a fresh run over ten pinned trees, the previous evaluator agreed on 729
+file/line pairs, produced 49 native-only and missed 29 Opengrep pairs.
+The callback changes closed two misses. Four more were `delete` operands:
+Opengrep treats the operator as a call for this probe. Teaching the probe
+runner, not the production scanner, to count those operands reproduced
+**72 discrepancies**: 49 native-only and 23 Opengrep-only, with 735 pairs
+in agreement. Shipped rules have no `delete` sink. Controls verify that
+deleting a property neither clears its existing taint nor creates a new
+source. Other probe differences remain in callbacks and contextual
+function summaries. The regression corpus checks captured writes, array
+and call-expression receivers, request-context copies, imported sanitizers
+and parenthesized sources and sinks against the actual policies.
+
+### Warm bundle measurements
+
+`tests/bundles.py --mode warm --repeat 3`, two batches per build and
+input (six jobs). Runs interleaved baseline, initial port, tuned port,
+tuned port, initial port, baseline. Baseline was `3bb7ede`, with Opengrep
+2.1. All runs used the same two pinned CPUs and 2 GiB on a shared Linux
+arm64 host, offline, with identical snapshots. Inputs were single-commit
+bundles: full Outline `805537b`, the JS/TS targets Opengrep selected from
+that snapshot and Excalidraw `0d01218`, and one synthetic JS file. All
+jobs completed. Times are medians of batch medians; cgroup peak includes
+file cache and is a range across the two batches, not process RSS.
+
+| Input | Job wall s, baseline → tuned | SAST wall s, baseline → tuned | Job CPU s, baseline → tuned | Cgroup peak MiB, baseline → tuned |
+| --- | ---: | ---: | ---: | ---: |
+| Outline, full tree | 10.08 → 5.71 | 9.84 → 4.26 | 9.95 → 5.68 | 620–626 → 524–645 |
+| Outline, JS/TS | 7.84 → 2.63 | 7.67 → 2.45 | 7.71 → 2.60 | 386–493 → 307–320 |
+| Excalidraw, JS/TS | 3.57 → 1.22 | 3.47 → 1.13 | 3.42 → 1.20 | 361–389 → 239–252 |
+| Tiny | 0.262 → 0.215 | 0.216 → 0.007 | 0.232 → 0.170 | 203–236 → 179–216 |
+
+Outline SAST was 2.3× faster on the full tree and 3.1× on JS/TS, short
+of 5×. An earlier unpinned run of the initial port measured 2.6× and 3.3×;
+its wall times are not comparable with the pinned-core runs. Against the
+initial port within the pinned run, tuning reduced SAST wall time by 7%
+on full Outline, 2% on JS/TS-only Outline and 10% on Excalidraw. Tiny SAST
+rose from 5.8 to 6.9 ms, with essentially unchanged job wall and CPU time.
+The tuned full-tree anonymous cgroup sample fell from 531 to 474 MiB
+versus baseline, even though its peak including cache was higher in one
+batch. Worker startup per batch ranged from 0.30 to 0.53 s and is not
+included in job latency. These samples do not measure full-history costs
+or production capacity.
+
 ## Python SQL prefilter
 
 The first iteration (`7951051`) only ruled out files for SQL. The

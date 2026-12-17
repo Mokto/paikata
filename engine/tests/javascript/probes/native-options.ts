@@ -1,0 +1,68 @@
+const xml = getXmlParser();
+xml.parseXmlString(data, { noent: true });
+xml.parseXmlString(data, { noent: false });
+xml.parseXmlAsync(data, { noent: true });
+xml.parseXmlAsync(data, { noent: false });
+new xml.SaxParser({ noent: true });
+new xml.SaxParser({ noent: false });
+new xml.DOMParser({ noent: true });
+new xml.DOMParser({ noent: false });
+new https.Agent({ minVersion: 'TLSv1.1' });
+new https.Agent({ minVersion: 'TLSv1.2' });
+const bad = { sslValidate: false };
+const good = { sslValidate: true };
+const lax = { tlsAllowInvalidHostnames: true };
+const strict = { tlsAllowInvalidHostnames: false };
+const bypass = { tlsInsecure: true };
+const verify = { tlsInsecure: false };
+const skip = { checkServerIdentity: () => undefined };
+const noop = { checkServerIdentity: () => {} };
+const valid = { checkServerIdentity: () => checkIdentity() };
+
+import { unserialize as restore } from 'node-serialize';
+restore(data);
+import another from 'some-other-module';
+another.unserialize(data);
+const { deserialize } = require('serialize-to-js');
+deserialize(data);
+const clean = { decode: JSON.parse };
+clean.decode(data);
+
+function corsHeader(req: Request, response: Response, elsewhere: Response) {
+  response.header('Access-Control-Allow-Origin', req.headers.origin);
+  tick();
+  response.header('Access-Control-Allow-Credentials', 'true');
+  elsewhere.header('Access-Control-Allow-Origin', req.headers.origin);
+  response.header('Access-Control-Allow-Credentials', 'false');
+}
+expressjwt({ secret: 'synthetic-fixture' });
+expressjwt({ secret: process.env.JWT_SECRET });
+cookieSession({ keys: ['synthetic-fixture'], secure: false });
+cookieSession({ keys: [process.env.COOKIE_KEY], secure: true });
+cookieSession({ secret: 'synthetic-fixture', httpOnly: false });
+cookieSession({ secret: process.env.COOKIE_KEY, httpOnly: true });
+cookies.set('state', state, { secure: false });
+cookies.set('state', state, { secure: true });
+const states = { webPreferences: { nodeIntegrationInWorker: true } };
+const statesOK = { webPreferences: { nodeIntegrationInWorker: false } };
+const subframes = { webPreferences: { nodeIntegrationInSubFrames: true } };
+const subframesOK = { webPreferences: { nodeIntegrationInSubFrames: false } };
+const context = { webPreferences: { contextIsolation: false } };
+const contextOK = { webPreferences: { contextIsolation: true } };
+const web = { webPreferences: { webSecurity: false } };
+const webOK = { webPreferences: { webSecurity: true } };
+const mixed = { webPreferences: { allowRunningInsecureContent: true } };
+const mixedOK = { webPreferences: { allowRunningInsecureContent: false } };
+
+sanitizer.bypassSecurityTrustScript(userValue);
+sanitizer.bypassSecurityTrustScript('fixture');
+sanitizer.bypassSecurityTrustStyle(userValue);
+sanitizer.bypassSecurityTrustStyle(`fixture ${ignored}`);
+sanitizer.bypassSecurityTrustUrl(userValue);
+sanitizer.bypassSecurityTrustUrl(DOMPurify.sanitize(userValue));
+sanitizer.bypassSecurityTrustResourceUrl(userValue);
+sanitizer.bypassSecurityTrustResourceUrl('https://fixture.invalid');
+postMessage(data, '*');
+postMessage(data, origin);
+realm.postMessage(data, '*', []);
+realm.postMessage(data, { targetOrigin: origin });

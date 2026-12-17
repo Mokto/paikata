@@ -505,35 +505,49 @@ exec /usr/local/bin/opengrep "$@"
 probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False, jobs=1):
+def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=()):
     selected = root / "selected.yaml"
+    ignore = tiny / ".semgrepignore"
+    javascript = [rule for rule in rules if "javascript" in rule["languages"]]
     for mode in ("selected", "full"):
         selected.unlink(missing_ok=True)
         (root / "args").unlink(missing_ok=True)
         env = ({"PATH": f"{root}:{os.environ['PATH']}"} if mode == "selected"
                else {"OPENGREP_BIN": str(probe), "OCAMLRUNPARAM": ""})
-        subprocess.run(["paikata", "scan", tiny, "--offline", "--out", root / mode], check=True,
-                       env={**os.environ, **env, "PAIKATA_WORKER_CPUS": "3", "FULL": str(int(mode == "full"))})
-        if mode == "selected":
-            if languages:
-                args = (root / "args").read_text().splitlines()
-                assert args[args.index("--jobs") + 1] == str(jobs)
-                assert "--exclude" not in args and args[-1] == str(tiny)
-                native = set()
-                if not (tiny / ".semgrepignore").exists():
-                    native = {r["id"] for r in rules if "javascript" in r["languages"] and r.get("mode") == "taint"}
-                    if jobs > 1 and "python" in languages:
-                        native.update(r["id"] for r in rules if "python" in r["languages"])
-                actual = yaml.safe_load(selected.read_text())["rules"]
-                if "python-sql-injection" in native:
-                    assert actual.pop() == {"id": "python-targets", "languages": ["python"], "message": "Target selection.",
-                                            "severity": "INFO", "pattern-regex": r"\A(?!)"}
-                assert actual == [
-                    rule for rule in rules if languages.intersection(rule["languages"]) and rule["id"] not in native]
-            else:
-                assert not selected.exists()
-        elif languages is not None:
-            assert selected.exists()
+        force_reference = mode == "full" and languages and not ignore.exists()
+        if force_reference:
+            # None of these fixture files relies on the default ignore list.
+            ignore.touch()
+        try:
+            subprocess.run(["paikata", "scan", tiny, "--offline", "--out", root / mode], check=True,
+                           env={**os.environ, **env, "PAIKATA_WORKER_CPUS": "3", "FULL": str(int(mode == "full"))})
+        finally:
+            if force_reference:
+                ignore.unlink()
+        if mode == "full":
+            assert selected.exists() == bool(languages)
+            continue
+        native = set()
+        if languages and not ignore.exists():
+            if js_targets:
+                native.update(rule["id"] for rule in javascript)
+            if jobs > 1 and "python" in languages:
+                native.update(r["id"] for r in rules if "python" in r["languages"])
+        expected = [r for r in rules if languages and languages.intersection(r["languages"]) and r["id"] not in native]
+        if "python-sql-injection" in native:
+            expected.append({"id": "python-targets", "languages": ["python"], "message": "Target selection.",
+                             "severity": "INFO", "pattern-regex": r"\A(?!)"})
+        if js_fallback:
+            assert not expected
+            expected = javascript
+        if expected:
+            args = (root / "args").read_text().splitlines()
+            assert args[args.index("--jobs") + 1] == str(jobs)
+            targets = args[next(i for i, arg in enumerate(args) if arg.startswith("--max-target-bytes=")) + 1:]
+            assert "--exclude" not in args and targets == ([str(tiny / p) for p in js_fallback] or [str(tiny)])
+            assert yaml.safe_load(selected.read_text())["rules"] == expected
+        else:
+            assert not selected.exists()
     report = json.loads((root / "selected/findings.json").read_bytes())
     assert report["failed_scopes"] == (["sast:tiny"] if failed else [])
     for name in ("findings.json", "findings.sarif"):
@@ -549,7 +563,7 @@ script = tiny / "script"
 script.write_text("#!/usr/bin/env python3\nimport requests\nrequests.get(url)\n(cursor.execute)(request.GET['q'])\n")
 script.chmod(0o755)
 all_languages = {lang for rule in rules for lang in rule["languages"]}
-assert {"python-requests-timeout", "python-sql-injection"} <= compare_rules(all_languages, jobs=3)
+assert {"python-requests-timeout", "python-sql-injection"} <= compare_rules(all_languages, jobs=3, js_targets=False)
 script.unlink()
 (tiny / "main.tf").unlink()
 (tiny / "app.js").write_text("const https = require('https');\nhttps.get(url, {rejectUnauthorized: false}, cb);\n")
@@ -566,7 +580,7 @@ tiny = fixture_repo("overloads")
 
 new  Function(after);
 """)
-assert compare_rules({"javascript"}) == {"js-dynamic-function"}
+assert compare_rules({"javascript"}, js_fallback=("overloads.ts",)) == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "overloads.ts"] == [7]
 (tiny / "documented.ts").write_text("""export interface Glob {
@@ -581,11 +595,19 @@ assert [f["line"] for f in json.loads((root / "selected/findings.json").read_byt
 }
 new Function(documented);
 """)
-assert compare_rules({"javascript"}) == {"js-dynamic-function"}
+assert compare_rules({"javascript"}, js_fallback=("documented.ts", "overloads.ts")) == {"js-dynamic-function"}
 assert [f["line"] for f in json.loads((root / "selected/findings.json").read_bytes())["findings"]
         if f.get("file") == "documented.ts"] == [11]
 (tiny / "bad.tsx").write_text("const view = <div>{new Function(body)};\n")
-assert compare_rules({"javascript"}, failed=True) == {"js-dynamic-function"}
+assert compare_rules({"javascript"}, failed=True,
+                     js_fallback=("bad.tsx", "documented.ts", "overloads.ts")) == {"js-dynamic-function"}
+
+tiny = fixture_repo("shadowed-binding")
+(tiny / "scoped.ts").write_text("""const verify = true;
+{ const verify = false; }
+new https.Agent({ rejectUnauthorized: verify });
+""")
+assert compare_rules({"javascript"}, js_fallback=("scoped.ts",)) == {"node-https-agent-tls"}
 
 tiny = fixture_repo("parse-recovery")
 docker = "FROM alpine:3.18@sha256:" + "0" * 64 + "\n\nARG URL=\n\nRUN true\n\nFROM python:3.14\n"

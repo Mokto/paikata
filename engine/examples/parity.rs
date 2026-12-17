@@ -137,15 +137,7 @@ fn main() -> ExitCode {
             let src = std::fs::read(root.join(path)).unwrap_or_default();
             let start = (*start as usize).min(src.len());
             let line = src[..start].iter().filter(|b| **b == b'\n').count() + 1;
-            let text = String::from_utf8_lossy(&src)
-                .lines()
-                .nth(line - 1)
-                .unwrap_or_default()
-                .trim()
-                .chars()
-                .take(100)
-                .collect::<String>();
-            println!("{label:11} {rule} {}:{line} {text}", path.display());
+            println!("{label:11} {rule} {}:{line}", path.display());
         }
     }
     println!(
