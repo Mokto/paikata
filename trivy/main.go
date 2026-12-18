@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 
 	checks "github.com/aquasecurity/trivy-checks"
 	db "github.com/aquasecurity/trivy-db/pkg/types"
@@ -86,7 +85,7 @@ func metadata() bool {
 		if err != nil {
 			return false
 		}
-		if meta != nil && !meta.Deprecated && !strings.HasPrefix(meta.ID, "KCV-") {
+		if meta != nil && !meta.Deprecated {
 			rules[meta.ID] = map[string]string{"ID": meta.ID, "Title": meta.Title, "Resolution": meta.RecommendedActions, "Severity": meta.Severity}
 		}
 	}
@@ -99,6 +98,7 @@ func metadata() bool {
 	// Keep provider enumerations tied to the exact checks embedded in Trivy.
 	for path, names := range map[string][]string{
 		tls: {"elb_secure_policies", "apigateway_secure_policies"},
+		"checks/kubernetes/uses_untrusted_registry.rego":           {"ecr_registries"},
 		"checks/cloud/azure/monitor/capture_all_regions.rego":      {"required_regions"},
 		"checks/cloud/nifcloud/network/use_secure_tls_policy.rego": {"outdated_sslpolicies"},
 	} {

@@ -99,11 +99,15 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     /paikata-trivy metadata > /rules.json && \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-decode /pods.go /shared.go /terraform.go /manifests.go
 
-FROM osv AS psa
+FROM go AS psa
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 WORKDIR /psa
 COPY psa/go.mod psa/go.sum psa/main.go ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-psa .
+
+FROM scratch AS psa-reference
+COPY --from=psa /paikata-psa /
 
 FROM zap AS headless
 WORKDIR /zap
@@ -130,8 +134,8 @@ COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
-COPY --from=psa /paikata-psa /usr/local/bin/
 COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
+COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright

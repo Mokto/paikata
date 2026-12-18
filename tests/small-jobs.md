@@ -2667,3 +2667,429 @@ largest process high-water mark from `wait4`, not a cgroup total.
 JSON and SARIF matched in all nine pairs. The fixture run still had
 to start Opengrep, and its maximum-process RSS increased even as wall
 and CPU time fell.
+
+## Pod Security Admission
+
+Standalone `psa`, not a warm worker or live cluster test. Six alternating
+pairs per row on shared Linux arm64, one fresh container per invocation,
+2 CPUs, 1 GiB, no network. Run the same image with
+`PAIKATA_PSA_BIN=/usr/local/bin/paikata-psa` (reference) or the helper off
+PATH (Rust). Use `--offline --level restricted --minor 34` on the pinned
+[fixture tree](kubernetes.py): one `fail/allowprivilegeescalation0.yaml`,
+the restricted v1.34 directory, then all versions together. The last row
+repeats manifests and applies **one** policy version to all of them. It
+measures throughput, not the upstream pass/fail labels.
+
+Medians, reference → Rust. Wall includes CLI startup and reports, not
+container creation. CPU and maximum child RSS use Python
+`getrusage(RUSAGE_CHILDREN)`; RSS is not additive and includes the pre-exec
+launcher footprint, which obscures small differences. Cgroup `memory.peak`
+includes the harness and file cache. Other scanner tests ran concurrently.
+
+| Files | Wall ms | CPU ms | Max child RSS MiB | Cgroup peak MiB |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 4.3 → 1.8 | 3.9 → 1.6 | 13.9 → 13.9 | 10.7 → 7.6 |
+| 96 | 14.6 → 9.9 | 13.3 → 9.6 | 13.9 → 13.9 | 14.1 → 8.2 |
+| 4,093 | 488.4 → 353.2 | 527.5 → 351.1 | 26.6 → 28.8 | 50.1 → 49.5 |
+
+All 36 scans completed with identical JSON and SARIF hashes per input.
+The largest run used more process RSS. These inputs required no fallback;
+ambiguous trees pay for native parsing and the subsequent full helper run.
+The separate compatibility test compares all 70 level/version combinations
+at their declared versions. No production fallback rate is inferred.
+
+## Kubernetes RBAC
+
+The [source controls](kubernetes.py) compare both report files with forced
+Trivy and reject a config subprocess on supported manifests. The role
+evaluator walks the rules backwards once: KSV-0051, KSV-0052 and KSV-0054
+depend on a later grant in the same role. Pairing grants in either order
+would disagree on all three reversed controls. Kubernetes authorization
+itself is not sensitive to this order. The pinned subject policies also
+miss canonical ClusterRoleBinding objects; [cluster controls](cluster.py)
+include both kinds. These are compatibility limits, not security guarantees.
+
+A separate synthetic source comparison (seed 384091, 50 files with four
+roles each, varying groups, verbs, resources and named resources) exercised
+all 20 grant IDs. All 6,134 findings matched, including repeated hits and
+source lines. No fallback or incomplete scopes.
+
+For a separate public-manifest check, freeze the inputs below, split on
+standalone `---` lines and keep each Role, ClusterRole, RoleBinding and
+ClusterRoleBinding document unchanged in its own YAML file. Scan only those
+documents in a fresh inert fixture repository offline. Compare with
+`TRIVY_NO_PROGRESS=true` to force config evaluation. Both reports were
+byte-identical across the combined set. All 28 documents used native policy
+evaluation, still with the source decoder. No incomplete scopes.
+
+| Public install manifest | Documents | IaC findings |
+| --- | ---: | ---: |
+| [Argo CD](https://raw.githubusercontent.com/argoproj/argo-cd/11d6d6f07fcd194aa91d673462d711c4f0f18d9c/manifests/install.yaml) | 18 | 14 |
+| [Ingress NGINX](https://raw.githubusercontent.com/kubernetes/ingress-nginx/dbb11b92ddb77bee9c35e462479129354c84f939/deploy/static/provider/cloud/deploy.yaml) | 8 | 4 |
+| [Prometheus Operator](https://raw.githubusercontent.com/prometheus-operator/prometheus-operator/37f95832f8cb984510d8506c1f7b2e7f50048786/bundle.yaml) | 2 | 5 |
+
+This measures compatibility on selected RBAC documents, not accuracy labels,
+whole-repository fallback frequency or permissions on running clusters.
+
+## Kubernetes ConfigMaps
+
+The 27 [secret assignment cases](https://github.com/aquasecurity/trivy-checks/blob/671ed08f30d4300f972f136df7b2679f5952af85/checks/kubernetes/configMap_with_secrets_test.rego)
+and two [sensitive content cases](https://github.com/aquasecurity/trivy-checks/blob/671ed08f30d4300f972f136df7b2679f5952af85/checks/kubernetes/configMap_with_sensitive_test.rego)
+from the pinned Trivy checks were evaluated as inert ConfigMaps, one per
+file. All 15 positive and 14 negative expectations matched for the rule
+under test. Full JSON and SARIF also matched forced Trivy. This tests the
+upstream labels, not the contents of Trivy's unredacted messages.
+
+A separate synthetic source panel (seed 8227) used 574 single-document
+files with varying key names, assignment delimiters, interpolation, defaults,
+identifiers, Unicode and multiline values. KSV-0109 had 156 findings and
+KSV-01010 had 227. The initial result had the same records but sorted
+KSV-0109 first. Sorting by the rendered ID restored byte-identical JSON and
+SARIF. Counts are compatibility observations, not accuracy labels. Trivy
+can flag short uppercase identifiers as sensitive, and its identifier
+check uses the line number as the index into colon-separated fields.
+
+Using the [same public revisions and extraction method](#kubernetes-rbac),
+the eight Argo CD ConfigMaps and one Ingress NGINX ConfigMap matched with
+no findings. The Ingress NGINX document initially required fallback because
+it specified null `data`. The decoder now accepts that empty field on a
+ConfigMap, not null entries inside it. All nine used Rust policy evaluation.
+
+[Source controls](kubernetes.py) check repeated identities, reference-only
+values and literal defaults. [Live controls](cluster.py) check both policies
+with no scanner available. Both check that synthetic sentinels stay out of
+reports. These tests do not establish that a flagged value is a credential.
+
+## Kubernetes workloads and Ingress
+
+Compare [the pinned default checks](https://github.com/aquasecurity/trivy-checks/tree/671ed08f30d4300f972f136df7b2679f5952af85/checks/kubernetes)
+with Rust using the [source harness](kubernetes.py). It rejects any Trivy
+config pass in the native run and compares JSON and SARIF bytes against a
+forced pass. The source decoder still runs. All panels below were complete
+with identical reports.
+
+* Upstream labels: extract the input objects and expected denial counts
+  from the tests for the 43 default control-plane policies and KCV-0093,
+  one YAML file per input. The rule under test matched all 82 positive and
+  104 negative expectations. This excludes the CIS-only KCV-0013 and node
+  checks. The 12 Ingress examples originally fell back because they use
+  `v1` instead of `networking.k8s.io/v1`. Both versions matched forced Trivy
+  before accepting the short form with strict networking v1 decoding.
+* Generated compatibility cases: 60 combinations of executable, options
+  and flag placement, plus 90 sampled flag mixes (seed 92077), produced
+  3,609 findings. A separate panel of 115 files covered Tiller, Ingress,
+  ephemeral containers, image registries, inherited root UID and Windows
+  host process settings, including 65 sampled combinations (seed 82605).
+  It produced 4,183 findings. These are counts across all checks, not
+  independent labels.
+* Public manifests: use the [RBAC revisions and extraction method](#kubernetes-rbac)
+  but keep Deployment, StatefulSet and Job documents instead. Seven Argo CD
+  documents produced 90 findings, three Ingress NGINX documents produced
+  21 and one Prometheus Operator document produced three. This is a
+  compatibility check on selected workloads, not a population estimate.
+
+Do not concatenate `command` and `args` for these checks. Trivy looks for
+some flags only in `command`, and usually requires certificate pairs in the
+same list. KCV-0026 instead accepts the etcd certificate alone in `args`.
+The explicit plugin checks for KCV-0003 and KCV-0012 can match unrelated
+executables. These compatibility limits are not security recommendations.
+Similarly, KSV-0125 compares registry suffixes, not registry ownership.
+
+Inherited UID zero without a container security context generates one
+unlocated KSV-0105 message per file, not one per container. An inherited
+Windows host process setting points back to the shared options object
+unless the container supplies its own. [Regression controls](kubernetes.py)
+exercise the resulting counts and source lines, repeated documents, legacy
+workload versions, valid and suspicious annotations and fallback on malformed
+fields. [Loopback controls](cluster.py) additionally compare live identities
+and verify partial coverage when local fallback is unavailable.
+
+## Kubernetes source decoding
+
+The original source comparisons above used the Go decoder. The Rust
+[decoder](../engine/src/scanners/trivy/yaml.rs) now uses the event parser
+already linked by serde-saphyr. Serde values alone cannot distinguish
+quoted numbers from plain scalars and retain all source marks. Record map
+positions in parser order, validate the original object, then attach
+locations. Nested maps start at the parent key, not the first child.
+Do not partially decode a multi-document file: the decision to suppress
+KSV-0012 depends on every document and container, including ephemeral ones.
+
+[Regression checks](kubernetes.py) replace both `paikata-decode` and
+`paikata-psa` with failing, call-recording wrappers in the ordinary offline
+source scan. The 370 distinct upstream PSA fixtures and a smaller panel
+with CRLF, multiple documents, mixed kinds, RBAC, UID overrides and
+private namespaces needed neither process. Both reports matched the full
+Trivy and PSA helper path. Ambiguous numbers, aliases, tags, duplicate keys
+and unknown fields exercise failed fallback with unrelated findings intact.
+
+The first scalar guard rejected version labels, IPv4 addresses and port
+ranges as possible numbers. This sent 15 of the 48 previously reviewed
+public documents to Go. The narrower guard accepts these strings but
+still defers ambiguous YAML numbers and timestamps. All 48 (28 RBAC,
+nine ConfigMaps, 11 workloads) then matched the forced reference with
+both helpers disabled.
+
+**Fresh comparison.** Freeze these revisions before inspecting results.
+Scan each file intact in a new inert Git fixture, then repeat with each
+document in a separate file. All three original inputs and all 21 split
+documents completed with no Kubernetes helper or config fallback. JSON
+and SARIF were byte-identical to forced Trivy for the same layout.
+
+| Input | Documents | IaC findings, intact / split |
+| --- | ---: | ---: |
+| [Kubernetes Dashboard v2.7.0](https://raw.githubusercontent.com/kubernetes/dashboard/42deb6b32a27296ac47d1f9839a68fab6053e5fc/aio/deploy/recommended.yaml) | 14 | 24 / 22 |
+| [Flannel v0.26.7](https://raw.githubusercontent.com/flannel-io/flannel/db296e3efd5368450c67bbd6ae21f42d357e8c83/Documentation/kube-flannel.yml) | 6 | 50 / 50 |
+| [Metrics Server v0.8.0](https://raw.githubusercontent.com/kubernetes-sigs/metrics-server/d66279c6426c6581d9656fe3d42bc52db7c29597/manifests/base/deployment.yaml) | 1 | 6 / 6 |
+
+The two extra Dashboard findings were KSV-0012. A file containing other
+resource kinds cannot establish the file-wide non-root guarantee that was
+provable on the isolated workload documents. Both paths agreed. These
+are compatibility results, not independent vulnerability labels.
+
+**Source timing.** Use four alternating pairs per input on shared Linux
+arm64, one fresh container per offline `scan --metrics`, 2 CPUs, 1 GiB,
+no network, identical read-only snapshots and one synthetic commit with
+full history. Compare `PAIKATA_DECODE_BIN=/usr/local/bin/paikata-decode`
+(Go decoding and source non-root helper) with the default path in the same
+image. Use the first Argo CD Deployment alone, all 48 development files
+or those 48 plus an `extensions/v1beta1` DaemonSet needing fallback.
+All 24 jobs completed and both report hashes matched per input.
+
+Medians, Go → Rust. IaC is the overlapping stage wall time, not a separate
+job. CLI wall includes startup. CPU and maximum process RSS come from
+`wait4`; cgroup peak includes the harness and file cache.
+
+| Files | IaC ms | CLI wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 26.5 → 1.5 | 169.5 → 156.7 | 317.6 → 306.9 | 103.2 → 103.5 | 99.2 → 94.9 |
+| 48 | 92.4 → 6.7 | 360.6 → 310.0 | 437.5 → 407.2 | 162.9 → 162.9 | 160.4 → 142.7 |
+| 49 mixed | 158.8 → 53.8 | 435.7 → 413.7 | 636.5 → 579.2 | 162.4 → 162.6 | 153.6 → 134.8 |
+
+The mixed scan still started both Go helpers for one legacy file. Maximum
+process RSS rose by 0.3 MiB on the small job and 0.2 MiB on the mixed job.
+These samples do not predict production fallback rates or throughput.
+
+**Bundle check.** Package the 48 files in one full-history, single-commit
+bundle. Compare the image before the Rust decoder with the new image using
+[bundles.py](bundles.py), the same snapshots and limits, and reversed
+build order for the second pair. Each container ran five offline `run`
+jobs and five `worker` jobs against that same bundle. All 40 jobs completed
+with one JSON/SARIF hash pair across builds and modes. The worker's resident
+Trivy process still starts for other coverage; this is not a scanner-free
+worker. Each entry below shows the two batch medians in milliseconds.
+
+| Mode | IaC, before → after | Job wall, before → after | Cgroup CPU, before → after |
+| --- | ---: | ---: | ---: |
+| One-shot | 101/107 → 6/6 | 360/308 → 314/357 | 460/433 → 421/413 |
+| Warm | 88/100 → 7/6 | 311/394 → 375/308 | 410/495 → 420/378 |
+
+Worker startup was 337/469 → 422/400 ms, separate from job latency. Median
+idle worker RSS was 7.7/7.7 → 7.9/7.9 MiB, excluding the helper. Container
+peaks across both modes were 305/268 → 244/236 MiB including file cache.
+IaC got faster in both pairs, but total latency regressed in one pair per
+mode. The concurrent stages and shared host make the whole-job result
+inconclusive.
+
+## Kubernetes JSON and legacy APIs
+
+**Compatibility.** Re-encode the 370 distinct upstream PSA fixtures and
+48 public documents above as both indented and compact JSON. These are
+new layouts of known inputs, not new labels. Compare complete offline
+reports with forced Trivy, recording calls to the decoder, PSA helper,
+manifest reviewer and config scanner. The default path used none of those
+processes for any of the four sets. JSON and SARIF matched byte for byte
+within each layout. The 370-file scans produced 10,258 / 9,717 findings
+(indented / compact); the 48-file scans produced 137 / 134.
+
+Do not deduplicate by rule and line alone. On one line Trivy collapses
+identical RBAC messages, but distinguishes messages naming different
+containers. The first compact pass also overcounted KSV-0024 on ten Pods
+with one host-port user and two containers. The named offender, not every
+container at the same location, determines the remaining multiplicity.
+[Controls](kubernetes.py) contrast compact and indented rules, distinct
+containers, CRLF, JSON in a YAML file, malformed and ambiguous JSON,
+private user namespaces and UID overrides. A JSON syntax check is necessary:
+the shared event parser also accepts non-JSON YAML flow syntax.
+
+Ten legacy workload API/kind pairs rendered in both YAML and JSON matched
+all 318 reference findings without Kubernetes subprocesses. Repeating the
+JSON half compactly matched 159. Another 26 documents generated by changing
+only the API of the nine public Deployment/StatefulSet inputs matched 296.
+The stable schema is a validation aid, not an API rewrite. Beta CronJobs
+qualify for private-namespace evidence but not the non-root exception;
+the older apps and extensions workloads qualify for neither. Unknown
+fields and incompatible Ingress backends still use the reference path.
+
+**Separate upstream JSON panel.** Freeze the paths and Git blob IDs before
+reading results. Scan only inert JSON files, not project code. All 11 files
+under `_archived/{meteor,phabricator,storm,persistent-volume-provisioning}`
+in [kubernetes/examples](https://github.com/kubernetes/examples/tree/22934a040acbb0c0aa103023ccbd871507bf17f6/_archived)
+ran natively (94 findings). In [kubernetes/kubernetes v1.34.0](https://github.com/kubernetes/kubernetes/tree/f28b4c9efbca5c5c0af716d9f2d5702667ee8a45),
+the two namespace examples, claim-03 and agnhost-primary-service ran natively.
+Two files went to Trivy and were rechecked separately:
+
+- `test/fixtures/doc-yaml/user-guide/walkthrough/podtemplate.json` is a
+  standalone PodTemplate. Trivy returned zero findings; this is not evidence
+  of template coverage.
+- `pkg/api/testing/replication_controller_example.json` combines null volume
+  sources with an obsolete container-level capabilities field. Preserve
+  the 18 reference findings rather than dropping fields to pass validation.
+
+Both full reports matched for each repository. The 15/17 native rate on
+these examples does not measure production coverage.
+
+**Offline timing.** Compare the preceding YAML-only image to the new one
+on shared Linux arm64 with the same snapshots, 2 CPUs and 1 GiB. Four
+alternating pairs per input, one fresh container per `scan --metrics`, no
+network, one synthetic commit with full history. Medians in milliseconds
+and MiB, before → after. IaC overlaps other stages. CLI wall includes
+startup; CPU and maximum process RSS come from `wait4`, and cgroup peak
+includes the harness and file cache. The mixed case adds an unrelated
+JSON object to the 48 indented files, so full config fallback still runs.
+
+| Files | IaC ms | CLI wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One Deployment JSON | 966.8 → 2.4 | 1,023 → 209 | 1,426 → 403 | 191.5 → 103.4 | 165.6 → 92.8 |
+| 48 JSON | 884.5 → 5.9 | 929 → 154 | 1,230 → 277 | 247.6 → 124.1 | 181.9 → 133.3 |
+| 49 mixed | 771.5 → 524.9 | 785 → 573 | 1,104 → 831 | 253.6 → 177.2 | 186.5 → 160.5 |
+| 20 legacy YAML/JSON | 662.1 → 2.1 | 701 → 154 | 961 → 275 | 194.4 → 103.8 | 131.1 → 98.0 |
+| Unrelated JSON | 664.1 → 613.9 | 692 → 640 | 999 → 939 | 183.2 → 184.5 | 122.8 → 122.5 |
+| One Deployment YAML | 3.7 → 2.5 | 130 → 161 | 310 → 314 | 103.5 → 103.4 | 93.5 → 94.5 |
+
+The small YAML control regressed in total time despite faster IaC. In 12
+more alternating pairs after our parity run, median wall was 153.5 →
+153.9 ms, IaC 1.55 → 1.63 ms, CPU 312 → 292 ms, maximum process RSS
+103.2 → 103.3 MiB and cgroup peak 96.3 → 96.6 MiB. Two other scanner
+containers were running at the start. The initial 31 ms difference did not
+repeat, but this was not a quiet-host test. All 72 CLI jobs completed;
+both report hashes matched per input and comparison.
+
+**Repeated bundle.** Same limits and snapshots, [bundles.py](bundles.py),
+48 distinct indented JSON files in a single full-history commit. Two pairs
+in reverse build order, five jobs per mode per container. All 40 jobs had
+the same JSON/SARIF digest pair. Batch medians in milliseconds:
+
+| Mode | IaC, before → after | Job wall, before → after | Cgroup CPU, before → after |
+| --- | ---: | ---: | ---: |
+| One-shot | 951/749 → 6/6 | 976/785 → 108/172 | 1,317/1,088 → 256/294 |
+| Warm | 378/437 → 6/6 | 436/482 → 162/159 | 644/710 → 264/275 |
+
+Worker startup was slower in both pairs, 300/311 → 318/371 ms. This is
+separate from job latency. Median idle worker RSS excluding the helper was
+7.8/7.8 → 7.7/7.7 MiB. Container peaks across both modes were 323/325 →
+230/244 MiB. These are small, contended samples, not capacity estimates.
+
+## Removing the Go Kubernetes and Dockerfile helpers
+
+**PSA without a helper.** The image no longer ships `paikata-psa`;
+`psa` and source non-root checks have no runtime fallback. The Go helper
+remains a test oracle, mounted read-only from the `psa-reference` build stage.
+Differential cases fix the decoder rules before removal: 57 scalar spellings
+in 9 policy-relevant positions plus 56 structural documents (570 per profile).
+Profiles: restricted and baseline at v1.34, restricted v1.18 and baseline
+v1.10. Each case ran through Rust and through the pinned Go helper.
+
+| Result per profile | Cases |
+| --- | ---: |
+| Same, complete | 202 |
+| Same, incomplete | 350 |
+| Rust incomplete, Go complete | 18 |
+| Go incomplete, Rust complete | 0 |
+| Both complete, different findings | 0 |
+
+All four profiles gave the same table. Before the final decoder rules, Rust
+accepted tab separators and mixed-case booleans that Go rejects; both are now
+incomplete. The 18 remaining cases are invalid octal integers (`08`,
+`0128`), mixed-case words that Go keeps as strings (`tRue`, `yEs`, `oN` in
+string fields) and null list entries. All are reported as incomplete scopes, not
+clean results. Merge keys, YAML 1.1 octal, integral floats, numeric
+quantities, case-insensitive envelopes and null annotations now match. The
+4,093 upstream PSA labels still pass, and representative cases are in
+[kubernetes.py](kubernetes.py).
+
+**Source manifests.** Against all 264 YAML and JSON files of
+[kubernetes/examples](https://github.com/kubernetes/examples/tree/22934a040acbb0c0aa103023ccbd871507bf17f6),
+YAML files deferred to the Go decoder fell from 40 to 13 with byte-identical
+JSON and SARIF. Numeric quantities (`cpu: 0.5`), LimitRange items,
+monitoring and admission extension kinds and legacy volume plugin options no
+longer defer. Remaining cases need Trivy's lenient parser or contain no
+manifest: duplicate keys (5), `{{...}}` placeholders that YAML reads as maps
+(5), a comment-only file (1) and non-Kubernetes YAML (2). One mutable
+index added an empty `spec` to kinds without one; a unit control covers it.
+A JSON number check also briefly rejected `true` and `false`; the suite
+caught that before measurement.
+
+**Dockerfiles.** A conservative Rust port of BuildKit's parser and Trivy's
+strict instruction checks replaces the Go decoder for supported files.
+Freeze 396 Dockerfiles by blob ID before comparing: 10 docker-library
+repositories, the NGINX, Node.js and Rust images, kubernetes/kubernetes
+v1.34.0 and kubernetes/examples. Compare reduced commands with the Go
+decoder file by file:
+
+| Result | Files |
+| --- | ---: |
+| Identical commands | 188 |
+| Go rejects; Rust defers | 186 |
+| Go decodes; Rust defers | 22 |
+| Rust decodes; Go rejects or differs | 0 |
+
+The 22 use `RUN --mount`, `FROM --platform`, multiple `COPY` flags or
+`ONBUILD`. The evaluator does not support these with Go's output either.
+Most corpus files still need Trivy config, because the native evaluator
+accepts only simple `RUN` shells. Full scans of the corpus matched forced Trivy byte for byte.
+
+One simple Dockerfile, 6 alternating pairs, 2 CPUs, 1 GiB, shared host:
+median IaC 17.7 → 0.6 ms, scan wall 106.8 → 104.3 ms, CPU 227 → 217 ms,
+maximum RSS 102.8 → 103.1 MiB. The whole-job difference is within noise.
+
+## Live Kubernetes
+
+Four alternating pairs per input on shared Linux arm64 with other scanner
+jobs active. One fresh container per scan, 2 CPUs, 1 GiB and no network
+except loopback. Start [the mock API](../fixtures/cluster/mock.py) with
+no arguments, `writer` (adds a Role with create permission), `settings`
+(adds two ConfigMaps), `workloads` (adds a Pod and an Ingress), `components`
+(adds four control-plane Pods) or `mixed` (adds a 65-container Pod beyond
+the native limit). Run
+`paikata cluster --kubeconfig /fixtures/cluster/config --offline --target fixtures`
+with `TRIVY_BIN=/usr/local/bin/trivy` for the reference. For native, remove
+the scanners from PATH and provide only `PAIKATA_TRIVY_BIN=/usr/local/bin/paikata-trivy`
+for the mixed input. All 48 scans were complete and both report hashes
+matched per input. The mixed case needed one local config pass, not a second
+cluster traversal.
+
+Medians, reference → native. Wall includes CLI startup, API calls and
+reports, not container or server startup. CPU and maximum child process RSS
+are from `wait4`; the small process RSS includes the launcher footprint.
+Cgroup `memory.peak` includes the server, harness and charged file cache.
+Shared mappings can count towards RSS without being charged to that cgroup.
+
+| Input | Findings | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Supported | 121 | 4,655 → 21.4 | 1,936 → 10.1 | 187.7 → 15.4 | 126.3 → 20.2 |
+| Writer | 122 | 4,321 → 17.8 | 1,557 → 8.7 | 183.2 → 15.5 | 121.1 → 19.9 |
+| Settings | 123 | 4,179 → 17.2 | 1,397 → 10.6 | 187.1 → 15.5 | 123.5 → 20.4 |
+| Workloads | 159 | 4,698 → 45.4 | 1,863 → 13.7 | 188.6 → 15.5 | 123.8 → 20.2 |
+| Components | 221 | 5,679 → 116.1 | 2,628 → 25.7 | 200.9 → 15.5 | 137.0 → 20.7 |
+| Mixed | 1,097 | 5,777 → 1,591 | 2,742 → 1,468 | 207.3 → 208.0 | 145.1 → 153.0 |
+
+The mixed run increased maximum process RSS by 0.7 MiB and cgroup peak
+by 7.9 MiB. This measures a small synthetic API on the same host, not
+production network latency, typical RBAC complexity or cluster capacity.
+The native client avoids discovery, registry-credential lookups and the
+external scanner startup on supported objects.
+
+Small-job check against the preceding native build (ConfigMap support,
+before Ingress and control-plane checks): four alternating fresh-container
+pairs gave 113.0 → 78.4 ms for Supported but 37.5 → 51.4 ms for Settings.
+Host contention was high: Supported alone ranged from 50.9 to 469.2 ms.
+To check the Settings regression, keep one server and container per input,
+alternate the two executables with their own rule metadata for 25 pairs,
+and start a new CLI process each time. Both reports matched throughout.
+Supported medians were 46.0 → 50.1 ms wall and 17.0 → 16.7 ms CPU;
+Settings 26.0 → 26.9 ms wall and 14.5 → 14.2 ms CPU. The newer build won
+12/25 and 15/25 wall comparisons respectively. Median process RSS was
+unchanged (16.0 and 16.3 MiB); the shared cgroup peaks (39.1 and 27.7 MiB)
+cannot be attributed to one build. The larger slowdown did not repeat, but
+this does not rule out a small regression on a quiet host.

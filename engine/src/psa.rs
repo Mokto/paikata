@@ -1,6 +1,15 @@
 use crate::scanners::trivy as iac;
 use crate::{Context, Finding, Report, Severity, tool};
 use serde::{Deserialize, Serialize};
+use std::{
+    path::Path,
+    time::{Duration, Instant},
+};
+
+mod native;
+mod policy;
+pub(crate) use native::{nonroot_files, quantities};
+pub(crate) use policy::{nonroot, sysctl};
 
 #[derive(Serialize)]
 pub struct Summary {
@@ -9,7 +18,7 @@ pub struct Summary {
     workloads: usize,
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Output {
     checked: usize,
@@ -30,19 +39,45 @@ struct Match {
 pub fn check(ctx: &Context, level: &str, minor: u8, report: &mut Report) {
     let version = format!("v1.{minor}");
     let scope = ctx.scope(&format!("psa-{level}-{version}"));
-    let cmd = &mut tool::binary("paikata-psa");
-    let result = match tool::json::<Output>(
-        cmd.args([level, &version, &ctx.input]),
-        ctx.cli.timeout,
-        &[0],
-    ) {
-        Ok(result) => result,
-        Err(error) => {
-            eprintln!("Pod Security: incomplete");
-            report.fail(scope, crate::Reason::classify(&error));
-            return;
+    let mut result = Output::default();
+    if std::env::var_os("PAIKATA_PSA_BIN").is_some() {
+        let cmd = &mut tool::binary("paikata-psa");
+        match tool::json(
+            cmd.args([level, &version, &ctx.input]),
+            ctx.cli.timeout,
+            &[0],
+        ) {
+            Ok(full) => result = full,
+            Err(error) => {
+                report.fail(scope, crate::Reason::classify(&error));
+                return;
+            }
         }
-    };
+    } else {
+        let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+        if native::scan(
+            ctx.input.as_ref(),
+            level == "restricted",
+            minor,
+            deadline,
+            &mut result,
+        )
+        .is_none()
+        {
+            report.fail(
+                scope.clone(),
+                if Instant::now() >= deadline {
+                    crate::Reason::Timeout
+                } else {
+                    crate::Reason::ExtractionFailed
+                },
+            );
+        }
+    }
+    // Match Go's lexical walk before numbering repeated occurrences.
+    result
+        .findings
+        .sort_by(|a, b| Path::new(&a.path).cmp(Path::new(&b.path)));
     report.pod_security = Some(Summary {
         level: level.into(),
         version: version.clone(),
@@ -89,7 +124,7 @@ pub fn check(ctx: &Context, level: &str, minor: u8, report: &mut Report) {
         );
     }
     report.findings.extend(iac::distinct(findings));
-    if incomplete {
+    if incomplete && !report.failed_scopes.contains(&scope) {
         report.fail(scope, crate::Reason::ExtractionFailed);
     }
 }

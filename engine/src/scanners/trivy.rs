@@ -1,8 +1,11 @@
+mod configmap;
 mod docker;
+mod kcv;
 #[cfg(test)]
 mod nightly;
 mod pods;
 mod terraform;
+mod yaml;
 
 use crate::{
     Context, Finding, Report, Severity,
@@ -210,14 +213,14 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                     paths.push(relative.to_owned());
                 }
             } else if ext == "json" && name.ends_with(".json") && json.len() < 8192 {
-                mixed = true;
-                if let Some(path) = entry
-                    .path()
-                    .strip_prefix(root)?
-                    .to_str()
-                    .filter(|p| literal(p))
-                {
+                if let Some(path) = entry.path().strip_prefix(root)?.to_str().filter(|p| {
+                    literal(p)
+                        && !matches!(p.split('/').next(), Some("proc" | "sys" | "dev"))
+                        && lower != "values.schema.json"
+                }) {
                     json.push(path.to_owned());
+                } else {
+                    mixed = true;
                 }
             } else if ext.is_empty()
                 && !matches!(
@@ -239,6 +242,11 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     if links {
         return Ok((Plan::Trivy, sast));
     }
+    // Terraform's decoder reviews JSON alongside the module but leaves its checks to Trivy.
+    if terraform_inputs == 0 && paths.len() + json.len() <= 8192 {
+        paths.append(&mut json);
+    }
+    mixed |= !json.is_empty();
     // Never split a Terraform module or remove chart/Ansible inputs from Trivy.
     let count = paths.len();
     paths.retain(|p| {
@@ -298,14 +306,16 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
     fs::write(&composer, r#"{"require":{},"Resources":{}}"#).unwrap();
-    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+    assert!(
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, .. } if paths == ["nested/composer.json"])
+    );
     fs::remove_file(composer).unwrap();
     for name in [
         "vars.tfvars",
         "plan.tfplan",
         "DocKerfile.dev",
         "CHART.YAML",
-        "service.json",
+        "values.schema.json",
         ".helmignore",
         "hosts",
         "play.ini",
@@ -322,6 +332,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         "main.tofu",
         "Dockerfile.dev",
         "test.Containerfile",
+        "service.json",
     ] {
         let file = dir.join(name);
         fs::write(&file, "").unwrap();
@@ -368,7 +379,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
     fs::write(root.path().join("*.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, manifests: 3 } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, manifests: 3 } if paths == ["nested/package-lock.json", "nested/pod.yaml"])
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
@@ -454,7 +465,7 @@ fn filter_private(findings: &mut Vec<Finding>, private: &BTreeMap<String, BTreeS
     });
 }
 
-type Hit = (u16, String, Option<u64>);
+type Hit = (&'static str, u16, Option<u64>);
 
 #[derive(serde::Deserialize)]
 struct Configuration {
@@ -462,8 +473,10 @@ struct Configuration {
     states: Vec<Value>,
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Default, serde::Deserialize)]
 struct Decoded {
+    #[serde(skip)]
+    nonroot: BTreeMap<String, bool>,
     files: Vec<Option<Vec<Value>>>,
     terraform: Option<Vec<Configuration>>,
     reviewed_manifests: usize,
@@ -475,16 +488,46 @@ struct Decoded {
 }
 
 fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>, usize)> {
-    let data = decode(ctx, &paths)?;
+    let data = match yaml::decode(ctx, &paths) {
+        Some(data) => data,
+        None => decode(ctx, &paths)?,
+    };
     evaluate(ctx, paths, data)
 }
 
+pub(crate) fn embedded_policies() -> bool {
+    !std::env::vars_os()
+        .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_") && key != "TRIVY_CACHE_DIR")
+}
+
+pub(crate) fn policies() -> Option<Value> {
+    if !embedded_policies() {
+        return None;
+    }
+    let env = |name| {
+        std::env::var_os(name)
+            .filter(|s| !s.is_empty())
+            .map(std::path::PathBuf::from)
+    };
+    let cache = env("TRIVY_CACHE_DIR").unwrap_or_else(|| {
+        env("XDG_CACHE_HOME")
+            .or_else(|| env("HOME").map(|h| h.join(".cache")))
+            .unwrap_or_else(std::env::temp_dir)
+            .join("trivy")
+    });
+    if !cache.is_absolute() || cache.join("policy/content").try_exists().ok()? {
+        return None;
+    }
+    let rules = crate::evidence(
+        Path::new("/usr/share/paikata/trivy-rules.json"),
+        1024 * 1024,
+    )
+    .ok()?;
+    serde_json::from_slice(&rules).ok()
+}
+
 fn decode(ctx: &Context, paths: &[String]) -> Result<Decoded> {
-    ensure!(
-        !std::env::vars_os()
-            .any(|(key, _)| key.as_encoded_bytes().starts_with(b"TRIVY_")
-                && key != "TRIVY_CACHE_DIR")
-    );
+    ensure!(embedded_policies());
 
     let mut input = tempfile::tempfile()?;
     tool::write_input(&mut input, &paths)?;
@@ -494,7 +537,21 @@ fn decode(ctx: &Context, paths: &[String]) -> Result<Decoded> {
     cmd.arg(&ctx.input).stdin(input);
     let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
     ensure!(data.files.len() == paths.len());
+    ensure!(
+        paths
+            .iter()
+            .zip(&data.files)
+            .all(|(p, docs)| !p.ends_with(".json") || docs.is_none())
+    );
     Ok(data)
+}
+
+fn rule<'a>(rules: &'a Value, prefix: &str, id: u16) -> &'a Value {
+    match (prefix, id) {
+        ("KSV", 1010) => &rules["KSV-01010"],
+        ("KSV", 1011) => &rules["KSV-01011"],
+        _ => &rules[format!("{prefix}-{id:04}")],
+    }
 }
 
 fn evaluate(
@@ -537,24 +594,26 @@ fn evaluate(
     }
     for (docs, path) in data.files.iter().zip(paths) {
         let Some(docs) = docs else { continue };
-        ensure!(!docs.is_empty() && !path.ends_with(".json"));
-        let (prefix, hits) = match Path::new(&path).extension().and_then(|s| s.to_str()) {
-            Some("yaml" | "yml") => ("KSV", pods::checks(docs)),
-            _ => ("DS", docker::checks(docs)),
+        ensure!(!docs.is_empty());
+        let hits = match Path::new(&path).extension().and_then(|s| s.to_str()) {
+            Some("yaml" | "yml" | "json") => pods::checks(docs, &data.rules, true, None),
+            _ => docker::checks(docs),
         };
-        let Ok(mut hits) = hits else { continue };
-        ensure!(findings.len() + hits.len() <= 250_000);
-        hits.sort_unstable();
-        for (id, resource, line) in hits {
-            let rule = &data.rules[format!("{prefix}-{id:04}")];
-            findings.push(finding(ctx, rule, "iac", &path, &resource, line)?);
+        let Ok(hits) = hits else { continue };
+        let start = findings.len();
+        ensure!(start + hits.len() <= 250_000);
+        for (prefix, id, line) in hits {
+            let rule = rule(&data.rules, prefix, id);
+            findings.push(finding(ctx, rule, "iac", &path, "", line)?);
         }
+        // Trivy sorts IDs lexically: KSV-01010 precedes KSV-0109.
+        findings[start..].sort_unstable_by(|a, b| (&a.rule_id, a.line).cmp(&(&b.rule_id, b.line)));
         handled.push(path);
     }
     handled.sort_unstable();
     ensure!(handled.windows(2).all(|pair| pair[0] != pair[1]));
     findings.sort_by(|a, b| a.file.cmp(&b.file));
-    let mut findings = finish(ctx, findings);
+    let mut findings = finish(ctx, findings, &data.nonroot);
     filter_private(&mut findings, &data.private);
     Ok((findings, handled, reviewed))
 }
@@ -662,7 +721,7 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
                 .zip(f.line)
                 .is_some_and(|key| invalid_buckets.contains(&key))
     });
-    findings.extend(finish(ctx, deployments));
+    findings.extend(finish(ctx, deployments, &BTreeMap::new()));
     let syntax = data.issues.iter().any(|i| {
         matches!(
             i.code,
@@ -702,10 +761,14 @@ fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
         let path = required(row, "Target")?;
         findings.extend(checks(ctx, row, "iac", path)?);
     }
-    Ok(finish(ctx, findings))
+    Ok(finish(ctx, findings, &BTreeMap::new()))
 }
 
-fn finish(ctx: &Context, mut findings: Vec<Finding>) -> Vec<Finding> {
+fn finish(
+    ctx: &Context,
+    mut findings: Vec<Finding>,
+    nonroot: &BTreeMap<String, bool>,
+) -> Vec<Finding> {
     // Trivy can return identical checks on sibling containers in either order.
     for repeated in findings.chunk_by_mut(|a, b| a.fingerprint == b.fingerprint) {
         repeated.sort_by_key(|f| f.line);
@@ -715,20 +778,35 @@ fn finish(ctx: &Context, mut findings: Vec<Finding>) -> Vec<Finding> {
         .iter()
         .filter(|f| f.rule_id == "KSV-0012")
         .filter_map(|f| f.file.as_deref())
+        .filter(|path| !nonroot.contains_key(*path))
         .collect();
-    if !paths.is_empty()
-        && let Ok(safe) = nonroot_files(ctx, &paths)
-    {
-        findings.retain(|f| {
-            f.rule_id != "KSV-0012" || !f.file.as_ref().is_some_and(|p| safe.contains(p))
-        });
-    }
+    let safe = if paths.is_empty() {
+        BTreeSet::new()
+    } else {
+        nonroot_files(ctx, &paths).unwrap_or_default()
+    };
+    findings.retain(|f| {
+        f.rule_id != "KSV-0012"
+            || !f
+                .file
+                .as_ref()
+                .is_some_and(|p| nonroot.get(p) == Some(&true) || safe.contains(p))
+    });
     findings
 }
 
 // Trivy tests runAsNonRoot, not the effective UID. Keep every finding unless
 // the Kubernetes decoder can account for every container in the whole file.
 fn nonroot_files(ctx: &Context, paths: &BTreeSet<&str>) -> Result<BTreeSet<String>> {
+    if std::env::var_os("PAIKATA_PSA_BIN").is_none() {
+        let deadline =
+            std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+        return Ok(crate::psa::nonroot_files(
+            ctx.input.as_ref(),
+            paths,
+            deadline,
+        ));
+    }
     let mut input = tempfile::tempfile()?;
     tool::write_input(&mut input, paths)?;
     input.rewind()?;
@@ -749,6 +827,23 @@ pub fn distinct(mut findings: Vec<Finding>) -> Vec<Finding> {
         }
     }
     findings
+}
+
+pub(crate) fn live(
+    ctx: &Context,
+    doc: &Value,
+    rules: &Value,
+    category: &str,
+    target: &str,
+    version: Option<&semver::Version>,
+) -> Result<Vec<Finding>> {
+    let mut findings = Vec::new();
+    for (prefix, id, _) in pods::checks(std::slice::from_ref(doc), rules, false, version)? {
+        let rule = rule(rules, prefix, id);
+        findings.push(finding(ctx, rule, category, target, "", None)?);
+    }
+    findings.sort_by(|a, b| a.rule_id.cmp(&b.rule_id));
+    Ok(findings)
 }
 
 pub fn checks(ctx: &Context, row: &Value, kind: &str, target: &str) -> Result<Vec<Finding>> {

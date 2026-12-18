@@ -4,7 +4,13 @@ cd "$(dirname "$0")/.."
 image=${1:-$(docker build -q .)}
 shard=${2:-all}
 case $shard in all | parity | source | heldout | kubernetes) ;; *) echo "unknown shard: $shard" >&2; exit 2 ;; esac
+reference=$(mktemp -d)
+trap 'rm -rf "$reference"' EXIT
+if [ "$shard" = all ] || [ "$shard" = kubernetes ]; then
+    docker build --target psa-reference --output "type=local,dest=$reference" .
+fi
 docker run --rm -i -e SHARD="$shard" --cap-drop ALL --security-opt=no-new-privileges \
+    -v "$reference:/reference:ro" \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/engine/src/reachability/rustsec.json:/engine/src/reachability/rustsec.json:ro" \
     -v "$PWD/engine/src/scanners/perl.json:/engine/src/scanners/perl.json:ro" \
@@ -160,7 +166,8 @@ python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
 python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"], d["php"]["scores"], d["java"]["scores"], d["go"]["scores"], d["ruby"]["scores"], d["csharp"]["scores"], d["c"]["scores"])'
 fi
 if want kubernetes; then
-python3 /tests/kubernetes.py
+if command -v paikata-psa; then exit 1; fi
+PATH="/reference:$PATH" python3 /tests/kubernetes.py
 python3 /tests/cluster.py
 fi
 SH

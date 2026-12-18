@@ -174,34 +174,75 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
 }
 
 #[test]
-fn unavailable_policy_evaluator_is_not_a_pass() {
+fn native_admission_keeps_valid_documents_with_incomplete_input() {
     let dir = tempfile::tempdir().unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
-    cmd.env_clear()
-        .env("PATH", dir.path())
-        .args([
-            "psa",
-            "fixtures/cluster/pod.json",
-            "--level",
-            "baseline",
-            "--target",
-            "demo",
-            "--out",
-        ])
-        .arg(dir.path());
-    assert!(cmd.output().unwrap().status.success());
-    let report: Value =
-        serde_json::from_slice(&fs::read(dir.path().join("findings.json")).unwrap()).unwrap();
-    assert_eq!(
-        report["failed_scopes"],
-        serde_json::json!(["psa-baseline-v1.34:demo"])
-    );
-    assert!(report.get("pod_security").is_none());
-    assert!(
-        !cmd.args(["--minor", "35"])
+    let path = dir.path().join("pods.yaml");
+    let run = |source: &str, minor: &str| {
+        fs::write(&path, source).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_paikata"))
+            .env_clear()
+            .env("PATH", dir.path())
+            .arg("psa")
+            .arg(&path)
+            .args([
+                "--level",
+                "restricted",
+                "--minor",
+                minor,
+                "--target",
+                "demo",
+                "--out",
+            ])
+            .arg(dir.path())
             .output()
             .unwrap()
-            .status
-            .success()
+    };
+    let report = || -> Value {
+        serde_json::from_slice(&fs::read(dir.path().join("findings.json")).unwrap()).unwrap()
+    };
+    let pod = include_str!("../fixtures/cluster/pod.json");
+    assert!(run(pod, "34").status.success());
+    let complete = report();
+    assert_eq!(complete["failed_scopes"], serde_json::json!([]));
+    assert_eq!(complete["pod_security"]["workloads"], 1);
+    assert!(
+        complete["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["rule_id"] == "runAsUser")
     );
+    for bad in [
+        "kind: Pod\nspec: [",
+        "apiVersion: v1\nkind: Pod\nspec: {containers: [{unknownField: true}]}",
+        "apiVersion: v1\nkind: Pod\nspec: {containers: [{securityContext: {privileged: TRue}}]}",
+        "apiVersion: v1\nkind: Pod\nspec: {containers: [{resources: {limits: {cpu: invalid}}}]}",
+    ] {
+        assert!(run(bad, "34").status.success());
+        let failed = report();
+        assert_eq!(
+            failed["failed_scopes"],
+            serde_json::json!(["psa-restricted-v1.34:demo"])
+        );
+        let checked = u64::from(bad.contains("unknownField"));
+        assert_eq!(failed["pod_security"]["workloads"], checked);
+        assert_eq!(
+            failed["findings"].as_array().unwrap().len(),
+            checked as usize * 4
+        );
+
+        assert!(run(&format!("{bad}\n---\n{pod}"), "34").status.success());
+        let partial = report();
+        assert_eq!(partial["failed_scopes"], failed["failed_scopes"]);
+        assert_eq!(partial["pod_security"]["workloads"], checked + 1);
+        assert!(
+            partial["findings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["rule_id"] == "runAsUser"
+                    && r["detail"].as_str().unwrap().starts_with("Document 2:"))
+        );
+    }
+    assert!(!run(pod, "35").status.success());
 }
