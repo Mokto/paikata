@@ -376,6 +376,12 @@ impl Finding {
     }
 }
 
+/// History covers only the commits added since `base`; earlier findings are the platform's to carry.
+#[derive(Serialize)]
+pub struct HistoryRange {
+    pub base: String,
+}
+
 #[derive(Serialize)]
 pub struct Report {
     pub schema_version: u8,
@@ -383,6 +389,8 @@ pub struct Report {
     pub source: Option<crate::runner::Source>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes: Option<crate::runner::Changes>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistoryRange>,
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -424,6 +432,7 @@ impl Report {
             schema_version: 1,
             source: None,
             changes: None,
+            history: None,
             findings: vec![],
             failed_scopes: vec![],
             skipped_scopes: vec![],
@@ -486,6 +495,9 @@ impl Report {
         }
         if let Some(changes) = &self.changes {
             properties["changes"] = serde_json::to_value(changes)?;
+        }
+        if let Some(history) = &self.history {
+            properties["history"] = serde_json::to_value(history)?;
         }
         if !self.configuration_issues.is_empty() {
             properties["configuration_issues"] = serde_json::to_value(&self.configuration_issues)?;

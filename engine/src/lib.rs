@@ -243,12 +243,19 @@ fn changes(ctx: &Context, merge_base: &str) -> Option<runner::Diff> {
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
     // History covers the pull request's commits whenever the merge base resolves, even on a full scan.
+    let history_base = match &ctx.cli.command {
+        Mode::Run(runner::Job {
+            history_base: Some(base),
+            ..
+        }) => runner::history_base(Path::new(&ctx.input), base, ctx.cli.timeout).ok(),
+        _ => None,
+    };
     let merge_base = match &ctx.cli.command {
         Mode::Run(runner::Job {
             diff_base: Some(base),
             ..
         }) => runner::merge_base(Path::new(&ctx.input), base, ctx.cli.timeout).ok(),
-        _ => None,
+        _ => history_base.clone(),
     };
     let diff = merge_base.as_deref().and_then(|m| changes(ctx, m));
     let tree = match &diff {
@@ -446,6 +453,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         .flatten(),
     );
     report.changes = diff.map(|d| d.changes);
+    report.history = history_base.map(|base| report::HistoryRange { base });
     bom
 }
 

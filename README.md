@@ -97,6 +97,18 @@ merge base in a valid checkout also selects full coverage, including all
 history. Fetch or checkout failure is still a failed job. Omit the
 base to always scan the whole revision.
 
+For a repeat scan of a branch whose history an earlier scan already covered,
+pass `--history-base <full-sha>` (worker request field `history_base`) instead
+of `--diff-base`; the two conflict. The whole revision is scanned as usual, but
+history covers only the commits reachable from the scanned commit and not from
+the base. That includes a branch merged in that forked before the base. The
+platform carries the earlier history findings itself. The base counts only if
+it is an ancestor of the scanned commit and no shallow boundary lies among the
+commits added since it. Otherwise, or if the base is absent from the checkout,
+history covers every commit as without the flag, and a shallow checkout reports
+it incomplete. Token mode fetches the base with the commit. Bundles need both,
+with `refs/shallow/<sha>` refs for a shallow fetch.
+
 A temporary directory is **not a sandbox**. For one-shot jobs, use a
 disposable non-root container per job with ephemeral scratch storage, CPU,
 memory, disk and time limits,
@@ -705,6 +717,11 @@ These reports include an SBOM only when `full` contains `sbom`. Never
 interpret an empty `failed_scopes` or missing finding in such a report as
 coverage of unchanged files or of a scope kind outside `full`. A full
 fallback omits `changes`.
+
+A report whose history was limited by `--history-base` includes
+`history: {base}` in JSON and SARIF run properties. A report without it has
+full history. A failed `history` scope means even the range is unknown; a
+missing finding says nothing about commits before the base.
 
 Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `title`,
 `severity` (UNKNOWN, LOW, MEDIUM, HIGH, CRITICAL), `detail`, `remediation`, `tool` and

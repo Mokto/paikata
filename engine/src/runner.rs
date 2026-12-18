@@ -31,6 +31,11 @@ pub struct Job {
     /// Select checks from the changes since the merge base with this full commit SHA.
     #[arg(long)]
     pub diff_base: Option<String>,
+    /// Scan Git history only for commits added since this full commit SHA, which an earlier scan covered.
+    /// The whole tree is still scanned. History covers every commit when the SHA is not an ancestor of
+    /// the scanned commit or a shallow boundary lies among the added commits.
+    #[arg(long, conflicts_with = "diff_base")]
+    pub history_base: Option<String>,
     /// Read a repository-scoped GitHub installation token from stdin.
     #[arg(long, required_unless_present="bundle", conflicts_with_all=["bundle","offline"])]
     token_stdin: bool,
@@ -194,6 +199,17 @@ pub fn merge_base(root: &Path, base: &str, timeout: u64) -> Result<String> {
     Ok(merge_base.to_owned())
 }
 
+/// The base itself when every commit reachable from HEAD but not from it is present, so history since it
+/// is complete. A merged branch forked before the base counts, because only reachability decides.
+pub fn history_base(root: &Path, base: &str, timeout: u64) -> Result<String> {
+    ensure!(valid_commit(base), "expected full base SHA");
+    ensure!(
+        merge_base(root, base, timeout)? == base,
+        "base is not an ancestor"
+    );
+    Ok(base.to_owned())
+}
+
 pub fn changes(root: &Path, base: &str, merge_base: &str, timeout: u64) -> Result<Diff> {
     let diff = tool::run(
         git(root).args([
@@ -297,6 +313,10 @@ impl Job {
             self.diff_base.as_deref().is_none_or(valid_commit),
             "expected full base SHA"
         );
+        ensure!(
+            self.history_base.as_deref().is_none_or(valid_commit),
+            "expected full history base SHA"
+        );
         fs::create_dir_all(&cli.out)?;
         ensure!(
             fs::read_dir(&cli.out)?.next().is_none(),
@@ -375,7 +395,7 @@ impl Job {
                 ])
                 .arg(format!("https://{host}/{repository}.git"))
                 .arg(commit);
-            if let Some(base) = &self.diff_base {
+            if let Some(base) = self.diff_base.as_ref().or(self.history_base.as_ref()) {
                 fetch.arg(base);
             }
             tool::run(&mut fetch, cli.timeout, &[0]).context("GitHub fetch failed")?;
