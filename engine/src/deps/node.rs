@@ -27,6 +27,33 @@ fn spec(value: &str) -> bool {
         })
 }
 
+/// Whether a release `X.Y.Z` satisfies an exact, caret or tilde `X.Y.Z` range, as node-semver decides.
+/// None when either side has another form.
+fn satisfies(version: &str, req: &str) -> Option<bool> {
+    let triple = |s: &str| -> Option<[u64; 3]> {
+        let mut parts = s.split('.').map(|p| {
+            (!p.is_empty() && p.len() <= 15 && p.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| p.parse().ok())
+                .flatten()
+        });
+        let triple = [parts.next()??, parts.next()??, parts.next()??];
+        parts.next().is_none().then_some(triple)
+    };
+    let v = triple(version)?;
+    let (op, base) = match req.as_bytes().first()? {
+        b'^' | b'~' => (req.as_bytes()[0], triple(&req[1..])?),
+        _ => (b'=', triple(req)?),
+    };
+    let upper = match (op, base) {
+        (b'=', _) => return Some(v == base),
+        (b'~', [major, minor, _]) => [major, minor + 1, 0],
+        (_, [0, 0, patch]) => [0, 0, patch + 1],
+        (_, [0, minor, _]) => [0, minor + 1, 0],
+        (_, [major, ..]) => [major + 1, 0, 0],
+    };
+    Some(v >= base && v < upper)
+}
+
 fn integrity(s: &str) -> bool {
     s.split_once('-').is_some_and(|(alg, hash)| {
         matches!(alg, "sha1" | "sha256" | "sha384" | "sha512")
@@ -49,6 +76,9 @@ fn resolve(
     for (roots, is_dev) in [(&prod, false), (&dev, true)] {
         let mut todo: Vec<_> = roots.iter().collect();
         while let Some(id) = todo.pop() {
+            if id.is_empty() {
+                continue;
+            }
             if let std::collections::btree_map::Entry::Vacant(entry) = development.entry(id) {
                 entry.insert(is_dev);
                 todo.extend(graph.get(id)?);
@@ -64,13 +94,17 @@ fn resolve(
         // A direct dev dependency also reached from production is indirect
         // in Yarn's final walk. pnpm keeps the importer relationship.
         // Trivy marks a pnpm package as production only when a production root reaches it.
-        let is_dev = match development.get(id) {
-            Some(dev) => *dev,
-            None if kind == Some("pnpm") => true,
+        let (is_dev, reached) = match development.get(id) {
+            Some(dev) => (*dev, true),
+            None if kind == Some("pnpm") => (true, true),
+            // Trivy leaves a Yarn package that no root dependency reaches without a relationship.
+            None if kind == Some("yarn") => (false, false),
             None => return None,
         };
         let direct = prod.contains(id) || (dev.contains(id) && (kind == Some("pnpm") || is_dev));
-        let role = kind.map(|_| if direct { "direct" } else { "indirect" });
+        let role = kind
+            .filter(|_| reached)
+            .map(|_| if direct { "direct" } else { "indirect" });
         let mut pkg = package("npm", name, version, role, deps.clone())?;
         if id.contains('(') {
             pkg.id = Some(id.clone());
@@ -361,8 +395,12 @@ fn yarn_fields<'a>(
     let mut deps = Vec::new();
     let mut fields = BTreeSet::new();
     let mut dependencies = false;
+    let mut ignored = false;
     for line in lines {
         if let Some(pair) = line.strip_prefix("    ") {
+            if ignored {
+                continue;
+            }
             if !dependencies {
                 return None;
             }
@@ -378,8 +416,16 @@ fn yarn_fields<'a>(
             return None;
         }
         dependencies = line == "dependencies:";
+        // Trivy reads only `version` and `dependencies` in a block.
+        ignored = berry
+            && matches!(
+                line,
+                "peerDependencies:" | "peerDependenciesMeta:" | "dependenciesMeta:" | "bin:"
+            );
         match (berry, key) {
             (_, "dependencies:") if dependencies => {}
+            _ if ignored => {}
+            (true, "conditions:") if !value.is_empty() && !value.contains('"') => {}
             (false, "resolved") => {
                 let url = unquote(value)?;
                 let path = if let Some((path, hash)) = url.split_once('#') {
@@ -415,15 +461,24 @@ fn yarn_fields<'a>(
 }
 
 fn pattern(name: &str, req: &str, berry: bool) -> Option<String> {
-    let req = if berry {
-        req.strip_prefix("npm:")?
-    } else {
-        req
+    // Trivy matches Berry ranges as text, so any npm range a lock can hold works except an alias.
+    let range = |r: &str| {
+        r.len() <= 128 && r.trim() == r && !r.is_empty() && !r.contains(['"', '\\', ':', '@', ','])
     };
-    (valid_name(name) && spec(req)).then(|| format!("{name}@{req}"))
+    let ok = match req.strip_prefix("npm:") {
+        Some(r) if berry => range(r),
+        None if !berry => spec(req),
+        _ => false,
+    };
+    (valid_name(name) && ok).then(|| format!("{name}@{}", req.strip_prefix("npm:").unwrap_or(req)))
 }
 
-pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<Vec<Package>> {
+/// The packages, and whether OSV-Scanner reads the same names from the lock.
+pub(super) fn yarn(
+    text: &str,
+    manifest: Option<&str>,
+    limit: usize,
+) -> Option<(Vec<Package>, bool)> {
     let root = manifest
         .map(serde_json::from_str::<Root>)
         .transpose()
@@ -438,6 +493,7 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
     let mut repeated = BTreeSet::new();
     let mut berry = false;
     let mut workspace = false;
+    let mut shared = true;
     let mut remaining = 100_000usize;
     let mut line_number = 1;
     for raw in text.split("\n\n") {
@@ -455,7 +511,13 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
         if header == "__metadata:" && graph.is_empty() && !berry {
             if !matches!(
                 lines.next()?,
-                "  version: 4" | "  version: 5" | "  version: 6" | "  version: 7" | "  version: 8"
+                "  version: 4"
+                    | "  version: 5"
+                    | "  version: 6"
+                    | "  version: 7"
+                    | "  version: 8"
+                    | "  version: 9"
+                    | "  version: 10"
             ) || !lines.all(|l| l.strip_prefix("  cacheKey: ").is_some_and(plain))
             {
                 return None;
@@ -474,6 +536,16 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
             workspace = true;
             continue;
         }
+        // Trivy skips a block whose first pattern is a patch, such as Yarn's built-in `fsevents` patch.
+        if berry
+            && unquote(header)?.split(", ").all(|key| {
+                key.split_once("@patch:").is_some_and(|(name, rest)| {
+                    valid_name(name) && rest.starts_with(&format!("{name}@npm%3A"))
+                })
+            })
+        {
+            continue;
+        }
         if graph.len() >= limit {
             return None;
         }
@@ -486,6 +558,11 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
             return None;
         }
         let header = if berry { unquote(header)? } else { header };
+        // OSV-Scanner names a block after a first range such as `npm:latest`, which it reads as an alias.
+        if let Some((_, range)) = header.split(", ").next()?.rsplit_once("@npm:") {
+            shared &= !range.starts_with(|c: char| c.is_ascii_alphanumeric())
+                || semver::Version::parse(range).is_ok();
+        }
         let mut name = None;
         for key in header.split(", ") {
             remaining = remaining.checked_sub(1)?;
@@ -516,11 +593,15 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
     let mut top: BTreeSet<_> = graph.keys().cloned().collect();
     for children in graph.values_mut() {
         for dep in children.iter_mut() {
-            *dep = patterns.get(dep)?.clone();
+            // Trivy keeps an empty ID for a pattern no block declares, as `resolutions` leave behind.
+            *dep = patterns.get(dep).cloned().unwrap_or_default();
             top.remove(dep);
         }
         children.sort_unstable();
-        if children.windows(2).any(|w| w[0] == w[1]) {
+        if children
+            .windows(2)
+            .any(|w| w[0] == w[1] && !w[0].is_empty())
+        {
             return None;
         }
     }
@@ -546,6 +627,9 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
                         | "bugs"
                         | "engines"
                         | "packageManager"
+                        | "funding"
+                        | "browserslist"
+                        | "resolutions"
                 )
             })
         {
@@ -553,14 +637,29 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
         }
         root.dependencies.append(&mut root.optional_dependencies);
         let ids = |deps: BTreeMap<String, String>| -> Option<BTreeSet<String>> {
-            deps.into_iter()
-                .map(|(name, req)| {
-                    if repeated.contains(name.as_str()) || !valid_name(&name) || !spec(&req) {
-                        return None;
+            let mut ids = BTreeSet::new();
+            for (name, req) in deps {
+                if !valid_name(&name) || !spec(&req) {
+                    return None;
+                }
+                // Trivy marks each locked version that the root's pattern names or its range matches.
+                let exact = patterns.get(&format!("{name}@{req}"));
+                let prefix = format!("{name}@");
+                let mut found = false;
+                for id in graph.range(prefix.clone()..) {
+                    let Some(version) = id.0.strip_prefix(&prefix) else {
+                        break;
+                    };
+                    if Some(id.0) == exact || satisfies(version, &req)? {
+                        ids.insert(id.0.clone());
+                        found = true;
                     }
-                    patterns.get(&format!("{name}@{req}")).cloned()
-                })
-                .collect()
+                }
+                if !found {
+                    return None;
+                }
+            }
+            Some(ids)
         };
         let prod = ids(root.dependencies)?;
         let dev = ids(root.dev_dependencies)?;
@@ -592,7 +691,7 @@ pub(super) fn yarn(text: &str, manifest: Option<&str>, limit: usize) -> Option<V
         }
     }
     super::native::sort(&mut rows);
-    Some(rows)
+    Some((rows, shared))
 }
 
 #[test]
@@ -696,7 +795,8 @@ snapshots:
 #[test]
 fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
     let lock = "# yarn lockfile v1\n\n\na@^1, a@1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.yarnpkg.com/a/-/a-1.0.0.tgz\"\n";
-    let rows = yarn(lock, None, 1).unwrap();
+    let (rows, shared) = yarn(lock, None, 1).unwrap();
+    assert!(shared);
     assert_eq!(
         rows[0].metadata["Locations"],
         json!([{"StartLine":4,"EndLine":6}])
@@ -704,7 +804,7 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
     assert!(rows[0].relationship.is_none());
     let root = r#"{"name":"app","version":"1.0.0","dependencies":{"a":"^1"}}"#;
     assert_eq!(
-        yarn(lock, Some(root), 2).unwrap()[1]
+        yarn(lock, Some(root), 2).unwrap().0[1]
             .relationship
             .as_deref(),
         Some("direct")
@@ -716,5 +816,97 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
         lock.repeat(2),
     ] {
         assert!(yarn(&bad, Some(root), 4).is_none());
+    }
+}
+
+#[test]
+fn berry_matches_trivy_on_patches_resolutions_and_root_ranges() {
+    let block = |name: &str, version: &str, deps: &str| {
+        format!(
+            "\"{name}@npm:{version}\":\n  version: {version}\n  resolution: \"{name}@npm:{version}\"\n{deps}  languageName: node\n  linkType: hard\n"
+        )
+    };
+    let lock = [
+        "__metadata:\n  version: 10\n  cacheKey: 10c0\n".to_owned(),
+        block(
+            "a",
+            "1.2.0",
+            "  dependencies:\n    b: \"npm:^2.0.0\"\n    c: \"npm:1.0.0\"\n    d: \"npm:>= 1.0.0 < 2\"\n  peerDependencies:\n    react: \"^18 || ^19\"\n  peerDependenciesMeta:\n    react:\n      optional: true\n  bin:\n    a: cli.js\n  conditions: os=darwin\n",
+        ),
+        block("a", "1.3.0", ""),
+        block("b", "2.0.0", "  dependenciesMeta:\n    fsevents:\n      optional: true\n"),
+        block("c", "1.1.0", ""),
+        "\"b@patch:b@npm%3A^2.0.0#optional!builtin<compat/b>\":\n  version: 2.0.0\n  resolution: \"b@patch:b@npm%3A2.0.0#optional!builtin<compat/b>::version=2.0.0&hash=1\"\n  languageName: node\n  linkType: hard\n".into(),
+        block("d", "1.5.0", ""),
+        "\"app@workspace:.\":\n  version: 0.0.0-use.local\n  resolution: \"app@workspace:.\"\n  languageName: unknown\n  linkType: soft\n".into(),
+    ]
+    .join("\n");
+    let lock = lock
+        .replacen("\"d@npm:1.5.0\":", "\"d@npm:>= 1.0.0 < 2\":", 1)
+        .replacen("\"b@npm:2.0.0\":", "\"b@npm:^2.0.0\":", 1);
+    let root = r#"{"name":"app","version":"1.0.0","resolutions":{"c@npm:1.0.0":"1.1.0"},"dependencies":{"a":"^1.2.0"}}"#;
+    let (rows, shared) = yarn(&lock, Some(root), 8).unwrap();
+    assert!(shared);
+    let latest = lock.replace("\"b@npm:^2.0.0\":", "\"b@npm:latest\":");
+    assert!(
+        !yarn(
+            &latest.replace("b: \"npm:^2.0.0\"", "b: \"npm:latest\""),
+            Some(root),
+            8
+        )
+        .unwrap()
+        .1
+    );
+    let get = |id: &str| rows.iter().find(|p| p.id.as_deref() == Some(id)).unwrap();
+    assert_eq!(rows.len(), 6);
+    // `a@1.3.0` has no pattern of its own, but the root's range matches it.
+    assert_eq!(get("a@1.3.0").relationship.as_deref(), Some("direct"));
+    assert_eq!(
+        get("a@1.2.0").metadata["DependsOn"],
+        json!(["", "b@2.0.0", "d@1.5.0"])
+    );
+    // Only the resolution's leftover pattern names `c`, so nothing reaches it.
+    assert!(get("c@1.1.0").relationship.is_none());
+    assert!(!get("c@1.1.0").metadata.contains_key("Dev"));
+    for bad in [
+        lock.replace("version: 10", "version: 11"),
+        lock.replace("conditions: os=darwin", "conditions: \"os\""),
+        lock.replace("  bin:\n", "  binaries:\n"),
+        lock.replace("b@patch:b@npm%3A", "b@patch:other@npm%3A"),
+        lock.replace("\"npm:1.0.0\"", "\"npm:e@1.0.0\""),
+        lock.replace(
+            "a@npm:1.3.0\":\n  version: 1.3.0",
+            "a@npm:1.3.0\":\n  version: 1.3.0-rc.1",
+        ),
+    ] {
+        assert!(yarn(&bad, Some(root), 8).is_none(), "{bad}");
+    }
+}
+
+#[test]
+fn npm_ranges_follow_node_semver() {
+    for (version, req, ok) in [
+        ("1.2.3", "1.2.3", true),
+        ("1.2.4", "1.2.3", false),
+        ("1.9.0", "^1.2.3", true),
+        ("2.0.0", "^1.2.3", false),
+        ("1.2.2", "^1.2.3", false),
+        ("0.2.9", "^0.2.3", true),
+        ("0.3.0", "^0.2.3", false),
+        ("0.0.3", "^0.0.3", true),
+        ("0.0.4", "^0.0.3", false),
+        ("1.2.9", "~1.2.3", true),
+        ("1.3.0", "~1.2.3", false),
+        ("0.2.9", "~0.2.3", true),
+    ] {
+        assert_eq!(satisfies(version, req), Some(ok), "{version} {req}");
+    }
+    for (version, req) in [
+        ("1.2.3-rc.1", "^1.2.3"),
+        ("1.2.3", "^1.2"),
+        ("1.2.3", ">=1.2.3"),
+        ("1.2", "1.2"),
+    ] {
+        assert_eq!(satisfies(version, req), None, "{version} {req}");
     }
 }

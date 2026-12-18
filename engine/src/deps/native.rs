@@ -156,11 +156,11 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     }
                     ("pom", packages, true)
                 }
-                "yarn.lock" => (
-                    "yarn",
-                    super::node::yarn(&text, sibling("package.json")?.as_deref(), limit)?,
-                    true,
-                ),
+                "yarn.lock" => {
+                    let (packages, shared) =
+                        super::node::yarn(&text, sibling("package.json")?.as_deref(), limit)?;
+                    ("yarn", packages, shared)
+                }
                 "composer.lock" => (
                     "composer",
                     super::composer::parse(&text, sibling("composer.json")?.as_deref(), limit)?,
@@ -178,11 +178,19 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
             };
             if !shared || target.len() > 1024 {
                 osv = None;
-            } else if !matches!(name, "packages.config" | "Directory.Packages.props")
-                && let Some(scan) = &mut osv
-            {
+            } else if let Some(scan) = &mut osv {
+                if name == "requirements.txt" {
+                    for line in text.lines() {
+                        if let Some(project) = unpinned(line) {
+                            scan.versionless(project, target)?;
+                        }
+                    }
+                }
                 let eco = upgrade::ecosystem(kind)?;
-                for pkg in &packages {
+                for pkg in packages
+                    .iter()
+                    .filter(|_| !matches!(name, "packages.config" | "Directory.Packages.props"))
+                {
                     if include_root || pkg.relationship.as_deref() != Some("root") {
                         scan.locked(
                             eco,
@@ -242,21 +250,22 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     })
 }
 
+/// The report from native matching, or the fallback reason.
 pub(super) fn source(
     ctx: &Context,
     mut input: Prepared,
     check: bool,
-) -> Option<(TrivyReport, Option<advisories::Snapshot>)> {
-    let rows = input.report.results.as_mut()?;
+) -> Result<(TrivyReport, Option<advisories::Snapshot>), &'static str> {
+    let rows = input.report.results.as_mut().ok_or("advisories")?;
+    for row in rows.iter() {
+        licenses(row.packages.as_deref().ok_or("advisories")?).ok_or("license")?;
+    }
     let snapshot = if check {
-        Some(detect(ctx, rows, input.deadline)?)
+        Some(detect(ctx, rows, input.deadline).ok_or("advisories")?)
     } else {
-        for row in rows {
-            licenses(row.packages.as_deref()?)?;
-        }
         None
     };
-    Some((input.report, snapshot))
+    Ok((input.report, snapshot))
 }
 
 // Trivy supplements these manifests with licences and edges from local installations.
@@ -381,6 +390,16 @@ pub(super) fn xml(text: &str) -> Option<roxmltree::Document<'_>> {
     .ok()
 }
 
+/// A `requirements.txt` line naming a project without a version, as OSV-Scanner normalizes it.
+fn unpinned(line: &str) -> Option<&str> {
+    let line = line.trim_matches(' ');
+    (line.len() <= 512
+        && line
+            .split(['-', '_', '.'])
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric())))
+    .then_some(line)
+}
+
 pub(super) fn plain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 512
@@ -422,6 +441,13 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
                 }
                 if rows.len() == limit {
                     return None;
+                }
+                // Trivy skips an unpinned requirement; OSV-Scanner's reader leaves a coverage gap.
+                if pip && let Some(name) = unpinned(line) {
+                    if !seen.insert(name.to_ascii_lowercase().replace('_', "-")) {
+                        return None;
+                    }
+                    continue;
                 }
                 let mut pkg = if pip {
                     let (name, version) = line.split_once("==")?;
@@ -1194,6 +1220,24 @@ mod tests {
         for (group, shared) in [("org.Example", false), ("org.example", true)] {
             let lock = format!("{group}:MyLib:1.0=test\na:b:2.0=compile");
             assert_eq!(parse("gradle.lockfile", &lock, 2).unwrap().2, shared);
+        }
+    }
+
+    #[test]
+    fn unpinned_requirements_add_no_package() {
+        let (_, packages, shared) =
+            parse("requirements.txt", "Flask==2.2.2\ngunicorn\n", 2).unwrap();
+        assert!(shared);
+        assert_eq!(packages.len(), 1);
+        assert_eq!(packages[0].metadata["Locations"][0]["StartLine"], 1);
+        for text in [
+            "gunicorn",
+            "a==1.0\ngunicorn\nGunicorn==2",
+            "a==1.0\n-e",
+            "a==1.0\ngunicorn[gevent]",
+            "a==1.0\ngunicorn>=20",
+        ] {
+            assert!(parse("requirements.txt", text, 3).is_none(), "{text}");
         }
     }
 

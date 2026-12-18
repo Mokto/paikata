@@ -218,7 +218,7 @@ def normalized_inventory(folder, fallback):
     refs = {bom["metadata"]["component"]["bom-ref"]: "root"}
     by_ref = {item["bom-ref"]: item for item in bom["components"] if "bom-ref" in item}
     flat = [item for item in bom["components"] if "bom-ref" not in item]
-    assert all(c["type"] == "library" and c["purl"].startswith("pkg:cargo/") for c in flat)
+    assert all(c["type"] == "library" and c["purl"].startswith(("pkg:cargo/", "pkg:pypi/")) for c in flat)
     edges = {d["ref"]: d.get("dependsOn", []) for d in bom["dependencies"]}
     for component in bom["components"]:
         if component["type"] != "application":
@@ -288,6 +288,21 @@ def check_recheck_gaps(root):
         assert json.loads(reports[0][0])["failed_scopes"], "manifest gaps must stay incomplete"
 
 
+def check_free_text_license(root):
+    """A licence name that isn't an SPDX expression uses Trivy, and the metric says why."""
+    repo = root / "free-license"
+    repo.mkdir()
+    (repo / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"a": "1"}},
+        "node_modules/a": {"version": "1.0.0", "license": "Business Source License 1.1"}}}))
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    commit(repo)
+    out = root / "free-license-out"
+    subprocess.run(["paikata", "sbom", repo, "--offline", "--metrics", "--out", out], check=True, timeout=120)
+    assert 'paikata_job_reference_fallbacks{check="packages",reason="license"} 1' in (
+        out / "metrics.prom").read_text().splitlines()
+
+
 def check_package_budget(root):
     """Package records past the tree budget use Trivy, and the metric says why."""
     for total, native in ((50_000, True), (50_002, False)):
@@ -353,6 +368,44 @@ def check_uppercase_npm(root):
     assert ("recheck", "inventory") in re.findall(pattern, (out / "metrics.prom").read_text())
 
 
+def check_unpinned_requirement(root):
+    """An unpinned requirement adds no package, and leaves the same coverage gap OSV-Scanner reports."""
+    repo = root / "unpinned"
+    repo.mkdir()
+    (repo / "requirements.txt").write_text("Flask==2.2.2\ngunicorn\nWerkzeug==2.2.2\n")
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    commit(repo)
+    shims = root / "unpinned-bin"
+    shims.mkdir()
+    for tool in ("trivy", "osv-scanner"):
+        (shims / tool).write_text(f'#!/bin/sh\necho "$1 $*" >> "$CALLS"\nexec /usr/local/bin/{tool} "$@"\n')
+        (shims / tool).chmod(0o700)
+    full_osv = root / "unpinned-osv"
+    full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec /usr/local/bin/osv-scanner "$@"\n')
+    full_osv.chmod(0o700)
+    for mode in ("scan", "sbom"):
+        outputs = []
+        for forced in (False, True):
+            out = root / f"unpinned-{mode}-{forced}"
+            calls = root / f"unpinned-{mode}-{forced}.calls"
+            env = {**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "CALLS": str(calls)}
+            if forced:
+                env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN=str(full_osv))
+            subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, timeout=120)
+            report = json.loads((out / "findings.json").read_bytes())
+            assert set(report["failed_scopes"]) == (
+                {"deps:unpinned", "malware:unpinned"} if mode == "scan" else {"sbom:unpinned"}), report["failed_scopes"]
+            assert {d["code"] for d in report["diagnostics"]} == {"unresolved_python_version"}
+            if not forced:
+                used = calls.read_text() if calls.exists() else ""
+                assert "fs " not in used and "--recursive" not in used, used
+            bom = json.loads((out / "sbom.cdx.json").read_bytes())
+            assert {"type": "library", "name": "gunicorn", "purl": "pkg:pypi/gunicorn"} in bom["components"]
+            outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
+                            (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], f"native {mode} differs from the reference tools"
+
+
 def check_native_source(root, probe):
     repo = root / "pins"
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
@@ -397,6 +450,66 @@ wrapper@^1.0.0:
   resolution: "wrapper@npm:1.0.0"
   dependencies:
     lodash: "npm:^4.0.0"
+''')
+    (repo / "berry4").mkdir()
+    (repo / "berry4/package.json").write_text(json.dumps({
+        "name": "berry4", "version": "1.0.0", "browserslist": ["defaults"],
+        "resolutions": {"minimist@npm:1.2.0": "1.2.5"},
+        "dependencies": {"wrapper": "^1.0.0"}, "devDependencies": {"lodash": "^4.17.0"}}))
+    # Yarn 4: a built-in patch, a pattern left behind by `resolutions` and fields Trivy ignores.
+    (repo / "berry4/yarn.lock").write_text('''__metadata:
+  version: 10
+  cacheKey: 10c0
+
+"berry4@workspace:.":
+  version: 0.0.0-use.local
+  resolution: "berry4@workspace:."
+  languageName: unknown
+  linkType: soft
+
+"lodash@npm:^4.0.0, lodash@npm:^4.17.0":
+  version: 4.17.10
+  resolution: "lodash@npm:4.17.10"
+  languageName: node
+  linkType: hard
+
+"minimist@npm:1.2.5":
+  version: 1.2.5
+  resolution: "minimist@npm:1.2.5"
+  languageName: node
+  linkType: hard
+
+"resolve@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "resolve@npm:1.0.0"
+  bin:
+    resolve: bin/resolve
+  languageName: node
+  linkType: hard
+
+"resolve@patch:resolve@npm%3A^1.0.0#optional!builtin<compat/resolve>":
+  version: 1.0.0
+  resolution: "resolve@patch:resolve@npm%3A1.0.0#optional!builtin<compat/resolve>::version=1.0.0&hash=c3c19d"
+  bin:
+    resolve: bin/resolve
+  languageName: node
+  linkType: hard
+
+"wrapper@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "wrapper@npm:1.0.0"
+  dependencies:
+    lodash: "npm:^4.0.0"
+    minimist: "npm:1.2.0"
+    resolve: "npm:^1.0.0"
+  peerDependencies:
+    react: "^18 || ^19"
+  peerDependenciesMeta:
+    react:
+      optional: true
+  conditions: os=linux
+  languageName: node
+  linkType: hard
 ''')
     (repo / "pnpm/pnpm-lock.yaml").write_text("""lockfileVersion: '9.0'
 importers:
@@ -592,6 +705,10 @@ source = {{ registry = "https://pypi.org/simple" }}
                          and r.get("package") == "lodash" and r["scope"].startswith("deps:")}
                 assert paths == {("4.17.10", "direct", ("lodash@4.17.10",)),
                                  ("4.17.9", "transitive", ("parent@1.0.0", "@demo/child@1.0.0", "lodash@4.17.9"))}
+                berry4 = {(r["package"], r["dependency"]["kind"]) for r in report["findings"]
+                          if r.get("file") == "berry4/yarn.lock" and r["scope"].startswith("deps:")}
+                # The dev dependency `lodash` is also reached from production, so it stays, as transitive.
+                assert berry4 == {("lodash", "transitive"), ("minimist", "unknown")}, berry4
             outputs.append((normalized_inventory(out, fallback), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], f"native {args} differs from Trivy"
@@ -651,7 +768,7 @@ exec /usr/local/bin/osv-scanner "$@"
                 assert {"go.mod", "legacy/go.mod", "package-lock.json", "sub/package-lock.json",
                         "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
                         "gradle.lockfile", "sub/gradle.lockfile", "classic/yarn.lock", "berry/yarn.lock",
-                        "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
+                        "berry4/yarn.lock", "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
                         "php/composer.lock", "pom.xml", "Gemfile.lock", "pubspec.lock"} <= files
             outputs.append((normalized_inventory(out, False), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
@@ -921,8 +1038,10 @@ exec /usr/local/bin/trivy "$@"
     probe.chmod(0o700)
     check_native_source(root, probe)
     check_uppercase_npm(root)
+    check_unpinned_requirement(root)
     check_package_budget(root)
     check_recheck_gaps(root)
+    check_free_text_license(root)
     check_native_cargo(root)
     for mode in ("external", "fallback"):
         markers = root / (mode + "-markers")

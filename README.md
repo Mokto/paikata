@@ -260,7 +260,7 @@ configuration helper, with fixed reason names:
 
 | `check` | `reason` |
 | --- | --- |
-| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `advisories` (native matching failed) |
+| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
@@ -1248,7 +1248,7 @@ fields.
 
 For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
-exact `requirements.txt` pins, `poetry.lock`, `uv.lock`, `composer.lock`,
+exact `requirements.txt` pins and unpinned names, `poetry.lock`, `uv.lock`, `composer.lock`,
 standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
 entries, NuGet locks and package declarations, simple `go.mod` requirements
 (Go 1.17 or newer), npm v1–v3 `package-lock.json`, pnpm v9
@@ -1324,6 +1324,24 @@ dependency also reached through a production dependency is transitive in
 Yarn's production walk but stays direct in pnpm. Multiple peer contexts,
 workspace members, aliases, conflicting lock types in one directory and
 unsupported resolutions or syntax use the reference tools.
+
+Berry ranges are matched as text, as Trivy matches them, so locks up to
+version 10 can use `latest`, `*` or comparator ranges. Trivy reads only
+`version` and `dependencies` in a block, and skips a `patch:` block such as
+Yarn's built-in `fsevents` patch; OSV-Scanner skips it too. A dependency
+pattern that `resolutions` left without a block becomes an empty edge in
+Trivy, so the package it pointed to can have no relationship; Paikata keeps
+both. A root range matches each locked version of that name that the range
+admits, as node-semver decides, or that its pattern names. A version the
+reader can't compare uses the reference tools. OSV-Scanner reads a first
+range such as `npm:latest` as an alias and names the block `latest`, so OSV
+extracts such a lock itself.
+
+In `requirements.txt` an unpinned name adds no package, as in Trivy.
+OSV-Scanner lists it without a version, which leaves the `deps` and
+`malware` scopes, or `sbom`, incomplete with `unresolved_python_version`;
+the native inventory records the same gap and the version-less SBOM
+component.
 
 The [Python lock readers](engine/src/deps/python.rs) require one stable
 numeric version per normalized package name. Poetry uses `pyproject.toml`

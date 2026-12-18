@@ -1437,6 +1437,40 @@ reports with forced Trivy, all with 767 findings. On the full panel every
 JSON and SARIF pair matched `main` except `marked`'s. The whole `redux` tree
 still uses Trivy because its six npm locks exceed the 10,000-package budget.
 
+## Yarn 4 locks and unpinned requirements
+
+`outline`'s Yarn 4 lock (metadata version 10) declined on fields and forms
+Trivy ignores or matches as text: `peerDependencies`, `peerDependenciesMeta`,
+`dependenciesMeta`, `bin`, `conditions`, ranges such as `npm:latest`, and
+Yarn's built-in `patch:` blocks, which Trivy and OSV-Scanner both skip.
+Its `resolutions` leave 21 dependency patterns with no block. Trivy keeps an
+empty `DependsOn` entry for each, twice for `koa-body`, and four packages
+reached only that way get no relationship. Root ranges fall back to npm
+version comparison when no pattern matches, as for `@types/koa`, which
+`resolutions` pin to `3.0.4`.
+
+Against `trivy fs` on outline, the reader's 1,380 production packages,
+relationships, locations and edges matched. Its 1,876 lock entries matched
+OSV-Scanner's extraction except `node-gyp@npm:latest`, which OSV-Scanner
+names `latest` because it reads the range as an alias. A lock with such a
+range now leaves OSV extraction to OSV-Scanner. Outline still uses Trivy:
+its root licence, `Business Source License 1.1`, is not an SPDX expression,
+and the metric now says `license` instead of `advisories`.
+
+`flask22` and `flask31` declined on an unpinned `gunicorn`. Trivy skips the
+line. OSV-Scanner lists it without a version, so the forced run marks
+`deps` and `malware`, or `sbom`, incomplete with `unresolved_python_version`
+and adds a version-less component. The native inventory records the same
+gap and component, and the scan keeps native OSV matching instead of
+rerunning extraction. Both trees now run without either CLI, and their JSON
+and SARIF equal the previous image's forced output.
+
+[ecosystems.py](ecosystems.py) adds a Yarn 4 project to the native and
+forced comparison, an unpinned requirement compared byte for byte in `scan`
+and `sbom`, and a free-text licence that must report `license`. On the
+panel, 15 snapshots instead of 13 read packages natively; every JSON and
+SARIF pair matched the previous image's except `marked`'s forced runs.
+
 ## Dangling npm alias edges in CycloneDX
 
 `jasmine`, `marked` and `redux` read their npm locks natively but still wrote
