@@ -219,8 +219,9 @@ for each job and a separate output root per worker process.
 - **Job:** `<out>/metrics.prom` (worker: `<out>/<id>/metrics.prom`) contains
   `paikata_job_info{operation,status}`, `paikata_job_duration_seconds`,
   `paikata_job_stage_duration_seconds{stage}`, `paikata_job_report_findings`,
-  `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`
-  and, when an inventory was processed, `paikata_job_sbom_components`.
+  `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`,
+  `paikata_job_reference_fallbacks{check,reason}` and, when an inventory was
+  processed, `paikata_job_sbom_components`.
   In the image, `native_screen` measures working-tree candidate selection
   inside `secrets`. It overlaps verification; don't add the two durations.
   On Linux with cgroup v2, `paikata_job_memory_peak_bytes` and
@@ -239,7 +240,8 @@ for each job and a separate output root per worker process.
   `paikata_worker_job_duration_seconds` histogram, and cumulative
   `paikata_worker_stage_duration_seconds_total{stage}`,
   `paikata_worker_findings_total{scope,severity}`,
-  `paikata_worker_incomplete_scopes_total{scope}` and
+  `paikata_worker_incomplete_scopes_total{scope}`,
+  `paikata_worker_reference_fallbacks_total{check,reason}` and
   `paikata_worker_sbom_components_total`. Counters reset on worker restart.
   `paikata_worker_memory_peak_bytes` and
   `paikata_worker_anonymous_memory_peak_bytes` are gauges holding the maximum
@@ -252,12 +254,25 @@ worker file only, not the reports. For one-shot jobs, collect the snapshot
 as a job artifact; do not combine multiple snapshots into one scrape target.
 IDs, repositories, paths, commits and advisory names are not labels.
 Stage times include overlapping work; don't sum them to estimate job latency.
+
+`reference_fallbacks` counts checks handed to Trivy, OSV-Scanner or the
+configuration helper, with fixed reason names:
+
+| `check` | `reason` |
+| --- | --- |
+| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `advisories` (native matching failed) |
+| `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
+| `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
+
+Each check records at most one reason per job. `no_manifests` still runs
+`trivy fs`.
 Worker duration excludes queue time and initial policy compilation.
 
 ```promql
 sum by (status) (rate(paikata_worker_jobs_total[5m]))
 histogram_quantile(0.95, sum by (le) (rate(paikata_worker_job_duration_seconds_bucket[5m])))
 sum by (scope, severity) (increase(paikata_worker_findings_total[1h]))
+sum by (check, reason) (increase(paikata_worker_reference_fallbacks_total[1d]))
 ```
 
 ### Offline worker snapshots
@@ -311,8 +326,8 @@ indexed lookups.** No new flags are required.
 
 In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
 reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven,
-NuGet and Packagist coordinates. This covers saved inventories, package-only
-source lookups and
+NuGet, RubyGems, Pub and Packagist coordinates. This covers saved inventories,
+package-only source lookups and
 [upgrade verification](#grouped-package-upgrades). The index intentionally
 overmatches names. Rust checks the actual ecosystem, package and version,
 groups matching advisories by shared IDs and aliases and combines severity
@@ -1135,6 +1150,24 @@ Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 skip lists, cached policy bundles and decoder process failures can send the
 whole tree to Trivy.
 
+Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
+so other YAML and JSON produce no configuration findings. `paikata-decode`
+receives the files the Rust decoder declines and marks one **inert** with
+Trivy's own detectors: it is not a Kubernetes, CloudFormation, Azure ARM or
+Terraform plan document. GitHub workflows, linter settings and
+`tsconfig.json` are typical, also beside Terraform modules; Terraform's own
+JSON forms stay with Trivy. A tree of inert and native files needs no
+`trivy config` run. If `paikata-decode` fails, declined files are unhandled
+and Trivy reads them. Extensionless and `.ini` files feed only
+Ansible, and Helm templates, `NOTES.txt` and `.helmignore` only charts, so
+they are inert without an Ansible project marker or a `Chart.yaml`.
+A YAML file whose first document is a list containing a `hosts` key, a merge
+key or an alias could be a playbook that pulls neighbouring files into a
+project. Then, as for an unread YAML file, Trivy scans the whole tree with no
+exclusions. Inert files are never passed as skip-files; when Trivy runs for
+another reason it reads them too. YAML with other names can be decoded but
+not excluded, so Trivy rescans it and Paikata drops its native findings.
+
 When Trivy runs, `paikata-trivy` reviews YAML, JSON, `.tf`, `.tofu` and
 `.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
 YAML and JSON without both `apiVersion` and `kind` can't be Kubernetes
@@ -1142,10 +1175,10 @@ manifests: they are skipped and don't count towards the 128 MiB, only
 towards 1 GiB of bytes read, so recorded test cassettes don't exhaust the
 review. A larger YAML or JSON file is searched for both markers in chunks;
 with both it stays unread and a gap.
-This second pass is skipped when there are no such files or the Terraform
-decoder already reviewed all of them without issues. In mixed trees it uses
-the same Kubernetes review on YAML and JSON. JSON still goes to Trivy for
-policy checks. A parse error, unread file, invalid bucket versioning assignment,
+This second pass is skipped when there are no such files or the decoder
+already reviewed all of them without issues. Package metadata without both
+markers doesn't count. In mixed trees it uses the same Kubernetes review on
+YAML and JSON. A parse error, unread file, invalid bucket versioning assignment,
 legacy DeploymentConfig or private namespace suppression keeps the diagnostic
 pass. With a single Dockerfile candidate and no manifests, a heredoc marker or variable
 base image can send the file straight to Trivy without starting the decoder.
@@ -1164,9 +1197,9 @@ fields.
 For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
 exact `requirements.txt` pins, `poetry.lock`, `uv.lock`, `composer.lock`,
-standalone `pom.xml` files, `gradle.lockfile` entries, NuGet locks and
-package declarations, simple `go.mod` requirements (Go 1.17 or newer),
-npm v1–v3 `package-lock.json`, pnpm v9
+standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
+entries, NuGet locks and package declarations, simple `go.mod` requirements
+(Go 1.17 or newer), npm v1–v3 `package-lock.json`, pnpm v9
 `pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
 Cargo workspace.
 It preserves manifest paths, package IDs, recorded relationships and
@@ -1237,8 +1270,9 @@ is unknown. It preserves `v` prefixes, package locations and supported
 licence lists. Duplicate names, aliases, unresolved package links, development
 branches and installed vendor trees use the reference tools. Infrastructure
 discovery can skip a `composer.json` with only recognized metadata fields
-(up to 256 KiB, within the first 512 manifests). Unknown fields, malformed
-JSON and Kubernetes markers keep it on the configuration scan path.
+(up to 256 KiB, within the first 512 manifests). Unknown fields and Kubernetes
+markers send it to the decoder like other JSON. Malformed JSON sends the whole
+tree to Trivy.
 
 Offline Packagist matching uses the locked version, not the distribution
 commit. As in OSV-Scanner, registry-qualified advisories can match an
@@ -1277,9 +1311,26 @@ lock or `packages.config` retain their own OSV source path. A version expression
 that needs the lock to resolve it still uses the reference tools. Paikata never
 runs MSBuild or restores packages. See [NuGet parity](tests/stateless.md#native-nuget-checks).
 
+The [Bundler reader](engine/src/deps/bundler.rs) uses the resolved versions
+in `Gemfile.lock`, not the requirements in `Gemfile`. It preserves direct
+declarations even when another gem depends on them. Platform variants must
+agree on the version and children; the last variant supplies the source
+line. `BUNDLED WITH` identifies the resolver, not an installed gem. Missing
+children other than that resolver, Git revisions, local paths, private
+registries, `gems.locked` and gemspecs stay with the reference tools.
+No Ruby code runs.
+
+The [Dart and Flutter reader](engine/src/deps/dart.rs) accepts hosted and
+SDK entries in `pubspec.lock`. Main and development dependencies are direct.
+Transitive entries retain their role without inventing parent edges. An SDK
+constraint is not an installed version, so `0.0.0` stays `0.0.0`. A local
+Pub cache may supply edges. It triggers fallback, as do Git, path and custom
+registry packages. Paikata never runs `pub get`. See the [Bundler and Pub
+comparisons](tests/stateless.md#native-bundler-and-pub-checks).
+
 Shared OSV extraction supports a mix of these Python inputs, Composer and
-Gradle locks, Maven POMs, NuGet inputs, Go modules, npm, pnpm and Yarn locks,
-or the Cargo layout below. The entire tree must qualify. Python package names
+Gradle locks, Maven POMs, NuGet inputs, Bundler, Pub, Go modules, npm, pnpm and
+Yarn locks, or the Cargo layout below. The entire tree must qualify. Python package names
 must start and end with a letter or digit
 and have no adjacent separators (`.`, `_`, `-`). Gradle and Maven group IDs must
 have no uppercase letters; artifact IDs can use mixed case. These limits
@@ -1326,12 +1377,20 @@ unsupported package shapes use the existing Trivy recheck. The exact JSON
 check prevents duplicate keys from being silently collapsed. A failed
 native lookup retries the complete inventory with Trivy.
 
-This path requires the **entire tree** to be accounted for. Other manifests,
-local caches that may supply licences or edges, installed modules, links,
-binary executables, ambiguous syntax and unsupported files leave the tree to
-Trivy. Up to 512 executable scripts on otherwise supported paths can pass if
-each starts with `#!`, contains only ASCII without NUL and fits in 16 KiB.
-No script is executed. Workspace links, unresolved required edges,
+This path requires the **entire tree** to be accounted for. A file either
+reference tool reads that the readers don't support, local caches that may
+supply licences or edges, installed modules, links and ambiguous syntax leave
+the tree to Trivy. The [file rule](engine/src/scanners/providers.rs) is a
+superset of the pinned `trivy fs --scanners vuln,license` analyzers'
+`Required` checks and the `osv-scanner scan source --offline` extractors'
+`FileRequired` checks: other lock files, SBOMs, other .NET inputs such as
+`*.deps.json` and `Directory.Build.props`, `*requirements*.txt`,
+OS package databases under `etc/`, `usr/`, `var/` and `root/`, Yarn caches and
+egg metadata. Any other file, including executables, is inert for both: Trivy
+disables binary analysis for `fs`, and OSV-Scanner's source presets read none.
+Licence files are inert outside `node_modules` and `.yarn`, which are rejected.
+See the [oracle comparison](tests/stateless.md#reference-file-coverage).
+Workspace links, unresolved required edges,
 Go replacements and pip ranges all require fallback. The
 reader also falls back above 100,000 directory entries, 512 manifest and
 companion files, 4 MiB per file, 16 MiB total or 10,000 package records
@@ -1865,7 +1924,7 @@ severity or exit thresholds.
   that advisory's fix. It chooses the lowest passing version in the first
   successful round, not necessarily the smallest available patch. Maximum:
   three rounds of 10,000 distinct coordinates each.
-- For npm, Cargo, PyPI, Go, Composer, NuGet and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
+- For npm, Cargo, PyPI, Go, Composer, NuGet, RubyGems, Pub and Maven, the [Rust verifier](engine/src/upgrade/advisories.rs)
   checks installed and proposed releases against the same Trivy DB v2
   snapshot. It reuses raw records from the job's native source or inventory
   lookup or reads them directly. The [read-only Rust reader](engine/src/upgrade/advisories/bolt.rs)
@@ -1883,7 +1942,7 @@ severity or exit thresholds.
   An unsupported snapshot, incomplete lookup or custom `TRIVY_*` settings other
   than `TRIVY_CACHE_DIR` send the batch to Trivy. Reusing raw records
   does not reuse an installed verdict or replace OSV verification.
-- For npm, Cargo, Go, PyPI and Maven, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
+- For npm, Cargo, Go, PyPI, Packagist, RubyGems, Pub and Maven, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
   checks stable releases against the independent, indexed OSV snapshot in
   hosted and offline jobs. It compares all requested versions of a package
   together, including explicit version lists, unfixed ranges and inclusive

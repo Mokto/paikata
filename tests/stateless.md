@@ -1244,6 +1244,128 @@ scan, inventory and recheck reports also matched. Other scanner runs
 overlapped the timing rounds, so these results establish compatibility,
 not a CPU, memory or latency improvement.
 
+## Native Bundler and Pub checks
+
+Compared ordinary `scan`, `scan --ignore-unfixed`, directory `sbom` and
+rechecks of the same forced inventory against Trivy 0.77.0 and OSV-Scanner.
+All 404 pairs had byte-identical JSON and SARIF. Normalized CycloneDX graphs,
+components and properties matched. Nine trees also compared per-file package
+sets against standalone OSV extraction with vulnerability matching disabled.
+These are development and compatibility checks, not held-out accuracy scores.
+
+| Inputs | Trees | Source without package CLIs | Recheck without package CLIs | Partial source scans |
+| --- | ---: | ---: | ---: | ---: |
+| Bundler, Pub and mixed projects | 20 | 18 | 18 | 0 |
+| Malformed, source and graph controls | 33 | 11 | 21 | 7 |
+| Trivy and Scalibr parser fixtures | 29 | 13 | 17 | 5 |
+| Platform, build and resolution boundaries | 19 | 13 | 14 | 3 |
+
+The 29 upstream files were placed under their manager's normal lock filename.
+Requiring every gem edge to resolve initially rejected the Rails fixture:
+`bundler` can be a resolver requirement rather than an installed gem. With
+`BUNDLED WITH` and no installed `bundler`, both tools omit that edge. The
+168 findings on that fixture matched without either package CLI. Conflicting
+platforms, Git revisions and local sources still require fallback. The mixed
+malformed controls checked incomplete scopes and findings from the other lock.
+
+A synthetic Pub cache supplied a parent edge through both `PUB_CACHE` and
+`~/.pub_cache`. Both scans used Trivy and preserved the full path; without a
+cache the same transitive package had no path. Changing an application owner,
+either package ID, a version or a PURL in the saved graph required fallback.
+The untouched inventory rechecked without either package CLI.
+
+Compared numeric releases around advisory boundaries with Trivy's pinned
+comparators. Across 2,626 RubyGems advisory records, 23,964 of 24,177 checks
+ran natively. Supporting pessimistic prerelease bounds such as `~> 3.1.0.rc6`
+added 180 checks. Empty advisory records and unsupported spellings stayed on
+fallback. All 355 checks against 12 Pub records ran natively, including `+1`,
+`+2`, `+10` and `+abc.1` builds. No native decisions disagreed.
+
+Separately compared the independent OSV results for 2,651 RubyGems and 41
+Pub coordinates, then 384 focused gem coordinates and 164 Pub builds. A fixed
+list of gem prerelease labels missed bounds like `5.0.0.beta1.1`. Splitting
+labels from their numeric parts covered all sampled coordinates with no
+disagreement. Pub builds are ordered lexically by OSV but ignored in Trivy's
+range comparison. At `jose` 0.3.5, the `<0.3.5+1` advisory therefore matched
+only through OSV. Neither feed reported the fixed build. Build metadata never
+becomes a stable upgrade candidate.
+
+Compared with `ffa3214` using identical offline snapshots, five synthetic
+one-commit bundles and their saved inventories reproduced both report hashes
+with `trivy` and `osv-scanner` blocked. The paired warm-worker panel added an
+unchanged Cargo control: seven jobs per order, 154 per build with metrics and
+154 without. No partial jobs or cgroup OOMs. Fresh-process scans, inventories
+and rechecks of the mixed and 503-package trees also matched (five runs per
+order). Other scanner containers overlapped the timing rounds, including a
+slower Cargo control. No workload had two uncontended orders, so these runs
+establish compatibility, not CPU, latency or memory improvements.
+
+## Reference file coverage
+
+The native package gate used to accept only listed extensions, and the
+configuration scan ran for any JSON, extensionless file or non-Kubernetes
+YAML. On 35 pinned public snapshots (Go, npm, PHP, Python, Ruby and docs
+repositories reused from earlier panels, not a held-out sample),
+`trivy fs` or OSV-Scanner extraction ran on 28 and `paikata-trivy config`
+or `manifests` on 34. In 27 of the 28 package fallbacks the first blocker
+was a file neither tool reads.
+
+Built two oracles from the pinned modules. One registers every Trivy 0.77.0
+analyzer, disables the ones `trivy fs --scanners vuln,license` disables
+(individual packages, SBOM, configuration, secrets, licence files,
+executables) and calls `Required` and `RequiredPostAnalyzers`. The other
+resolves OSV-Scanner's `lockfile`, `sbom` and `directory` presets with the
+patched Scalibr and calls `FileRequired`; offline scans drop `vendored` and
+omit `gitrepo` without `--include-git-root`. Over 19,165 paths (every file in
+the panel plus 133 manifest, SBOM and OS database names in 29 directories),
+each with and without the executable bit:
+
+- No analyzer or extractor depends on the mode bit.
+- Every path either reader claims is a supported manifest, under a rejected
+  directory or matched by the Rust rule, except `license*` files the Yarn
+  analyzer collects. Yarn reads licences only under `node_modules`, `.yarn`
+  and cache archives, which the gate rejects.
+- The rule over-claims: any file under `etc/`, `usr/`, `var/` or `root/`, and
+  `METADATA`, `PKG-INFO` and `.rpm` names. Those trees still use Trivy.
+
+For configuration, the decoder applies Trivy's own detectors. The pinned
+`trivy-checks` bundle has 366 cloud, 170 Kubernetes and 28 Dockerfile checks
+and none for generic YAML or JSON. Helm locates charts only by `Chart.yaml`
+or archive, and Ansible only by project markers or a first YAML document
+that decodes as a play list with hosts, using the same `yaml.v3` call.
+
+| Image | Snapshots with `trivy fs` or OSV extraction | Snapshots with the configuration helper | Saved rechecks without either package CLI |
+| --- | ---: | ---: | ---: |
+| `feat/native-gem-pub` on `main` (`a31d390`) | 28 | 34 | 11 |
+| This change | 24 | 5 | 11 |
+
+Each snapshot ran `scan`, directory `sbom` and a saved recheck, natively and
+with `TRIVY_BIN` and `OSV_SCANNER_BIN` forced. The forced run also disables
+the configuration decoder, so Trivy scans the whole tree. Every report was
+byte-identical to the earlier image's (210 JSON and SARIF pairs), except
+`marked`. Its npm lock installs the same versions with different children,
+and Trivy keeps whichever copy Go's map iteration reaches first. Six scans of
+`marked` gave five distinct reports with the earlier image and three with
+this one, all with the same 767 findings; up to 20 dependency paths and 10
+upgrade suggestions changed. That tree still uses `trivy fs`.
+
+Remaining fallbacks from `paikata_job_reference_fallbacks`:
+
+| Check | Reason | Snapshots |
+| --- | --- | ---: |
+| packages | `unpaired_manifest` (lockless `package.json`, `composer.json` or `Gemfile`) | 14 |
+| packages | `reader_npm`, `reader_pnpm`, `reader_yarn`, `reader_pip` | 7 |
+| packages | `installed` (`vendor` or `node_modules` in the tree) | 2 |
+| packages | `unsupported_file` (`bun.lock`) | 1 |
+| config | `unhandled` (Dockerfiles the native checks decline, one Azure parameters file) | 5 |
+| recheck | `inventory` (saved inventory from a Trivy scan) | 23 |
+
+[tests/kubernetes.py](kubernetes.py) compares workflow YAML, a YAML file with
+ERB, extensionless and INI files and `tsconfig.json` with forced Trivy without
+running the configuration scan. A playbook, CloudFormation YAML and JSON, an
+ARM template and a plan JSON each still run it. No timings: other scanner
+containers overlapped every run.
+
 ## Keyword and advisory matching
 
 Compared `e741174` with the same image build plus the [Gitleaks](../gitleaks.patch)

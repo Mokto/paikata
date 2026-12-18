@@ -421,12 +421,12 @@ with tempfile.TemporaryDirectory() as working:
         compare_iac(root, repo, mixed=True)
         assert "--skip-files" not in (root / "config-args").read_text()
     (repo / "other.tf").unlink()
+    # Neither file is a Kubernetes, CloudFormation, ARM or plan document, so Trivy's checks ignore both.
     (repo / "metadata.yaml").write_text("apiVersion: example.org/v1\nkind: BlueprintMetadata\n")
     metadata = repo / "metadata.json"
     metadata.write_text("{}")
-    compare_iac(root, repo, mixed=True)
+    compare_iac(root, repo)
     assert not (root / "calls").exists()
-    assert "--skip-files" in (root / "config-args").read_text()
     for kind in ("Pod", "DeploymentConfig"):
         spec = {"hostUsers": False, "containers": [{"name": "app", "image": "example:1"}]}
         if kind == "DeploymentConfig":
@@ -460,6 +460,44 @@ with tempfile.TemporaryDirectory() as working:
             f.write("- note: apiVersion and kind\n")
     compare_iac(root, repo, mixed=True, partial=rows)
     shutil.rmtree(cassettes[0].parent)
+
+
+# Workflow YAML, extensionless files and other JSON don't need the configuration scan unless Trivy's
+# built-in checks read them or an Ansible playbook could pull them into a project.
+with tempfile.TemporaryDirectory() as working:
+    root = Path(working)
+    repo = root / "pods"
+    (repo / ".github/workflows").mkdir(parents=True)
+    (repo / ".github/workflows/ci.yml").write_text(
+        "on: push\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo apiVersion kind\n")
+    (repo / ".github/ISSUE_TEMPLATE").mkdir()
+    (repo / ".github/ISSUE_TEMPLATE/Bug Report.yml").write_text("name: Bug\nbody: []\n")
+    (repo / "LICENSE").write_text("MIT\n")
+    (repo / "hosts").write_text("[web]\nexample.org\n")
+    (repo / "tsconfig.json").write_text('{"compilerOptions": {"strict": true}}')
+    (repo / "secrets.yml").write_text("production:\n  key: <%= ENV['KEY'] %>\n")
+    (repo / "Dockerfile").write_text("FROM alpine:3.20\nUSER app\nHEALTHCHECK CMD true\n")
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "inert inputs"], cwd=repo, check=True)
+    compare_iac(root, repo)
+    assert not (root / "calls").exists()
+    for name, body in [
+        ("site.yml", "- hosts: all\n  tasks:\n    - amazon.aws.s3_bucket: {name: demo}\n"),
+        ("template.yaml", "Resources:\n  Bucket:\n    Type: AWS::S3::Bucket\n"),
+        ("template.json", '{"Resources": {"Bucket": {"Type": "AWS::S3::Bucket"}}}'),
+        ("azuredeploy.json", json.dumps({
+            "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+            "resources": [{"type": "Microsoft.Storage/storageAccounts", "name": "demo",
+                           "properties": {"supportsHttpsTrafficOnly": False}}]})),
+        ("plan.json", '{"format_version": "1.2", "terraform_version": "1.9.0"}'),
+    ]:
+        (root / "config-args").unlink(missing_ok=True)
+        (repo / name).write_text(body)
+        compare_iac(root, repo, mixed=True)
+        assert (root / "config-args").exists(), name
+        (repo / name).unlink()
 
 
 for group in ("fail", "pass"):
@@ -502,11 +540,15 @@ for group in ("fail", "pass"):
             assert any(r["rule_id"] == "DS-0002" for r in docker_only["findings"])
             assert not (root / "calls").exists()
             decoder.unlink()
-            for name, body in [("package.json", "{}"), ("extra.tfvars", "encrypted = true")]:
+            # The manifest review ignores package metadata without both Kubernetes markers.
+            for name, body, review in [("package.json", "{}", []),
+                                       ("package.json", '{"description": "apiVersion kind"}', ["manifests"]),
+                                       ("extra.tfvars", "encrypted = true", ["manifests"])]:
                 (repo / name).write_text(body)
                 compare_iac(root, repo, mixed=True)
-                assert (root / "calls").read_text().splitlines() == ["manifests"]
-                (root / "calls").unlink()
+                calls = root / "calls"
+                assert (calls.read_text().splitlines() if calls.exists() else []) == review, name
+                calls.unlink(missing_ok=True)
                 (repo / name).unlink()
 
 
@@ -642,7 +684,8 @@ spec: {selector: {matchLabels: {app: demo}}, endpoints: [{port: metrics}]}
                  pretty.replace("123", "-1"), pretty.replace("123", "0123")]:
         other.write_text(body)
         compare_iac(root, repo, partial=json_rows)
-        assert (root / "calls").read_text().splitlines() == ["manifests"]
+        # The Go decoder classifies JSON the Rust one declines; this stub fails, so Trivy reads it.
+        assert (root / "calls").read_text().splitlines() == ["paikata-decode", "manifests"]
         (root / "calls").unlink()
     other.unlink()
 
@@ -983,7 +1026,14 @@ spec:
     compare_iac(root, repo, partial=rows)
     chart.unlink()
     other = repo / "other.yaml"
-    for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
+    # Trivy's detectors can't parse this, so no check reads it, and it can't be a playbook.
+    other.write_text("kind: [")
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "inert"], check=True,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
+    inert = json.loads((root / "inert/findings.json").read_bytes())
+    assert "iac:pods" not in inert["failed_scopes"]
+    assert [r for r in inert["findings"] if r["scope"] == "iac:pods"] == rows
+    for body in [service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
                  config + "  settings: [invalid]\n", config + "  data: null\n",
                  monitor + "spec: {containers: []}\n", monitor + "spec: {endpoints: invalid}\n",
                  monitor.replace("/v1", "/v2") + "spec: {}\n",

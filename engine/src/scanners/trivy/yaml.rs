@@ -65,25 +65,34 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             }
             Some(docs)
         })();
-        if docs.is_none() && !path.ends_with(".json") {
+        if docs.is_none() {
             pending.push(path.clone());
         }
         data.files.push(docs);
+        data.inert.push(false);
     }
-    if !pending.is_empty()
-        && let Ok(other) = super::decode(ctx, &pending)
+    data.declined = Some(pending.iter().filter(|p| manifest(p)).count());
+    if pending.is_empty() {
+        return Some(data);
+    }
+    // The Go decoder also shows which declined files Trivy's checks ignore and whether one could be
+    // an Ansible playbook. Without it they stay unhandled, so Trivy reads them.
+    let Ok(other) = super::decode(ctx, &pending) else {
+        return Some(data);
+    };
+    for ((slot, inert), (docs, quiet)) in data
+        .files
+        .iter_mut()
+        .zip(&mut data.inert)
+        .filter(|(slot, _)| slot.is_none())
+        .zip(other.files.into_iter().zip(other.inert))
     {
-        for (slot, docs) in data
-            .files
-            .iter_mut()
-            .zip(paths)
-            .filter_map(|(slot, path)| (slot.is_none() && !path.ends_with(".json")).then_some(slot))
-            .zip(other.files)
-        {
-            *slot = docs;
-        }
-        data.private.extend(other.private);
+        *slot = docs;
+        *inert = quiet;
     }
+    data.ansible = other.ansible;
+    data.reviewed_manifests = other.reviewed_manifests;
+    data.private.extend(other.private);
     Some(data)
 }
 

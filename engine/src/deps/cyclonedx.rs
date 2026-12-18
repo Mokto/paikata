@@ -93,7 +93,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         }
         (
             "npm" | "yarn" | "pnpm" | "pip" | "poetry" | "uv" | "cargo" | "nuget"
-            | "packages-props",
+            | "packages-props" | "bundler" | "pub",
             None,
         ) if native::plain(name) => name.into(),
         _ => return None,
@@ -207,6 +207,8 @@ fn manifest(c: &Value) -> Option<(&str, &'static str)> {
         "packages.lock.json" | "packages.config" => "nuget",
         "Directory.Packages.props" => "packages-props",
         "go.mod" => "gomod",
+        "pubspec.lock" => "pub",
+        "Gemfile.lock" => "bundler",
         "Cargo.lock" => "cargo",
         "requirements.txt" => "pip",
         "poetry.lock" => "poetry",
@@ -498,8 +500,10 @@ impl Source {
             }
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
-                if (matches!(kind, "npm" | "pnpm" | "poetry" | "composer" | "nuget")
-                    && pkg.relationship.as_deref() == Some("direct"))
+                if (matches!(
+                    kind,
+                    "npm" | "pnpm" | "poetry" | "composer" | "nuget" | "bundler"
+                ) && pkg.relationship.as_deref() == Some("direct"))
                     || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
                 {
                     top.push(id.clone());

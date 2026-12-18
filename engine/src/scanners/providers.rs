@@ -14,97 +14,58 @@ use std::{
 };
 
 // Unlike individual source rules, a native inventory must account for the whole tree.
-pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec<PathBuf>> {
-    use std::os::unix::fs::PermissionsExt;
+pub(crate) fn dependency_manifests(
+    root: &Path,
+    deadline: Instant,
+) -> Result<Vec<PathBuf>, &'static str> {
     let mut dirs = vec![root.to_owned()];
     let mut files = Vec::new();
     let mut remaining = 100_000usize;
-    let mut scripts = 512usize;
     while let Some(dir) = dirs.pop() {
-        for entry in std::fs::read_dir(dir).ok()? {
-            remaining = remaining.checked_sub(1)?;
+        for entry in std::fs::read_dir(dir).map_err(|_| "unreadable")? {
+            remaining = remaining.checked_sub(1).ok_or("limit")?;
             if Instant::now() >= deadline {
-                return None;
+                return Err("limit");
             }
-            let entry = entry.ok()?;
+            let entry = entry.map_err(|_| "unreadable")?;
             let path = entry.path();
-            let rel = path.strip_prefix(root).ok()?;
-            let name = rel.file_name()?.to_str()?;
-            let kind = entry.file_type().ok()?;
-            if name.contains(".dist-info")
-                || name.contains('\\')
-                || name.chars().any(char::is_control)
-            {
-                return None;
+            let rel = path.strip_prefix(root).map_err(|_| "unreadable")?;
+            let Some(name) = rel.file_name().and_then(|n| n.to_str()) else {
+                return Err("unreadable");
+            };
+            let kind = entry.file_type().map_err(|_| "unreadable")?;
+            if name.contains('\\') || name.chars().any(char::is_control) {
+                return Err("unreadable");
+            }
+            if name.contains(".dist-info") {
+                return Err("installed");
             }
             if kind.is_dir() {
                 if name == ".git" {
                     continue;
                 }
-                if rel.components().count() > 64
-                    || matches!(
-                        name,
-                        "proc"
-                            | "sys"
-                            | "dev"
-                            | "node_modules"
-                            | "vendor"
-                            | "site-packages"
-                            | "dist-packages"
-                    )
-                {
-                    return None;
+                if rel.components().count() > 64 {
+                    return Err("limit");
+                }
+                if matches!(
+                    name,
+                    "proc"
+                        | "sys"
+                        | "dev"
+                        | "node_modules"
+                        | "vendor"
+                        | "site-packages"
+                        | "dist-packages"
+                ) {
+                    return Err("installed");
                 }
                 dirs.push(path);
                 continue;
             }
             if !kind.is_file() {
-                return None;
-            }
-            if entry.metadata().ok()?.permissions().mode() & 0o111 != 0 {
-                scripts = scripts.checked_sub(1)?;
-                if path.canonicalize().ok()? != path {
-                    return None;
-                }
-                let script = crate::evidence(&path, 16 << 10).ok()?;
-                if !script.starts_with(b"#!") || !script.is_ascii() || script.contains(&0) {
-                    return None;
-                }
+                return Err("link");
             }
             if matches!(
-                name,
-                ".gitignore"
-                    | ".gitattributes"
-                    | ".editorconfig"
-                    | ".eslintrc"
-                    | ".prettierignore"
-                    | ".deployment"
-                    | ".env.sample"
-                    | "LICENSE"
-                    | "PATENTS"
-                    | "Makefile"
-                    | "Dockerfile"
-                    | "pre-commit"
-                    | "changelog"
-                    | "devcontainer.json"
-                    | "settings.json"
-                    | "launch.json"
-                    | "tsconfig.json"
-                    | "_typos.toml"
-                    | "book.toml"
-                    | "renovate.json5"
-            ) || name.strip_prefix('v').is_some_and(|s| {
-                s.split('.')
-                    .take(2)
-                    .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-                    .count()
-                    == 2
-                    && s.ends_with(|c: char| c.is_ascii_digit())
-                    && s.bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b".-".contains(&b))
-            }) {
-                continue;
-            } else if matches!(
                 name,
                 "requirements.txt"
                     | "pyproject.toml"
@@ -112,6 +73,10 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                     | "composer.lock"
                     | "poetry.lock"
                     | "uv.lock"
+                    | "pubspec.lock"
+                    | "pubspec.yaml"
+                    | "Gemfile.lock"
+                    | "Gemfile"
                     | "gradle.lockfile"
                     | "pom.xml"
                     | "packages.lock.json"
@@ -128,26 +93,11 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
             ) || super::osv::project(name)
             {
                 if files.len() == 512 {
-                    return None;
+                    return Err("limit");
                 }
                 files.push(rel.to_owned());
-            } else if !match rel.extension()?.to_str()? {
-                "yaml" | "yml" => {
-                    !name.to_ascii_lowercase().contains(".spdx.")
-                        && !matches!(
-                            name,
-                            "environment.yml" | "environment.yaml" | "pubspec.yaml"
-                        )
-                }
-                "sh" | "tmpl" | "cfg" | "s" | "deflate" | "asciinema" => true,
-                "rs" | "py" | "php" | "go" | "java" | "kt" | "ts" | "tsx" | "js" | "jsx" | "md"
-                | "rst" | "mjs" | "cjs" | "mts" | "cts" | "css" | "scss" | "vue" | "svelte"
-                | "png" | "ico" | "html" | "svg" | "c" | "cs" => {
-                    crate::deps::unrelated(rel.to_str()?)
-                }
-                _ => false,
-            } {
-                return None;
+            } else if read_by_reference(rel.to_str().ok_or("unreadable")?) {
+                return Err("unsupported_file");
             }
         }
     }
@@ -159,28 +109,100 @@ pub(crate) fn dependency_manifests(root: &Path, deadline: Instant) -> Option<Vec
                 .binary_search_by(|p| p.as_os_str().cmp(path.as_os_str()))
                 .is_ok()
         };
-        match file.file_name()?.to_str()? {
-            name if super::osv::project(name)
-                && !has("packages.lock.json")
-                && !has("packages.config") =>
-            {
-                return None;
+        let paired = match file.file_name().and_then(|n| n.to_str()) {
+            Some(name) if super::osv::project(name) => {
+                has("packages.lock.json") || has("packages.config")
             }
-            "go.sum" if !has("go.mod") => return None,
-            "composer.json" if !has("composer.lock") => return None,
-            "pyproject.toml" if !has("poetry.lock") && !has("uv.lock") => return None,
-            "poetry.lock" if has("uv.lock") => return None,
-            "package.json"
-                if !has("package-lock.json") && !has("pnpm-lock.yaml") && !has("yarn.lock") =>
-            {
-                return None;
+            Some("pubspec.yaml") => has("pubspec.lock"),
+            Some("Gemfile") => has("Gemfile.lock"),
+            Some("go.sum") => has("go.mod"),
+            Some("composer.json") => has("composer.lock"),
+            Some("pyproject.toml") => has("poetry.lock") || has("uv.lock"),
+            Some("package.json") => {
+                has("package-lock.json") || has("pnpm-lock.yaml") || has("yarn.lock")
             }
-            "package-lock.json" if has("pnpm-lock.yaml") || has("yarn.lock") => return None,
-            "pnpm-lock.yaml" if has("yarn.lock") => return None,
-            _ => (),
+            _ => true,
+        };
+        if !paired {
+            return Err("unpaired_manifest");
+        }
+        let conflict = match file.file_name().and_then(|n| n.to_str()) {
+            Some("poetry.lock") => has("uv.lock"),
+            Some("package-lock.json") => has("pnpm-lock.yaml") || has("yarn.lock"),
+            Some("pnpm-lock.yaml") => has("yarn.lock"),
+            _ => false,
+        };
+        if conflict {
+            return Err("conflicting_locks");
         }
     }
-    (!files.is_empty()).then_some(files)
+    if files.is_empty() {
+        return Err("no_manifests");
+    }
+    Ok(files)
+}
+
+/// Whether `trivy fs --scanners vuln,license` or `osv-scanner scan source --offline` reads a file
+/// that the native readers don't. A superset of the pinned analyzers' `Required` and extractors'
+/// `FileRequired` checks; executables are irrelevant because both disable binary analysis here.
+fn read_by_reference(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    let lower = name.to_ascii_lowercase();
+    let mut parts = rel.split('/');
+    // OS package databases and release files, matched by exact paths from the scan root.
+    matches!(parts.next(), Some("etc" | "usr" | "var" | "root"))
+        || rel.starts_with("lib/apk/")
+        || rel.split('/').next().is_some_and(|d| d.ends_with("-bottlerocket-linux-gnu"))
+        // Yarn Berry caches and unplugged packages supply licences.
+        || rel.split('/').any(|d| d == ".yarn")
+        || name.starts_with(".pnp.")
+        || rel.split('/').any(|d| d.ends_with(".egg-info"))
+        || matches!(
+            name,
+            "npm-shrinkwrap.json"
+                | "bun.lock"
+                | "conan.lock"
+                | "Manifest.toml"
+                | "Project.toml"
+                | "Pipfile.lock"
+                | "pdm.lock"
+                | "renv.lock"
+                | "gems.locked"
+                | "Podfile.lock"
+                | "environment.yml"
+                | "environment.yaml"
+                | "mix.lock"
+                | "build.sbt.lock"
+                | "Package.resolved"
+                | "package_config.json"
+                | "Directory.Build.props"
+                | "cabal.project.freeze"
+                | "stack.yaml.lock"
+                | "osv-scanner-custom.json"
+                | "verification-metadata.xml"
+                | "METADATA"
+                | "PKG-INFO"
+        )
+        || matches!(lower.as_str(), "bom.json" | "bom.xml")
+        || [
+            "gradle.lockfile",
+            ".deps.json",
+            "packages.props",
+            ".csproj",
+            ".vbproj",
+            ".fsproj",
+            ".pom",
+            ".egg",
+            ".rpm",
+            ".cdx.json",
+            ".cdx.xml",
+            ".spdx",
+        ]
+        .iter()
+        .any(|suffix| lower.ends_with(suffix))
+        || lower.contains(".spdx.")
+        || (lower.starts_with("pylock.") && lower.ends_with(".toml"))
+        || (lower.ends_with(".txt") && lower.contains("requirements"))
 }
 
 /// An external scanner whose policies providers take over.

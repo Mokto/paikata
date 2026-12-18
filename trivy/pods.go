@@ -177,7 +177,57 @@ func dockerCommands(path string, data []byte) []any {
 
 var separator = regexp.MustCompile(`(?m:^---\r?\n)`)
 
-func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS, reviewed *int) []any {
+// playbook reports whether a YAML document could be an Ansible playbook: a list with a play that
+// names its hosts. Anything Paikata can't rule out counts.
+func playbook(doc *yamlv3.Node) bool {
+	if len(doc.Content) == 0 {
+		return false
+	}
+	switch root := doc.Content[0]; root.Kind {
+	case yamlv3.MappingNode, yamlv3.ScalarNode:
+		return false
+	case yamlv3.SequenceNode:
+		for _, item := range root.Content {
+			if item.Kind == yamlv3.AliasNode {
+				return true
+			}
+			if item.Kind != yamlv3.MappingNode {
+				continue
+			}
+			for i := 0; i < len(item.Content); i += 2 {
+				if key := item.Content[i]; key.Kind != yamlv3.ScalarNode || key.Value == "hosts" || key.Value == "<<" {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	return true
+}
+
+// classify reports whether `trivy config` with its built-in checks ignores a YAML or JSON file outside
+// Ansible projects, and whether a YAML file could start one. The built-in checks cover only Kubernetes,
+// Dockerfile and cloud inputs, so generic YAML and JSON produce nothing.
+func classify(path string, data []byte) (inert, ansible bool) {
+	is := func(t detection.FileType) bool { return detection.IsType(path, bytes.NewReader(data), t) }
+	if filepath.Ext(path) == ".json" {
+		return !strings.HasSuffix(path, ".tf.json") && !strings.HasSuffix(path, ".tofu.json") &&
+			!strings.HasSuffix(path, ".tfvars.json") && filepath.Base(path) != "modules.json" &&
+			!is(detection.FileTypeKubernetes) && !is(detection.FileTypeCloudFormation) &&
+			!is(detection.FileTypeAzureARM) && !is(detection.FileTypeTerraformPlanJSON), false
+	}
+	// The Ansible parser reads only the first document, with the same decoder.
+	var doc yamlv3.Node
+	ansible = yamlv3.Unmarshal(data, &doc) == nil && playbook(&doc)
+	return !ansible && !is(detection.FileTypeKubernetes) && !is(detection.FileTypeCloudFormation), ansible
+}
+
+func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, tf fstest.MapFS, reviewed *int, inert, ansible *bool) []any {
+	ext := filepath.Ext(path)
+	if ext == ".yaml" || ext == ".yml" {
+		// Cleared once the file is read and every document is shown not to be a play list.
+		*ansible = true
+	}
 	info, err := root.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<20 {
 		return nil
@@ -192,7 +242,9 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 	if err != nil || *remaining < 0 || len(data) > 1<<20 {
 		return nil
 	}
-	ext := filepath.Ext(path)
+	if ext == ".yaml" || ext == ".yml" || ext == ".json" {
+		*inert, *ansible = classify(path, data)
+	}
 	if reviewed != nil && (ext == ".yaml" || ext == ".yml" || ext == ".json") {
 		// Only attest a no-op review. Diagnostics, legacy checks and private
 		// namespace suppressions still require the complete manifest pass.
@@ -314,21 +366,25 @@ func decodeConfigs(dir string) bool {
 			inputs++
 		}
 	}
-	var checked *int
-	if inputs > 0 {
-		checked = new(int)
-	}
+	checked := 0
+	inert := make([]bool, len(paths))
+	ansible := false
 	for i, path := range paths {
+		var playbook bool
 		if remaining > 0 && budget > 0 {
-			files[i] = r.decodeFile(root, path, &remaining, &budget, tf, checked)
+			files[i] = r.decodeFile(root, path, &remaining, &budget, tf, &checked, &inert[i], &playbook)
+		} else if ext := filepath.Ext(path); ext == ".yaml" || ext == ".yml" {
+			playbook = true
 		}
+		// Native Kubernetes documents are strict mappings, not play lists.
+		ansible = ansible || (playbook && files[i] == nil)
 	}
 	var states []configuration
-	reviewed := 0
+	reviewed := checked
 	fallback := map[string]int{}
 	if len(tf) == inputs && inputs > 0 {
 		if bodies := reviewTerraform(tf); bodies != nil {
-			reviewed = inputs + *checked
+			reviewed += inputs
 			states = configurations(tf, bodies, &budget, fallback)
 		}
 	}
@@ -343,5 +399,5 @@ func decodeConfigs(dir string) bool {
 			}
 		}
 	}
-	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "terraform": states, "reviewed_manifests": reviewed, "terraform_fallback": fallback, "rules": metadata, "private": r.Private}) == nil
+	return json.NewEncoder(os.Stdout).Encode(map[string]any{"files": files, "inert": inert, "ansible": ansible, "terraform": states, "reviewed_manifests": reviewed, "terraform_fallback": fallback, "rules": metadata, "private": r.Private}) == nil
 }

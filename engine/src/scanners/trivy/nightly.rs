@@ -368,7 +368,9 @@ fn docker_and_terraform() -> Result<()> {
         else {
             anyhow::bail!("non-native fixture plan");
         };
-        let (findings, handled, _) = native(&ctx, paths.clone())?;
+        let super::Evaluated {
+            findings, handled, ..
+        } = native(&ctx, paths.clone())?;
         ensure!(paths == handled, "unexpected fallback");
         let mut actual = crate::Report::new();
         actual.findings = findings;
@@ -422,9 +424,7 @@ fn kubernetes_fallbacks() -> Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(&path, body)?;
         let supported = match plan(dir.path())? {
-            Plan::Native { paths, .. } => {
-                native(&ctx, paths).is_ok_and(|(_, handled, _)| handled.len() == 1)
-            }
+            Plan::Native { paths, .. } => native(&ctx, paths).is_ok_and(|n| n.handled.len() == 1),
             Plan::Trivy => false,
             Plan::Skip => anyhow::bail!("manifest was not discovered"),
         };
@@ -548,7 +548,9 @@ fn kubernetes_fallbacks() -> Result<()> {
     stable.findings = latest_native;
     super::review(&ctx, &mut stable)?;
     let mut native = crate::Report::new();
-    let (findings, handled, _) = super::native(&ctx, paths.clone())?;
+    let super::Evaluated {
+        findings, handled, ..
+    } = super::native(&ctx, paths.clone())?;
     ensure!(handled == paths, "incomplete native batch");
     native.findings = findings;
     let mut reference = crate::Report::new();
@@ -716,7 +718,8 @@ fn terraform_examples(report: &mut String) -> Result<(bool, bool)> {
         ensure!(paths.len() == total && manifests == total);
         let mut data = super::decode(&ctx, &paths)?;
         let reasons = std::mem::take(&mut data.terraform_fallback);
-        let (_, handled, reviewed) = super::evaluate(&ctx, paths, data)?;
+        let evaluated = super::evaluate(&ctx, paths, data)?;
+        let (handled, reviewed) = (evaluated.handled, evaluated.reviewed);
         let count = handled.len();
         ensure!(reviewed == total);
         ensure!(
@@ -831,7 +834,12 @@ fn terraform_parity() -> Result<()> {
         else {
             anyhow::bail!("non-native Terraform fixture plan")
         };
-        let (findings, handled, reviewed) = native(&ctx, paths.clone())?;
+        let super::Evaluated {
+            findings,
+            handled,
+            reviewed,
+            ..
+        } = native(&ctx, paths.clone())?;
         ensure!(manifests == reviewed);
         let mut actual = crate::Report::new();
         if case == "fallback" {
