@@ -360,12 +360,20 @@ def check_uppercase_npm(root):
             outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], f"native {mode} differs from Trivy"
-    # A saved inventory names the package after its lowercase package URL, and Trivy and OSV then
-    # disagree on the name, so the recheck stays with Trivy.
-    out = root / "uppercase-recheck"
-    subprocess.run(["paikata", "sbom", root / "uppercase-scan-False" / "sbom.cdx.json", "--target", "uppercase",
-                    "--offline", "--metrics", "--out", out], check=True, timeout=120)
-    assert ("recheck", "inventory") in re.findall(pattern, (out / "metrics.prom").read_text())
+    # A saved inventory names the package after its lowercase package URL, so a recheck reports
+    # Trivy's `haraka` beside OSV's `Haraka`, natively as with Trivy.
+    rechecks = []
+    for forced in (False, True):
+        out = root / f"uppercase-recheck-{forced}"
+        env = {**os.environ, **({"TRIVY_BIN": "/usr/local/bin/trivy"} if forced else {})}
+        subprocess.run(["paikata", "sbom", root / "uppercase-scan-False" / "sbom.cdx.json", "--target", "uppercase",
+                        "--offline", "--metrics", "--out", out], env=env, check=True, timeout=120)
+        reasons = re.findall(pattern, (out / "metrics.prom").read_text())
+        assert forced or not reasons, reasons
+        report = json.loads((out / "findings.json").read_bytes())
+        assert {"haraka", "Haraka"} <= {r["package"] for r in report["findings"]}
+        rechecks.append([(out / f).read_bytes() for f in ("findings.json", "findings.sarif")])
+    assert rechecks[0] == rechecks[1], "native uppercase recheck differs from Trivy's"
 
 
 def check_unpinned_requirement(root):

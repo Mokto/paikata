@@ -111,6 +111,14 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     if kind == "nuget" && target.ends_with("packages.config") {
         pkg.id = None;
     }
+    // Trivy writes an uppercase npm name lowercased, keeps its case in the ID and matches the
+    // lowercase name on recheck.
+    if kind == "npm" {
+        let id = c["properties"][0]["value"].as_str()?;
+        if id != pkg.id.as_deref()? && id.eq_ignore_ascii_case(pkg.id.as_deref()?) {
+            pkg.id = Some(id.into());
+        }
+    }
     if kind == "pom" {
         let id = c["properties"][0]["value"].as_str()?;
         let (gav, suffix) = id.rsplit_once("::")?;
@@ -125,7 +133,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     if kind == "pnpm" {
         let id = c["properties"][0]["value"].as_str()?;
         if id.contains('(') {
-            if super::node::peer_base(id)? != pkg.id.as_deref()? {
+            if super::node::peer_base(id, true)? != pkg.id.as_deref()? {
                 return None;
             }
             pkg.id = Some(id.to_owned());
@@ -367,6 +375,8 @@ impl Saved {
                         .and_then(Value::as_str)
                         .unwrap_or_default()
                         .to_owned(),
+                    // Trivy checks each pnpm peer set of a package as its own package.
+                    if kind == "pnpm" { pkg.id.clone() } else { None },
                 );
                 if packages.insert(coordinate, pkg).is_some() {
                     return None;
@@ -375,7 +385,7 @@ impl Saved {
             }
             if packages.is_empty()
                 || rows.contains_key(target)
-                || (!packages.keys().any(|(_, v)| !v.is_empty())
+                || (!packages.keys().any(|(_, v, _)| !v.is_empty())
                     && (kind != "gomod" || packages.len() != 1))
             {
                 return None;
@@ -443,6 +453,12 @@ impl Saved {
                 let (eco, target) = crate::scanners::osv::source_property(prop)?;
                 let owner = match eco.as_str() {
                     "Maven" => rows.get(target.as_str())?.package_type.as_deref()? == "pom",
+                    // OSV's spelling of a name Trivy lowercases, or a platform package the lock
+                    // lists but Trivy leaves out.
+                    "npm" => matches!(
+                        rows.get(target.as_str())?.package_type.as_deref()?,
+                        "npm" | "yarn" | "pnpm"
+                    ),
                     "NuGet" if crate::scanners::osv::project(&target) => {
                         let path = std::path::Path::new(&target);
                         ["packages.lock.json", "packages.config"]
@@ -782,4 +798,79 @@ fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
     assert!(decode(&bad).is_none());
     bom["metadata"]["properties"] = json!([{"name":crate::scanners::osv::GAP,"value":1}]);
     assert!(decode(&bom).is_none());
+}
+
+#[test]
+fn rechecks_keep_trivy_ids_for_uppercase_names_and_peer_sets() {
+    let row = |kind: &str, packages: Vec<Package>| Row {
+        target: if kind == "npm" {
+            "package-lock.json"
+        } else {
+            "pnpm-lock.yaml"
+        }
+        .into(),
+        package_type: Some(kind.into()),
+        class: Some("lang-pkgs".into()),
+        packages: Some(packages),
+        licenses: None,
+        vulnerabilities: None,
+    };
+    let saved = |rows: Vec<Row>| {
+        let bom = Source {
+            native: true,
+            labels: Default::default(),
+            snapshot: None,
+            inventory: super::TrivyReport {
+                schema_version: 2,
+                results: Some(rows),
+                metadata: BTreeMap::from([("ArtifactName".into(), json!("fixture"))]),
+            },
+        }
+        .cyclonedx()
+        .unwrap();
+        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap())
+    };
+    let pkg = |name: &str, version: &str, id: &str| {
+        let mut pkg = native::package("npm", name, version, Some("direct"), vec![]).unwrap();
+        pkg.id = Some(id.into());
+        pkg
+    };
+    let upper = saved(vec![row(
+        "npm",
+        vec![pkg("JSONStream", "1.3.5", "JSONStream@1.3.5")],
+    )])
+    .unwrap();
+    let read = &upper.0[0].packages.as_ref().unwrap()[0];
+    assert_eq!(read.metadata["Name"], "jsonstream");
+    assert_eq!(read.id.as_deref(), Some("JSONStream@1.3.5"));
+    let peers = [
+        "fdir@6.5.0(picomatch@4.0.4)",
+        "fdir@6.5.0(picomatch@4.0.7)",
+        "plugin@1.0.0(vue@packages+vue)",
+    ];
+    let packages = |ids: &[&str]| {
+        ids.iter()
+            .map(|id| {
+                let (name, version) = id.split_once('(').unwrap().0.split_once('@').unwrap();
+                pkg(name, version, id)
+            })
+            .collect()
+    };
+    let read = saved(vec![row("pnpm", packages(&peers))]).unwrap();
+    let ids: Vec<_> = read.0[0]
+        .packages
+        .as_ref()
+        .unwrap()
+        .iter()
+        .map(|p| p.id.clone().unwrap())
+        .collect();
+    assert_eq!(ids, peers);
+    assert!(saved(vec![row("pnpm", packages(&["plugin@1.0.0(vue@..+vue)"]))]).is_none());
+    assert!(
+        saved(vec![row(
+            "npm",
+            vec![pkg("a", "1.0.0", "a@1.0.0"), pkg("a", "1.0.0", "A@1.0.0")]
+        )])
+        .is_none()
+    );
 }
