@@ -65,9 +65,17 @@ with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive:
 
 
 def evaluate(directory, out, level, version):
-    cmd = ["paikata", "psa", directory, "--offline", "--level", level, "--minor", version[3:],
+    cmd = [shutil.which("paikata"), "psa", directory, "--offline", "--level", level, "--minor", version[3:],
            "--target", "fixtures", "--out", out]
-    result = subprocess.run(cmd, check=True, capture_output=True)
+    env = os.environ.copy()
+    env.pop("PAIKATA_PSA_BIN", None)
+    env["PATH"] = "/no-helper"
+    result = subprocess.run(cmd, env=env, check=True, capture_output=True)
+    reference = out.parent / "reference"
+    subprocess.run([*cmd[:-1], reference], check=True, capture_output=True,
+                   env=dict(os.environ, PAIKATA_PSA_BIN=shutil.which("paikata-psa")))
+    for name in ("findings.json", "findings.sarif"):
+        assert (out / name).read_bytes() == (reference / name).read_bytes(), (level, version, name)
     report = json.loads((out / "findings.json").read_text())
     sarif = json.loads((out / "findings.sarif").read_text())["runs"][0]
     assert report["pod_security"] == sarif["properties"]["pod_security"]
@@ -155,6 +163,69 @@ items:
     assert not restricted["failed_scopes"]
     assert sum(row["rule_id"] == "runAsNonRoot" for row in restricted["findings"]) == len(objects)
 
+    pod = {"apiVersion": "v1", "kind": "Pod", **workload}
+    pod["spec"]["ephemeralContainers"] = [
+        {"name": "debug", "securityContext": {"privileged": True, "runAsUser": 0}}]
+    manifest.write_text("---\n" + json.dumps(pod) + "\n---\n" + json.dumps(
+        {"kind": "PodList", "metadata": {"continue": "SENTINEL"}, "items": [pod, pod]}))
+    repeated = evaluate(manifest, out, "restricted", "v1.34")
+    assert repeated["failed_scopes"] == ["psa-restricted-v1.34:fixtures"]
+    assert repeated["pod_security"]["workloads"] == 3
+    assert Counter(row["rule_id"] for row in repeated["findings"]) == {
+        "privileged": 3, "allowPrivilegeEscalation": 3, "capabilities_restricted": 3,
+        "runAsNonRoot": 3, "runAsUser": 3, "seccompProfile_restricted": 3,
+    }
+
+    pod["spec"]["containers"][0]["securityContext"] = {"unknown": "SENTINEL"}
+    manifest.write_text(json.dumps(pod))
+    unknown = evaluate(manifest, out, "baseline", "v1.34")
+    assert unknown["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
+    assert [r["rule_id"] for r in unknown["findings"]] == ["privileged"]
+
+    manifest.write_text("""apiVersion: v1
+kind: Pod
+metadata: {name: SENTINEL}
+spec:
+  containers:
+  - name: first
+    securityContext: &shared {privileged: true}
+  - name: second
+    securityContext: *shared
+""")
+    anchored = evaluate(manifest, out, "baseline", "v1.34")
+    assert not anchored["failed_scopes"] and [r["rule_id"] for r in anchored["findings"]] == ["privileged"]
+
+    # Each document matches the Go decoder: YAML 1.1 octal, integral floats, merge keys,
+    # case-insensitive envelope keys, null annotations and numeric quantities.
+    manifest.write_text("---\n".join([
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  securityContext: {runAsUser: 00}\n"
+        "  containers: [{name: a, ports: [{containerPort: 80, hostPort: 0123}]}]\n",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: b}\nspec:\n  securityContext: {runAsUser: 1e3}\n"
+        "  containers: [{name: a, resources: {limits: {cpu: 1, memory: 1e9}, requests: {cpu: '+.5'}}}]\n",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: c}\nspec:\n  securityContext: &s {runAsUser: 0}\n"
+        "  containers:\n  - name: a\n    securityContext:\n      <<: *s\n      privileged: true\n",
+        "apiVersion: apps/v1\nKind: Deployment\nMetadata: {Name: d}\nSpec:\n  Template:\n"
+        "    Metadata: {annotations: {container.apparmor.security.beta.kubernetes.io/a: null}}\n"
+        "    spec: {hostPID: true, containers: [{name: a}]}\n",
+    ]))
+    lenient = evaluate(manifest, out, "restricted", "v1.34")
+    assert not lenient["failed_scopes"] and lenient["pod_security"]["workloads"] == 4
+    by_document = Counter((r["detail"].split(":")[0], r["rule_id"]) for r in lenient["findings"])
+    assert by_document["Document 1", "runAsUser"] == by_document["Document 1", "hostPorts"] == 1
+    assert not by_document["Document 2", "runAsUser"]
+    assert by_document["Document 3", "privileged"] == by_document["Document 3", "runAsUser"] == 1
+    assert by_document["Document 4", "hostNamespaces"] == 1 and not by_document["Document 4", "appArmorProfile"]
+
+    # Go keeps these as strings or rejects them; native decoding must not claim coverage.
+    for value in ("tRue", "08", "-\tname: a"):
+        body = "apiVersion: v1\nkind: Pod\nmetadata: {name: e}\nspec:\n  containers:\n  - name: a\n    image: %s\n" % value
+        if value.startswith("-"):
+            body = "apiVersion: v1\nkind: Pod\nmetadata: {name: e}\nspec:\n  containers:\n  " + value + "\n"
+        manifest.write_text(body)
+        subprocess.run([shutil.which("paikata"), "psa", manifest, "--offline", "--target", "fixtures", "--out", out],
+                       check=True, capture_output=True, env={**os.environ, "PATH": "/no-helper"})
+        assert json.loads((out / "findings.json").read_text())["failed_scopes"] == ["psa-restricted-v1.34:fixtures"]
+
     manifest.write_text("apiVersion: v1\nkind: ConfigMap\n")
     empty = evaluate(manifest, out, "baseline", "v1.34")
     assert not empty["findings"] and empty["failed_scopes"] == ["psa-baseline-v1.34:fixtures"]
@@ -181,7 +252,7 @@ exec "{shutil.which("paikata-trivy")}" "$@"
         return
     assert not report["failed_scopes"], report["failed_scopes"]
     subprocess.run([*cmd, root / "reference"], check=True,
-                   env={**os.environ, "TRIVY_NO_PROGRESS": "true"})
+                   env={**os.environ, "TRIVY_NO_PROGRESS": "true", "PAIKATA_PSA_BIN": shutil.which("paikata-psa")})
     for name in ("findings.json", "findings.sarif"):
         assert (root / "out" / name).read_bytes() == (root / "reference" / name).read_bytes(), name
     return report, elapsed
@@ -442,9 +513,146 @@ with tempfile.TemporaryDirectory() as working:
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "policy corpus"], cwd=repo, check=True)
+    for tool in ("paikata-decode", "paikata-psa"):
+        wrapper = root / tool
+        wrapper.write_text(f'#!/bin/sh\necho {tool} >> "{root}/calls"\nexit 2\n')
+        wrapper.chmod(0o700)
     report, elapsed = compare_iac(root, repo)
+    assert not (root / "calls").exists()
     for path in cases.values():
         (repo / path).unlink()
+    workload = """apiVersion: v1
+kind: Pod
+metadata: {name: demo}
+spec:
+  hostUsers: false
+  securityContext: {runAsUser: 123}
+  containers:
+  - name: app
+    image: 'example:1'
+    securityContext:
+      privileged: true
+  initContainers:
+  - {name: init, image: 'example:2'}
+  ephemeralContainers:
+  - {name: debug, image: 'example:3'}
+"""
+    (repo / "private.yaml").write_text(workload)
+    (repo / "multi.yml").write_bytes(("---\n" + workload + "---\n" + workload.replace(
+        "debug, image:", "debug, securityContext: {runAsUser: 0}, image:").replace(
+        "hostUsers: false", "hostUsers: true")).replace("\n", "\r\n").encode())
+    (repo / "mixed.yaml").write_text(workload + """---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: settings}
+data: {password: SENTINEL}
+""")
+    (repo / "role.yaml").write_text("""apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: sample}
+rules:
+- apiGroups: ['']
+  resources: [pods]
+  verbs: [create]
+""")
+    (repo / "override.yaml").write_text(workload.replace("privileged: true", "runAsUser: 0"))
+    # Numeric quantities, LimitRange items, extension kinds and legacy plugin options decode natively.
+    (repo / "decoded.yaml").write_text("""apiVersion: v1
+kind: Pod
+metadata: {name: numbers, namespace: kube-system}
+spec:
+  securityContext: {runAsUser: 2.0e4}
+  containers:
+  - name: app
+    image: 'example:1'
+    resources: {limits: {cpu: 0.5, memory: 1e9}, requests: {cpu: '.5'}}
+  volumes:
+  - {name: disk, fc: {lun: 0}}
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: small}
+spec: {limits: [{type: Container, max: {cpu: 2}, default: {memory: 512Mi}}]}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata: {name: metrics, namespace: kube-system}
+spec: {selector: {matchLabels: {app: demo}}, endpoints: [{port: metrics}]}
+""")
+    panel, _ = compare_iac(root, repo)
+    assert not (root / "calls").exists()
+    assert b"SENTINEL" not in (root / "out/findings.json").read_bytes() + (root / "out/findings.sarif").read_bytes()
+    panel_counts = Counter((r["file"], r["rule_id"]) for r in panel["findings"] if r["scope"] == "iac:pods")
+    assert panel_counts["private.yaml", "KSV-0012"] == panel_counts["private.yaml", "KSV-0020"] == 0
+    assert panel_counts["multi.yml", "KSV-0012"] == 4 and panel_counts["multi.yml", "KSV-0020"] == 2
+    assert panel_counts["mixed.yaml", "KSV-0012"] == panel_counts["override.yaml", "KSV-0012"] == 2
+    assert panel_counts["role.yaml", "KSV-0048"] == 1
+    assert panel_counts["decoded.yaml", "KSV-0028"] == 1 and not panel_counts["decoded.yaml", "KSV-0020"]
+    assert panel_counts["decoded.yaml", "KSV-0037"] == 2 and panel_counts["decoded.yaml", "KSV-0039"] == 1
+    assert [r["line"] for r in panel["findings"] if r["rule_id"] == "KSV-0017" and r["file"] == "multi.yml"] == [9, 25]
+
+    partial = [r for r in panel["findings"] if r["scope"] == "iac:pods"]
+    other = repo / "ambiguous.yaml"
+    for extra in ["  securityContext: &ctx {runAsUser: 123}", "  securityContext: {runAsUser: 0123}",
+                  "  securityContext: {runAsNonRoot: yes}", "  securityContext: {runAsUser: 123, runAsUser: 0}",
+                  "  securityContext: {unknown: 1}", "  securityContext: {runAsUser: !!int 123}"]:
+        other.write_text(workload.replace("  securityContext: {runAsUser: 123}", extra))
+        compare_iac(root, repo, partial=partial)
+        assert "paikata-decode" in (root / "calls").read_text().splitlines()
+        (root / "calls").unlink()
+    for path in repo.glob("*.y*ml"):
+        path.unlink()
+
+    app = {"name": "app", "image": "example:1", "securityContext": {"privileged": True}}
+    spec = {"hostUsers": False, "securityContext": {"runAsUser": 123}, "containers": [app]}
+    obj = {"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "demo", "namespace": "kube-system"},
+           "spec": spec}
+    pretty = json.dumps(obj, indent=2).replace(": {", ":\n  {")
+    (repo / "private.json").write_bytes(pretty.replace("\n", "\r\n").encode())
+    (repo / "override.json").write_text(pretty.replace("123", "0"))
+    second = dict(app, name="second", ports=[{"containerPort": 8080, "hostPort": 8080}])
+    (repo / "compact.json").write_text(json.dumps(dict(obj, spec={"containers": [app, second]}), separators=(",", ":")))
+    grant = {"apiGroups": [""], "resources": ["pods"], "verbs": ["create"]}
+    role = {"apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": {"name": "demo"},
+            "rules": [grant, dict(grant, verbs=["patch"])]}
+    (repo / "compact-role.json").write_text(json.dumps(role))
+    (repo / "pretty-role.json").write_text(json.dumps(role, indent=2))
+    decoded, _ = compare_iac(root, repo)
+    assert not (root / "calls").exists()
+    json_rows = [r for r in decoded["findings"] if r["scope"] == "iac:pods"]
+    located = Counter((r["file"], r["rule_id"], r.get("line")) for r in json_rows)
+    assert located["private.json", "KSV-0037", 10] == located["private.json", "KSV-0017", 17] == 1
+    assert not any(r["file"] == "private.json" and r["rule_id"] in {"KSV-0012", "KSV-0020"} for r in json_rows)
+    assert located["override.json", "KSV-0012", 17] == 1
+    assert located["compact.json", "KSV-0017", 1] == 2 and located["compact.json", "KSV-0030", 1] == 1
+    assert located["compact.json", "KSV-0024", 1] == 1
+    assert located["compact-role.json", "KSV-0048", 1] == 1
+    assert sum(r["file"] == "pretty-role.json" and r["rule_id"] == "KSV-0048" for r in json_rows) == 2
+
+    other = repo / "other.json"
+    for body in ["{}", pretty[:-1], pretty.replace('"kind":', '"kind": "Service", "kind":'),
+                 pretty.replace("123", "-1"), pretty.replace("123", "0123")]:
+        other.write_text(body)
+        compare_iac(root, repo, partial=json_rows)
+        assert (root / "calls").read_text().splitlines() == ["manifests"]
+        (root / "calls").unlink()
+    other.unlink()
+
+    (repo / "flow.yaml").write_text(pretty)
+    template = {"template": {"spec": spec}}
+    for api, kind, body in [("apps/v1beta2", "Deployment", template), ("extensions/v1beta1", "DaemonSet", template),
+                            ("batch/v1beta1", "CronJob", {"jobTemplate": {"spec": template}})]:
+        (repo / f"{kind}.json").write_text(json.dumps(dict(obj, kind=kind, apiVersion=api, spec=body)))
+    beta, _ = compare_iac(root, repo)
+    assert not (root / "calls").exists()
+    beta_counts = Counter((r["file"], r["rule_id"]) for r in beta["findings"] if r["scope"] == "iac:pods")
+    for kind in ("Deployment", "DaemonSet", "CronJob"):
+        assert beta_counts[f"{kind}.json", "KSV-0012"] == 1
+        assert beta_counts[f"{kind}.json", "KSV-0020"] == int(kind != "CronJob")
+    for tool in ("paikata-decode", "paikata-psa"):
+        (root / tool).unlink()
+    for path in [*repo.glob("*.json"), repo / "flow.yaml"]:
+        path.unlink()
     pod = repo / "pod.yaml"
     pod.write_text("""apiVersion: v1
 kind: Pod
@@ -554,6 +762,79 @@ roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: edit}
         role, role.replace("kind: Role", "kind: ClusterRole"), binding,
         binding.replace("RoleBinding", "ClusterRoleBinding").replace("edit", "view"),
         config + "  config.yaml: |\n    metrics: <<.GroupBy>>\n"]))
+    (repo / "config.yaml").write_text("---\n".join([
+        config + "  password: SENTINEL\n",
+        config + "  password: SENTINEL-OTHER\n",
+        config + "  app.conf: |\n    token=${REF:-${ALT:-SENTINEL}}\n    phone: SENTINEL\n",
+        config + "  server: 'endpoint: ${HOST}/?password=SENTINEL'\n",
+        config + "  address: 'SENTINEL@example.invalid'\n",
+        config + "  value: 'SENTINEL'\n"]))
+    (repo / "references.yaml").write_text(config + """  settings: |
+    password=${REF}
+    token=${REF:-${OTHER}}
+    secret=$(reference)
+    pass={{ value }}
+    passwd=${ENV:+on}
+    pword=${ENV:?missing}
+    next: 8080
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: empty}
+---
+apiVersion: v1
+data: null
+kind: ConfigMap
+metadata: {name: unset}
+""")
+    grants = """- {apiGroups: ['rbac.authorization.k8s.io'], resources: [rolebindings, clusterrolebindings], verbs: [create]}
+- {apiGroups: ['rbac.authorization.k8s.io'], resources: [clusterroles], resourceNames: ['*'], verbs: [bind]}
+- {apiGroups: ['*'], resources: [pods/attach], verbs: [create]}
+- {apiGroups: ['*'], resources: [pods], verbs: [get]}
+"""
+    (repo / "pairs.yaml").write_text(rbac + grants)
+    (repo / "reversed.yaml").write_text(rbac + "".join(reversed(grants.splitlines(True))))
+    (repo / "writes.yaml").write_text(rbac + """- {apiGroups: [''], resources: [pods/log], verbs: [deletecollection]}
+- {apiGroups: ['*'], resources: [groups], verbs: [impersonate]}
+- {apiGroups: ['*'], resources: [pods, jobs, pods/exec, services, endpoints], verbs: ['*']}
+- {apiGroups: [''], resources: [configmaps], resourceNames: [aws-auth], verbs: [patch]}
+- {apiGroups: ['*'], resources: [rolebindings], verbs: [get, patch, escalate]}
+- {apiGroups: ['admissionregistration.k8s.io'], resources: [mutatingwebhookconfigurations], verbs: [update]}
+""")
+    (repo / "read.yaml").write_text(rbac.replace("kind: Role", "kind: ClusterRole") + """- {apiGroups: [''], resources: [pods, pods/exec, pods/log, services, configmaps], verbs: [get, watch]}
+- {apiGroups: [''], resources: [mutatingwebhookconfigurations], verbs: [create]}
+- {nonResourceURLs: ['/healthz'], verbs: [get]}
+""")
+    (repo / "subjects.yaml").write_text("---\n".join(
+        binding.replace("team", "system:" + subject).replace("edit", "view")
+        for subject in ("anonymous", "unauthenticated", "authenticated", "masters")))
+    (repo / "limits.yaml").write_text("""apiVersion: v1
+kind: ResourceQuota
+metadata: {name: small}
+spec: {hard: {pods: '10'}}
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: small}
+spec: {limits: [{type: Container, max: {cpu: '2'}}]}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: complete}
+spec: {hard: {requests.cpu: '2', requests.memory: 2Gi, limits.cpu: '4', limits.memory: 4Gi}}
+---
+apiVersion: v1
+kind: LimitRange
+metadata: {name: complete}
+spec:
+  limits:
+  - {type: Container, max: {cpu: '4'}, min: {cpu: '1'}, default: {cpu: '2'}, defaultRequest: {cpu: '1'}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: default-deny}
+spec: {podSelector: {}, policyTypes: [Ingress]}
+""")
     monitor = "apiVersion: monitoring.coreos.com/v1\nkind: ServiceMonitor\nmetadata: {name: demo, namespace: kube-system}\n"
     (repo / "extensions.yml").write_text("---\n".join([
         monitor + "spec: {endpoints: [{port: metrics}]}\n",
@@ -575,8 +856,99 @@ spec:
 """
     (repo / "storage.yaml").write_text(legacy + "---\napiVersion: v1\nkind: PersistentVolume\n"
                                        "metadata: {name: demo}\nspec: {storageos: {secretName: ref}}\n")
+    ingress = """apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: edge
+  annotations:
+    nginx.ingress.kubernetes.io/auth-url: 'https://example.invalid/<SENTINEL>'
+    nginx.ingress.kubernetes.io/mirror-host: 'CN=SENTINEL;test'
+    nginx.ingress.kubernetes.io/mirror-target: 'https://example.invalid/path'
+    nginx.ingress.kubernetes.io/auth-tls-match-cn: 'CN=SENTINEL'
+    unrelated: 'CN=SENTINEL;test'
+spec: {ingressClassName: Nginx}
+"""
+    (repo / "ingress.yaml").write_text(ingress + "---\n" + ingress.replace("Nginx", "other"))
+    legacy_apis = [("networking.k8s.io/v1beta1", ingress), ("extensions/v1beta1", ingress), ("v1", ingress)]
+    for version, kinds in [
+        ("apps/v1beta1", ["Deployment", "StatefulSet"]),
+        ("apps/v1beta2", ["Deployment", "DaemonSet", "ReplicaSet", "StatefulSet"]),
+        ("extensions/v1beta1", ["Deployment", "ReplicaSet"]), ("batch/v1beta1", ["CronJob"]),
+    ]:
+        legacy_apis.extend((version, (repo / f"{kind}.yaml").read_text()) for kind in kinds)
+    (repo / "versions.yaml").write_text("---\n".join(
+        f"apiVersion: {version}\n" + body.split("\n", 1)[1] for version, body in legacy_apis))
+    inherited = """apiVersion: v1
+kind: Pod
+metadata: {name: legacy, labels: {app: helm}}
+spec:
+  securityContext: {runAsUser: 0, windowsOptions: {hostProcess: true}}
+  containers:
+  - {name: first, image: 'example.dkr.ecr.us-east-1.amazonaws.com/tiller:1'}
+  - {name: second, image: 'example.dkr.ecr.cn-north-1.amazonaws.com.cn/x:2'}
+  initContainers:
+  - name: init
+    image: 'unlisted.amazonaws.com/example:3'
+    securityContext: {runAsUser: 23, windowsOptions: {hostProcess: false}}
+  ephemeralContainers:
+  - {name: extra, image: 'example:1', securityContext: {privileged: true}}
+"""
+    (repo / "inherited.yaml").write_text(inherited + "---\n" + inherited.replace("legacy", "copy"))
+    components = {
+        "kube-apiserver": [
+            "--anonymous-auth=false", "--authorization-mode=Node,RBAC",
+            "--enable-admission-plugins=NodeRestriction,EventRateLimit,AlwaysPullImages",
+            "--kubelet-client-certificate=fixture", "--kubelet-client-key=fixture",
+            "--kubelet-certificate-authority=fixture", "--profiling=false",
+            "--audit-log-path=fixture", "--audit-log-maxage=10", "--audit-log-maxbackup=4",
+            "--audit-log-maxsize=12", "--service-account-key-file=fixture",
+            "--etcd-certfile=fixture", "--etcd-keyfile=fixture", "--etcd-cafile=fixture",
+            "--tls-cert-file=fixture", "--tls-private-key-file=fixture",
+            "--client-ca-file=fixture", "--encryption-provider-config=fixture"],
+        "kube-controller-manager": [
+            "--terminated-pod-gc-threshold=5", "--profiling=false", "--use-service-account-credentials=true",
+            "--service-account-private-key-file=fixture", "--root-ca-file=fixture",
+            "--feature-gates=RotateKubeletServerCertificate=true", "--bind-address=127.0.0.1"],
+        "kube-scheduler": ["--profiling=false", "--bind-address=127.0.0.1"],
+        "etcd": ["--cert-file=fixture", "--key-file=fixture", "--client-cert-auth=true",
+                 "--peer-cert-file=fixture", "--peer-key-file=fixture", "--peer-client-cert-auth=true"],
+    }
+    unsafe = {
+        "kube-apiserver": [
+            "--token-auth-file=fixture", "--kubelet-https=false", "--authorization-mode=AlwaysAllow",
+            "--enable-admission-plugins=AlwaysAdmit,DenyServiceExternalIPs",
+            "--disable-admission-plugins=ServiceAccount,NamespaceLifecycle",
+            "--secure-port=0", "--service-account-lookup=false"],
+        "etcd": ["--auto-tls=true", "--peer-auto-tls=true"],
+    }
+    for path, flags in [("components", unsafe), ("configured", components)]:
+        docs = []
+        for name in components:
+            command = ["/bin/" + name, *flags.get(name, [])]
+            docs.append(f"apiVersion: v1\nkind: Pod\nmetadata: {{name: {name}}}\nspec:\n  containers:\n"
+                        f"  - name: app\n    image: 'fixture:1'\n    command: {json.dumps(command)}\n")
+        (repo / f"{path}.yaml").write_text("---\n".join(docs))
     workloads, _ = compare_iac(root, repo)
     rows = [r for r in workloads["findings"] if r["scope"] == "iac:pods"]
+    for directory in ("out", "reference"):
+        for ext in ("json", "sarif"):
+            assert b"SENTINEL" not in (root / directory / f"findings.{ext}").read_bytes()
+    assert [(r["rule_id"], r["line"]) for r in rows if r["file"] == "ingress.yaml"] == [("KCV-0093", 3)] * 2
+    assert {int(r["rule_id"][4:]) for r in rows
+            if r["file"] == "components.yaml" and r["rule_id"].startswith("KCV-")} == (
+                set(range(1, 48)) - {13, 23, 31, 32})
+    assert not any(r["file"] == "configured.yaml" and r["rule_id"].startswith("KCV-") for r in rows)
+    versions = Counter(r["rule_id"] for r in rows if r["file"] == "versions.yaml")
+    assert versions["KCV-0093"] == 6 and versions["KSV-0010"] == 9
+    inherited_rows = [r for r in rows if r["file"] == "inherited.yaml"]
+    inherited_counts = Counter(r["rule_id"] for r in inherited_rows)
+    assert inherited_counts["KSV-0102"] == 8 and inherited_counts["KSV-0103"] == 4
+    assert inherited_counts["KSV-0125"] == 2 and not inherited_counts["KSV-0017"]
+    assert [r.get("line") for r in inherited_rows if r["rule_id"] == "KSV-0105"] == [None, 5, 20]
+    configs = [r for r in rows if r["file"] == "config.yaml"]
+    assert all("line" not in r for r in configs)
+    assert Counter(r["rule_id"] for r in configs) == {"KSV-0109": 3, "KSV-01010": 4}
+    assert not any(r["file"] == "references.yaml" for r in rows)
     services = [r for r in rows if r["rule_id"] == "KSV-0108"]
     assert len(services) == 2 and all("line" not in r for r in services)
     assert Counter(r["file"] for r in rows if r["rule_id"] == "KSV-0037") == {
@@ -584,6 +956,11 @@ spec:
     assert Counter(r["rule_id"] for r in rows if r["file"] == "rbac.yaml") == {
         "KSV-0041": 1, "KSV-0044": 2, "KSV-0046": 1, "KSV-0047": 2,
         "KSV-0111": 1, "KSV-0112": 1, "KSV-0113": 1}
+    for name, ids in {"pairs": [51, 52, 54], "reversed": [], "read": [],
+                      "writes": [42, 43, 45, 48, 49, 50, 53, 55, 56, 114, 115],
+                      "subjects": [122, 122, 123], "limits": [39, 40]}.items():
+        assert sorted(r["rule_id"] for r in rows if r["file"] == name + ".yaml") == [
+            f"KSV-{i:04}" for i in ids], name
     assert any(r["file"] == "storage.yaml" and r["rule_id"] == "KSV-0028" for r in rows)
     assert sum(r["rule_id"] == "KSV-0119" and r["file"] == "system.yaml" for r in rows) == 4
     assert sum(r["rule_id"] == "KSV-0004" and r["file"] == "Deployment.yaml" for r in rows) == 2
@@ -591,7 +968,7 @@ spec:
         len(prefix.splitlines()) + 4]
     assert {r["file"] for r in rows if r["rule_id"] == "KSV-0010"} == {
         "ReplicationController.yaml", "Deployment.yaml", "DaemonSet.yaml", "StatefulSet.yaml",
-        "ReplicaSet.yaml", "Job.yaml", "CronJob.yaml", "mixed.yaml", "legacy.yaml"}
+        "ReplicaSet.yaml", "Job.yaml", "CronJob.yaml", "mixed.yaml", "legacy.yaml", "versions.yaml"}
     chart = repo / "templates" / "app.yaml"
     chart.parent.mkdir(exist_ok=True)
     chart.write_text(legacy)
@@ -599,22 +976,23 @@ spec:
     chart.unlink()
     other = repo / "other.yaml"
     for body in ["kind: [", service + "---\nkind: [", service + "---\n" + pod.read_text().replace("v1", "v2"),
-                 "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: example}\n",
-                 config + "  password: SENTINEL\n", config + "  settings: 'token=SENTINEL'\n",
+                 config + "  settings: [invalid]\n", config + "  data: null\n",
                  monitor + "spec: {containers: []}\n", monitor + "spec: {endpoints: invalid}\n",
                  monitor.replace("/v1", "/v2") + "spec: {}\n",
-                 rbac + "- {apiGroups: [''], resources: [pods], verbs: [create]}\n",
-                 binding.replace("team", "system:anonymous"), legacy.replace("'pod-{{suffix}}'", "{{suffix}}"),
+                 rbac + "- {apiGroups: [''], resources: [pods], verbs: create}\n",
+                 binding.replace("subjects:", "unknown:"), legacy.replace("'pod-{{suffix}}'", "{{suffix}}"),
                  legacy.replace("fc: {lun: legacy}", "fc: invalid"), legacy.replace("volumes:", "unknownField:"),
                  (repo / "Deployment.yaml").read_text().replace("containers:", "unknownField:"),
-                 "apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata: {name: demo}\nspec: {ingressClassName: nginx}\n",
+                 ingress.replace("ingressClassName: Nginx", "ingressClassName: [nginx]"),
+                 ingress.replace("networking.k8s.io/v1", "v1").replace("ingressClassName:", "unknown:"),
                  "apiVersion: v1\nkind: Secret\nmetadata: {name: demo}\nspec: {containers: []}\n",
                  pod.read_text().replace("fsGroup: 0", "fsGroup: 0, fsGroup: 1"),
                  pod.read_text().replace("fsGroup: 0", "runAsNonRoot: yes")]:
         other.write_text(body)
         compare_iac(root, repo, partial=rows)
 
-    other.write_text(external + "---\n" + binding.replace("team", "system:anonymous"))
+    other.write_text(external + "---\napiVersion: v1\nkind: Pod\nmetadata: {name: inline}\n"
+                     "spec: {containers: [{name: one, image: 'fixture:1'}, {name: two, image: 'fixture:2'}]}\n")
     (repo / "Dockerfile").write_text("FROM scratch\nUSER root\n")
     (repo / "main.tf").write_text('resource "aws_s3_bucket" "example" {}\n')
     (repo / "*.yaml").write_text(external)

@@ -638,7 +638,7 @@ pub fn main() -> Result<ExitCode> {
         }
         Mode::Cloud { kind, .. } => cli.timed("cloud", || cloud::check(&ctx, kind, &mut report)),
         Mode::Verify(ref verification) => check(verification, &ctx, &mut report),
-        Mode::Cluster { .. } => check(&cluster::Cluster, &ctx, &mut report),
+        Mode::Cluster { .. } => cli.timed("k8s", || cluster::check(&ctx, &mut report)),
         Mode::Psa {
             ref level, minor, ..
         } => cli.timed("psa", || psa::check(&ctx, level, minor, &mut report)),

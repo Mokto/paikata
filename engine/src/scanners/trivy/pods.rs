@@ -1,23 +1,44 @@
 use super::{Hit, Value, list, required};
 use anyhow::{Result, ensure};
+use serde::Deserialize;
 use std::collections::BTreeSet;
 
-pub(super) fn checks(docs: &[Value]) -> Result<Vec<Hit>> {
+pub(super) fn checks(
+    docs: &[Value],
+    rules: &Value,
+    source: bool,
+    version: Option<&semver::Version>,
+) -> Result<Vec<Hit>> {
     let mut hits = Vec::new();
     let mut unlocated = BTreeSet::new();
+    let mut maps = BTreeSet::new();
     for doc in docs {
-        evaluate(doc, &mut hits, &mut unlocated)?;
+        if doc["kind"] == "ConfigMap" && doc["apiVersion"] == "v1" {
+            let meta = &doc["metadata"];
+            let name = required(meta, "name")?;
+            ensure!(meta.get("namespace").is_none_or(Value::is_string));
+            let namespace = meta["namespace"].as_str().unwrap_or("default");
+            for (id, keys) in super::configmap::checks(doc, source)? {
+                if !keys.is_empty() && maps.insert((namespace, name, id, keys)) {
+                    hits.push(("KSV", id, None));
+                }
+            }
+        } else {
+            evaluate(doc, rules, &mut hits, &mut unlocated, source, version)?;
+        }
         ensure!(hits.len() + unlocated.len() <= 250_000);
     }
-    hits.extend(unlocated.into_iter().map(|(id, ..)| (id, None)));
-    Ok(hits
-        .into_iter()
-        .map(|(id, line)| (id, String::new(), line))
-        .collect())
+    hits.extend(unlocated.into_iter().map(|(id, ..)| ("KSV", id, None)));
+    Ok(hits)
 }
 
 fn line(v: &Value) -> Option<u64> {
-    v["__defsec_metadata"]["startline"].as_u64()
+    let meta = &v["__defsec_metadata"];
+    meta.as_u64().or_else(|| meta["startline"].as_u64())
+}
+
+fn single_line(doc: &Value) -> bool {
+    line(doc).is_some_and(|n| doc["__defsec_metadata"]["endline"] == n)
 }
 
 fn present(v: &Value, key: &str) -> bool {
@@ -29,23 +50,6 @@ fn empty(v: &Value) -> bool {
         .is_none_or(|m| m.keys().all(|k| k == "__defsec_metadata"))
 }
 
-// Reject possible matches for both ConfigMap policies, including identifiers in free text.
-fn plain_config(text: &str) -> bool {
-    if !text.is_ascii() || text.bytes().any(|b| b.is_ascii_digit() || b == b'@') {
-        return false;
-    }
-    let lower = text.to_ascii_lowercase();
-    ![
-        "pass", "pword", "secret", "key", "pswrd", "token", "pwd", "username", "email", "phone",
-        "iban",
-    ]
-    .iter()
-    .any(|word| lower.contains(word))
-        && !text
-            .split(['\n', ':'])
-            .any(|s| s.len() >= 3 && s.bytes().all(|b| b.is_ascii_uppercase() || b == b'<'))
-}
-
 const INHERITED: [&str; 6] = [
     "runAsGroup",
     "runAsNonRoot",
@@ -55,10 +59,201 @@ const INHERITED: [&str; 6] = [
     "windowsOptions",
 ];
 
+fn role(
+    doc: &Value,
+    cluster: bool,
+    source: bool,
+    mut check: impl FnMut(u16, &Value, bool),
+) -> Result<()> {
+    let rules = list(doc, "rules")?;
+    ensure!(rules.len() <= 8192);
+    let compact = source && single_line(doc);
+    let mut locations = BTreeSet::new();
+    let (mut binds_role, mut binds_cluster, mut reads_pods) = (false, false, false);
+    // Trivy 0.77 pairs a grant only with later rules. A reverse pass avoids quadratic joins.
+    for rule in rules.iter().rev() {
+        if source {
+            ensure!(compact || line(rule).is_some_and(|n| locations.insert(n)));
+        } else {
+            k8s_openapi::api::rbac::v1::PolicyRule::deserialize(rule)?;
+        }
+        let verbs = list(rule, "verbs")?;
+        let resources = list(rule, "resources")?;
+        let groups = list(rule, "apiGroups")?;
+        let names = list(rule, "resourceNames")?;
+        ensure!(!verbs.is_empty());
+        ensure!(resources.is_empty() || !groups.is_empty());
+        if resources.is_empty() {
+            ensure!(!list(rule, "nonResourceURLs")?.is_empty());
+            continue;
+        }
+        let grants = |verb: &str| verbs.iter().any(|v| v == verb);
+        let covers = |name: &str| resources.iter().any(|r| r == name);
+        let group = |name: &str| groups.iter().any(|g| g == name);
+        let rbac = group("rbac.authorization.k8s.io");
+        let all = group("*");
+        let workload = resources.iter().any(|r| {
+            matches!(
+                r.as_str(),
+                Some(
+                    "pods"
+                        | "jobs"
+                        | "cronjobs"
+                        | "deployments"
+                        | "daemonsets"
+                        | "replicasets"
+                        | "statefulsets"
+                        | "replicationcontrollers"
+                )
+            )
+        });
+        let deletes = grants("delete") || grants("deletecollection") || grants("*");
+        let manages = deletes || grants("create") || grants("update") || grants("impersonate");
+        let writes = manages || grants("patch");
+        let reads = grants("get") || grants("list");
+        let local_role = covers("roles") || covers("rolebindings");
+        let secrets = covers("secrets");
+
+        check(
+            if cluster { 41 } else { 113 },
+            rule,
+            secrets && (writes || reads || grants("watch")),
+        );
+        check(42, rule, deletes && covers("pods/log"));
+        check(43, rule, all && grants("impersonate") && covers("groups"));
+        check(44, rule, all && grants("*") && covers("*"));
+        check(
+            45,
+            rule,
+            grants("*")
+                && (workload
+                    || local_role
+                    || secrets
+                    || covers("clusterroles")
+                    || covers("clusterrolebindings")
+                    || covers("users")
+                    || covers("groups")),
+        );
+        check(
+            if cluster { 46 } else { 112 },
+            rule,
+            covers("*") && (manages || reads),
+        );
+        check(
+            47,
+            rule,
+            covers("nodes/proxy") && (grants("get") || grants("create")),
+        );
+        check(48, rule, writes && workload);
+        check(49, rule, writes && covers("configmaps"));
+        check(
+            50,
+            rule,
+            (all || rbac)
+                && local_role
+                && (grants("*") || grants("escalate") || grants("bind") || grants("impersonate")),
+        );
+        check(
+            51,
+            rule,
+            binds_role && rbac && grants("create") && covers("rolebindings"),
+        );
+        check(
+            52,
+            rule,
+            binds_cluster && rbac && grants("create") && covers("clusterrolebindings"),
+        );
+        check(53, rule, writes && covers("pods/exec"));
+        check(
+            54,
+            rule,
+            reads_pods && all && grants("create") && covers("pods/attach"),
+        );
+        check(
+            55,
+            rule,
+            all && grants("get") && grants("patch") && covers("rolebindings"),
+        );
+        check(
+            56,
+            rule,
+            writes
+                && resources.iter().any(|r| {
+                    matches!(
+                        r.as_str(),
+                        Some(
+                            "endpoints"
+                                | "endpointslices"
+                                | "ingresses"
+                                | "networkpolicies"
+                                | "services"
+                        )
+                    )
+                }),
+        );
+        check(
+            114,
+            rule,
+            writes
+                && (all || group("admissionregistration.k8s.io"))
+                && (covers("validatingwebhookconfigurations")
+                    || covers("mutatingwebhookconfigurations")),
+        );
+        check(
+            115,
+            rule,
+            writes && covers("configmaps") && names.iter().any(|n| n == "aws-auth"),
+        );
+
+        if grants("bind") && names.iter().any(|n| n == "*") {
+            binds_role |= rbac && (covers("roles") || covers("clusterroles"));
+            binds_cluster |= covers("clusterroles");
+        }
+        reads_pods |= all && grants("get") && covers("pods");
+    }
+    Ok(())
+}
+
+pub(super) fn source_context(doc: &Value, private: &mut BTreeSet<u64>) -> Option<bool> {
+    let spec = match doc["kind"].as_str()? {
+        "Pod" => &doc["spec"],
+        "CronJob" => &doc["spec"]["jobTemplate"]["spec"]["template"]["spec"],
+        "ReplicationController"
+        | "Deployment"
+        | "StatefulSet"
+        | "DaemonSet"
+        | "ReplicaSet"
+        | "Job" => &doc["spec"]["template"]["spec"],
+        _ => return Some(false),
+    };
+    // The pinned manifest reviewer recognizes beta CronJobs; the non-root helper does not.
+    let api = doc["apiVersion"].as_str()?;
+    if !matches!(api, "v1" | "apps/v1" | "batch/v1" | "batch/v1beta1") {
+        return Some(false);
+    }
+    if spec["hostUsers"] == false {
+        for key in ["containers", "initContainers"] {
+            for c in list(spec, key).ok()? {
+                private.insert(line(c)?);
+            }
+        }
+    }
+    Some(api != "batch/v1beta1" && crate::psa::nonroot(spec))
+}
+
+fn tiller(meta: &Value) -> bool {
+    meta["name"].as_str().is_some_and(|s| s.contains("tiller"))
+        || meta["labels"]["app"] == "helm"
+        || meta["labels"]["name"] == "tiller"
+}
+
 fn evaluate<'a>(
     doc: &'a Value,
-    hits: &mut Vec<(u16, Option<u64>)>,
+    rules: &Value,
+    hits: &mut Vec<Hit>,
     unlocated: &mut BTreeSet<(u16, &'a str, &'a str, &'a str, &'a str)>,
+    source: bool,
+    version: Option<&semver::Version>,
 ) -> Result<()> {
     let meta = &doc["metadata"];
     let outer = &doc["spec"];
@@ -68,14 +263,31 @@ fn evaluate<'a>(
     let kind = required(doc, "kind")?;
     // Trivy collapses identical messages without a source range within each file.
     let mut unlocated = |id, container: &'a str, failed| {
-        if failed {
+        if failed && id == 105 {
+            // Inherited UID with no container context has one fixed, unlocated message per file.
+            unlocated.insert((id, "", "", "", ""));
+        } else if failed {
             unlocated.insert((id, kind, namespace, resource, container));
         }
     };
+    let compact = source && single_line(doc);
+    let mut reported = BTreeSet::new();
     let mut check = |id, cause: &Value, failed: bool| {
-        if failed {
-            hits.push((id, line(cause)))
+        if !failed {
+            return;
         }
+        // On one line Trivy merges fixed messages, not messages naming a container.
+        // 106 and 118 each have separate container and nested/Pod messages.
+        if compact
+            && (matches!(kind, "Role" | "ClusterRole")
+                || matches!(id, 27 | 30 | 103 | 105 | 106 | 118))
+        {
+            let container = matches!(id, 106 | 118) && present(cause, "name");
+            if !reported.insert((id, container)) {
+                return;
+            }
+        }
+        hits.push(("KSV", id, line(cause)))
     };
     let labels = &meta["labels"];
     let core = labels["tier"] == "control-plane"
@@ -103,7 +315,12 @@ fn evaluate<'a>(
         | ("storage.k8s.io/v1" | "storage.k8s.io/v1beta1", "StorageClass")
         | ("autoscaling/v2", "HorizontalPodAutoscaler")
         | ("policy/v1" | "policy/v1beta1", "PodDisruptionBudget") => return Ok(()),
-        ("networking.k8s.io/v1", "Ingress") if !present(outer, "ingressClassName") => return Ok(()),
+        (
+            "networking.k8s.io/v1" | "networking.k8s.io/v1beta1" | "extensions/v1beta1" | "v1",
+            "Ingress",
+        ) => {
+            return super::kcv::ingress(doc, |id| hits.push(("KCV", id, line(meta))));
+        }
         ("admissionregistration.k8s.io/v1alpha1", "InitializerConfiguration")
             if !list(doc, "initializers")?.is_empty() =>
         {
@@ -115,18 +332,65 @@ fn evaluate<'a>(
             ensure!(outer.is_object());
             return Ok(());
         }
-        ("v1", "ConfigMap") => {
-            ensure!(doc["data"].as_object().is_some_and(|data| {
-                data.iter().all(|(k, v)| {
-                    k == "__defsec_metadata"
-                        || (plain_config(k) && v.as_str().is_some_and(plain_config))
-                })
-            }));
+        ("v1", "Node") if !source => return Ok(()),
+        ("v1", "ResourceQuota") => {
+            ensure!(outer.is_object());
+            let hard = outer.get("hard").unwrap_or(outer);
+            ensure!(hard.is_object());
+            check(
+                40,
+                hard,
+                ![
+                    "requests.cpu",
+                    "requests.memory",
+                    "limits.cpu",
+                    "limits.memory",
+                ]
+                .iter()
+                .all(|key| present(&outer["hard"], key)),
+            );
+            return Ok(());
+        }
+        ("v1", "LimitRange") => {
+            ensure!(outer.is_object());
+            let complete = list(outer, "limits")?.iter().any(|entry| {
+                ["type", "min", "max", "default", "defaultRequest"]
+                    .iter()
+                    .all(|key| present(entry, key))
+            });
+            check(39, outer, !complete);
+            return Ok(());
+        }
+        ("networking.k8s.io/v1", "NetworkPolicy") if outer["podSelector"].is_object() => {
             return Ok(());
         }
         ("rbac.authorization.k8s.io/v1", "RoleBinding" | "ClusterRoleBinding") => {
+            if !source {
+                k8s_openapi::api::rbac::v1::RoleRef::deserialize(&doc["roleRef"])?;
+            }
+            let mut anonymous = false;
+            let mut masters = false;
+            let mut authenticated = false;
             for subject in list(doc, "subjects")? {
-                ensure!(!required(subject, "name")?.starts_with("system:"));
+                if !source {
+                    k8s_openapi::api::rbac::v1::Subject::deserialize(subject)?;
+                }
+                match required(subject, "name")? {
+                    "system:anonymous" | "system:unauthenticated" => anonymous = true,
+                    "system:masters" => masters = true,
+                    "system:authenticated" => authenticated = true,
+                    _ => {}
+                }
+            }
+            // The pinned subject checks match RoleBinding but not the canonical ClusterRoleBinding spelling.
+            if kind == "RoleBinding" {
+                check(
+                    1011,
+                    meta,
+                    authenticated && version.is_some_and(|v| v.to_string().contains("-gke")),
+                );
+                check(122, meta, anonymous);
+                check(123, meta, masters);
             }
             check(
                 111,
@@ -139,54 +403,10 @@ fn evaluate<'a>(
             return Ok(());
         }
         ("rbac.authorization.k8s.io/v1", "Role" | "ClusterRole") => {
-            let cluster = kind == "ClusterRole";
-            let mut locations = BTreeSet::new();
-            for rule in list(doc, "rules")? {
-                let resources = list(rule, "resources")?;
-                let verbs = list(rule, "verbs")?;
-                ensure!(!resources.is_empty() && !verbs.is_empty());
-                ensure!(line(rule).is_some_and(|n| locations.insert(n)));
-                let grants = |verb: &str| verbs.iter().any(|v| v == verb);
-                let covers = |resource: &str| resources.iter().any(|r| r == resource);
-                if resources.iter().all(|r| r == "*") {
-                    check(
-                        44,
-                        rule,
-                        grants("*") && list(rule, "apiGroups")?.iter().any(|g| g == "*"),
-                    );
-                } else {
-                    ensure!(
-                        verbs
-                            .iter()
-                            .all(|v| matches!(v.as_str(), Some("get" | "list" | "watch" | "use")))
-                    );
-                    check(
-                        if cluster { 41 } else { 113 },
-                        rule,
-                        covers("secrets") && verbs.iter().any(|v| v != "use"),
-                    );
-                    check(47, rule, covers("nodes/proxy") && grants("get"));
-                }
-                let broad = [
-                    "create",
-                    "update",
-                    "delete",
-                    "deletecollection",
-                    "impersonate",
-                    "*",
-                    "list",
-                    "get",
-                ];
-                check(
-                    if cluster { 46 } else { 112 },
-                    rule,
-                    covers("*") && broad.into_iter().any(grants),
-                );
-            }
-            return Ok(());
+            return role(doc, kind == "ClusterRole", source, check);
         }
         ("v1", "Service") => {
-            ensure!(line(outer).is_some());
+            ensure!(!source || line(outer).is_some());
             unlocated(
                 108,
                 "",
@@ -196,30 +416,31 @@ fn evaluate<'a>(
         }
         ("v1", "Pod") => doc,
         ("v1", "ReplicationController")
-        | ("apps/v1", "Deployment" | "DaemonSet" | "ReplicaSet" | "StatefulSet")
-        | ("extensions/v1beta1", "DaemonSet")
+        | ("apps/v1" | "apps/v1beta2", "Deployment" | "DaemonSet" | "ReplicaSet" | "StatefulSet")
+        | ("apps/v1beta1", "Deployment" | "StatefulSet")
+        | ("extensions/v1beta1", "DaemonSet" | "Deployment" | "ReplicaSet")
         | ("batch/v1", "Job") => &outer["template"],
-        ("batch/v1", "CronJob") => &outer["jobTemplate"]["spec"]["template"],
+        ("batch/v1" | "batch/v1beta1", "CronJob") => &outer["jobTemplate"]["spec"]["template"],
         _ => anyhow::bail!("unsupported manifest"),
     };
-    ensure!(line(outer).is_some());
-    for m in [meta, &pod["metadata"]] {
-        ensure!(
-            !m["name"].as_str().is_some_and(|s| s.contains("tiller"))
-                && m["labels"]["app"] != "helm"
-                && m["labels"]["name"] != "tiller"
-        );
-    }
+    ensure!(!source || line(outer).is_some());
+    let tiller_workload = tiller(meta);
+    check(
+        102,
+        pod,
+        tiller(&pod["metadata"]) && pod["metadata"]["name"].is_string(),
+    );
     let annotations = &pod["metadata"]["annotations"];
     let spec = &pod["spec"];
+    if !source {
+        k8s_openapi::api::core::v1::PodSpec::deserialize(spec)?;
+    }
     let security = &spec["securityContext"];
     let containers = list(spec, "containers")?;
     let init = list(spec, "initContainers")?;
-    ensure!(
-        !containers.is_empty()
-            && containers.len() + init.len() <= 64
-            && list(spec, "ephemeralContainers")?.is_empty()
-    );
+    // Trivy 0.77 checks regular and init containers only. PSA also checks ephemeral containers.
+    ensure!(!containers.is_empty() && containers.len() + init.len() <= 64);
+    let mut inherited_host_process = false;
     let mut names = BTreeSet::new();
     let mut locations = BTreeSet::new();
     let mut host_ports = 0;
@@ -253,18 +474,20 @@ fn evaluate<'a>(
         let image = required(c, "image")?;
         ensure!(
             names.insert(name)
-                && line(c).is_some_and(|n| locations.insert(n))
-                && !image.contains("tiller")
+                && (!source || compact || line(c).is_some_and(|n| locations.insert(n)))
         );
-        ensure!(!matches!(
-            c["command"][0].as_str().and_then(|s| s.rsplit('/').next()),
-            Some("kube-apiserver" | "kube-controller-manager" | "kube-scheduler" | "etcd")
-        ));
         let registry = image.split_once('/').map(|(r, _)| r);
-        ensure!(
-            !registry
-                .is_some_and(|r| r.ends_with(".amazonaws.com") || r.ends_with(".amazonaws.com.cn"))
-        );
+        let trusted = match registry {
+            None => true,
+            Some(r) if r.ends_with(".amazonaws.com") || r.ends_with(".amazonaws.com.cn") => {
+                let suffixes = list(rules, "ecr_registries")?;
+                ensure!(!suffixes.is_empty());
+                suffixes
+                    .iter()
+                    .any(|s| s.as_str().is_some_and(|suffix| r.ends_with(suffix)))
+            }
+            Some(r) => r.ends_with("azurecr.io") || r.ends_with("gcr.io"),
+        };
         let tag = image.rsplit('/').next().and_then(|s| s.rsplit_once(':'));
         let sc = &c["securityContext"];
         let effective = |key: &str| sc.get(key).unwrap_or(&security[key]);
@@ -288,9 +511,7 @@ fn evaluate<'a>(
             .unwrap_or_default();
         let uid = effective("runAsUser").as_i64();
         let gid = effective("runAsGroup").as_i64();
-        let windows = effective("windowsOptions");
-        ensure!(uid != Some(0) || line(sc).is_some());
-        ensure!(security["windowsOptions"]["hostProcess"] != true || present(sc, "windowsOptions"));
+        let windows = &sc["windowsOptions"];
         selinux(&sc["seLinuxOptions"]);
 
         check(1, c, sc["allowPrivilegeEscalation"] != false);
@@ -323,17 +544,26 @@ fn evaluate<'a>(
             c,
             legacy.is_none() && !matches!(seccomp, Some("RuntimeDefault" | "Localhost")),
         );
-        check(
-            103,
-            windows,
-            nested("windowsOptions", "hostProcess") == true,
-        );
+        check(102, c, tiller_workload || image.contains("tiller"));
+        if windows.is_null() {
+            inherited_host_process = true;
+        } else {
+            check(
+                103,
+                windows,
+                nested("windowsOptions", "hostProcess") == true,
+            );
+        }
         check(
             104,
             c,
             profile.is_empty() || profile.eq_ignore_ascii_case("unconfined"),
         );
-        check(105, sc, uid == Some(0));
+        if sc.is_null() {
+            unlocated(105, "", uid == Some(0));
+        } else {
+            check(105, sc, uid == Some(0));
+        }
         check(106, c, !drop_all);
         check(
             106,
@@ -345,11 +575,7 @@ fn evaluate<'a>(
         if add.iter().any(|v| v == "SYS_MODULE") {
             modules.push(c);
         }
-        check(
-            125,
-            c,
-            registry.is_some_and(|r| !r.ends_with("azurecr.io") && !r.ends_with("gcr.io")),
-        );
+        check(125, c, !trusted);
 
         let ports = list(c, "ports")?;
         privileged_port |= ports
@@ -388,24 +614,15 @@ fn evaluate<'a>(
             .iter()
             .any(|key| present(v, key))
     });
+    // A vendor prerelease such as 1.32.0-gke.1 precedes the 1.32.0 sysctl threshold.
+    let minor = version.map_or(34, |v| {
+        let prerelease = v.patch == 0 && !v.pre.is_empty();
+        v.minor.saturating_sub(u64::from(prerelease)).min(34) as u8
+    });
     let unsafe_sysctl = list(security, "sysctls")?.iter().any(|s| {
-        s["name"].as_str().is_some_and(|name| {
-            !matches!(
-                name,
-                "kernel.shm_rmid_forced"
-                    | "net.ipv4.ip_local_port_range"
-                    | "net.ipv4.ip_unprivileged_port_start"
-                    | "net.ipv4.tcp_syncookies"
-                    | "net.ipv4.ping_group_range"
-                    | "net.ipv4.ip_local_reserved_ports"
-                    | "net.ipv4.tcp_keepalive_time"
-                    | "net.ipv4.tcp_fin_timeout"
-                    | "net.ipv4.tcp_keepalive_intvl"
-                    | "net.ipv4.tcp_keepalive_probes"
-                    | "net.ipv4.tcp_rmem"
-                    | "net.ipv4.tcp_wmem"
-            )
-        })
+        s["name"]
+            .as_str()
+            .is_some_and(|name| !crate::psa::sysctl(name, minor))
     });
     check(
         6,
@@ -421,13 +638,19 @@ fn evaluate<'a>(
     check(23, outer, volumes.iter().any(|v| present(v, "hostPath")));
     // Trivy pairs each offending name with every container for KSV-0024,
     // and each offending container with every offender for KSV-0120.
+    // On a single line each offending name has only one distinct location.
+    let locations = if compact {
+        1
+    } else {
+        containers.len() + init.len()
+    };
     for _ in &modules {
-        for c in &modules {
+        for c in modules.iter().take(locations) {
             check(120, c, true);
         }
     }
     for _ in 0..host_ports {
-        for c in containers.iter().chain(init) {
+        for c in containers.iter().chain(init).take(locations) {
             check(24, c, true);
         }
     }
@@ -447,6 +670,11 @@ fn evaluate<'a>(
         103,
         outer,
         outer["securityContext"]["windowsOptions"]["hostProcess"] == true,
+    );
+    check(
+        103,
+        &security["windowsOptions"],
+        inherited_host_process && security["windowsOptions"]["hostProcess"] == true,
     );
     check(105, security, security["runAsUser"] == 0);
     check(110, meta, namespace == "default");
@@ -478,5 +706,13 @@ fn evaluate<'a>(
             )
         }),
     );
+    let mut controls = BTreeSet::new();
+    for c in containers.iter().chain(init) {
+        super::kcv::container(c, |id| {
+            if !compact || controls.insert(id) {
+                hits.push(("KCV", id, line(c)));
+            }
+        })?;
+    }
     Ok(())
 }

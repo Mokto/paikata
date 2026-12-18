@@ -34,7 +34,11 @@ pub fn trivy(ctx: &Context, mode: &str) -> Command {
         "trivy"
     });
     cmd.arg(mode).args([
-        "--quiet",
+        if mode == "k8s" {
+            "--quiet=false"
+        } else {
+            "--quiet"
+        },
         "--disable-telemetry",
         "--skip-version-check",
         "--ignorefile",

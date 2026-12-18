@@ -24,7 +24,7 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-func unambiguous(n *yamlv3.Node) bool {
+func unambiguous(n *yamlv3.Node, root bool) bool {
 	if n.Kind == yamlv3.AliasNode || n.Anchor != "" || n.Style&yamlv3.TaggedStyle != 0 {
 		return false
 	}
@@ -34,9 +34,15 @@ func unambiguous(n *yamlv3.Node) bool {
 			return false
 		}
 	}
+	var configMap, nullData bool
 	for i, child := range n.Content {
-		if n.Kind == yamlv3.MappingNode && i%2 == 0 && (child.Tag != "!!str" || child.Value == "__defsec_metadata") {
-			return false
+		if n.Kind == yamlv3.MappingNode && i%2 == 0 {
+			if child.Tag != "!!str" || child.Value == "__defsec_metadata" {
+				return false
+			}
+			if root && child.Value == "kind" {
+				configMap = n.Content[i+1].Value == "ConfigMap"
+			}
 		}
 		if child.Tag == "!!null" {
 			if n.Kind != yamlv3.MappingNode || i%2 == 0 {
@@ -44,15 +50,17 @@ func unambiguous(n *yamlv3.Node) bool {
 			}
 			switch n.Content[i-1].Value {
 			case "sources", "secretRef", "creationTimestamp":
+			case "data":
+				nullData = true
 			default:
 				return false
 			}
 		}
-		if !unambiguous(child) {
+		if !unambiguous(child, false) {
 			return false
 		}
 	}
-	return true
+	return !nullData || configMap
 }
 
 type extension[T any] struct {
@@ -67,6 +75,10 @@ func strictManifest(data []byte, node *parser.ManifestNode) bool {
 		return false
 	}
 	gvk := schema.FromAPIVersionAndKind(api.Value.(string), kind.Value.(string))
+	// Trivy applies the Ingress policy by kind even when the networking group is omitted.
+	if gvk.Kind == "Ingress" && gvk.Group == "" && gvk.Version == "v1" {
+		gvk.Group = "networking.k8s.io"
+	}
 	var target any
 	switch gvk.Kind {
 	case "ServiceMonitor":
@@ -225,7 +237,7 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 	for _, part := range parts {
 		var doc yamlv3.Node
 		decoder := yamlv3.NewDecoder(strings.NewReader(part))
-		if decoder.Decode(&doc) != nil || !unambiguous(&doc) || decoder.Decode(&doc) != io.EOF {
+		if decoder.Decode(&doc) != nil || len(doc.Content) != 1 || !unambiguous(doc.Content[0], true) || decoder.Decode(&doc) != io.EOF {
 			return nil
 		}
 	}

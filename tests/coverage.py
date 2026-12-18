@@ -641,26 +641,6 @@ for group, value in (("flagged", "true"), ("control", "false")):
     (chart / "Chart.yaml").write_text("apiVersion: v2\nname: example\nversion: 0.1.0\n")
     (chart / "values.yaml").write_text(f"escalation: {value}\n")
 
-with tempfile.TemporaryDirectory() as work:
-    inputs = Path(work)
-    unsafe = uid.replace("runAsUser: 1001", "runAsUser: 0")
-    manifests = {
-        "positive.yaml": uid,
-        "mixed.yaml": uid + "---\n" + unsafe,
-        "init.yaml": uid + "  initContainers:\n    - name: init\n      securityContext: {runAsUser: 0}",
-        "debug.yaml": uid + "  ephemeralContainers:\n    - name: debug\n      securityContext: {runAsUser: 0}",
-        "unknown.yaml": uid + "---\nkind: Unknown",
-        "invalid.yaml": uid + "---\n[",
-        "duplicate.yaml": uid + "  containers: []",
-        "missing.yaml": uid.replace("runAsUser: 1001", ""),
-    }
-    for path, body in manifests.items():
-        (inputs / path).write_text(body)
-    (inputs / "link.yaml").symlink_to("positive.yaml")
-    safe = subprocess.check_output(["paikata-psa", "nonroot", inputs], text=True,
-                                   input=json.dumps([*manifests, "link.yaml", "../positive.yaml"]))
-    assert json.loads(safe) == ["positive.yaml"], safe
-
 agent_configs = {
     ".mcp.json": {"mcpServers": {"tool": {"command": "npx", "args": ["-y", "@example/mcp@latest"]}}},
     ".cursor/mcp.json": {"mcpServers": {"test": {"command": "uvx", "args": ["test==1.2.3"], "alwaysAllow": ["*"]}}},
