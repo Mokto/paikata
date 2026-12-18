@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.18.0](https://github.com/Mokto/paikata/compare/v0.17.1...v0.18.0) (2026-12-18)
+
+
+### Features
+
+* **deps:** check NuGet packages and saved inventories in Rust ([#178](https://github.com/Mokto/paikata/issues/178)) ([d209b07](https://github.com/Mokto/paikata/commit/d209b07ed929892eb7a993bde65a0b3529902662))
+* **deps:** resolve Maven versions from mirrored parents and BOMs and ignore Gradle build tools ([#181](https://github.com/Mokto/paikata/issues/181)) ([0beb343](https://github.com/Mokto/paikata/commit/0beb343843e870a7a452b9cb8dad7653801b6f9b))
+* **kubernetes:** evaluate PSA, live clusters, manifests and Dockerfiles natively in Rust ([#175](https://github.com/Mokto/paikata/issues/175)) ([ceb99bc](https://github.com/Mokto/paikata/commit/ceb99bc990e7f4ecb4084b073f5047e0de9a7601))
+
+
+### Bug Fixes
+
+* **tests:** let the image user read the mounted PSA reference helper ([#180](https://github.com/Mokto/paikata/issues/180)) ([9cd422a](https://github.com/Mokto/paikata/commit/9cd422ae355bca84896a07aa10bf7ea7b7bd633c))
+
 ## [0.17.1](https://github.com/Mokto/paikata/compare/v0.17.0...v0.17.1) (2026-12-18)
 
 
