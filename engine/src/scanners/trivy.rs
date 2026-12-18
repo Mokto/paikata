@@ -553,7 +553,8 @@ struct Configuration {
 struct Decoded {
     #[serde(skip)]
     nonroot: BTreeMap<String, bool>,
-    /// YAML and JSON files the Rust decoder left to the Go one, which counts its no-op reviews.
+    /// YAML and JSON files the Rust decoder left to the Go one, which counts its no-op reviews,
+    /// plus Terraform inputs Rust reviewed.
     #[serde(skip)]
     declined: Option<usize>,
     files: Vec<Option<Vec<Value>>>,

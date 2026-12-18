@@ -3043,6 +3043,78 @@ One simple Dockerfile, 6 alternating pairs, 2 CPUs, 1 GiB, shared host:
 median IaC 17.7 → 0.6 ms, scan wall 106.8 → 104.3 ms, CPU 227 → 217 ms,
 maximum RSS 102.8 → 103.1 MiB. The whole-job difference is within noise.
 
+## Terraform without the Go decoder
+
+`paikata-decode` ran Trivy's HCL parser, evaluator and provider adapters and
+sent the resulting state to the Rust checks. Rust now does all of it:
+[`hcl.rs`](../engine/src/scanners/trivy/terraform/hcl.rs) parses HCL as
+`hclsyntax` v2.25 does, [`eval.rs`](../engine/src/scanners/trivy/terraform/eval.rs)
+reproduces Trivy's module evaluation, [`gate.rs`](../engine/src/scanners/trivy/terraform/gate.rs)
+is the same admission gate, and [`adapt/`](../engine/src/scanners/trivy/terraform/adapt.rs)
+ports the adapters for the 185 admitted resource types and 8 data sources,
+including iamgo documents, ECS container definitions, Nifcloud certificate
+expiry and Squealer's 48 default string rules. `paikata-decode` no longer
+receives Terraform. Its Go Terraform code remains the reference, selected by
+an explicit `PAIKATA_DECODE_BIN`.
+
+Where Rust can't vouch for Trivy's exact result it declines, so the input goes
+to Trivy: a file it can't parse sends every Terraform file to Trivy, as a
+syntax error did before; an uncertain value is unknown, which the gate's
+resolution check turns into a fallback for that configuration; an adapter
+input outside the reproduced cases sends its configuration to Trivy.
+
+**Comparisons**, each against the Go oracle built from the pinned Trivy:
+
+| Check | Inputs | Result |
+| --- | --- | --- |
+| File syntax review | 2,859 `.tf`/`.tofu`/`.tfvars` files from 21 public repositories | Same verdict for 2,855; Rust declines 4 Go parses (template directives, provider functions); never accepts a file Go rejects |
+| Gate verdict and fallback reason | the 21 repositories, 14 fixture configurations, 621 roots from Trivy's adapter and parser tests | Identical, except the repositories with declined files, where Go also left everything to Trivy |
+| Evaluated attribute values | fixtures (1,150 attributes) | Identical |
+| Adapted state, every leaf | 13 fixture and 1 registry configuration (19,094 leaves), 8 public configurations (1,428), 343 test-snippet configurations (65,885) | Identical after one fix |
+| Squealer | 18,204 corpus strings and edge cases, 57 positive | Identical |
+
+Order-independent comparison was needed because Trivy builds several lists by
+iterating Go maps. The snippet comparison found one adapter difference, an
+ECS cluster setting's default metadata line, now fixed. Evaluating every root
+of the real repositories regardless of the gate also showed where Rust knows
+less than Go (calls, loops, splats it doesn't evaluate). One pattern made Rust
+know *more*: Trivy drops a `for_each` block it can't expand, which leaves a
+sibling's stale value in place. Rust now rejects such a configuration rather
+than dropping the block.
+
+**Scans.** Full scans of the `fail` and `expressions` fixtures ran no helper
+or Trivy process and matched forced Trivy byte for byte (362 and 59 IaC
+findings). Two public repositories with native and Trivy configurations ran
+one Trivy config process each and matched as well.
+
+**Intended differences.**
+- Rust declines a few files Go parses (template directives, provider
+  functions). As with a syntax error, that sends every Terraform file in the
+  scan to Trivy. In the corpus this affected only repositories Go also left
+  to Trivy for other reasons.
+- With Terraform present, the Go decoder used to read the whole batch. Now
+  Rust decodes the YAML, JSON and Dockerfiles in it as in trees without
+  Terraform, and only files Rust declines go to Go. A mixed tree that falls
+  back then runs the Go manifest review for Rust-decoded manifests, as trees
+  without Terraform already did. Reports are unchanged.
+- Certificates with keys other than RSA, ECDSA (P-256/384/521) or Ed25519
+  leave their configuration to Trivy.
+
+**Timing.** Alternating builds of `main` at #182 (`a290f20`) and this change,
+6 pairs, 2 CPUs, 1 GiB, offline, shared host (load 4–6), medians:
+
+| Input | IaC ms | Job wall ms | CPU ms | Maximum RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| `fail` fixture, 11 files, all native | 120 → 12 | 154 → 146 | 349 → 264 | 103 → 103 |
+| `expressions` fixture, 13 files, modules | 30 → 8 | 87 → 87 | 258 → 228 | 104 → 103 |
+| learn-terraform-dynamic-credentials, 48 files, 2 native | 392 → 373 | 395 → 376 | 639 → 626 | 192 → 204 |
+| terraform-google-network, 255 files, 4 native | 745 → 709 | 750 → 714 | 1,311 → 1,280 | 269 → 270 |
+
+JSON and SARIF were byte-identical between the builds. Where most files still
+need Trivy, its process dominates and the saving is the decoder start and
+evaluation. The 11 MiB higher peak on the credentials repository was not
+investigated. Not measured: a quiet host and worker jobs.
+
 ## Live Kubernetes
 
 Four alternating pairs per input on shared Linux arm64 with other scanner
