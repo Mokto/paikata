@@ -23,69 +23,83 @@ use std::{
     path::Path,
 };
 
-fn package_metadata(path: &Path, name: &str) -> Result<bool> {
+// The manifest review ignores files without both literal markers.
+fn reviewable(bytes: &[u8]) -> bool {
+    let has = |word: &[u8]| bytes.windows(word.len()).any(|w| w == word);
+    has(b"apiVersion") && has(b"kind")
+}
+
+/// Whether a package manifest has only metadata fields, and if so whether the manifest review reads it.
+fn package_metadata(path: &Path, name: &str) -> Result<Option<bool>> {
     let limit = if name == "composer.json" {
         256 << 10
     } else {
         16 << 20
     };
     if fs::metadata(path)?.len() > limit {
-        return Ok(false);
+        return Ok(None);
     }
     let bytes = crate::evidence(path, limit)?;
     let fields: BTreeMap<String, serde::de::IgnoredAny> = serde_json::from_slice(&bytes)?;
-    if matches!(name, "composer.json" | "packages.lock.json") {
-        let text = std::str::from_utf8(&bytes)?;
-        if text.contains("apiVersion") && text.contains("kind") {
-            return Ok(false);
-        }
-        if name == "packages.lock.json" {
-            return Ok(fields.len() == 2
-                && fields.contains_key("version")
-                && fields.contains_key("dependencies")
-                && !text.contains("\\u"));
-        }
-        return Ok(fields.keys().all(|key| {
+    let review = reviewable(&bytes);
+    if matches!(name, "composer.json" | "packages.lock.json") && review {
+        return Ok(None);
+    }
+    if name == "packages.lock.json" {
+        return Ok((fields.len() == 2
+            && fields.contains_key("version")
+            && fields.contains_key("dependencies")
+            && !bytes.windows(2).any(|w| w == b"\\u"))
+        .then_some(false));
+    }
+    if name == "composer.json" {
+        return Ok(fields
+            .keys()
+            .all(|key| {
+                matches!(
+                    key.as_str(),
+                    "name"
+                        | "version"
+                        | "type"
+                        | "description"
+                        | "license"
+                        | "require"
+                        | "require-dev"
+                        | "autoload"
+                        | "autoload-dev"
+                        | "scripts"
+                        | "authors"
+                )
+            })
+            .then_some(false));
+    }
+    Ok(fields
+        .keys()
+        .all(|key| {
             matches!(
                 key.as_str(),
                 "name"
                     | "version"
-                    | "type"
+                    | "lockfileVersion"
+                    | "requires"
+                    | "packages"
+                    | "dependencies"
+                    | "devDependencies"
+                    | "peerDependencies"
+                    | "optionalDependencies"
+                    | "scripts"
                     | "description"
                     | "license"
-                    | "require"
-                    | "require-dev"
-                    | "autoload"
-                    | "autoload-dev"
-                    | "scripts"
-                    | "authors"
+                    | "private"
+                    | "workspaces"
+                    | "type"
+                    | "main"
+                    | "engines"
+                    | "repository"
+                    | "author"
             )
-        }));
-    }
-    Ok(fields.keys().all(|key| {
-        matches!(
-            key.as_str(),
-            "name"
-                | "version"
-                | "lockfileVersion"
-                | "requires"
-                | "packages"
-                | "dependencies"
-                | "devDependencies"
-                | "peerDependencies"
-                | "optionalDependencies"
-                | "scripts"
-                | "description"
-                | "license"
-                | "private"
-                | "workspaces"
-                | "type"
-                | "main"
-                | "engines"
-                | "repository"
-                | "author"
-        )
-    }))
+        })
+        .then_some(review))
 }
 
 // Trivy interprets skip-files as CSV and doublestar patterns, not literal paths.
@@ -119,10 +133,11 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut links = false;
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
-    let mut json = Vec::new();
     let mut mixed = false;
     let mut manifests = 0;
-    let mut extensionless = false;
+    let mut candidates = 0;
+    let mut ansible_inputs = false;
+    let mut json = Vec::new();
     let mut projects = BTreeSet::new();
     let mut entries = 0;
     let mut pending = vec![root.to_owned()];
@@ -174,16 +189,16 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 continue;
             }
             // Match manifests.go even for JSON files excluded from native discovery.
-            manifests += usize::from(matches!(
-                ext,
-                "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars"
-            ));
+            let manifest = matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars");
+            candidates += usize::from(manifest);
+            manifests += usize::from(manifest);
             if (matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
-            ) || (matches!(name, "composer.json" | "packages.lock.json") && manifests <= 512))
-                && package_metadata(&entry.path(), name)?
+            ) || (matches!(name, "composer.json" | "packages.lock.json") && candidates <= 512))
+                && let Some(review) = package_metadata(&entry.path(), name)?
             {
+                manifests -= usize::from(!review);
                 continue;
             }
             if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg" | "inventory") {
@@ -213,9 +228,10 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 let Some(relative) = path.strip_prefix(root)?.to_str() else {
                     return Ok((Plan::Trivy, Sast::all()));
                 };
+                // Trivy can't exclude other names, so only YAML may have them; it rescans those.
                 if (!docker && !name.ends_with(&format!(".{ext}")))
                     || matches!(relative.split('/').next(), Some("proc" | "sys" | "dev"))
-                    || !literal(relative)
+                    || (!literal(relative) && !matches!(ext, "yaml" | "yml"))
                     || paths.len() >= 8192
                 {
                     mixed = true;
@@ -223,28 +239,30 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                     paths.push(relative.to_owned());
                 }
             } else if ext == "json" && name.ends_with(".json") && json.len() < 8192 {
+                // The decoder shows whether Trivy's built-in checks read it.
                 if let Some(path) = entry.path().strip_prefix(root)?.to_str().filter(|p| {
-                    literal(p)
-                        && !matches!(p.split('/').next(), Some("proc" | "sys" | "dev"))
-                        && lower != "values.schema.json"
+                    !matches!(p.split('/').next(), Some("proc" | "sys" | "dev"))
+                        && !matches!(lower.as_str(), "values.schema.json" | "modules.json")
+                        && ![".tf.json", ".tofu.json", ".tfvars.json"]
+                            .iter()
+                            .any(|s| lower.ends_with(s))
                 }) {
                     json.push(path.to_owned());
                 } else {
                     mixed = true;
                 }
-            } else if ext.is_empty()
+            } else if (ext.is_empty() || ext == "ini")
                 && !matches!(
                     lower.as_str(),
                     "inventory" | "group_vars" | "host_vars" | "roles" | "playbooks" | "tfplan"
                 )
             {
-                extensionless = true;
-            } else if matches!(lower.as_str(), "ansible.cfg" | "notes.txt")
-                || matches!(
-                    ext,
-                    "" | "tfplan" | "json" | "tpl" | "helmignore" | "tar" | "tgz" | "gz" | "ini"
-                )
+                ansible_inputs = true;
+            } else if lower == "ansible.cfg"
+                || matches!(ext, "" | "tfplan" | "json" | "tar" | "tgz" | "gz")
             {
+                // Helm finds charts by Chart.yaml (above) or archive, so templates and
+                // ignore files elsewhere are inert.
                 mixed = true;
             }
         }
@@ -252,8 +270,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     if links {
         return Ok((Plan::Trivy, sast));
     }
-    // Terraform's decoder reviews JSON alongside the module but leaves its checks to Trivy.
-    if terraform_inputs == 0 && paths.len() + json.len() <= 8192 {
+    if paths.len() + json.len() <= 8192 {
         paths.append(&mut json);
     }
     mixed |= !json.is_empty();
@@ -275,17 +292,12 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         paths.retain(|p| !terraform_input(p));
         mixed = true;
     }
-    // Extensionless files (e.g. LICENSE) can feed Ansible, but cannot start
-    // an Ansible project without a project marker or YAML playbook.
-    mixed |= paths.len() != count
-        || (extensionless
-            && (terraform_inputs == 0 || paths.len() != terraform_inputs || !projects.is_empty()));
+    // Extensionless and INI files (e.g. LICENSE) can feed Ansible, but cannot start an Ansible
+    // project without a project marker or YAML playbook. The helper reports possible playbooks.
+    mixed |= paths.len() != count || (ansible_inputs && !projects.is_empty());
     let plan = if paths.is_empty() {
         if mixed { Plan::Trivy } else { Plan::Skip }
     } else {
-        if paths.iter().any(|p| terraform_input(p)) && paths.len() + json.len() <= 8192 {
-            paths.extend(json);
-        }
         paths.sort_unstable();
         Plan::Native {
             paths,
@@ -328,20 +340,42 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     )
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
+    // The helper decides whether Trivy's checks read other JSON, such as a CloudFormation template.
     fs::write(&composer, r#"{"require":{},"Resources":{}}"#).unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, .. } if paths == ["nested/composer.json"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 1 } if paths == ["nested/composer.json"])
     );
     fs::remove_file(composer).unwrap();
+    // Without an Ansible project marker or YAML that could be a playbook, Trivy ignores extensionless files.
+    // Helm templates and ignore files outside a chart are inert too.
+    for name in [
+        "hosts",
+        "play.ini",
+        "_helpers.tpl",
+        ".helmignore",
+        "NOTES.txt",
+    ] {
+        fs::write(dir.join(name), "").unwrap();
+    }
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
+    fs::create_dir(dir.join("roles")).unwrap();
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+    fs::remove_dir(dir.join("roles")).unwrap();
+    for name in [
+        "hosts",
+        "play.ini",
+        "_helpers.tpl",
+        ".helmignore",
+        "NOTES.txt",
+    ] {
+        fs::remove_file(dir.join(name)).unwrap();
+    }
     for name in [
         "vars.tfvars",
         "plan.tfplan",
         "DocKerfile.dev",
         "CHART.YAML",
         "values.schema.json",
-        ".helmignore",
-        "hosts",
-        "play.ini",
         "ansible.cfg",
         "chart.tar.gz",
     ] {
@@ -367,13 +401,18 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
             fs::write(dir.join("LICENSE"), "").unwrap();
             fs::write(dir.join("other.tf"), "").unwrap();
             assert!(
-                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths.len() == 2)
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 2 } if paths.len() == 2)
             );
             fs::write(dir.join("example.tfvars"), "enabled = false").unwrap();
             assert!(
-                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 4 } if paths.len() == 3)
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths.len() == 3)
             );
             fs::remove_file(dir.join("example.tfvars")).unwrap();
+            fs::write(dir.join("settings.json"), "{}").unwrap();
+            assert!(
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths.len() == 3)
+            );
+            fs::remove_file(dir.join("settings.json")).unwrap();
             for extra in [
                 "example.tfvars.json",
                 "tfplan",
@@ -397,15 +436,17 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     }
     fs::write(dir.join("pod.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 2 } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 1 } if paths == ["nested/pod.yaml"])
     );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
     fs::write(root.path().join("*.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, manifests: 3 } if paths == ["nested/package-lock.json", "nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths == ["*.yaml", "nested/package-lock.json", "nested/pod.yaml"])
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
-    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+    assert!(
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, .. } if paths == ["*.yaml"])
+    );
     fs::write(&lock, "{").unwrap();
     assert!(plan(root.path()).is_err());
 }
@@ -500,7 +541,12 @@ struct Configuration {
 struct Decoded {
     #[serde(skip)]
     nonroot: BTreeMap<String, bool>,
+    /// YAML and JSON files the Rust decoder left to the Go one, which counts its no-op reviews.
+    #[serde(skip)]
+    declined: Option<usize>,
     files: Vec<Option<Vec<Value>>>,
+    inert: Vec<bool>,
+    ansible: bool,
     terraform: Option<Vec<Configuration>>,
     reviewed_manifests: usize,
     #[cfg(test)]
@@ -510,11 +556,22 @@ struct Decoded {
     private: BTreeMap<String, BTreeSet<u64>>,
 }
 
-fn native(ctx: &Context, paths: Vec<String>) -> Result<(Vec<Finding>, Vec<String>, usize)> {
+struct Evaluated {
+    findings: Vec<Finding>,
+    handled: Vec<String>,
+    /// Files Trivy's built-in checks ignore. Trivy still reads them when it runs.
+    inert: usize,
+    reviewed: usize,
+    declined: Option<usize>,
+    ansible: bool,
+}
+
+fn native(ctx: &Context, paths: Vec<String>) -> Result<Evaluated> {
     let data = match yaml::decode(ctx, &paths) {
         Some(data) => data,
         None => decode(ctx, &paths)?,
     };
+    ensure!(data.files.len() == paths.len() && data.inert.len() == paths.len());
     evaluate(ctx, paths, data)
 }
 
@@ -559,7 +616,7 @@ fn decode(ctx: &Context, paths: &[String]) -> Result<Decoded> {
     crate::deps::tune_go(&mut cmd);
     cmd.arg(&ctx.input).stdin(input);
     let data: Decoded = tool::json(&mut cmd, ctx.cli.timeout, &[0])?;
-    ensure!(data.files.len() == paths.len());
+    ensure!(data.files.len() == paths.len() && data.inert.len() == paths.len());
     ensure!(
         paths
             .iter()
@@ -577,16 +634,12 @@ fn rule<'a>(rules: &'a Value, prefix: &str, id: u16) -> &'a Value {
     }
 }
 
-fn evaluate(
-    ctx: &Context,
-    paths: Vec<String>,
-    data: Decoded,
-) -> Result<(Vec<Finding>, Vec<String>, usize)> {
+fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluated> {
     let mut findings = Vec::new();
     let mut handled = Vec::new();
     let reviewed = data.reviewed_manifests;
-    let inputs = paths.iter().filter(|p| terraform_input(p)).count();
-    ensure!(reviewed == 0 || (inputs > 0 && (inputs..=paths.len()).contains(&reviewed)));
+    ensure!(reviewed <= paths.len());
+    let mut inert = 0;
     'configuration: for config in data.terraform.into_iter().flatten() {
         ensure!(!config.states.is_empty() && !config.paths.is_empty());
         let mut hits = Vec::new();
@@ -615,9 +668,13 @@ fn evaluate(
         }
         handled.extend(config.paths);
     }
-    for (docs, path) in data.files.iter().zip(paths) {
-        let Some(docs) = docs else { continue };
-        ensure!(!docs.is_empty());
+    for ((docs, path), &quiet) in data.files.iter().zip(paths).zip(&data.inert) {
+        let Some(docs) = docs else {
+            ensure!(!quiet || !terraform_input(&path));
+            inert += usize::from(quiet);
+            continue;
+        };
+        ensure!(!quiet && !docs.is_empty());
         let hits = match Path::new(&path).extension().and_then(|s| s.to_str()) {
             Some("yaml" | "yml" | "json") => pods::checks(docs, &data.rules, true, None),
             _ => docker::checks(docs),
@@ -638,7 +695,14 @@ fn evaluate(
     findings.sort_by(|a, b| a.file.cmp(&b.file));
     let mut findings = finish(ctx, findings, &data.nonroot);
     filter_private(&mut findings, &data.private);
-    Ok((findings, handled, reviewed))
+    Ok(Evaluated {
+        findings,
+        handled,
+        inert,
+        reviewed,
+        declined: data.declined,
+        ansible: data.ansible,
+    })
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
@@ -649,23 +713,49 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
             mixed,
             manifests,
         } => (paths, mixed, manifests),
-        Plan::Trivy => return fallback(ctx, report, &[], true),
+        Plan::Trivy => {
+            ctx.cli.fallback("config", "plan");
+            return fallback(ctx, report, &[], true);
+        }
     };
     if manifests == 0
         && let [path] = paths.as_slice()
         && docker::requires_trivy(Path::new(&ctx.input), path).unwrap_or(true)
     {
+        ctx.cli.fallback("config", "dockerfile");
         return fallback(ctx, report, &[], false);
     }
     let count = paths.len();
-    let Ok((native, handled, reviewed)) = native(ctx, paths) else {
+    let Ok(native) = native(ctx, paths) else {
+        ctx.cli.fallback("config", "helper");
         return fallback(ctx, report, &[], manifests != 0);
     };
-    let needs_review = manifests != reviewed;
-    if !mixed && handled.len() == count {
-        report.findings.extend(native);
+    let needs_review = manifests != native.reviewed;
+    // A possible playbook can make neighbouring files part of an Ansible project, so Trivy sees them all.
+    if native.ansible {
+        ctx.cli.fallback("config", "ansible");
+        return fallback(ctx, report, &[], needs_review);
+    }
+    if !mixed && native.handled.len() + native.inert == count {
+        report.findings.extend(native.findings);
+        // Rust-decoded manifests need no review, as when every file is native.
+        if native.inert > 0
+            && native
+                .declined
+                .map_or(needs_review, |n| native.reviewed < n)
+        {
+            ctx.cli.fallback("config", "review");
+            review(ctx, report)?;
+        }
         return Ok(());
     }
+    ctx.cli
+        .fallback("config", if mixed { "mixed" } else { "unhandled" });
+    // Trivy reads skip-files as patterns, so it rescans files with other names itself.
+    let (handled, rescanned): (Vec<_>, Vec<_>) =
+        native.handled.into_iter().partition(|p| literal(p));
+    let mut findings = native.findings;
+    findings.retain(|f| f.file.as_ref().is_none_or(|file| !rescanned.contains(file)));
 
     // Bound both the process argument list and the private worker request.
     let bytes = handled
@@ -679,7 +769,7 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         .iter()
         .map(|p| format!("{}/{p}", ctx.input))
         .collect();
-    report.findings.extend(native);
+    report.findings.extend(findings);
     fallback(ctx, report, &skip, needs_review)
 }
 

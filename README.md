@@ -1150,6 +1150,24 @@ Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 skip lists, cached policy bundles and decoder process failures can send the
 whole tree to Trivy.
 
+Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
+so other YAML and JSON produce no configuration findings. `paikata-decode`
+receives the files the Rust decoder declines and marks one **inert** with
+Trivy's own detectors: it is not a Kubernetes, CloudFormation, Azure ARM or
+Terraform plan document. GitHub workflows, linter settings and
+`tsconfig.json` are typical, also beside Terraform modules; Terraform's own
+JSON forms stay with Trivy. A tree of inert and native files needs no
+`trivy config` run. If `paikata-decode` fails, declined files are unhandled
+and Trivy reads them. Extensionless and `.ini` files feed only
+Ansible, and Helm templates, `NOTES.txt` and `.helmignore` only charts, so
+they are inert without an Ansible project marker or a `Chart.yaml`.
+A YAML file whose first document is a list containing a `hosts` key, a merge
+key or an alias could be a playbook that pulls neighbouring files into a
+project. Then, as for an unread YAML file, Trivy scans the whole tree with no
+exclusions. Inert files are never passed as skip-files; when Trivy runs for
+another reason it reads them too. YAML with other names can be decoded but
+not excluded, so Trivy rescans it and Paikata drops its native findings.
+
 When Trivy runs, `paikata-trivy` reviews YAML, JSON, `.tf`, `.tofu` and
 `.tfvars` files (16 MiB per file, 128 MiB total, 500,000 tree entries).
 YAML and JSON without both `apiVersion` and `kind` can't be Kubernetes
@@ -1157,10 +1175,10 @@ manifests: they are skipped and don't count towards the 128 MiB, only
 towards 1 GiB of bytes read, so recorded test cassettes don't exhaust the
 review. A larger YAML or JSON file is searched for both markers in chunks;
 with both it stays unread and a gap.
-This second pass is skipped when there are no such files or the Terraform
-decoder already reviewed all of them without issues. In mixed trees it uses
-the same Kubernetes review on YAML and JSON. JSON still goes to Trivy for
-policy checks. A parse error, unread file, invalid bucket versioning assignment,
+This second pass is skipped when there are no such files or the decoder
+already reviewed all of them without issues. Package metadata without both
+markers doesn't count. In mixed trees it uses the same Kubernetes review on
+YAML and JSON. A parse error, unread file, invalid bucket versioning assignment,
 legacy DeploymentConfig or private namespace suppression keeps the diagnostic
 pass. With a single Dockerfile candidate and no manifests, a heredoc marker or variable
 base image can send the file straight to Trivy without starting the decoder.
@@ -1252,8 +1270,9 @@ is unknown. It preserves `v` prefixes, package locations and supported
 licence lists. Duplicate names, aliases, unresolved package links, development
 branches and installed vendor trees use the reference tools. Infrastructure
 discovery can skip a `composer.json` with only recognized metadata fields
-(up to 256 KiB, within the first 512 manifests). Unknown fields, malformed
-JSON and Kubernetes markers keep it on the configuration scan path.
+(up to 256 KiB, within the first 512 manifests). Unknown fields and Kubernetes
+markers send it to the decoder like other JSON. Malformed JSON sends the whole
+tree to Trivy.
 
 Offline Packagist matching uses the locked version, not the distribution
 commit. As in OSV-Scanner, registry-qualified advisories can match an
