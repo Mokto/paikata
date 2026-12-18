@@ -1015,6 +1015,7 @@ fn excuses_only_test_data_directories() {
 }
 
 pub(crate) const EXTRA: &str = "paikata:osv:package";
+pub(crate) use manifests::GAP;
 
 pub(crate) fn source_property(prop: &Value) -> Option<(String, String)> {
     let raw = prop["value"].as_str()?;

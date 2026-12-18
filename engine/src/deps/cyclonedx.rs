@@ -276,6 +276,14 @@ impl Saved {
             Some(p) if !p.as_array()?.is_empty() => p.as_array()?.as_slice(),
             _ => return None,
         };
+        // Trivy reads only the metadata component. OSV's lookup reports the manifest gaps.
+        let properties: Vec<_> = properties
+            .iter()
+            .filter(|p| {
+                p["name"] != crate::scanners::osv::GAP
+                    || !(p["value"].is_string() && p.as_object().is_some_and(|o| o.len() == 2))
+            })
+            .collect();
         let flat_count = components
             .iter()
             .rev()
@@ -284,6 +292,31 @@ impl Saved {
         let (components, flat) = components.split_at(components.len() - flat_count);
         if components.len() + flat.len() > 50_512 || links.len() != components.len() + 1 {
             return None;
+        }
+        // Trivy skips a package without a version, and these carry no licence: unresolved ranges
+        // and unpinned requirements that OSV's lookup reports as gaps.
+        let (unversioned, flat): (Vec<_>, Vec<_>) =
+            flat.iter().partition(|c| c.get("version").is_none());
+        for c in &unversioned {
+            let name = c["name"].as_str()?;
+            let mut expected = json!({"type":"library","name":name});
+            let purl = match (c["purl"].as_str()?.split_once('/')?.0, c.get("group")) {
+                ("pkg:pypi", None) => format!("pkg:pypi/{name}"),
+                ("pkg:npm", None) => format!("pkg:npm/{name}"),
+                ("pkg:npm", Some(group)) => {
+                    let scope = group.as_str()?.strip_prefix('@')?;
+                    if !native::plain(scope) {
+                        return None;
+                    }
+                    expected["group"] = group.clone();
+                    format!("pkg:npm/%40{scope}/{name}")
+                }
+                _ => return None,
+            };
+            expected["purl"] = json!(purl);
+            if **c != expected || !native::plain(name) {
+                return None;
+            }
         }
         let mut edges = BTreeMap::new();
         let mut budget = 100_000usize;
@@ -307,11 +340,11 @@ impl Saved {
             }
         }
         let apps = edges.get(root_id)?;
-        if apps.is_empty() || apps.len() > 512 {
+        if apps.len() > 512 {
             return None;
         }
         let mut rows = BTreeMap::new();
-        let mut libraries = 50_000usize;
+        let mut libraries = 50_000usize.checked_sub(unversioned.len())?;
         for app in *apps {
             let id = app.as_str()?;
             let c = remaining.remove(id)?;
@@ -372,7 +405,7 @@ impl Saved {
                 .map(|p| p.id.clone())
                 .collect();
             let mut packages = Vec::new();
-            for (c, prop) in flat.iter().zip(properties) {
+            for (c, prop) in flat.iter().zip(&properties) {
                 let name = c["name"].as_str()?;
                 let version = c["version"].as_str()?;
                 if name.len() > 128 || version.len() > 32 {
@@ -381,9 +414,9 @@ impl Saved {
                 let key = osv::Package::new("cargo", name, version)?;
                 let pkg = native::package("cargo", name, version, None, vec![])?;
                 if !ids.insert(pkg.id.clone())
-                    || *c
+                    || **c
                         != json!({"type":"library","name":name,"version":version,"purl":pkg.metadata["Identifier"]["PURL"]})
-                    || *prop
+                    || **prop
                         != json!({"name":osv::EXTRA,"value":json!([key,"Cargo.lock"]).to_string()})
                 {
                     return None;
@@ -440,6 +473,9 @@ impl Saved {
     }
 
     pub(crate) fn check(mut self, ctx: &Context) -> Option<(Vec<Finding>, advisories::Snapshot)> {
+        if self.0.is_empty() {
+            return Some((Vec::new(), advisories::Snapshot::new()));
+        }
         let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
         let snapshot = native::detect(ctx, &mut self.0, deadline)?;
         let findings = take_findings(ctx, &mut self.0, "deps", true).ok()?;
@@ -687,4 +723,63 @@ fn dangling_dependency_keys_are_dropped_as_trivy_does() {
     );
     assert_eq!(edges["pkg:npm/wrap-ansi@7.0.0"], json!([]));
     assert!(!edges.contains_key("pkg:npm/only-alias@1.0.0"));
+}
+
+#[test]
+fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
+    let row = Row {
+        target: "package-lock.json".into(),
+        package_type: Some("npm".into()),
+        class: Some("lang-pkgs".into()),
+        packages: Some(vec![
+            native::package("npm", "a", "1.0.0", Some("direct"), vec![]).unwrap(),
+        ]),
+        licenses: None,
+        vulnerabilities: None,
+    };
+    let source = |rows: Vec<Row>| Source {
+        native: true,
+        labels: Default::default(),
+        snapshot: None,
+        inventory: super::TrivyReport {
+            schema_version: 2,
+            results: Some(rows),
+            metadata: BTreeMap::from([("ArtifactName".into(), json!("fixture"))]),
+        },
+    };
+    let decode = |b: &Value| {
+        Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).map(|saved| saved.0.len())
+    };
+    let gap = json!({"name":crate::scanners::osv::GAP,"value":"unresolved_dependency"});
+    let unversioned = [
+        json!({"type":"library","name":"vite","purl":"pkg:npm/vite"}),
+        json!({"type":"library","group":"@types","name":"node","purl":"pkg:npm/%40types/node"}),
+        json!({"type":"library","name":"gunicorn","purl":"pkg:pypi/gunicorn"}),
+    ];
+    let mut bom = source(vec![row]).cyclonedx().unwrap();
+    bom["metadata"]["properties"] = json!([gap]);
+    bom["components"]
+        .as_array_mut()
+        .unwrap()
+        .extend(unversioned.clone());
+    assert_eq!(decode(&bom), Some(1));
+    let mut empty = source(vec![]).cyclonedx().unwrap();
+    empty["metadata"]["properties"] = json!([gap]);
+    assert_eq!(decode(&empty), Some(0));
+    let last = bom["components"].as_array().unwrap().len() - 1;
+    for (field, value) in [
+        ("version", json!("1.0.0")),
+        ("purl", json!("pkg:pypi/other")),
+        ("purl", json!("pkg:gem/gunicorn")),
+        ("licenses", json!([{"license":{"id":"MIT"}}])),
+    ] {
+        let mut bad = bom.clone();
+        bad["components"][last][field] = value;
+        assert!(decode(&bad).is_none(), "{field}");
+    }
+    let mut bad = bom.clone();
+    bad["components"][last - 1]["group"] = json!("types");
+    assert!(decode(&bad).is_none());
+    bom["metadata"]["properties"] = json!([{"name":crate::scanners::osv::GAP,"value":1}]);
+    assert!(decode(&bom).is_none());
 }
