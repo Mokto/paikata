@@ -1,6 +1,42 @@
+mod adapt;
+mod eval;
+mod gate;
+mod hcl;
+mod value;
+
 use super::{Value, required};
 use anyhow::{Result, ensure};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Review and evaluate Terraform inputs (path to text). `None` when any file fails the
+/// syntax review: Trivy then scans every Terraform file and reports the issue.
+pub(super) fn decode(
+    files: BTreeMap<String, String>,
+    budget: usize,
+) -> Option<(Vec<super::Configuration>, BTreeMap<String, usize>)> {
+    let mut parsed = BTreeMap::new();
+    for (path, text) in files {
+        let body = hcl::review(&text)?;
+        parsed.insert(path, (body, text));
+    }
+    let mut fallback = gate::Fallback::new();
+    let mut budget = i64::try_from(budget).ok()?;
+    let ids = eval::Ids::new();
+    let configs = gate::configurations(&parsed, &mut budget, &mut fallback, &ids)
+        .into_iter()
+        .map(|c| super::Configuration {
+            paths: c.paths,
+            states: c.states,
+        })
+        .collect();
+    Some((
+        configs,
+        fallback
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v))
+            .collect(),
+    ))
+}
 
 type Hit = (String, &'static str, String, u64);
 

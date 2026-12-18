@@ -138,6 +138,7 @@ COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
 COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
+COPY engine/src/scanners/trivy/terraform/squealer.LICENSE /usr/share/doc/squealer/copyright
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright
 COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
 COPY engine/src/parsers/ruby.LICENSE /usr/share/doc/prism/copyright

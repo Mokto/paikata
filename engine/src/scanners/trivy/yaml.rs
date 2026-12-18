@@ -3,7 +3,7 @@ use granit_parser::{Event, Parser, Span};
 use k8s_openapi::api::{apps, autoscaling, batch, core, networking, policy, rbac, storage};
 use std::{
     borrow::Cow,
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     io::Read,
     path::Path,
     sync::LazyLock,
@@ -12,9 +12,7 @@ use std::{
 
 pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
     let manifest = |p: &str| p.ends_with(".yaml") || p.ends_with(".yml") || p.ends_with(".json");
-    if std::env::var_os("PAIKATA_DECODE_BIN").is_some()
-        || paths.iter().any(|p| super::terraform_input(p))
-    {
+    if std::env::var_os("PAIKATA_DECODE_BIN").is_some() {
         return None;
     }
     let mut data = Decoded {
@@ -26,28 +24,42 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
     let mut events = 250_000;
     let mut documents: usize = 8192;
     let mut pending = Vec::new();
+    let mut terraform = BTreeMap::new();
+    let mut terraform_inputs = 0;
     let verify = std::env::var_os("PAIKATA_PSA_BIN").is_none();
-    for path in paths {
-        let docs = (|| {
-            if bytes == 0 || documents == 0 || events == 0 || Instant::now() >= deadline {
-                return None;
-            }
+    for (index, path) in paths.iter().enumerate() {
+        let read = |bytes: &mut u64| -> Option<String> {
             let file = Path::new(&ctx.input).join(path);
             if file.canonicalize().ok()? != file {
                 return None;
             }
             let (file, size) = crate::file_size(&file).ok()?;
-            if size > bytes.min(1 << 20) {
+            if size > (*bytes).min(1 << 20) {
                 return None;
             }
-            bytes -= size;
+            *bytes -= size;
             let mut input = Vec::with_capacity(size as usize);
             if file.take(size + 1).read_to_end(&mut input).ok()? as u64 != size {
                 return None;
             }
-            let text = std::str::from_utf8(&input).ok()?;
+            String::from_utf8(input).ok()
+        };
+        data.inert.push(false);
+        if super::terraform_input(path) {
+            terraform_inputs += 1;
+            if let Some(text) = read(&mut bytes) {
+                terraform.insert(path.clone(), text);
+            }
+            data.files.push(None);
+            continue;
+        }
+        let docs = (|| {
+            if bytes == 0 || documents == 0 || events == 0 || Instant::now() >= deadline {
+                return None;
+            }
+            let text = read(&mut bytes)?;
             if !manifest(path) {
-                let commands = super::docker::parse(path, text)?;
+                let commands = super::docker::parse(path, &text)?;
                 documents = documents.checked_sub(commands.len())?;
                 return Some(commands);
             }
@@ -56,7 +68,7 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             {
                 return None;
             }
-            let (docs, safe, private) = parse(text, &mut events, &mut documents)?;
+            let (docs, safe, private) = parse(&text, &mut events, &mut documents)?;
             if verify {
                 data.nonroot.insert(path.clone(), safe);
             }
@@ -66,32 +78,43 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             Some(docs)
         })();
         if docs.is_none() {
-            pending.push(path.clone());
+            pending.push(index);
         }
         data.files.push(docs);
-        data.inert.push(false);
     }
-    data.declined = Some(pending.iter().filter(|p| manifest(p)).count());
+    // Every Terraform input must be read and pass review; otherwise Trivy scans all of them.
+    if terraform_inputs > 0
+        && terraform.len() == terraform_inputs
+        && Instant::now() < deadline
+        && let Some((configs, fallback)) = super::terraform::decode(terraform, documents)
+    {
+        data.reviewed_manifests = terraform_inputs;
+        data.terraform = Some(configs);
+        #[cfg(test)]
+        {
+            data.terraform_fallback = fallback;
+        }
+        #[cfg(not(test))]
+        let _ = fallback;
+    }
+    // Reviewed Terraform inputs count on both sides, so only declined manifests decide.
+    data.declined =
+        Some(pending.iter().filter(|&&i| manifest(&paths[i])).count() + data.reviewed_manifests);
     if pending.is_empty() {
         return Some(data);
     }
     // The Go decoder also shows which declined files Trivy's checks ignore and whether one could be
     // an Ansible playbook. Without it they stay unhandled, so Trivy reads them.
-    let Ok(other) = super::decode(ctx, &pending) else {
+    let names: Vec<_> = pending.iter().map(|&i| paths[i].clone()).collect();
+    let Ok(other) = super::decode(ctx, &names) else {
         return Some(data);
     };
-    for ((slot, inert), (docs, quiet)) in data
-        .files
-        .iter_mut()
-        .zip(&mut data.inert)
-        .filter(|(slot, _)| slot.is_none())
-        .zip(other.files.into_iter().zip(other.inert))
-    {
-        *slot = docs;
-        *inert = quiet;
+    for (&index, (docs, quiet)) in pending.iter().zip(other.files.into_iter().zip(other.inert)) {
+        data.files[index] = docs;
+        data.inert[index] = quiet;
     }
     data.ansible = other.ansible;
-    data.reviewed_manifests = other.reviewed_manifests;
+    data.reviewed_manifests += other.reviewed_manifests;
     data.private.extend(other.private);
     Some(data)
 }

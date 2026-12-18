@@ -1069,9 +1069,7 @@ and unsupported kinds defer the **whole file**, not just the uncertain
 document. YAML can use `paikata-decode`; unsupported JSON goes to Trivy
 config and manifest review. Other supported files still use Rust. See
 [JSON and legacy API comparisons](tests/small-jobs.md#kubernetes-json-and-legacy-apis).
-Batches with Terraform inputs stay together for the
-helper's module and manifest review. An explicit `PAIKATA_DECODE_BIN`
-selects the helper. Custom policy caches still require Trivy. This is not
+An explicit `PAIKATA_DECODE_BIN` selects the helper. Custom policy caches still require Trivy. This is not
 API server validation: for legacy FC, RBD, ScaleIO and StorageOS Pod volumes
 and StorageOS persistent volumes, Trivy checks the source type, not the
 plugin's options. See [decoder comparisons](tests/small-jobs.md#kubernetes-source-decoding).
@@ -1106,13 +1104,21 @@ Files Trivy wouldn't treat as Dockerfiles, by name or because its parser
 rejects them, are inert. The scanner never builds an image or runs a
 Dockerfile instruction.
 
-For Terraform and OpenTofu, the isolated helper parses the complete set of
-eligible `.tf` and `.tofu` files, grouping files by module directory. Trivy's
-HCL evaluator and provider adapters supply defaults, relationships and source
-locations. Rust evaluates the [supported checks](#terraform-coverage) on this
-state. The helper uses Trivy's [Squealer 1.2.12](https://github.com/owenrumney/squealer)
-dependency (Apache-2.0) for user/custom data and passes a boolean, not the
-payload. The scanner never invokes Terraform, initializes providers, executes
+For Terraform and OpenTofu, Rust parses every eligible `.tf`, `.tofu` and
+`.tfvars` file and groups files by module directory. Rust ports of the
+pinned Trivy HCL parser, evaluator and provider adapters supply defaults,
+relationships and source locations, and the [supported checks](#terraform-coverage)
+run on that state. User and custom data, and ECS environment values, are
+matched against the default rules of Trivy's
+[Squealer 1.2.12](https://github.com/owenrumney/squealer) (Apache-2.0),
+which Rust embeds; the state keeps a boolean, not the value. A file Rust can't
+parse exactly like `hclsyntax`, such as one with template directives or
+provider functions, sends every Terraform file to Trivy. An expression,
+conversion or adapter input whose exact Trivy result Rust can't vouch for
+sends its configuration to Trivy. An explicit `PAIKATA_DECODE_BIN` sends the
+batch, Terraform included, to the Go decoder, which remains the reference.
+See [Terraform without the Go decoder](tests/small-jobs.md#terraform-without-the-go-decoder).
+The scanner never invokes Terraform, initializes providers, executes
 data sources or downloads modules. Full Trivy fallback uses the same pinned
 build with module downloads and shared module cache resolution disabled.
 Only local evidence is assessed, not the contents of missing modules.
@@ -1154,18 +1160,19 @@ its own adapter state with its own inputs. If any root needs fallback,
 none of the connected files are excluded from Trivy. Limits include 64
 instances per declaration, 128 directories and 250,000 normalized nodes.
 
-The decoder accepts static declarations for AWS caller identity, region,
+The native path accepts static declarations for AWS caller identity, region,
 partition, availability zones, AMIs and IAM policy documents, Google Storage
 project service accounts and Azure client configuration. It accepts static
 `jsonencode` expressions and uses the pinned adapters for IAM attachments,
-ECS task definitions and Nifcloud certificate expiry. Unresolved policy inputs
+ECS task definitions and Nifcloud certificate expiry (RSA, ECDSA and Ed25519
+certificates; others go to Trivy). Unresolved policy inputs
 and composed IAM documents using `source_policy_documents` or
 `override_policy_documents` still require Trivy. Neither path retrieves
 provider values or validates a provider schema.
 
 Literal HCL `.tfvars` files are syntax checked, **not applied as overrides**.
 This matches pinned Trivy without `--tf-vars`, including for `terraform.tfvars`.
-A file cannot supply an otherwise missing required variable. If the helper
+A file cannot supply an otherwise missing required variable. If the scanner
 inherits `TF_VAR_*` environment variables, Terraform goes to Trivy rather
 than assuming defaults. A native ID does not imply support for every
 resource variant.
@@ -1205,8 +1212,8 @@ manifests: they are skipped and don't count towards the 128 MiB, only
 towards 1 GiB of bytes read, so recorded test cassettes don't exhaust the
 review. A larger YAML or JSON file is searched for both markers in chunks;
 with both it stays unread and a gap.
-This second pass is skipped when there are no such files or the decoder
-already reviewed all of them without issues. Package metadata without both
+This second pass is skipped when there are no such files or the Rust
+Terraform review and the decoder already reviewed all of them without issues. Package metadata without both
 markers doesn't count. In mixed trees it uses the same Kubernetes review on
 YAML and JSON. A parse error, unread file, invalid bucket versioning assignment,
 legacy DeploymentConfig or private namespace suppression keeps the diagnostic

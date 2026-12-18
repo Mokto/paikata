@@ -314,21 +314,27 @@ with tempfile.TemporaryDirectory() as working:
         shutil.rmtree(repo / case)
     (repo / "LICENSE").write_text("Fixture")
     compare_iac(root, repo)
+    native_files = {p for p in (repo / "expressions").rglob("*") if p.is_file()}
+
+    def skipped_files():
+        args = (root / "config-args").read_text().splitlines()
+        return {Path(p) for flag, p in zip(args, args[1:]) if flag == "--skip-files"}
+
+    # A self-referencing module stays with Trivy; independent configurations remain native.
     cycle = repo / "cycle.tf"
     cycle.write_text('module "loop" { source = "./" }\n')
-    decoded = subprocess.run(["paikata-decode", repo], input=b'["cycle.tf"]',
-                             capture_output=True, check=True, timeout=5)
-    assert json.loads(decoded.stdout)["terraform"] is None
+    compare_iac(root, repo, mixed=True)
+    assert skipped_files() == native_files
     cycle.unlink()
+    # Exhausting the shared expansion budget sends every Terraform file to Trivy.
     fanout = repo / "fanout.tf"
     fanout.write_text("".join(f'module "copy{i}" {{\n  source = "./expressions/shared/storage"\n'
                               '  enabled = false\n}\n' for i in range(1500)))
-    decoded = subprocess.run(["paikata-decode", repo],
-                             input=b'["fanout.tf","expressions/shared/storage/main.tf"]',
-                             capture_output=True, check=True, timeout=5)
-    assert json.loads(decoded.stdout)["terraform_fallback"] == {"limit": 2}
+    start = time.monotonic()
+    compare_iac(root, repo, mixed=True)
+    assert time.monotonic() - start < 60
+    assert not (root / "config-args").exists() or not skipped_files()
     fanout.unlink()
-    native_files = {p for p in (repo / "expressions").rglob("*") if p.is_file()}
     unrelated = {p for p in native_files if "linked" not in p.parts}
     outside_shared = {p for p in native_files if "shared" not in p.parts or "network" in p.parts}
     for name, body, expected in [
@@ -376,10 +382,12 @@ with tempfile.TemporaryDirectory() as working:
                            check=True, timeout=15, env={**os.environ, "TMPDIR": str(root)})
             assert not (root / ".aqua").exists()
         (repo / name).unlink()
-    decoded = subprocess.run(["paikata-decode", repo / "expressions/iteration"],
-                             input=b'["inputs.tf", "main.tf"]', capture_output=True, check=True, timeout=5,
-                             env={**os.environ, "TF_VAR_create": "false"})
-    assert json.loads(decoded.stdout)["terraform"] is None
+    # Inherited TF_VAR_* values could override defaults, so Terraform goes to Trivy.
+    os.environ["TF_VAR_create"] = "false"
+    (root / "config-args").unlink(missing_ok=True)
+    compare_iac(root, repo, mixed=True)
+    del os.environ["TF_VAR_create"]
+    assert not (root / "config-args").exists() or not skipped_files()
     (repo / "broken.tfvars").write_text("enabled = [\n")
     compare_iac(root, repo, mixed=True, partial=expressions)
     assert (root / "calls").read_text().splitlines() == ["manifests"]
@@ -408,7 +416,8 @@ with tempfile.TemporaryDirectory() as working:
     composer.write_text(json.dumps({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "demo"},
                                     "spec": {"containers": [{"name": "app", "image": "example:1"}]}}))
     mixed, _ = compare_iac(root, repo, mixed=True)
-    assert (root / "config-args").exists()
+    # Rust decodes the Pod alongside Terraform, so Trivy config doesn't run.
+    assert not (root / "config-args").exists()
     assert any(r["file"] == "composer.json" for r in mixed["findings"] if r["scope"] == "iac:pods")
     composer.unlink()
     lock.unlink()
@@ -444,8 +453,10 @@ with tempfile.TemporaryDirectory() as working:
             spec = {"template": {"spec": spec}}
         metadata.write_text(json.dumps({"apiVersion": "v1", "kind": kind, "metadata": {"name": "demo"}, "spec": spec}))
         compare_iac(root, repo, mixed=True)
-        assert (root / "calls").read_text().splitlines() == ["manifests"]
-        (root / "calls").unlink()
+        # Rust decodes the Pod; the legacy DeploymentConfig keeps the diagnostic pass.
+        calls = root / "calls"
+        assert (calls.read_text().splitlines() if calls.exists() else []) == (["manifests"] if kind != "Pod" else [])
+        calls.unlink(missing_ok=True)
     metadata.write_text('{"apiVersion":"v1","kind":"Pod","spec":')
     compare_iac(root, repo, mixed=True, partial=rows)
     assert (root / "calls").read_text().splitlines() == ["manifests"]
