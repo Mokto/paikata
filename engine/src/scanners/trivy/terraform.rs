@@ -5,6 +5,7 @@ mod hcl;
 mod value;
 
 use super::{Value, required};
+pub(super) use adapt::cloudformation::decode as cloudformation;
 use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -40,8 +41,10 @@ pub(super) fn decode(
 
 type Hit = (String, &'static str, String, u64);
 
+/// Hits, and whether a cause without a location is reported unlocated, as Trivy does for
+/// CloudFormation, instead of failing.
 #[derive(Default)]
-struct Checks(Vec<Hit>);
+struct Checks(Vec<Hit>, bool);
 
 fn items(v: &Value) -> &[Value] {
     v.as_array().map_or(&[], Vec::as_slice)
@@ -147,7 +150,12 @@ impl Checks {
         if failed {
             let loc = cause.get("__defsec_metadata").unwrap_or(cause);
             let line = loc["startline"].as_u64().unwrap_or_default();
-            ensure!(line > 0 && self.0.len() < 250_000);
+            ensure!(self.0.len() < 250_000);
+            if line == 0 && self.1 && loc["filepath"] == "" {
+                self.0.push((String::new(), id, String::new(), 0));
+                return Ok(());
+            }
+            ensure!(line > 0);
             self.0.push((
                 required(loc, "filepath")?.into(),
                 id,
@@ -438,7 +446,31 @@ impl Checks {
             .filter(|n| !n.is_empty())
             .collect();
         for b in items(&aws["s3"]["buckets"]) {
-            ensure!(items(&b["grants"]).is_empty() && items(&b["bucketpolicies"]).is_empty());
+            ensure!(items(&b["grants"]).is_empty());
+            // A policy letting the logging service write makes this a log bucket.
+            let log_policy = |exact: bool| -> Result<bool> {
+                for policy in items(&b["bucketpolicies"]) {
+                    let doc = document(&policy["document"])?;
+                    if items(&doc["Statement"]).iter().any(|s| {
+                        let effect = s["Effect"].as_str().unwrap_or_default();
+                        (if exact {
+                            effect == "Allow"
+                        } else {
+                            effect.eq_ignore_ascii_case("allow")
+                        }) && s["Action"].as_array().is_some_and(|a| {
+                            a.iter().any(|a| {
+                                a.as_str()
+                                    .is_some_and(|a| a.eq_ignore_ascii_case("s3:putobject"))
+                            })
+                        }) && s["Principal"]["Service"]
+                            .as_array()
+                            .is_some_and(|s| s.iter().any(|s| s == "logging.s3.amazonaws.com"))
+                    }) {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            };
             let name = &b["name"];
             let acl = &b["acl"];
             let access = &b["publicaccessblock"];
@@ -466,7 +498,7 @@ impl Checks {
             self.fail("AWS-0092", acl, public)?;
             self.enabled("AWS-0090", &b["versioning"]["enabled"])?;
             let logging = &b["logging"]["enabled"];
-            if value(acl) != "log-delivery-write" {
+            if value(acl) != "log-delivery-write" && !log_policy(true)? {
                 self.enabled("AWS-0089", logging)?;
             }
             let enc = &b["encryption"];
@@ -474,6 +506,7 @@ impl Checks {
                 "AWS-0132",
                 enc,
                 !value(acl).eq_ignore_ascii_case("log-delivery-write")
+                    && !log_policy(false)?
                     && value(&enc["kmskeyid"]).is_empty(),
             )?;
             if logged.contains(value(name)) {
@@ -1922,7 +1955,26 @@ fn bucket_access_requires_both_actions_and_a_wildcard_in_one_statement() {
 }
 
 pub(super) fn checks(state: &Value, rules: &Value) -> Result<Vec<Hit>> {
-    let mut checks = Checks::default();
+    run(state, rules, Checks::default())
+}
+
+/// The cloud checks on a CloudFormation template's state. A cause without a location is
+/// reported for the template, unlocated.
+pub(super) fn template_checks(state: &Value, rules: &Value, path: &str) -> Result<Vec<Hit>> {
+    let mut hits = run(state, rules, Checks(Vec::new(), true))?;
+    for hit in &mut hits {
+        if hit.0.is_empty() {
+            hit.0 = path.into();
+        }
+    }
+    hits.sort_unstable();
+    // Trivy keeps one of identical results; unlocated ones only differ by message, and the
+    // checks that report them have fixed messages.
+    hits.dedup_by(|a, b| a.3 == 0 && a == b);
+    Ok(hits)
+}
+
+fn run(state: &Value, rules: &Value, mut checks: Checks) -> Result<Vec<Hit>> {
     checks.aws(&state["aws"], rules)?;
     checks.azure(&state["azure"], rules)?;
     checks.google(&state["google"])?;

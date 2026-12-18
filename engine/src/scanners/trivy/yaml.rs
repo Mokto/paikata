@@ -125,6 +125,18 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
         data.inert[index] = inert;
         data.ansible |= ansible;
         data.reviewed_manifests += usize::from(reviewed(path, &text));
+        // Trivy's detector needs a top-level `Resources` key.
+        if !inert
+            && !ansible
+            && (text.contains("\"Resources\"") || text.lines().any(|l| l.starts_with("Resources")))
+            && Instant::now() < deadline
+            && let Some(state) = super::terraform::cloudformation(path, &text)
+        {
+            data.cloudformation.push(super::Configuration {
+                paths: vec![path.clone()],
+                states: vec![state],
+            });
+        }
     }
     Some(data)
 }
@@ -539,6 +551,10 @@ fn scalar(value: Cow<'_, str>, plain: bool) -> Option<Value> {
 /// yaml.v3 resolves a plain RFC 3339 timestamp or date to a time, which Trivy passes to Rego in
 /// RFC 3339 without fractional seconds. Other layouts it accepts stay declined.
 fn timestamp(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    if b.len() < 10 || b[4] != b'-' || !b[..4].iter().all(u8::is_ascii_digit) {
+        return None;
+    }
     static STAMP: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(concat!(
             r"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})",

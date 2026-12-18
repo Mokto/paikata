@@ -592,6 +592,9 @@ struct Decoded {
     inert: Vec<bool>,
     ansible: bool,
     terraform: Option<Vec<Configuration>>,
+    /// CloudFormation templates Rust adapted, one per file.
+    #[serde(default)]
+    cloudformation: Vec<Configuration>,
     reviewed_manifests: usize,
     #[cfg(test)]
     #[serde(default)]
@@ -714,6 +717,25 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
             )?);
         }
         handled.extend(config.paths);
+    }
+    'template: for config in data.cloudformation {
+        let [path] = config.paths.as_slice() else {
+            anyhow::bail!("one template per configuration");
+        };
+        let mut hits = Vec::new();
+        for state in &config.states {
+            let Ok(found) = terraform::template_checks(state, &data.rules, path) else {
+                continue 'template;
+            };
+            hits.extend(found);
+        }
+        ensure!(paths.binary_search(path).is_ok() && findings.len() + hits.len() <= 250_000);
+        for (file, id, resource, line) in hits {
+            ensure!(file == *path);
+            let line = (line > 0).then_some(line);
+            findings.push(finding(ctx, &data.rules[id], "iac", path, &resource, line)?);
+        }
+        handled.push(path.clone());
     }
     let mut latest_failed = false;
     let mut inert_paths = Vec::new();

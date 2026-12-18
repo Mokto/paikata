@@ -5,6 +5,7 @@
 
 mod aws;
 mod azure;
+pub(super) mod cloudformation;
 mod google;
 mod other;
 
