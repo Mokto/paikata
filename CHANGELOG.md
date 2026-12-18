@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.20.0](https://github.com/Mokto/paikata/compare/v0.19.0...v0.20.0) (2026-12-18)
+
+
+### Features
+
+* **deps:** read Yarn 4 locks and unpinned requirements natively ([#192](https://github.com/Mokto/paikata/issues/192)) ([da90c16](https://github.com/Mokto/paikata/commit/da90c16122ac4e0d78772d8c9e2db965674cd1c7))
+* **sbom:** recheck npm supplements, uppercase names and pnpm peer sets natively ([#199](https://github.com/Mokto/paikata/issues/199)) ([8270bfc](https://github.com/Mokto/paikata/commit/8270bfca07a9da17cd0bcb0f6538bdb46d80f958))
+
+
+### Bug Fixes
+
+* **cloud:** treat an absent Azure Key Vault purge protection setting as off ([#197](https://github.com/Mokto/paikata/issues/197)) ([79b4098](https://github.com/Mokto/paikata/commit/79b4098e9b7ab35f59e81d333a43065b0e803c6b))
+* **iac:** parse Dockerfiles that mention ignore natively ([#203](https://github.com/Mokto/paikata/issues/203)) ([34cbce9](https://github.com/Mokto/paikata/commit/34cbce9f9a51a4ac8020ea2d693b8758772db7b8))
+
+
+### Performance Improvements
+
+* run more Go files natively: conversions, generic calls, typed receivers, branch merges, import aliases ([#193](https://github.com/Mokto/paikata/issues/193)) ([0879ed3](https://github.com/Mokto/paikata/commit/0879ed370e7f97bea3149ee68701135fd22718c2))
+
 ## [0.19.0](https://github.com/Mokto/paikata/compare/v0.18.0...v0.19.0) (2026-12-18)
 
 
