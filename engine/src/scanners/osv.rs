@@ -239,6 +239,23 @@ impl Scan {
         Some(())
     }
 
+    /// A requirement without a version in `file`, handled as extraction handles one.
+    pub(crate) fn versionless(&mut self, name: &str, file: &str) -> Option<()> {
+        let name = Package::new("pypi", name, "")?.name;
+        if !name
+            .split('-')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric()))
+        {
+            return None;
+        }
+        if !frozen(file, &name, &self.files) && !fixture(file) {
+            self.unresolved_pypi.insert(name);
+            self.gap_files
+                .insert((file.into(), Reason::UnresolvedPythonVersion));
+        }
+        Some(())
+    }
+
     /// A gap in one named file. The scope is still checked; see `merge`.
     fn gap(&mut self, file: &str, reason: Reason) {
         if fixture(file) {
@@ -771,11 +788,19 @@ fn extract(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
 }
 
 fn scan_source(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
+    // A native inventory records unpinned requirements as extraction does, so their gaps carry over.
+    let reused = native.is_some() && std::env::var_os("OSV_SCANNER_BIN").is_none();
     if ctx.cli.cached_databases()
         && let Some(root) = index::root()
         && let Ok(inventory) = extract(ctx, native)
         && inventory.problems.is_empty()
-        && inventory.gap_files.is_empty()
+        && (inventory.gap_files.is_empty()
+            || reused
+                && !inventory.needs_source
+                && inventory
+                    .gap_files
+                    .iter()
+                    .all(|(_, reason)| *reason == Reason::UnresolvedPythonVersion))
     {
         if inventory.files.is_empty() {
             return Ok(inventory);
@@ -785,6 +810,8 @@ fn scan_source(ctx: &Context, native: Option<Scan>) -> Result<Scan> {
             let mut matched = packages(ctx, &keys, Purpose::Source)?;
             matched.files = inventory.files;
             matched.supplemental = inventory.supplemental;
+            matched.gap_files = inventory.gap_files;
+            matched.unresolved_pypi = inventory.unresolved_pypi;
             return Ok(matched);
         }
         let view = index::select(&root, inventory.files.keys());

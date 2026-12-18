@@ -220,13 +220,12 @@ pub fn source(
     input: Option<native::Prepared>,
 ) -> Result<Source> {
     let check = findings.is_some();
-    let prepared = input.is_some();
     let (mut report, snapshot, native) =
-        match input.and_then(|prepared| native::source(ctx, prepared, check)) {
-            Some((report, snapshot)) => (report, snapshot, true),
-            None => {
-                if prepared {
-                    ctx.cli.fallback("packages", "advisories");
+        match input.map(|prepared| native::source(ctx, prepared, check)) {
+            Some(Ok((report, snapshot))) => (report, snapshot, true),
+            result => {
+                if let Some(Err(reason)) = result {
+                    ctx.cli.fallback("packages", reason);
                 }
                 (filesystem(ctx, check)?, None, false)
             }
