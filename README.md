@@ -1259,6 +1259,8 @@ declarations independently.
 
 An alias such as `string-width-cjs` names the package after its `name`
 field in both tools, while Trivy's dependency edge keeps the folder name.
+CycloneDX drops that edge, as `trivy convert` does, and omits a package whose
+every edge was dropped from the dependency graph.
 Bundled packages (`inBundle`) count as ordinary installations, and an
 optional dependency for another platform that the lock doesn't install is
 dropped from the edges. A missing required dependency, a `link` entry or a
