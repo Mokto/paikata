@@ -7,6 +7,7 @@ mod native;
 mod setup_py;
 pub(crate) use index::forecast;
 pub(crate) use lockfiles::yaml;
+pub(crate) use manifests::project;
 
 use crate::{
     Context, Finding, Reason, Report, Severity,
@@ -994,17 +995,20 @@ fn excuses_only_test_data_directories() {
 
 pub(crate) const EXTRA: &str = "paikata:osv:package";
 
-pub(crate) fn pom_property(prop: &Value) -> Option<String> {
+pub(crate) fn source_property(prop: &Value) -> Option<(String, String)> {
     let raw = prop["value"].as_str()?;
     if raw.len() > 4096 {
         return None;
     }
     let (pkg, file): (Package, String) = serde_json::from_str(raw).ok()?;
-    (pkg.ecosystem == "Maven"
-        && pkg.valid()
+    (pkg.valid()
+        && file.len() <= 1024
+        && !file.contains('\\')
+        && !file.chars().any(char::is_control)
+        && !file.split('/').any(|p| matches!(p, "" | "." | ".."))
         && *prop
             == serde_json::json!({"name":EXTRA,"value":serde_json::json!([pkg,file]).to_string()}))
-    .then_some(file)
+    .then_some((pkg.ecosystem, file))
 }
 
 fn catalog(

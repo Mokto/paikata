@@ -401,6 +401,14 @@ with tempfile.TemporaryDirectory() as working:
     assert any(r["file"] == "composer.json" for r in mixed["findings"] if r["scope"] == "iac:pods")
     composer.unlink()
     lock.unlink()
+    nuget = repo / "packages.lock.json"
+    nuget.write_text('{"version":1,"dependencies":{"net8.0":{"Example":{"type":"Direct","resolved":"1.0.0"}}}}')
+    compare_iac(root, repo)
+    nuget.write_text(json.dumps({"apiVersion": "v1", "kind": "Pod", "metadata": {"name": "demo"},
+                                "spec": {"containers": [{"name": "app", "image": "example:1"}]}}))
+    mixed, _ = compare_iac(root, repo, mixed=True)
+    assert any(r["file"] == "packages.lock.json" for r in mixed["findings"] if r["scope"] == "iac:pods")
+    nuget.unlink()
     for body in [
         'resource "google_storage_bucket" "consumer" { name = module.archive.name }',
         'locals { nested = { project = var.project } }',

@@ -57,6 +57,7 @@ pub(crate) fn key(release: &Release) -> Option<String> {
         "golang" if !name.starts_with("sealsecurity.io/") && !name.contains([':', '@']) => {
             Some(format!("go::{name}"))
         }
+        "nuget" if plain(name) => Some(format!("nuget::{lower}")),
         "pypi" if plain(name) => {
             let normalized = lower.replace('_', "-");
             (!normalized.starts_with("seal-")).then(|| format!("pip::{normalized}"))
@@ -179,7 +180,15 @@ fn lookup(db: &mut bolt::Database, keys: &BTreeSet<String>, details: bool) -> Op
     let mut out = Lookup::default();
     let mut remaining = 16usize << 20;
     let mut ids = BTreeSet::new();
-    for prefix in ["go::", "npm::", "pip::", "maven::", "cargo::", "composer::"] {
+    for prefix in [
+        "go::",
+        "npm::",
+        "pip::",
+        "maven::",
+        "cargo::",
+        "composer::",
+        "nuget::",
+    ] {
         let names: Vec<_> = keys.iter().filter_map(|k| k.strip_prefix(prefix)).collect();
         if names.is_empty() {
             continue;
@@ -301,7 +310,7 @@ fn compare(release: &Release, raw: &str) -> Option<std::cmp::Ordering> {
         regex::Regex::new(r"(?i)^(?:\.v[a-f0-9_]+|[.-](?:sr|sec|jre|java|sp)[0-9]+|-ga[1-9][0-9]*|-incubating|[ab]|pre[0-9]+|-m-[0-9]+)$").unwrap()
     });
     let (version, tie) = match release.eco {
-        "npm" | "golang" | "cargo" | "composer" => {
+        "npm" | "golang" | "cargo" | "composer" | "nuget" => {
             let raw = raw.strip_prefix('v').unwrap_or(raw);
             let (number, pre) = raw
                 .split_once('-')
@@ -315,7 +324,8 @@ fn compare(release: &Release, raw: &str) -> Option<std::cmp::Ordering> {
                     return Some(release.version[..width].cmp(&parts[..width]));
                 }
             }
-            let parts = Release::numeric_parts(number, 1..=3)?;
+            let width = if release.eco == "nuget" { 4 } else { 3 };
+            let parts = Release::numeric_parts(number, 1..=width)?;
             let tie = match pre {
                 None => Equal,
                 Some(p)
@@ -517,6 +527,8 @@ mod tests {
             ("npm", "2026.5.1", "<2026.05.1", Some(false)),
             ("golang", "v1.2.3", ">1.2", Some(true)),
             ("cargo", "1.2.3", ">1.2, <1.3.0-rc.1", Some(true)),
+            ("nuget", "4.4.0", ">4.4, <4.5", Some(false)),
+            ("nuget", "4.4.0", "<4.4.0.1", Some(true)),
             ("composer", "v4.4.0", ">4.4, <4.5", Some(false)),
             ("composer", "4.4.0", ">=4.4, <4.4.1", Some(true)),
             ("golang", "v17.6.0", ">17.06.0-ce", Some(true)),

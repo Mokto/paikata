@@ -120,8 +120,8 @@ def check_osv_upgrades(root):
     snapshot = root / "raw/osv-scalibr/npm"
     snapshot.mkdir(parents=True)
     with ZipFile(snapshot / "all.zip", "w") as archive:
-        def advisory(rule, packages, **fields):
-            affected = [dict(package=dict(name=name, ecosystem="npm"), **packages[name]) for name in packages]
+        def advisory(rule, packages, ecosystem="npm", **fields):
+            affected = [dict(package=dict(name=name, ecosystem=ecosystem), **packages[name]) for name in packages]
             record = dict(schema_version="1.7.3", id=rule, modified=stamp, affected=affected, **fields)
             archive.writestr(rule + ".json", json.dumps(record))
 
@@ -140,6 +140,11 @@ def check_osv_upgrades(root):
         advisory("OSV-3", {names[0]: dict(versions=["1.0.2"])}, withdrawn=stamp)
         advisory("OSV-4", {names[1]: dict(versions=["v1.0.1"])})
         advisory("MAL-2025-12345", {names[2]: dict(versions=["1.0.1"])})
+    nuget = snapshot.with_name("NuGet")
+    nuget.mkdir()
+    with ZipFile(nuget / "all.zip", "w") as archive:
+        advisory("OSV-8", {"Fixture.Library": interval("1.0.0-Preview.1", "1.0.1")}, "NuGet")
+        advisory("OSV-9", {"Fixturé.Library": interval("0", "1.0.2")}, "NuGet")
     cache = root / "indexed"
     subprocess.run(["python3", "/prepare.py", root / "raw", cache], check=True)
     probe = root / "osv-scanner"
@@ -149,7 +154,9 @@ def check_osv_upgrades(root):
     calls = root / "osv-calls"
     env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "CALLS": str(calls),
            "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache)}
-    path.write_text(json.dumps(inventory([("npm", name, "1.0.0", None) for name in [*names, "fixture-notice"]])))
+    cases = [("npm", name, "1.0.0", None) for name in [*names, "fixture-notice"]]
+    cases.append(("nuget", "fixture.library", "1.0.0", None))
+    path.write_text(json.dumps(inventory(cases)))
     for native in (True, False):
         out = root / f"upgrades-{native}"
         subprocess.run(["paikata", "sbom", path, "--target", "upgrades", "--offline", "--ignore-unfixed", "--out", out],
@@ -157,7 +164,7 @@ def check_osv_upgrades(root):
         rows = json.loads((out / "findings.json").read_bytes())
         assert not rows["failed_scopes"]
         assert {f["package"]: f.get("upgrade", {}).get("version") for f in rows["findings"]} == {
-            names[0]: "1.0.2", names[1]: None, names[2]: None}
+            names[0]: "1.0.2", names[1]: None, names[2]: None, "fixture.library": "1.0.1"}
         first, = [f for f in rows["findings"] if f["package"] == names[0]]
         assert first["severity"] == "CRITICAL"
         assert first["ids"] == ["OSV-1", "OSV-5", "GHSA-bridge", "CVE-2025-12345", "CVE-2025-12346"]
@@ -305,6 +312,20 @@ snapshots:
       lodash: 4.17.10
   lodash@4.17.10: {}
 """)
+    dotnet = repo / "dotnet"
+    dotnet.mkdir()
+    lock = dotnet / "packages.lock.json"
+    packages = {"Parent": {"type": "Direct", "resolved": "1.0.0", "dependencies": {"Newtonsoft.Json": "12.0.1"}},
+                "Newtonsoft.Json": {"type": "Transitive", "resolved": "12.0.1"},
+                "Local": {"type": "Project"}}
+    lock.write_text(json.dumps({"version": 1, "dependencies": {"net8.0": packages, "net9.0": packages}}, indent=2))
+    (dotnet / "App.csproj").write_text(
+        '<Project><ItemGroup><PackageReference Include="Newtonsoft.Json" Version="[12.0.1]" /></ItemGroup></Project>')
+    (dotnet / "packages.config").write_text(
+        '<packages><package id="Example" version="1.0.0" />'
+        '<package id="System.Text.Json" version="6.0.0" developmentDependency="true" /></packages>')
+    (dotnet / "Directory.Packages.props").write_text(
+        '<Project><ItemGroup><PackageVersion Include="Newtonsoft.Json" Version="12.0.1" /></ItemGroup></Project>')
     pom = repo / "pom.xml"
     pom.write_text('''<project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
@@ -419,6 +440,14 @@ source = {{ registry = "https://pypi.org/simple" }}
                 assert {r["rule_id"] for r in report["findings"] if r["scope"].startswith("license:")} == {
                     "license/MIT", "license/ISC", "license/Apache-2.0", "license/GPL-3.0-only",
                     "license/(MIT OR GPL-2.0+)", "license/UNLICENSED"}
+                nuget = {f["file"]: f for f in report["findings"]
+                         if f.get("file", "").startswith("dotnet/") and f["scope"].startswith("deps:")}
+                assert nuget["dotnet/packages.lock.json"]["dependency"] == {
+                    "kind": "transitive", "path": ["Parent@1.0.0", "Newtonsoft.Json@12.0.1"]}
+                assert nuget["dotnet/App.csproj"]["dependency"] == {"kind": "unknown", "declared": True}
+                assert nuget["dotnet/Directory.Packages.props"]["dependency"] == {"kind": "unknown"}
+                assert nuget["dotnet/packages.config"]["package"] == "system.text.json"
+                assert nuget["dotnet/packages.config"]["dependency"] == {"kind": "unknown"}
                 maven = [f for f in report["findings"] if f.get("file") == "pom.xml" and f["scope"].startswith("deps:")]
                 assert {f["package"] for f in maven} == {"org.apache.logging.log4j:log4j-core",
                                                          "commons-collections:commons-collections"}
@@ -543,6 +572,19 @@ exec /usr/local/bin/osv-scanner "$@"
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "virtual/uv.lock" for f in report["findings"])
     poetry.write_text(previous)
+    (markers / "fs").unlink()
+    (markers / "extract").unlink()
+    project = dotnet / "App.csproj"
+    previous = project.read_text()
+    project.write_text(previous.replace("Newtonsoft.Json", "Other").replace("[12.0.1]", "$(Version)"))
+    out = root / "unresolved-project"
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "extract").exists() and (markers / "fs").exists()
+    report = json.loads((out / "findings.json").read_bytes())
+    assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
+    assert any(f.get("file") == "dotnet/packages.lock.json" for f in report["findings"])
+    project.write_text(previous)
     (markers / "fs").unlink()
     (markers / "extract").unlink()
     previous = pom.read_text()

@@ -106,7 +106,7 @@ fn bound(eco: &str, text: &str) -> Option<Bound> {
     if text.len() > 128 {
         return None;
     }
-    if matches!(eco, "npm" | "Go" | "crates.io") {
+    if matches!(eco, "npm" | "Go" | "crates.io" | "NuGet") {
         let raw = text.strip_prefix('v').unwrap_or(text);
         let raw = if let Some((number, build)) = raw.split_once('+') {
             if build.is_empty() || semver::BuildMetadata::new(build).is_err() {
@@ -120,11 +120,14 @@ fn bound(eco: &str, text: &str) -> Option<Bound> {
             if pre.is_empty() || pre.split('.').any(|part| part.starts_with('-')) {
                 return None;
             }
+            let lower = (eco == "NuGet").then(|| pre.to_ascii_lowercase());
+            let pre = lower.as_deref().unwrap_or(pre);
             (base, Phase::Semver(semver::Prerelease::new(pre).ok()?))
         } else {
             (raw, Phase::Stable)
         };
-        return Some(Bound(Release::numeric_parts(base, 1..=3)?, phase));
+        let width = if eco == "NuGet" { 4 } else { 3 };
+        return Some(Bound(Release::numeric_parts(base, 1..=width)?, phase));
     }
     let text = if eco == "Packagist" {
         text.strip_prefix(['v', 'V']).unwrap_or(text)
@@ -326,6 +329,8 @@ struct Record {
 fn name(eco: &str, name: &str) -> String {
     if eco == "crates.io" {
         name.to_ascii_lowercase().replace('_', "-")
+    } else if eco == "NuGet" {
+        name.to_ascii_lowercase()
     } else {
         name.to_owned()
     }
@@ -457,7 +462,15 @@ pub(super) fn lookup(
     let mut budget = 128usize << 20;
     let mut work = 512usize << 20;
     let mut remaining = 32usize << 20;
-    for eco in ["npm", "crates.io", "Go", "PyPI", "Maven", "Packagist"] {
+    for eco in [
+        "npm",
+        "crates.io",
+        "Go",
+        "PyPI",
+        "Maven",
+        "Packagist",
+        "NuGet",
+    ] {
         let mut batches = BTreeMap::<String, Vec<_>>::new();
         for pkg in keys.iter().filter(|k| k.ecosystem == eco && k.valid()) {
             if (eco == "Go" && matches!(pkg.name.as_str(), "go" | "stdlib"))
@@ -544,6 +557,15 @@ pub(super) fn lookup(
                 let Some((kind, package)) = p["ecosystem"].as_str().zip(p["name"].as_str()) else {
                     anyhow::bail!("missing OSV package")
                 };
+                // The catch-all index includes non-ASCII names. Only İ and K can
+                // lowercase to ASCII under Go's simple Unicode mapping.
+                if eco == "NuGet"
+                    && package
+                        .chars()
+                        .any(|c| !c.is_ascii() && !matches!(c, 'İ' | 'K'))
+                {
+                    continue;
+                }
                 ensure!(
                     package.is_ascii() && !package.is_empty(),
                     "unsupported OSV package"
@@ -658,6 +680,8 @@ fn verify_all_versions_and_withhold_ambiguous_intervals() {
         .is_none()
     );
     for (eco, before, stable) in [
+        ("NuGet", "1.0.0.1-preview.2", "1.0.0.1"),
+        ("NuGet", "1.0.0-RC.2", "1.0.0-rc.11"),
         ("Maven", "9.0.0-M1", "9.0.0"),
         ("PyPI", "4.1rc1", "4.1"),
         ("Packagist", "v1.2", "1.2.0"),

@@ -164,6 +164,7 @@ impl Release {
         // PEP 440, RubyGems and Maven pad missing release parts with zeros.
         let parts = match eco {
             "pypi" | "gem" | "maven" => 1..=4,
+            "nuget" if installed => 1..=4,
             _ => 3..=3,
         };
         let mut number = &raw[..raw.len() - suffix.len()];

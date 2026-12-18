@@ -23,17 +23,27 @@ use std::{
     path::Path,
 };
 
-fn package_metadata(path: &Path, composer: bool) -> Result<bool> {
-    let limit = if composer { 256 << 10 } else { 16 << 20 };
+fn package_metadata(path: &Path, name: &str) -> Result<bool> {
+    let limit = if name == "composer.json" {
+        256 << 10
+    } else {
+        16 << 20
+    };
     if fs::metadata(path)?.len() > limit {
         return Ok(false);
     }
     let bytes = crate::evidence(path, limit)?;
     let fields: BTreeMap<String, serde::de::IgnoredAny> = serde_json::from_slice(&bytes)?;
-    if composer {
+    if matches!(name, "composer.json" | "packages.lock.json") {
         let text = std::str::from_utf8(&bytes)?;
         if text.contains("apiVersion") && text.contains("kind") {
             return Ok(false);
+        }
+        if name == "packages.lock.json" {
+            return Ok(fields.len() == 2
+                && fields.contains_key("version")
+                && fields.contains_key("dependencies")
+                && !text.contains("\\u"));
         }
         return Ok(fields.keys().all(|key| {
             matches!(
@@ -171,8 +181,8 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             if (matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
-            ) || (name == "composer.json" && manifests <= 512))
-                && package_metadata(&entry.path(), name == "composer.json")?
+            ) || (matches!(name, "composer.json" | "packages.lock.json") && manifests <= 512))
+                && package_metadata(&entry.path(), name)?
             {
                 continue;
             }
@@ -298,6 +308,19 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     )
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
+    let nuget = dir.join("packages.lock.json");
+    fs::write(&nuget, r#"{"version":1,"dependencies":{"net8.0":{}}}"#).unwrap();
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
+    for body in [
+        r#"{"version":1,"dependencies":{},"Resources":{}}"#,
+        r#"{"version":1,"dependencies":{"apiVersion":"v1","kind":"Pod"}}"#,
+    ] {
+        fs::write(&nuget, body).unwrap();
+        assert!(
+            matches!(plan(root.path()).unwrap(), Plan::Native { paths, .. } if paths == ["nested/packages.lock.json"])
+        );
+    }
+    fs::remove_file(nuget).unwrap();
     let composer = dir.join("composer.json");
     fs::write(
         &composer,

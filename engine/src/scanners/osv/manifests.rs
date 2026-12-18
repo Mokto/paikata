@@ -14,7 +14,7 @@ fn filename(file: &str) -> &str {
     file.rsplit('/').next().unwrap()
 }
 
-pub(super) fn project(file: &str) -> bool {
+pub(crate) fn project(file: &str) -> bool {
     file.ends_with(".csproj") || file.ends_with(".fsproj") || file.ends_with(".vbproj")
 }
 

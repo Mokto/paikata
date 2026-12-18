@@ -78,8 +78,29 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
                     Some(None)
                 }
             };
+            if crate::scanners::osv::project(name) {
+                if target.len() > 1024 {
+                    return None;
+                }
+                count += super::nuget::xml(&text, target, limit, &mut osv)?.1;
+                continue;
+            }
             let mut include_root = false;
             let (kind, packages, shared) = match name {
+                "packages.lock.json" => ("nuget", super::nuget::lock(&text, limit)?, true),
+                "packages.config" | "Directory.Packages.props" => {
+                    let (packages, entries) = super::nuget::xml(&text, target, limit, &mut osv)?;
+                    count += entries - packages.len();
+                    (
+                        if name == "packages.config" {
+                            "nuget"
+                        } else {
+                            "packages-props"
+                        },
+                        packages,
+                        true,
+                    )
+                }
                 "pom.xml" => {
                     let path = root.join(file);
                     let (packages, extra) = super::maven::parse(&text, path.to_str()?, limit)?;
@@ -113,7 +134,9 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
             };
             if !shared || target.len() > 1024 {
                 osv = None;
-            } else if let Some(scan) = &mut osv {
+            } else if !matches!(name, "packages.config" | "Directory.Packages.props")
+                && let Some(scan) = &mut osv
+            {
                 let eco = upgrade::ecosystem(kind)?;
                 for pkg in &packages {
                     if include_root || pkg.relationship.as_deref() != Some("root") {
@@ -197,6 +220,9 @@ fn isolated(file: &str) -> Option<bool> {
     };
     let absent = |p: &Path| p.try_exists().ok().map(|exists| !exists);
     match file {
+        "packages.lock.json" | "packages.config" => Some(
+            env::var_os("NUGET_PACKAGES").is_none() && absent(&home()?.join(".nuget/packages"))?,
+        ),
         "go.mod" => Some(env::var_os("GOPATH").is_none() && absent(&home()?.join("go/pkg/mod"))?),
         "pom.xml" => Some(env::var_os("MAVEN_HOME").is_none() && absent(&home()?.join(".m2"))?),
         "gradle.lockfile" => Some(
@@ -242,7 +268,7 @@ pub(super) fn package(
         match eco {
             "pypi" => name.to_ascii_lowercase().replace('_', "-"),
             "maven" => name.replace(':', "/"),
-            "cargo" => name.to_owned(),
+            "cargo" | "nuget" => name.to_owned(),
             _ => name.to_ascii_lowercase().replace('@', "%40"),
         }
     );
@@ -275,6 +301,27 @@ pub(super) fn package(
         relationship: relation.map(String::from),
         metadata,
     })
+}
+
+pub(super) fn xml(text: &str) -> Option<roxmltree::Document<'_>> {
+    use roxmltree::{Document, ParsingOptions};
+    if text.len() > 1 << 20 || text.contains("<!DOCTYPE") || text.contains("<![CDATA[") {
+        return None;
+    }
+    if let Some(decl) = text.trim_start_matches('\u{feff}').strip_prefix("<?xml") {
+        let decl = decl.split_once("?>")?.0;
+        if decl.contains("encoding") && !decl.to_ascii_lowercase().contains("encoding=\"utf-8\"") {
+            return None;
+        }
+    }
+    Document::parse_with_options(
+        text,
+        ParsingOptions {
+            allow_dtd: false,
+            nodes_limit: 100_000,
+        },
+    )
+    .ok()
 }
 
 pub(super) fn plain(name: &str) -> bool {
