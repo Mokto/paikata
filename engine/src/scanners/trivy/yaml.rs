@@ -1,6 +1,8 @@
 use super::{Context, Decoded, Value};
 use granit_parser::{Event, Parser, Span};
-use k8s_openapi::api::{apps, autoscaling, batch, core, networking, policy, rbac, storage};
+use k8s_openapi::api::{
+    admissionregistration, apps, autoscaling, batch, core, networking, policy, rbac, storage,
+};
 use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
@@ -534,6 +536,55 @@ fn scalar(value: Cow<'_, str>, plain: bool) -> Option<Value> {
     Some(Value::String(value.into_owned()))
 }
 
+/// yaml.v3 resolves a plain RFC 3339 timestamp or date to a time, which Trivy passes to Rego in
+/// RFC 3339 without fractional seconds. Other layouts it accepts stay declined.
+fn timestamp(s: &str) -> Option<String> {
+    static STAMP: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^([0-9]{4})-([0-9]{2})-([0-9]{2})(?:T([0-9]{2}):([0-9]{2}):([0-9]{2})",
+            r"(?:\.[0-9]{1,9})?(?:Z|([+-])([0-9]{2}):([0-9]{2})))?$"
+        ))
+        .unwrap()
+    });
+    let c = STAMP.captures(s)?;
+    let n = |i| c.get(i).map_or(Some(0), |m| m.as_str().parse::<u32>().ok());
+    let (year, month, day) = (n(1)?, n(2)?, n(3)?);
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = [
+        31,
+        28 + u32::from(leap),
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    let (hour, minute, second, zh, zm) = (n(4)?, n(5)?, n(6)?, n(8)?, n(9)?);
+    if year == 0
+        || !(1..=12).contains(&month)
+        || !(1..=days[month as usize - 1]).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+        || zh > 23
+        || zm > 59
+    {
+        return None;
+    }
+    let zone = match c.get(7) {
+        Some(sign) if zh + zm > 0 => format!("{}{zh:02}:{zm:02}", sign.as_str()),
+        _ => "Z".into(),
+    };
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}{zone}"
+    ))
+}
+
 type Token<'a> = (Event<'a>, Span);
 
 fn node<'a>(
@@ -548,7 +599,10 @@ fn node<'a>(
         return None;
     }
     match event {
-        Event::Scalar { value, style, .. } => scalar(value, style.is_plain()),
+        Event::Scalar { value, style, .. } => match style.is_plain().then(|| timestamp(&value)) {
+            Some(Some(time)) => Some(Value::String(time)),
+            _ => scalar(value, style.is_plain()),
+        },
         Event::SequenceStart { .. } => {
             let mut array = Vec::new();
             loop {
@@ -661,6 +715,12 @@ fn validate(doc: &mut Value) -> Option<()> {
         | ("apps/v1beta2", "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet")
         | ("extensions/v1beta1", "Deployment" | "DaemonSet" | "ReplicaSet") => "apps/v1",
         ("batch/v1beta1", "CronJob") => "batch/v1",
+        ("autoscaling/v2beta2", "HorizontalPodAutoscaler") => "autoscaling/v2",
+        ("networking.k8s.io/v1beta1", "IngressClass") => "networking.k8s.io/v1",
+        (
+            "admissionregistration.k8s.io/v1beta1",
+            "ValidatingWebhookConfiguration" | "MutatingWebhookConfiguration",
+        ) => "admissionregistration.k8s.io/v1",
         ("policy/v1beta1", "PodDisruptionBudget") => "policy/v1",
         ("storage.k8s.io/v1beta1", "StorageClass") => "storage.k8s.io/v1",
         ("v1", "Ingress") => "networking.k8s.io/v1",
@@ -693,7 +753,18 @@ fn schema(doc: &Value) -> Option<()> {
         "PersistentVolume" => strict::<core::v1::PersistentVolume>(doc),
         "PersistentVolumeClaim" => strict::<core::v1::PersistentVolumeClaim>(doc),
         "StorageClass" => strict::<storage::v1::StorageClass>(doc),
+        "HorizontalPodAutoscaler" if doc["apiVersion"] == "autoscaling/v1" => {
+            strict::<autoscaling::v1::HorizontalPodAutoscaler>(doc)
+        }
         "HorizontalPodAutoscaler" => strict::<autoscaling::v2::HorizontalPodAutoscaler>(doc),
+        "IngressClass" => strict::<networking::v1::IngressClass>(doc),
+        "ValidatingWebhookConfiguration" => {
+            strict::<admissionregistration::v1::ValidatingWebhookConfiguration>(doc)
+        }
+        "MutatingWebhookConfiguration" => {
+            strict::<admissionregistration::v1::MutatingWebhookConfiguration>(doc)
+        }
+        "List" if doc["apiVersion"] == "v1" => strict::<List>(doc),
         "PodDisruptionBudget" => strict::<policy::v1::PodDisruptionBudget>(doc),
         "ConfigMap" => strict::<core::v1::ConfigMap>(doc),
         "Secret" => strict::<core::v1::Secret>(doc),
@@ -749,6 +820,19 @@ fn schema(doc: &Value) -> Option<()> {
         "InitializerConfiguration" => extension(doc, "initializers", &[]),
         _ => None,
     }
+}
+
+// Core v1 List, as client-go decodes it: items are raw objects that no check reads.
+#[derive(serde::Deserialize)]
+#[allow(dead_code)]
+struct List {
+    #[serde(rename = "apiVersion")]
+    api_version: String,
+    kind: String,
+    #[serde(default)]
+    metadata: k8s_openapi::apimachinery::pkg::apis::meta::v1::ListMeta,
+    #[serde(default)]
+    items: Vec<Value>,
 }
 
 #[derive(Clone, Copy)]
@@ -865,7 +949,7 @@ fn parse(
         let first = tokens.next()?;
         let mut doc = node(&mut tokens, first, &mut lines, None, 0, json)?;
         if !matches!(tokens.next()?.0, Event::DocumentEnd { .. })
-            || !doc["metadata"]["name"].is_string()
+            || !(doc["metadata"]["name"].is_string() || doc["kind"] == "List")
             || !doc["apiVersion"].is_string()
         {
             return None;
@@ -893,6 +977,101 @@ fn parse(
         docs.push(doc);
     }
     (!docs.is_empty()).then_some((docs, safe, private))
+}
+
+#[test]
+fn timestamps_and_declined_kinds() {
+    let decode = |text: &str| parse(text, &mut 1000, &mut 1).map(|(docs, ..)| docs);
+    let pod = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: demo\n  creationTimestamp: 2024-01-02T03:04:05Z\n  annotations: {built: STAMP}\nspec:\n  containers: [{name: app, image: 'app:1'}]\n";
+    for (stamp, rego) in [
+        ("2024-01-02T03:04:05.123+02:00", "2024-01-02T03:04:05+02:00"),
+        ("2024-01-02T03:04:05-00:00", "2024-01-02T03:04:05Z"),
+        ("2024-02-29", "2024-02-29T00:00:00Z"),
+        ("'2024-02-30'", "2024-02-30"),
+    ] {
+        let docs = decode(&pod.replace("STAMP", stamp)).unwrap();
+        assert_eq!(docs[0]["metadata"]["annotations"]["built"], rego);
+    }
+    // Other layouts yaml.v3 reads as times, and invalid dates, stay declined.
+    for stamp in [
+        "2023-02-29",
+        "2024-1-2",
+        "2024-01-02t03:04:05Z",
+        "2024-01-02 03:04:05",
+        "2024-01-02T24:00:00Z",
+    ] {
+        assert!(decode(&pod.replace("STAMP", stamp)).is_none(), "{stamp}");
+    }
+    // Trivy keys maps by the raw text.
+    assert!(decode(&pod.replace("{built: STAMP}", "{2024-01-02: x}")).is_none());
+
+    let kinds = [
+        (
+            "networking.k8s.io/v1",
+            "IngressClass",
+            "spec: {controller: example.com/c}",
+        ),
+        (
+            "networking.k8s.io/v1beta1",
+            "IngressClass",
+            "spec: {controller: example.com/c}",
+        ),
+        (
+            "autoscaling/v1",
+            "HorizontalPodAutoscaler",
+            "spec: {scaleTargetRef: {kind: Deployment, name: web}, maxReplicas: 3, targetCPUUtilizationPercentage: 80}",
+        ),
+        (
+            "autoscaling/v2beta2",
+            "HorizontalPodAutoscaler",
+            "spec: {scaleTargetRef: {kind: Deployment, name: web}, maxReplicas: 3}",
+        ),
+        (
+            "admissionregistration.k8s.io/v1",
+            "ValidatingWebhookConfiguration",
+            "webhooks: [{name: a.example.com, sideEffects: None, admissionReviewVersions: [v1], clientConfig: {url: 'https://a.example.com'}}]",
+        ),
+        (
+            "admissionregistration.k8s.io/v1beta1",
+            "MutatingWebhookConfiguration",
+            "webhooks: [{name: a.example.com, reinvocationPolicy: Never, clientConfig: {url: 'https://a.example.com'}}]",
+        ),
+    ];
+    for (api, kind, body) in kinds {
+        let text = format!("apiVersion: {api}\nkind: {kind}\nmetadata: {{name: demo}}\n{body}\n");
+        assert!(decode(&text).is_some(), "{api} {kind}");
+        assert!(decode(&text.replace("name: demo}", "name: demo, bogus: 1}")).is_none());
+        let unknown = text.replace("{name: a.example.com", "{bogus: 1, name: a.example.com");
+        let unknown = unknown.replace("{controller", "{bogus: 1, controller");
+        assert!(decode(&unknown.replace("{scaleTargetRef", "{bogus: 1, scaleTargetRef")).is_none());
+    }
+    // autoscaling/v2beta1 has its own metric fields; autoscaling/v1 has no metrics list.
+    for api in ["autoscaling/v2beta1", "autoscaling/v1"] {
+        let text = format!(
+            "apiVersion: {api}\nkind: HorizontalPodAutoscaler\nmetadata: {{name: demo}}\nspec: {{scaleTargetRef: {{kind: Deployment, name: web}}, maxReplicas: 3, metrics: [{{type: Resource, resource: {{name: cpu, targetAverageUtilization: 80}}}}]}}\n"
+        );
+        assert!(decode(&text).is_none(), "{api}");
+    }
+
+    let list = "apiVersion: v1\nkind: List\nmetadata: {resourceVersion: ''}\nitems:\n- {apiVersion: v1, kind: Pod, metadata: {name: p}, spec: {hostNetwork: true}}\n";
+    let docs = decode(list).unwrap();
+    let rules = serde_json::json!({});
+    assert!(
+        super::pods::checks(&docs, &rules, true, None)
+            .unwrap()
+            .is_empty()
+    );
+    // A namespace or spec could reach Trivy's namespace check, and only core v1 has a List.
+    for changed in [
+        list.replace("{resourceVersion: ''}", "{namespace: kube-system}"),
+        list.replace("items:", "spec: {}\nitems:"),
+        list.replace(
+            "apiVersion: v1\nkind: List",
+            "apiVersion: apps/v1\nkind: List",
+        ),
+    ] {
+        assert!(decode(&changed).is_none(), "{changed}");
+    }
 }
 
 #[test]
