@@ -4,6 +4,7 @@ mod jvm;
 mod lockfiles;
 mod manifests;
 mod native;
+pub mod pom;
 mod setup_py;
 pub(crate) use index::forecast;
 pub(crate) use lockfiles::yaml;
@@ -487,6 +488,7 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     let mut uv_locks = BTreeMap::new();
     let mut nuget_locks = BTreeMap::new();
     let mut swift_locks = BTreeMap::new();
+    let mut poms = pom::Poms::new(&ctx.input);
     for row in output.results {
         let file = if !matches!(input, Input::Packages(_)) {
             let Some(path) = row.source["path"].as_str().and_then(|path| ctx.file(path)) else {
@@ -584,6 +586,18 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
                         .contains(&swift_location(&key.name)),
                     _ => false,
                 }
+            {
+                continue;
+            }
+            // A Maven dependency whose version a remote parent POM or imported BOM manages.
+            if key.version.is_empty()
+                && key.ecosystem == "Maven"
+                && let Some(file) = file.as_deref()
+                && file.rsplit('/').next() == Some("pom.xml")
+                && let Some(version) = poms.version(file, &key.name)
+                && scan
+                    .locked("maven", &key.name, &version, file, true)
+                    .is_some()
             {
                 continue;
             }
@@ -1142,7 +1156,7 @@ fn catalog(
             let pkg = pkg.normalize();
             ensure!(pkg.valid(), "invalid package property");
             let file = ctx.file(&file).context("invalid package path")?;
-            if (pkg.ecosystem == "crates.io" || manifests::extra(&file))
+            if (pkg.ecosystem == "crates.io" || manifests::extra(&file) || mirrored(&pkg, &file))
                 && files.get(&pkg).is_some_and(BTreeSet::is_empty)
             {
                 scan.supplemental.insert(pkg.clone());
@@ -1495,6 +1509,16 @@ fn coalesce(rows: &mut Vec<Finding>, start: usize, redundant: &BTreeSet<usize>) 
     rows.truncate(next);
 }
 
+/// Whether Trivy can't locate `pkg` in `path`: a file it doesn't read, or a POM whose version
+/// came from the POM mirror.
+fn untracked(scan: &Scan, pkg: &Package, path: &str) -> bool {
+    manifests::extra(path) || mirrored(pkg, path) && scan.supplemental.contains(pkg)
+}
+
+fn mirrored(pkg: &Package, path: &str) -> bool {
+    pkg.ecosystem == "Maven" && path.rsplit('/').next() == Some("pom.xml")
+}
+
 fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
     let components = scan
         .supplemental
@@ -1502,7 +1526,7 @@ fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
         .filter(|pkg| {
             scan.files
                 .get(*pkg)
-                .is_some_and(|paths| paths.iter().any(|p| manifests::extra(p)))
+                .is_some_and(|paths| paths.iter().any(|p| untracked(scan, pkg, p)))
         })
         .map(manifests::component)
         .collect::<Result<Vec<_>>>()?;
@@ -1528,7 +1552,7 @@ fn locate_supplemental(scan: &Scan, rows: &mut Vec<Finding>, start: usize) -> Re
         .files
         .iter()
         .filter_map(|(pkg, files)| {
-            let paths: Vec<_> = files.iter().filter(|p| manifests::extra(p)).collect();
+            let paths: Vec<_> = files.iter().filter(|p| untracked(scan, pkg, p)).collect();
             (!paths.is_empty()).then_some((pkg, paths))
         })
         .collect();
@@ -1559,7 +1583,7 @@ fn locate_supplemental(scan: &Scan, rows: &mut Vec<Finding>, start: usize) -> Re
             && !row
                 .file
                 .as_ref()
-                .is_some_and(|p| scan.files[&pkg].contains(p) && !manifests::extra(p))
+                .is_some_and(|p| scan.files[&pkg].contains(p) && !untracked(scan, &pkg, p))
         {
             continue;
         }

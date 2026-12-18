@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -678,11 +679,83 @@ with tempfile.TemporaryDirectory() as work:
                     "    project.evaluationDependsOn(':app')\n}\n")
     assert not case("gradle-without-dependencies", {"android/build.gradle": flutter_root}, failed=())["diagnostics"]
     for name, body in [("gradle-apply-from", flutter_root + "apply from: 'deps.gradle'\n"),
-                       ("gradle-plugins", "plugins {\n    id 'com.android.application'\n}\n" + flutter_root),
-                       ("gradle-nested-dependencies", "allprojects {\n    dependencies {\n"
-                                                      "        implementation 'a:b:1.0'\n    }\n}\n")]:
+                       ("gradle-apply-url", flutter_root + "apply from: 'https://example.com/deps.gradle'\n"),
+                       ("gradle-dependencies-call", flutter_root + "project.dependencies.add('api', 'a:b:1.0')\n"),
+                       ("gradle-platform", "dependencies {\n    implementation platform('a:bom:1.0')\n}\n")]:
         report = case(name, {"android/build.gradle": body}, failed=partial)
         assert issues(report) == {("android/build.gradle", "unlocked_dependencies")}, (name, issues(report))
+    # Plugins, plugin checks and buildscript classpath entries are build tools, not shipped libraries.
+    flutter_app = ("plugins {\n    id 'com.android.application'\n    id 'dev.flutter.flutter-gradle-plugin'\n}\n"
+                   "subprojects {\n    afterEvaluate { project ->\n"
+                   "        if (project.plugins.hasPlugin('com.android.library')) {}\n    }\n}\n"
+                   "android {\n    dependenciesInfo {\n        includeInApk = false\n    }\n}\n"
+                   "apply from: \"$flutterRoot/packages/flutter_tools/gradle/flutter.gradle\"\n"
+                   "apply from: '../cargokit/plugin.gradle'\n")
+    builder = ("buildscript {\n    dependencies {\n        classpath 'com.android.tools.build:gradle:7.3.0'\n"
+               "        classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin_version\"\n    }\n}\n"
+               "allprojects {\n    dependencies {\n        implementation project(':core')\n"
+               "        debugImplementation 'org.apache.logging.log4j:log4j-core:2.14.1'\n    }\n}\n")
+    tools = case("gradle-build-tools", {"app/build.gradle": flutter_app, "lib/build.gradle": builder,
+                                        "cargokit/plugin.gradle": "apply plugin: CargoKitPlugin\n"}, failed=())
+    assert not tools["diagnostics"] and not issues(tools), issues(tools)
+    assert {(f["file"], f["package"]) for f in dependencies(tools).values()} >= {
+        ("lib/build.gradle", "org.apache.logging.log4j:log4j-core")}
+    assert "pkg:maven/com.android.tools.build/gradle@7.3.0" in inventory("gradle-build-tools")
+
+    # Versions managed by a remote parent or an imported BOM come from the snapshot's POM mirror.
+    mirror = Path(os.environ["OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY"], "maven")
+
+    def pom(body):
+        return f"<project><modelVersion>4.0.0</modelVersion>{body}</project>\n"
+
+    def managed(*deps):
+        rows = "".join(f"<dependency><groupId>{g}</groupId><artifactId>{a}</artifactId><version>{v}</version>{extra}"
+                       "</dependency>" for g, a, v, extra in deps)
+        return f"<dependencyManagement><dependencies>{rows}</dependencies></dependencyManagement>"
+
+    def uses(*names):
+        rows = "".join(f"<dependency><groupId>{n.split(':')[0]}</groupId><artifactId>{n.split(':')[1]}</artifactId>"
+                       "</dependency>" for n in names)
+        return f"<dependencies>{rows}</dependencies>"
+
+    databind, log4j = "com.fasterxml.jackson.core:jackson-databind", "org.apache.logging.log4j:log4j-core"
+    bom = "<type>pom</type><scope>import</scope>"
+    remote = {
+        "org/acme/acme-parent/3/acme-parent-3.pom": pom(
+            "<groupId>org.acme</groupId><artifactId>acme-parent</artifactId><version>3</version>"
+            "<properties><databind.version>2.9.8</databind.version></properties>"
+            + managed(("com.fasterxml.jackson.core", "jackson-databind", "${databind.version}", ""))),
+        "org/acme/acme-bom/1/acme-bom-1.pom": pom(
+            "<groupId>org.acme</groupId><artifactId>acme-bom</artifactId><version>1</version>"
+            + managed(("org.apache.logging.log4j", "log4j-core", "2.14.1", ""))),
+    }
+    for path, body in remote.items():
+        (mirror / path).parent.mkdir(parents=True, exist_ok=True)
+        (mirror / path).write_text(body)
+    root = pom("<parent><groupId>org.acme</groupId><artifactId>acme-parent</artifactId><version>3</version>"
+               "<relativePath/></parent><artifactId>app</artifactId><version>1.0</version>"
+               "<properties><bom.version>1</bom.version></properties>"
+               + managed(("org.acme", "acme-bom", "${bom.version}", bom)) + uses(databind))
+    module = pom("<parent><groupId>org.acme</groupId><artifactId>app</artifactId><version>1.0</version></parent>"
+                 "<artifactId>core</artifactId>" + uses(log4j))
+    resolved = case("maven-remote-managed", {"pom.xml": root, "core/pom.xml": module}, failed=())
+    assert not resolved["diagnostics"] and not issues(resolved), issues(resolved)
+    found = {(f["file"], f["package"], f["installed_version"]) for f in dependencies(resolved).values()}
+    # Pinned-version controls: the same releases declared explicitly give the same findings.
+    pin = lambda n, v: uses(n).replace("</artifactId></dependency>", f"</artifactId><version>{v}</version></dependency>")
+    pinned = case("maven-pinned", {"pom.xml": pom("<groupId>org.acme</groupId><artifactId>app</artifactId>"
+                                                  "<version>1.0</version>" + pin(databind, "2.9.8")),
+                                   "core/pom.xml": pom("<groupId>org.acme</groupId><artifactId>core</artifactId>"
+                                                       "<version>1.0</version>" + pin(log4j, "2.14.1"))}, failed=())
+    assert found == {(f["file"], f["package"], f["installed_version"]) for f in dependencies(pinned).values()}
+    assert {("pom.xml", databind, "2.9.8"), ("core/pom.xml", log4j, "2.14.1")} <= found, found
+    # A BOM that isn't mirrored leaves the module's versions unresolved, with the file named.
+    missing = case("maven-unmirrored-bom", {"pom.xml": root.replace("<bom.version>1<", "<bom.version>2<"),
+                                            "core/pom.xml": module}, failed=partial)
+    assert issues(missing) == {("core/pom.xml", "unlocked_dependencies")}, issues(missing)
+    assert ("pom.xml", databind, "2.9.8") in {(f["file"], f["package"], f["installed_version"])
+                                              for f in dependencies(missing).values()}
+    shutil.rmtree(mirror)
     local = case("npm-local-paths", {"test/app/package.json": '{"dependencies":{"a":"../..","b":"file:../lib",'
                                                               '"c":"link:./vendor/c","d":"file:packages/d"}}'}, failed=())
     assert not local["diagnostics"] and not issues(local)
