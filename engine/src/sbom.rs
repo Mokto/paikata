@@ -6,7 +6,11 @@ use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
 use std::{fs, path::Path};
 
-pub struct Inventory<'a>(pub Option<&'a deps::Source>);
+/// The source inventory, and the files behind an incomplete directory inventory.
+pub struct Inventory<'a>(
+    pub Option<&'a deps::Source>,
+    pub std::sync::Mutex<Vec<crate::scanners::trivy::ConfigurationIssue>>,
+);
 enum Recheck {
     Source,
     Image,
@@ -205,6 +209,9 @@ impl Analysis for Inventory<'_> {
     fn prefixes(&self) -> &'static [&'static str] {
         &["sbom"]
     }
+    fn issues(&self) -> Vec<crate::scanners::trivy::ConfigurationIssue> {
+        std::mem::take(&mut self.1.lock().unwrap())
+    }
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
         let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
         let mut extracted = None;
@@ -228,13 +235,15 @@ impl Analysis for Inventory<'_> {
             let needs_labels = v["components"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
-            metadata = crate::scanners::osv::inventory(ctx, &mut v, extracted).and_then(|_| {
-                ensure!(
-                    standalone.is_some() || !needs_labels,
-                    crate::Reason::ExtractionFailed
-                );
-                Ok(())
-            });
+            let issues = &mut self.1.lock().unwrap();
+            metadata =
+                crate::scanners::osv::inventory(ctx, &mut v, extracted, issues).and_then(|_| {
+                    ensure!(
+                        standalone.is_some() || !needs_labels,
+                        crate::Reason::ExtractionFailed
+                    );
+                    Ok(())
+                });
         }
         v.sort_all_objects();
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;

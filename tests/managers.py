@@ -207,6 +207,8 @@ with tempfile.TemporaryDirectory() as work:
     assert {d["code"] for d in unresolved["diagnostics"]} == {"unresolved_dependency"}
     assert issues(unresolved) == {("node/package.json", "unlocked_dependencies")}
     assert inventory("range") == {"pkg:npm/lodash"}
+    # A directory inventory names the file behind its gap, as a scan does.
+    assert issues(scan("range-inventory", "sbom", repo, failed=("sbom",))) == {("node/package.json", "unlocked_dependencies")}
     assert not dependencies(scan("range-check", "sbom", "range/sbom.cdx.json", failed=("deps",)))
     (repo / "node/package.json").unlink()
     write({"git/package.json": '{"dependencies":{"lodash":"github:acme/PRIVATE_SENTINEL","ms":"2.1.3"}}',
