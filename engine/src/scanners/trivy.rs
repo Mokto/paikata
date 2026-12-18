@@ -479,6 +479,7 @@ enum IssueCode {
     DependencyLimitReached,
     UnparsedSourceFile,
     SourceAnalysisLimitReached,
+    UnevaluatedConfigurationFile,
 }
 
 #[derive(serde::Deserialize, serde::Serialize)]
@@ -816,21 +817,122 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
 }
 
 fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool) -> Result<()> {
-    let config = config(ctx, skip).map(|rows| {
+    let mut crashed = Vec::new();
+    let config = isolate(ctx, skip).map(|(rows, files)| {
         report.findings.extend(rows);
-        if !skip.is_empty() {
+        if !skip.is_empty() || !files.is_empty() {
             report.findings.sort_by(|a, b| a.file.cmp(&b.file));
         }
+        crashed = files;
     });
     let reviewed = if manifests {
         review(ctx, report)
     } else {
         Ok(())
     };
+    let config = config.and_then(|()| {
+        if crashed.is_empty() {
+            return Ok(());
+        }
+        report
+            .configuration_issues
+            .extend(crashed.into_iter().map(|file| ConfigurationIssue {
+                file,
+                code: IssueCode::UnevaluatedConfigurationFile,
+                line: None,
+            }));
+        Err(crate::report::Skipped(crate::Reason::ExtractionFailed).into())
+    });
     match reviewed {
         Err(error) if !error.is::<crate::report::Skipped>() => Err(error),
         reviewed => config.and(reviewed),
     }
+}
+
+/// Trivy can panic on a single input (0.77 dereferences the missing `state` of a Google DNS zone's
+/// `dnssec_config`), which would lose the whole scan. Bisect for the files it crashes on and skip
+/// them, so the other files keep their results; the caller reports the skipped files.
+/// ponytail: bisects only while the skip list stays within the 128 KiB argument bound, so a crash
+/// in a tree with thousands of configuration files still fails the scope; skip by directory to go further.
+fn isolate(ctx: &Context, skip: &[String]) -> Result<(Vec<Finding>, Vec<String>)> {
+    let crash = match config_once(ctx, skip)? {
+        Ok(rows) => return Ok((rows, Vec::new())),
+        Err(crash) => crash,
+    };
+    let root = Path::new(&ctx.input);
+    let Ok(mut files) = configuration_files(root) else {
+        return Err(crash);
+    };
+    files.retain(|f| !skip.contains(&format!("{}/{f}", ctx.input)));
+    if !literal(&ctx.input) || files.iter().any(|f| !literal(f)) {
+        return Err(crash);
+    }
+    let bytes = files
+        .iter()
+        .map(|f| ctx.input.len() + f.len() + 33)
+        .sum::<usize>();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout);
+    let mut bad: Vec<String> = Vec::new();
+    let attempt = |extra: &[&String]| -> Result<Option<Vec<Finding>>> {
+        ensure!(std::time::Instant::now() < deadline, crate::Reason::Timeout);
+        let mut all = skip.to_vec();
+        all.extend(extra.iter().map(|f| format!("{}/{f}", ctx.input)));
+        Ok(config_once(ctx, &all)?.ok())
+    };
+    while bytes <= 128 * 1024 && bad.len() < 8 {
+        // Files skipped while Trivy still crashed hold no culprit the search needs.
+        let mut parked: Vec<&String> = Vec::new();
+        let mut candidates: Vec<&String> = files.iter().filter(|f| !bad.contains(f)).collect();
+        while candidates.len() > 1 {
+            let rest = candidates.split_off(candidates.len() / 2);
+            let extra: Vec<&String> = bad
+                .iter()
+                .chain(parked.iter().copied())
+                .chain(candidates.iter().copied())
+                .collect();
+            if attempt(&extra)?.is_none() {
+                parked.append(&mut candidates);
+                candidates = rest;
+            }
+        }
+        let Some(culprit) = candidates.pop() else {
+            break;
+        };
+        bad.push(culprit.clone());
+        if let Some(rows) = attempt(&bad.iter().collect::<Vec<_>>())? {
+            bad.sort();
+            return Ok((rows, bad));
+        }
+    }
+    Err(crash)
+}
+
+/// Files Trivy's configuration analyzers could read, relative to `root`.
+fn configuration_files(root: &Path) -> Result<Vec<String>> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_owned()];
+    while let Some(dir) = pending.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let ty = entry.file_type()?;
+            let path = entry.path();
+            if ty.is_dir() && entry.file_name() != ".git" {
+                pending.push(path);
+            } else if ty.is_file() {
+                let rel = path.strip_prefix(root)?.to_string_lossy().into_owned();
+                let ext = rel.rsplit_once('.').map_or("", |(_, e)| e);
+                if dockerfile(&rel)
+                    || terraform_input(&rel)
+                    || matches!(ext, "json" | "yaml" | "yml" | "template" | "tpl")
+                {
+                    files.push(rel);
+                }
+            }
+        }
+        ensure!(files.len() <= 100_000, crate::Reason::ResourceLimit);
+    }
+    files.sort();
+    Ok(files)
 }
 
 fn manifests(ctx: &Context) -> Result<Review> {
@@ -891,9 +993,11 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
     Ok(())
 }
 
-fn config(ctx: &Context, skip: &[String]) -> Result<Vec<Finding>> {
+/// One Trivy configuration scan. The inner error is a crash (exit 2, a Go panic), which
+/// `isolate` can work around; the outer one is any other failure.
+fn config_once(ctx: &Context, skip: &[String]) -> Result<Result<Vec<Finding>, anyhow::Error>> {
     if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
-        return parse(ctx, &crate::worker::config(ctx, skip)?);
+        return Ok(Ok(parse(ctx, &crate::worker::config(ctx, skip)?)?));
     }
     let mut cmd = trivy(ctx, "config");
     for path in skip {
@@ -907,16 +1011,49 @@ fn config(ctx: &Context, skip: &[String]) -> Result<Vec<Finding>> {
         "memory",
         &ctx.input,
     ]);
-    parse(ctx, &tool::json(&mut cmd, ctx.cli.timeout, &[0])?)
+    let dir = tempfile::tempdir()?;
+    let (output, code) = tool::run_status(cmd.current_dir(dir.path()), ctx.cli.timeout, &[0, 2])?;
+    if code == 2 {
+        return Ok(Err(crate::Reason::InternalError.into()));
+    }
+    let v: Value = serde_json::from_reader(std::io::BufReader::new(output))?;
+    Ok(Ok(parse(ctx, &v)?))
 }
 
 fn parse(ctx: &Context, v: &Value) -> Result<Vec<Finding>> {
     let mut findings = Vec::new();
     for row in results(v)? {
-        let path = required(row, "Target")?;
-        findings.extend(checks(ctx, row, "iac", path)?);
+        // Trivy groups checks it cannot place in a file, such as a property an ARM or Terraform
+        // resource omits, under an empty target; they stay findings without a file.
+        let path = row["Target"].as_str();
+        ensure!(path.is_some(), crate::Reason::ExtractionFailed);
+        findings.extend(checks(ctx, row, "iac", path.unwrap_or_default())?);
     }
     Ok(finish(ctx, findings, &BTreeMap::new()))
+}
+
+#[test]
+fn checks_without_a_file_keep_the_located_ones() {
+    let mut v: Value =
+        serde_json::from_str(include_str!("../../../fixtures/json/iac.json")).unwrap();
+    let mut unplaced = v["Results"][0].clone();
+    unplaced["Target"] = "".into();
+    unplaced["Misconfigurations"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    unplaced["Misconfigurations"][0]["CauseMetadata"] = serde_json::json!({});
+    v["Results"].as_array_mut().unwrap().push(unplaced);
+    let f = parse(&crate::fixture(), &v).unwrap();
+    assert_eq!(f.len(), 3);
+    assert_eq!(
+        f.iter()
+            .filter(|f| f.file.is_none() && f.line.is_none())
+            .count(),
+        1
+    );
+    v["Results"][1].as_object_mut().unwrap().remove("Target");
+    assert!(parse(&crate::fixture(), &v).is_err());
 }
 
 fn finish(
