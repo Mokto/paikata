@@ -7,6 +7,7 @@ must produce no source findings. Never execute the fixtures.
     python3 tests/sast.py [--worker]          # in the scanner image
     python3 tests/sast.py --local [--worker]  # with paikata, opengrep and git on PATH; other scopes may fail
     python3 tests/sast.py --matrix            # print the measured coverage table only
+    python3 tests/sast.py --static            # check annotations and the coverage table without scanning
 """
 
 import json
@@ -139,6 +140,8 @@ def main():
         return
     doc = (HERE.parent / "docs/sast-coverage.md").read_text()
     assert table in doc, "docs/sast-coverage.md measured table is stale; paste the output of --matrix"
+    if "--static" in sys.argv:
+        return
 
     root = Path(tempfile.mkdtemp())
     repo = root / "repo"
