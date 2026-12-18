@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
 
-fn valid_name(name: &str) -> bool {
+pub(super) fn valid_name(name: &str) -> bool {
     name.len() <= 214
         && !name.bytes().any(|b| b.is_ascii_uppercase())
         && (plain(name)
@@ -63,7 +63,12 @@ fn resolve(
         }
         // A direct dev dependency also reached from production is indirect
         // in Yarn's final walk. pnpm keeps the importer relationship.
-        let is_dev = *development.get(id)?;
+        // Trivy marks a pnpm package as production only when a production root reaches it.
+        let is_dev = match development.get(id) {
+            Some(dev) => *dev,
+            None if kind == Some("pnpm") => true,
+            None => return None,
+        };
         let direct = prod.contains(id) || (dev.contains(id) && (kind == Some("pnpm") || is_dev));
         let role = kind.map(|_| if direct { "direct" } else { "indirect" });
         let mut pkg = package("npm", name, version, role, deps.clone())?;
@@ -78,18 +83,55 @@ fn resolve(
     Some(packages)
 }
 
+/// The package of a snapshot key such as `a@1.0.0(b@2.0.0(c@3.0.0))(c@3.0.0)`.
 pub(super) fn peer_base(id: &str) -> Option<&str> {
-    let (base, suffix) = id.split_once('(')?;
-    if id.len() > 1024 {
-        return None;
-    }
-    for peer in suffix.strip_suffix(')')?.split(")(") {
-        let (name, version) = peer.rsplit_once('@')?;
-        if !valid_name(name) || !plain(version) || semver::Version::parse(version).is_err() {
-            return None;
+    // Each group holds `name@version`, optionally followed by that peer's own groups.
+    fn groups(mut rest: &str, depth: usize) -> Option<&str> {
+        while let Some(inner) = rest.strip_prefix('(') {
+            let end = inner.find(['(', ')'])?;
+            // pnpm hashes a suffix that would be too long.
+            let hash = &inner[..end];
+            if hash.len() == 32 && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                rest = inner[end..].strip_prefix(')')?;
+                continue;
+            }
+            let (name, version) = inner[..end].rsplit_once('@')?;
+            if depth > 8
+                || !valid_name(name)
+                || !plain(version)
+                || semver::Version::parse(version).is_err()
+            {
+                return None;
+            }
+            rest = groups(&inner[end..], depth + 1)?.strip_prefix(')')?;
         }
+        Some(rest)
     }
-    Some(base)
+    let (base, _) = id.split_once('(')?;
+    (id.len() <= 1024 && groups(&id[base.len()..], 0)?.is_empty()).then_some(base)
+}
+
+// A flow collection on one line, without nesting or characters the line filter rejects.
+fn flat(value: &str, open: char, close: char) -> bool {
+    value
+        .strip_prefix(open)
+        .and_then(|v| v.strip_suffix(close))
+        .is_some_and(|inner| !inner.contains(['[', ']', '{', '}', '#', '\\', '"']))
+}
+
+// pnpm quotes a message that plain YAML would misread; Go's decoder rejects a plain one with `: `.
+fn message(line: &str) -> bool {
+    let Some(value) = line.strip_prefix("deprecated: ") else {
+        return false;
+    };
+    if let Some(inner) = value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')) {
+        return !inner.replace("''", "").contains('\'');
+    }
+    !value.is_empty()
+        && !value.starts_with(|c: char| "[]{}#&*!|>'\"%@`,?:-".contains(c))
+        && !value.contains(": ")
+        && !value.contains(" #")
+        && !value.contains(['[', ']', '{', '}', '#', '\\'])
 }
 
 fn pnpm_package(info: &serde_json::Value) -> Option<()> {
@@ -98,6 +140,20 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
     }
     for (key, value) in info.as_object()? {
         match key.as_str() {
+            // Platform filters, notices and peer metadata; neither reference tool reads them.
+            "cpu" | "os" | "libc" if flat(value.as_str()?, '[', ']') => {}
+            "deprecated" if value.is_string() => {}
+            "peerDependenciesMeta" => {
+                for (name, meta) in value.as_object()? {
+                    if !valid_name(name)
+                        || meta.as_object()?.iter().any(|(k, v)| {
+                            k != "optional" || !matches!(v.as_str(), Some("true" | "false"))
+                        })
+                    {
+                        return None;
+                    }
+                }
+            }
             "resolution" => {
                 let hash = value
                     .as_str()?
@@ -107,26 +163,17 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
                     return None;
                 }
             }
-            "engines" => {
-                let range = value.as_str()?.strip_prefix("{node: ")?.strip_suffix('}')?;
-                let range = if let Some(s) = range.strip_prefix('\'') {
-                    s.strip_suffix('\'')?
-                } else if range.starts_with(|c: char| c.is_ascii_digit()) {
-                    range
-                } else {
-                    return None;
-                };
-                if range.is_empty()
-                    || !range
-                        .bytes()
-                        .all(|b| b.is_ascii_digit() || b".>=<^~x |".contains(&b))
-                {
-                    return None;
-                }
-            }
+            "engines" if flat(value.as_str()?, '{', '}') => {}
             "peerDependencies" => {
                 for (name, req) in value.as_object()? {
-                    if !valid_name(name) || !spec(req.as_str()?) {
+                    let req = req.as_str()?;
+                    if !valid_name(name)
+                        || req.is_empty()
+                        || req.len() > 256
+                        || !req
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b".<>=^~*|+ -".contains(&b))
+                    {
                         return None;
                     }
                 }
@@ -150,12 +197,25 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
         if line.starts_with('#') {
             continue;
         }
+        let platform = ["cpu: ", "os: ", "libc: "]
+            .iter()
+            .any(|k| line.strip_prefix(k).is_some_and(|v| flat(v, '[', ']')));
+        let engines = line
+            .strip_prefix("engines: ")
+            .is_some_and(|v| flat(v, '{', '}'));
+        if line.starts_with("deprecated:") {
+            if message(line) {
+                continue;
+            }
+            return None;
+        }
+        if platform || engines {
+            continue;
+        }
         if line.contains(['#', '\\', '[', ']'])
             || line.starts_with("---")
             || line.contains(['{', '}'])
-                && !(line.ends_with(": {}")
-                    || line.starts_with("resolution: {integrity: ")
-                    || line.starts_with("engines: {node: "))
+                && !(line.ends_with(": {}") || line.starts_with("resolution: {integrity: "))
         {
             return None;
         }
@@ -222,11 +282,37 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
         let mut deps = BTreeMap::new();
         if snapshot != "{}" {
             for (group, entries) in snapshot.as_object()? {
-                if !matches!(group.as_str(), "dependencies" | "optionalDependencies") {
-                    return None;
+                match group.as_str() {
+                    "dependencies" | "optionalDependencies" => {}
+                    "optional" if matches!(entries.as_str(), Some("true" | "false")) => continue,
+                    "transitivePeerDependencies" => {
+                        if entries
+                            .as_array()?
+                            .iter()
+                            .any(|n| !n.as_str().is_some_and(valid_name))
+                        {
+                            return None;
+                        }
+                        continue;
+                    }
+                    _ => return None,
                 }
                 for (name, version) in entries.as_object()? {
                     remaining = remaining.checked_sub(1)?;
+                    // Trivy looks up an alias such as `b-cjs: b@1.0.0` under its own name and drops it.
+                    if let Some((real, at)) = version
+                        .as_str()?
+                        .split_once('(')
+                        .map_or(version.as_str()?.rsplit_once('@'), |(v, _)| {
+                            v.rsplit_once('@')
+                        })
+                        && !real.is_empty()
+                    {
+                        if !valid_name(name) || !packages.contains_key(&format!("{real}@{at}")) {
+                            return None;
+                        }
+                        continue;
+                    }
                     if !valid_name(name)
                         || deps
                             .insert(name, format!("{name}@{}", version.as_str()?))
@@ -541,6 +627,70 @@ snapshots:
         assert!(pnpm(&bad, 8).is_none());
     }
     assert!(pnpm(lock, 1).is_none());
+}
+
+#[test]
+fn pnpm_ignores_metadata_and_drops_alias_edges_as_trivy_does() {
+    let lock = "lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      a:
+        specifier: ^1
+        version: 1.0.0(b@2.0.0(c@3.0.0))(c@3.0.0)
+packages:
+  a@1.0.0:
+    resolution: {integrity: sha512-AA==}
+    engines: {node: '>=18', npm: '>=9'}
+    deprecated: 'Use Array#sort(); see ''docs'''
+    peerDependencies:
+      b: '>=2 || ^3.0.0-0'
+    peerDependenciesMeta:
+      b:
+        optional: true
+    cpu: [x64]
+    os: ['!win32']
+    libc: [glibc]
+  b@2.0.0: {}
+  c@3.0.0: {}
+  d@4.0.0: {}
+snapshots:
+  a@1.0.0(b@2.0.0(c@3.0.0))(c@3.0.0):
+    dependencies:
+      b: 2.0.0(c@3.0.0)(0123456789abcdef0123456789abcdef)
+      c: 3.0.0
+      d-cjs: d@4.0.0
+    transitivePeerDependencies:
+      - supports-color
+  b@2.0.0(c@3.0.0)(0123456789abcdef0123456789abcdef):
+    optional: true
+  c@3.0.0: {}
+  d@4.0.0: {}
+";
+    let pkgs = pnpm(lock, 8).unwrap();
+    assert_eq!(
+        pkgs[0].metadata["DependsOn"],
+        json!([
+            "b@2.0.0(c@3.0.0)(0123456789abcdef0123456789abcdef)",
+            "c@3.0.0"
+        ])
+    );
+    // Reached only through the dropped alias edge, so Trivy keeps the defaults.
+    let d = pkgs.iter().find(|p| p.metadata["Name"] == "d").unwrap();
+    assert_eq!(d.metadata["Dev"], json!(true));
+    assert_eq!(d.relationship.as_deref(), Some("indirect"));
+    for bad in [
+        lock.replace("d-cjs: d@4.0.0", "d-cjs: d@5.0.0"),
+        lock.replace("'Use Array#sort(); see ''docs'''", "Use it: now"),
+        lock.replace("cpu: [x64]", "cpu: [x64, [arm]]"),
+        lock.replace(
+            "(0123456789abcdef0123456789abcdef)",
+            "(0123456789ABCDEF0123456789ABCDEF)",
+        ),
+        lock.replace("optional: true\n  c@", "optional: maybe\n  c@"),
+    ] {
+        assert!(pnpm(&bad, 8).is_none(), "{bad}");
+    }
 }
 
 #[test]

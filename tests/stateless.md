@@ -1366,6 +1366,45 @@ running the configuration scan. A playbook, CloudFormation YAML and JSON, an
 ARM template and a plan JSON each still run it. No timings: other scanner
 containers overlapped every run.
 
+## Native npm and pnpm lock features
+
+Traced each lock the [reference file coverage](#reference-file-coverage)
+panel still left to Trivy, then compared every changed rule with the pinned
+sources. Trivy's `parseV2` names an aliased package after its `name` field
+but resolves edges by folder, so `string-width-cjs@4.2.3` stays an edge
+without a package; Scalibr also reports the real name. Neither tool reads
+`inBundle`, `bundleDependencies`, `libc` or a dependency's `workspaces`
+(Scalibr only tags a `bundled` group, which Paikata doesn't use for npm).
+Trivy skips edges it can't resolve and fills a missing licence from any copy.
+Its pnpm v9 parser ignores platform, deprecation, peer metadata and
+`optional` fields, cuts a snapshot key at the first `(` and drops an edge
+like `wrap-ansi-cjs: wrap-ansi@7.0.0`, whose `name@version` isn't a package.
+
+| Snapshot | Cause | Now |
+| --- | --- | --- |
+| `leaflet` | `libc` | Native |
+| `jasmine` | Aliases and uninstalled optional dependencies for other platforms | Lock native; Git dependencies keep OSV extraction |
+| `redux` | 35-character prerelease, one-sided licence; pnpm platform lists, nested and hashed peer suffixes, alias edges | 2 npm and 3 pnpm locks native; 4 example locks have conflicting duplicate installations |
+| `marked` | `inBundle`, then conflicting duplicate installations | Reference tools |
+| `outline` | Yarn 4: `peerDependencies`, `bin`, `conditions`, `dependenciesMeta`, `patch:` entries, prerelease ranges | Reference tools |
+| `excalidraw` | pnpm workspaces, `overrides`, one package with two peer sets | Reference tools |
+
+Conflicting duplicate installations still use the reference tools: Trivy
+keeps whichever copy Go's map iteration reaches first.
+
+Ran `scan`, directory `sbom` and a saved recheck for each of 23 locks from 13
+snapshots alone, with its `package.json`, natively and with `TRIVY_BIN` and
+`OSV_SCANNER_BIN` forced. Eight locks ran without either package CLI, five of
+them newly, and their JSON, SARIF and CycloneDX components and edges matched
+the reference. Every other report matched too, except `marked`, which Trivy
+itself reports differently between runs. All 23 saved rechecks ran natively
+and matched.
+
+On the full panel, packages ran without either CLI on 12 snapshots instead of
+11, and `jasmine` no longer runs `trivy fs`. The 210 JSON and SARIF pairs
+matched the earlier image except `marked`: six scans gave five distinct
+reports with each image, all with 767 findings.
+
 ## Keyword and advisory matching
 
 Compared `e741174` with the same image build plus the [Gitleaks](../gitleaks.patch)

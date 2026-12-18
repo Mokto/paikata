@@ -1211,9 +1211,18 @@ installation, including scoped, peer and optional dependencies. In v2 and
 v3 a root declaration marks only the top-level installation as direct.
 The v1 `requires` graph does not establish directness. Two versions
 of one package keep separate paths. Copies of the same version merge only
-when their dependency edges and licences agree. `package.json` next to
-the lock is not a second set of installed versions. OSV and remediation
-still inspect declarations independently.
+when their dependency edges agree; a licence missing from one copy is taken
+from another, as Trivy does, but two different licences use the reference
+tools. `package.json` next to the lock is not a second set of installed
+versions. OSV and remediation still inspect declarations independently.
+
+An alias such as `string-width-cjs` names the package after its `name`
+field in both tools, while Trivy's dependency edge keeps the folder name.
+Bundled packages (`inBundle`) count as ordinary installations, and an
+optional dependency for another platform that the lock doesn't install is
+dropped from the edges. A missing required dependency, a `link` entry or a
+workspace member still uses the reference tools. Platform filters (`os`,
+`cpu`, `libc`) and a dependency's own `workspaces` field are ignored.
 
 For npm v2 and v3 locks the [licence reader](engine/src/deps/license.rs)
 handles supported SPDX identifiers, selected aliases, legacy `type` objects
@@ -1234,9 +1243,15 @@ expressions with other licences go to Trivy.
 The [pnpm and Yarn readers](engine/src/deps/node.rs) require registry
 versions and a complete graph. For pnpm v9 the single root importer
 identifies direct dependencies, including development dependencies. Each
-`packages` entry must have one matching `snapshots` entry. A peer suffix
-stays in the snapshot ID and dependency edges, not in the installed version.
-OSV checks the package coordinates, not the snapshot IDs.
+`packages` entry must have one matching `snapshots` entry. A peer suffix,
+which can nest or be a hash, stays in the snapshot ID and dependency edges,
+not in the installed version. OSV checks the package coordinates, not the
+snapshot IDs. Platform filters, deprecation notices, peer ranges and metadata,
+`optional` and `transitivePeerDependencies` are ignored, as both tools
+ignore them. Trivy drops an aliased dependency such as `b-cjs: b@1.0.0`
+from the edges; a package reached only that way stays a development
+dependency. Multiple importers, `overrides` and a package installed with
+more than one set of peers use the reference tools.
 
 For Yarn, selectors must resolve to unique lock entries. Without `package.json`
 the reader leaves directness unknown. With a named, versioned root it

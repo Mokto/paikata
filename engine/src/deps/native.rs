@@ -733,6 +733,8 @@ struct Entry {
     dev_dependencies: BTreeMap<String, String>,
     #[serde(deserialize_with = "unique")]
     optional_dependencies: BTreeMap<String, String>,
+    #[serde(skip)]
+    optional: BTreeSet<String>,
     #[serde(deserialize_with = "unique")]
     peer_dependencies: BTreeMap<String, String>,
     #[serde(rename = "peerDependenciesMeta", deserialize_with = "unique")]
@@ -741,6 +743,17 @@ struct Entry {
     _os: Option<serde::de::IgnoredAny>,
     #[serde(rename = "cpu")]
     _cpu: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "libc")]
+    _libc: Option<serde::de::IgnoredAny>,
+    // Neither reference tool uses bundling or a dependency's own workspaces; `link` stays unsupported.
+    #[serde(rename = "inBundle")]
+    _in_bundle: Option<bool>,
+    #[serde(rename = "bundleDependencies")]
+    _bundle_dependencies: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "bundledDependencies")]
+    _bundled_dependencies: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "workspaces")]
+    _workspaces: Option<serde::de::IgnoredAny>,
     #[serde(rename = "hasInstallScript")]
     _has_install_script: Option<bool>,
     #[serde(rename = "deprecated")]
@@ -780,6 +793,12 @@ fn licenses(packages: &[Package]) -> Option<Vec<Value>> {
 impl Entry {
     fn parse(raw: &RawValue) -> Option<Self> {
         let mut entry: Self = serde_json::from_str(raw.get()).ok()?;
+        entry.optional = entry
+            .optional_dependencies
+            .keys()
+            .filter(|name| !entry.dependencies.contains_key(*name))
+            .cloned()
+            .collect();
         entry.dependencies.append(&mut entry.optional_dependencies);
         Some(entry)
     }
@@ -862,29 +881,35 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         if !(plain(name) || scoped)
             || name.contains("node_modules")
             || !legacy && name != name.to_ascii_lowercase()
-            || pkg.version.len() > 32
-            || pkg.name.is_some()
+            || pkg.version.len() > 64
             || !pkg.dev_dependencies.is_empty()
         {
             return None;
         }
+        // An alias installs the package in `name` under another folder. Both tools report the real
+        // name, while Trivy's edges keep the folder name.
+        let real = match pkg.name.as_deref() {
+            Some(real) if super::node::valid_name(real) => real,
+            Some(_) => return None,
+            None => name,
+        };
         // OSV can use the resolution rather than the version, even on a duplicate installation.
         if let Some(url) = pkg.resolved.as_deref().filter(|url| !url.is_empty()) {
-            let base = name.rsplit('/').next()?;
+            let base = real.rsplit('/').next()?;
             registry &= url
                 == format!(
-                    "https://registry.npmjs.org/{name}/-/{base}-{}.tgz",
+                    "https://registry.npmjs.org/{real}/-/{base}-{}.tgz",
                     pkg.version
                 );
         }
         edges = edges.checked_sub(pkg.dependencies.len() + pkg.peer_dependencies.len())?;
         let span = text.substr_range(raw.get())?;
-        entries.push((span, path, parent, name, pkg));
+        entries.push((span, path, parent, name, real, pkg));
     }
     entries.sort_unstable_by_key(|e| e.0.start);
     let versions: BTreeMap<_, _> = entries
         .iter()
-        .map(|(_, _, parent, name, p)| ((*parent, *name), p.version.as_str()))
+        .map(|(_, _, parent, name, _, p)| ((*parent, *name), p.version.as_str()))
         .collect();
     if !root
         .dependencies
@@ -896,7 +921,7 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     let mut packages = BTreeMap::new();
     let mut lookups = 200_000usize;
     let mut legacy_urls = BTreeSet::new();
-    for (span, path, parent, name, p) in &entries {
+    for (span, path, parent, name, real, p) in &entries {
         let mut deps = Vec::new();
         for dep in p.dependencies.keys().chain(
             p.peer_dependencies
@@ -911,8 +936,10 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
                     break;
                 }
                 if dir.is_empty() {
-                    if !p.dependencies.contains_key(dep)
-                        && p.peer_meta.get(dep).is_some_and(|meta| meta.optional)
+                    // Trivy drops unresolved edges; only optional ones are expected, e.g. other platforms.
+                    if p.optional.contains(dep)
+                        || !p.dependencies.contains_key(dep)
+                            && p.peer_meta.get(dep).is_some_and(|meta| meta.optional)
                     {
                         break;
                     }
@@ -924,7 +951,7 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         deps.sort_unstable();
         let direct = parent.is_empty() && root.dependencies.contains_key(*name);
         let relation = (!legacy).then_some(if direct { "direct" } else { "indirect" });
-        let mut pkg = package("npm", name, &p.version, relation, deps)?;
+        let mut pkg = package("npm", real, &p.version, relation, deps)?;
         if let Some(declaration) = &p.license
             && let names = license::names(declaration)?
             && !names.is_empty()
@@ -935,7 +962,7 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
             pkg.metadata.insert("Dev".into(), json!(true));
         }
         let location = json!({"StartLine":line(span.start),"EndLine":line(span.end)});
-        match packages.entry((*name, &p.version)) {
+        match packages.entry((*real, &p.version)) {
             std::collections::btree_map::Entry::Vacant(slot) => {
                 if legacy
                     && !legacy_urls.insert(pkg.metadata["Identifier"]["PURL"].as_str()?.to_owned())
@@ -947,11 +974,20 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
             }
             std::collections::btree_map::Entry::Occupied(mut slot) => {
                 let saved = slot.get_mut();
-                // Trivy collapses installations by ID. Conflicting edges depend on traversal order.
-                for field in ["DependsOn", "Licenses"] {
-                    if saved.metadata.get(field) != pkg.metadata.get(field) {
-                        return None;
+                // Trivy collapses installations by ID. Conflicting edges or licences depend on
+                // traversal order, but a missing licence is filled from any copy.
+                if saved.metadata.get("DependsOn") != pkg.metadata.get("DependsOn") {
+                    return None;
+                }
+                match (
+                    saved.metadata.get("Licenses"),
+                    pkg.metadata.remove("Licenses"),
+                ) {
+                    (Some(a), Some(b)) if *a != b => return None,
+                    (None, Some(b)) => {
+                        saved.metadata.insert("Licenses".into(), b);
                     }
+                    _ => {}
                 }
                 saved
                     .metadata
@@ -1199,6 +1235,33 @@ mod tests {
     }
 
     #[test]
+    fn aliases_bundles_and_other_platforms_follow_trivy() {
+        let lock = r#"{"lockfileVersion":3,"packages":{
+            "":{"dependencies":{"a":"1","b-cjs":"npm:b@^1"}},
+            "node_modules/a":{"version":"1.0.0","dependencies":{"b-cjs":"1"},"optionalDependencies":{"a-win32":"1"},"bundleDependencies":["c"],"workspaces":["x"]},
+            "node_modules/a/node_modules/c":{"version":"1.0.0-placeholder-for-preset-env.2","inBundle":true,"libc":["glibc"]},
+            "node_modules/b-cjs":{"name":"b","version":"1.0.0","resolved":"https://registry.npmjs.org/b/-/b-1.0.0.tgz"}
+        }}"#;
+        let (_, packages, registry) = parse("package-lock.json", lock, 3).unwrap();
+        assert!(registry);
+        let ids: Vec<_> = packages.iter().map(|p| p.id.as_deref().unwrap()).collect();
+        assert_eq!(
+            ids,
+            ["a@1.0.0", "b@1.0.0", "c@1.0.0-placeholder-for-preset-env.2"]
+        );
+        // Trivy names the package after `name`, but its edge after the folder.
+        assert_eq!(packages[0].metadata["DependsOn"], json!(["b-cjs@1.0.0"]));
+        assert_eq!(packages[1].relationship.as_deref(), Some("direct"));
+        for bad in [
+            lock.replace(r#""optionalDependencies""#, r#""dependencies""#),
+            lock.replace(r#""name":"b""#, r#""name":"B""#),
+            lock.replace(r#""inBundle":true"#, r#""link":true"#),
+        ] {
+            assert!(parse("package-lock.json", &bad, 3).is_none());
+        }
+    }
+
+    #[test]
     fn nearest_installation_wins_and_only_equivalent_copies_merge() {
         let lock = r#"{"lockfileVersion":3,"packages":{
             "":{"dependencies":{"a":"1","shared":"1"}},
@@ -1223,9 +1286,22 @@ mod tests {
             packages[2].metadata["DependsOn"],
             json!(["c@1.0.0", "shared@1.0.0"])
         );
-        for change in [r#""dependencies":{"c":"1"}"#, r#""license":"MIT""#] {
-            assert!(npm(&lock.replace(r#""dev":true"#, change), 6).is_none());
-        }
+        assert!(
+            npm(
+                &lock.replace(r#""dev":true"#, r#""dependencies":{"c":"1"}"#),
+                6
+            )
+            .is_none()
+        );
+        // Trivy fills a missing licence from any copy, but keeps whichever of two it reaches first.
+        let licensed = lock.replace(r#""dev":true"#, r#""license":"MIT""#);
+        let (_, packages, _) = parse("package-lock.json", &licensed, 6).unwrap();
+        assert_eq!(packages[1].metadata["Licenses"], json!(["MIT"]));
+        let conflict = licensed.replace(
+            r#""node_modules/shared":{"version":"1.0.0"}"#,
+            r#""node_modules/shared":{"version":"1.0.0","license":"ISC"}"#,
+        );
+        assert!(npm(&conflict, 6).is_none());
         assert!(
             npm(
                 &lock.replace(
