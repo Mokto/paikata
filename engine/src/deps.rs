@@ -7,6 +7,17 @@ use std::{
     process::Command,
 };
 
+mod cyclonedx;
+pub(crate) use cyclonedx::Saved;
+mod cargo;
+mod composer;
+mod license;
+mod maven;
+mod native;
+mod node;
+mod python;
+pub(crate) use native::prepare;
+
 pub type Relationships = BTreeMap<String, Vec<(String, String)>>;
 
 pub fn tune_go(cmd: &mut Command) {
@@ -184,18 +195,29 @@ fn only_known_inert_paths_skip_dependency_checks() {
 
 pub struct Source {
     pub labels: Relationships,
+    native: bool,
     pub inventory: TrivyReport,
+    pub snapshot: Option<crate::upgrade::advisories::Snapshot>,
 }
 
-pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Source> {
-    let scanners = if findings.is_some() {
-        "vuln,license"
-    } else {
-        "license"
-    };
+fn filesystem(ctx: &Context, check: bool) -> Result<TrivyReport> {
+    let scanners = if check { "vuln,license" } else { "license" };
     let mut cmd = scan(ctx, "fs", scanners);
     cmd.args(["--list-all-pkgs=true", "--format", "json", &ctx.input]);
-    let mut report: TrivyReport = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
+    tool::advisory_json(&mut cmd, ctx.cli.timeout)
+}
+
+pub fn source(
+    ctx: &Context,
+    findings: Option<&mut Vec<Finding>>,
+    input: Option<native::Prepared>,
+) -> Result<Source> {
+    let check = findings.is_some();
+    let (mut report, snapshot, native) =
+        match input.and_then(|prepared| native::source(ctx, prepared, check)) {
+            Some((report, snapshot)) => (report, snapshot, true),
+            None => (filesystem(ctx, check)?, None, false),
+        };
     ensure!(report.schema_version == 2, crate::Reason::ExtractionFailed);
     let rows = report.results.as_deref_mut().unwrap_or_default();
     let renamed = rename_yarn_aliases(ctx, rows);
@@ -248,7 +270,9 @@ pub fn source(ctx: &Context, findings: Option<&mut Vec<Finding>>) -> Result<Sour
     }
     Ok(Source {
         labels,
+        native,
         inventory: report,
+        snapshot,
     })
 }
 

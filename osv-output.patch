@@ -1,0 +1,51 @@
+--- a/internal/output/machinejson.go
++++ b/internal/output/machinejson.go
+@@ -3,5 +3,6 @@
+ 	"encoding/json"
+ 	"io"
++	"os"
+
+ 	"github.com/google/osv-scanner/v2/pkg/models"
+ )
+@@ -12,5 +13,7 @@
+ 	encoder := json.NewEncoder(outputWriter)
+-	encoder.SetIndent("", "  ")
++	if os.Getenv("PAIKATA_OSV_OUTPUT") != "advisories-v1" {
++		encoder.SetIndent("", "  ")
++	}
+
+ 	return encoder.Encode(vulnResult)
+ }
+--- a/pkg/models/results.go
++++ b/pkg/models/results.go
+@@ -4,4 +4,5 @@
+ 	"encoding/json"
+ 	"fmt"
++	"os"
+ 	"slices"
+ 	"strings"
+@@ -232,5 +233,24 @@
+ 		})
+
++		compact := os.Getenv("PAIKATA_OSV_OUTPUT") == "advisories-v1"
+ 		for _, vuln := range p.Vulnerabilities {
++			if compact {
++				v := &osvschema.Vulnerability{
++					Id: vuln.GetId(), Aliases: vuln.GetAliases(), Withdrawn: vuln.GetWithdrawn(),
++					DatabaseSpecific: vuln.GetDatabaseSpecific(),
++				}
++				for _, a := range vuln.GetAffected() {
++					v.Affected = append(v.Affected, &osvschema.Affected{
++						Package: a.GetPackage(), Ranges: a.GetRanges(),
++						EcosystemSpecific: a.GetEcosystemSpecific(), DatabaseSpecific: a.GetDatabaseSpecific(),
++					})
++				}
++				b, err := protojson.Marshal(v)
++				if err != nil {
++					return nil, fmt.Errorf("failed to marshal vulnerability: %w", err)
++				}
++				rawVulnerabilities = append(rawVulnerabilities, b)
++				continue
++			}
+ 			unstableJSON, err := protojson.Marshal(vuln)
+ 			if err != nil {

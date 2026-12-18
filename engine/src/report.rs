@@ -63,6 +63,9 @@ impl Reason {
         if let Some(reason) = error.downcast_ref::<Self>() {
             return *reason;
         }
+        if let Some(Skipped(reason)) = error.downcast_ref::<Skipped>() {
+            return *reason;
+        }
         if let Some(io) = error.downcast_ref::<std::io::Error>() {
             match io.raw_os_error() {
                 Some(
@@ -123,6 +126,17 @@ impl std::fmt::Display for Reason {
     }
 }
 impl std::error::Error for Reason {}
+
+/// An incomplete result whose every gap is a file named in `configuration_issues`.
+#[derive(Debug)]
+pub struct Skipped(pub Reason);
+
+impl std::fmt::Display for Skipped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+impl std::error::Error for Skipped {}
 
 #[derive(Serialize)]
 pub struct Diagnostic {
@@ -362,6 +376,12 @@ impl Finding {
     }
 }
 
+/// History covers only the commits added since `base`; earlier findings are the platform's to carry.
+#[derive(Serialize)]
+pub struct HistoryRange {
+    pub base: String,
+}
+
 #[derive(Serialize)]
 pub struct Report {
     pub schema_version: u8,
@@ -369,8 +389,12 @@ pub struct Report {
     pub source: Option<crate::runner::Source>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes: Option<crate::runner::Changes>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub history: Option<HistoryRange>,
     pub findings: Vec<Finding>,
     pub failed_scopes: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub skipped_scopes: Vec<String>,
     pub diagnostics: Vec<Diagnostic>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub configuration_issues: Vec<crate::scanners::trivy::ConfigurationIssue>,
@@ -408,8 +432,10 @@ impl Report {
             schema_version: 1,
             source: None,
             changes: None,
+            history: None,
             findings: vec![],
             failed_scopes: vec![],
+            skipped_scopes: vec![],
             diagnostics: vec![],
             configuration_issues: vec![],
             deployments: BTreeMap::new(),
@@ -418,8 +444,30 @@ impl Report {
         }
     }
     pub fn fail(&mut self, scope: String, code: Reason) {
+        self.skipped_scopes.retain(|s| *s != scope);
+        self.add(scope, code, false);
+    }
+
+    /// Fails a scope whose only gaps are files named in `configuration_issues`. A scope that
+    /// also has another failure stays out of `skipped_scopes`.
+    pub fn skip(&mut self, scope: String, code: Reason) {
+        self.add(scope, code, true);
+    }
+
+    pub fn record(&mut self, scope: String, error: &anyhow::Error) {
+        if error.is::<Skipped>() {
+            self.skip(scope, Reason::classify(error));
+        } else {
+            self.fail(scope, Reason::classify(error));
+        }
+    }
+
+    fn add(&mut self, scope: String, code: Reason, skipped: bool) {
         if !self.failed_scopes.contains(&scope) {
             self.failed_scopes.push(scope.clone());
+            if skipped {
+                self.skipped_scopes.push(scope.clone());
+            }
         } else if self
             .diagnostics
             .iter()
@@ -442,8 +490,14 @@ impl Report {
     pub fn write(&self, out: &Path) -> Result<()> {
         let mut properties =
             json!({"failed_scopes":self.failed_scopes, "diagnostics":self.diagnostics});
+        if !self.skipped_scopes.is_empty() {
+            properties["skipped_scopes"] = serde_json::to_value(&self.skipped_scopes)?;
+        }
         if let Some(changes) = &self.changes {
             properties["changes"] = serde_json::to_value(changes)?;
+        }
+        if let Some(history) = &self.history {
+            properties["history"] = serde_json::to_value(history)?;
         }
         if !self.configuration_issues.is_empty() {
             properties["configuration_issues"] = serde_json::to_value(&self.configuration_issues)?;
@@ -487,6 +541,20 @@ pub fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     let s = v[key].as_str().unwrap_or_default();
     ensure!(!s.is_empty(), Reason::ExtractionFailed);
     Ok(s)
+}
+
+#[test]
+fn skipped_scopes_exclude_other_failures() {
+    let mut report = Report::new();
+    report.skip("deps:x".into(), Reason::UnresolvedDependency);
+    report.skip("sast:x".into(), Reason::ExtractionFailed);
+    report.fail("sast:x".into(), Reason::Timeout);
+    report.fail("iac:x".into(), Reason::InternalError);
+    report.skip("iac:x".into(), Reason::ExtractionFailed);
+    report.record("eol:x".into(), &Skipped(Reason::ExtractionFailed).into());
+    assert_eq!(report.failed_scopes, ["deps:x", "sast:x", "iac:x", "eol:x"]);
+    assert_eq!(report.skipped_scopes, ["deps:x", "eol:x"]);
+    assert_eq!(report.diagnostics.len(), 6);
 }
 
 #[test]

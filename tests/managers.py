@@ -123,6 +123,8 @@ def scan(out, *args, failed=()):
     assert report["failed_scopes"] == sarif["properties"]["failed_scopes"] == [
         scope + ":acme/demo" for scope in failed], report["diagnostics"]
     assert report["diagnostics"] == sarif["properties"]["diagnostics"]
+    skipped = report.get("skipped_scopes", [])
+    assert skipped == sarif["properties"].get("skipped_scopes", []) and set(skipped) <= set(report["failed_scopes"])
     for row, item in zip(report["findings"], sarif["results"], strict=True):
         assert item["properties"].get("dependency") == row.get("dependency")
     return report
@@ -410,6 +412,8 @@ with tempfile.TemporaryDirectory() as work:
             report = case(f"gap-{code}-{n}", {filename: "PRIVATE_SENTINEL\n"}, failed=partial)
             assert {d["code"] for d in report["diagnostics"]} == {code}, filename
             assert issues(report) == {(filename, ISSUES[code])}, (filename, issues(report))
+            # Nothing else was checked, so the scopes failed rather than skipped a file.
+            assert "skipped_scopes" not in report, filename
     cabal = "cabal-version: 2.4\nname: app\nversion: 0.1\nlibrary\n  build-depends: base, aeson >= 1.5\n"
     freeze = "constraints: any.aeson ==1.5.0.0,\n             any.base ==4.14.0.0\n"
     frozen = case("cabal-frozen", {"pkg/app.cabal": cabal, "cabal.project": "packages: pkg\n",
@@ -479,6 +483,18 @@ with tempfile.TemporaryDirectory() as work:
     assert issues(report) == {("tests/Fixture-app/composer.json", "unlocked_dependencies"),
                               ("its/src/test/java/pom.xml", "unlocked_dependencies"),
                               ("packages/app/template-react/package.json", "unlocked_dependencies")}, issues(report)
+    # Every gap is a named file next to a checked lockfile, so the scopes only skipped files.
+    lock = {"package-lock.json": manifests["npm/npm-shrinkwrap.json"]}
+    skipped = case("skipped-files", {**lock, "app/composer.json": '{"require":{"symfony/http-foundation":"^4.4"}}'},
+                   failed=partial)
+    assert sorted(skipped["skipped_scopes"]) == ["deps:acme/demo", "malware:acme/demo"], skipped["diagnostics"]
+    assert issues(skipped) == {("app/composer.json", "unlocked_dependencies")}
+    broken = "<project><dependencies>&</dependencies></project>\n"
+    test_data = case("malformed-fixture", {**lock, "its/src/test/resources/mng/pom.xml": broken}, failed=())
+    assert not test_data["diagnostics"] and not issues(test_data), test_data["diagnostics"]
+    malformed = case("malformed-manifest", {**lock, "mng/pom.xml": broken}, failed=partial)
+    assert sorted(malformed["skipped_scopes"]) == ["deps:acme/demo", "malware:acme/demo"]
+    assert issues(malformed) == {("mng/pom.xml", "unreadable_dependency_file")}, issues(malformed)
     ui = "name: ui\ndependencies:\n  http: ^0.13.0\n"
     app_lock = ('packages:\n  http:\n    dependency: transitive\n    description:\n      name: http\n'
                 '      url: "https://pub.dev"\n    source: hosted\n    version: "0.13.0"\n'

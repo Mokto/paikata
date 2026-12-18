@@ -234,10 +234,9 @@ pub(super) fn component(pkg: &Package) -> Result<Value> {
 
 pub(super) fn collect(ctx: &Context, scan: &mut Scan) {
     if let Err(e) = discover(ctx, scan) {
-        scan.gaps.insert(Reason::classify(&e));
+        scan.unnamed(Reason::classify(&e));
     }
     super::cpan::resolve(scan);
-    scan.problems.extend(&scan.gaps);
 }
 
 fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
@@ -309,7 +308,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 || (name == "install.json" && dir.parent().is_some_and(|p| p.ends_with(".meta")))
             {
                 if !ty.is_file() {
-                    scan.gaps.insert(Reason::UnsupportedInput);
+                    scan.unnamed(Reason::UnsupportedInput);
                     continue;
                 }
                 let file = entry.path();

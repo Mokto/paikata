@@ -42,23 +42,33 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
       -ldflags="-s -w -X github.com/zricethezav/gitleaks/v8/cmd.Version=8.28.0" -o /gitleaks . && \
     cp LICENSE /gitleaks.LICENSE
 
-FROM rust AS build
+FROM rust AS deps
 WORKDIR /build
+COPY Cargo.toml Cargo.lock ./
+COPY engine/Cargo.toml ./engine/
+RUN mkdir -p src/bin engine/src && echo 'fn main() {}' > src/bin/paikata.rs && touch engine/src/lib.rs && \
+    cargo build --locked --release
+
+FROM deps AS build
 COPY --from=gitleaks /gitleaks-src/config/default.json /gitleaks-src/keywords.hs /libhs_runtime.a ./
-COPY Cargo.toml Cargo.lock rules.yaml gitleaks.toml ./
+COPY rules.yaml gitleaks.toml ./
 COPY src ./src
 COPY engine ./engine
-RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked --mount=type=cache,target=/build/target \
-    touch src/bin/paikata.rs engine/src/lib.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
+RUN touch src/bin/paikata.rs engine/src/lib.rs engine/build.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
 
 FROM go AS osv
 WORKDIR /build
-COPY osv.patch /
+COPY osv.patch osv-output.patch /
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local GOPROXY=https://proxy.golang.org
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod init paikata.local/osv-build && \
     go mod edit -require=github.com/google/osv-scanner/v2@v2.7.2-0.20261211012235-430e768dd0f0 \
                 -require=github.com/google/osv-scalibr@v0.5.5-0.20261210212307-bc4926231716 && \
+    go mod download -json github.com/google/osv-scanner/v2 > /tmp/module && \
+    grep -Fq 'h1:bzVXjxiZ1Blt2l60QSMUO2P3m4tyUvfVtvHV2GTyHmQ=' /tmp/module && \
+    cp -R "$(go list -m -f '{{.Dir}}' github.com/google/osv-scanner/v2)" scanner && \
+    git apply --directory=scanner /osv-output.patch && \
+    go mod edit -replace=github.com/google/osv-scanner/v2=./scanner && \
     go mod download -json github.com/google/osv-scalibr > /tmp/module && \
     grep -Fq 'h1:JvInAGwG9EFXHO5NzWkP49YnYFqkqWIXec9G28VfPKg=' /tmp/module && \
     cp -R "$(go list -m -f '{{.Dir}}' github.com/google/osv-scalibr)" scalibr && \
@@ -118,6 +128,7 @@ COPY --from=gitleaks /gitleaks.LICENSE /usr/share/doc/gitleaks/copyright
 COPY --from=gitleaks /usr/share/doc/libre2-dev/copyright /usr/share/doc/libre2/copyright
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
+COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
 COPY --from=psa /paikata-psa /usr/local/bin/
 COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/

@@ -20,11 +20,35 @@ use std::{
     path::Path,
 };
 
-fn npm_metadata(path: &Path) -> Result<bool> {
-    if fs::metadata(path)?.len() > 16 * 1024 * 1024 {
+fn package_metadata(path: &Path, composer: bool) -> Result<bool> {
+    let limit = if composer { 256 << 10 } else { 16 << 20 };
+    if fs::metadata(path)?.len() > limit {
         return Ok(false);
     }
-    let fields: BTreeMap<String, serde::de::IgnoredAny> = serde_json::from_slice(&fs::read(path)?)?;
+    let bytes = crate::evidence(path, limit)?;
+    let fields: BTreeMap<String, serde::de::IgnoredAny> = serde_json::from_slice(&bytes)?;
+    if composer {
+        let text = std::str::from_utf8(&bytes)?;
+        if text.contains("apiVersion") && text.contains("kind") {
+            return Ok(false);
+        }
+        return Ok(fields.keys().all(|key| {
+            matches!(
+                key.as_str(),
+                "name"
+                    | "version"
+                    | "type"
+                    | "description"
+                    | "license"
+                    | "require"
+                    | "require-dev"
+                    | "autoload"
+                    | "autoload-dev"
+                    | "scripts"
+                    | "authors"
+            )
+        }));
+    }
     Ok(fields.keys().all(|key| {
         matches!(
             key.as_str(),
@@ -141,10 +165,11 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 ext,
                 "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars"
             ));
-            if matches!(
+            if (matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
-            ) && npm_metadata(&entry.path())?
+            ) || (name == "composer.json" && manifests <= 512))
+                && package_metadata(&entry.path(), name == "composer.json")?
             {
                 continue;
             }
@@ -265,6 +290,16 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     )
     .unwrap();
     assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
+    let composer = dir.join("composer.json");
+    fs::write(
+        &composer,
+        r#"{"require":{"demo/pkg":"^1"},"require-dev":{}}"#,
+    )
+    .unwrap();
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Skip));
+    fs::write(&composer, r#"{"require":{},"Resources":{}}"#).unwrap();
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
+    fs::remove_file(composer).unwrap();
     for name in [
         "vars.tfvars",
         "plan.tfplan",
@@ -573,10 +608,15 @@ fn fallback(ctx: &Context, report: &mut Report, skip: &[String], manifests: bool
             report.findings.sort_by(|a, b| a.file.cmp(&b.file));
         }
     });
-    if manifests {
-        review(ctx, report)?;
+    let reviewed = if manifests {
+        review(ctx, report)
+    } else {
+        Ok(())
+    };
+    match reviewed {
+        Err(error) if !error.is::<crate::report::Skipped>() => Err(error),
+        reviewed => config.and(reviewed),
     }
-    config
 }
 
 fn manifests(ctx: &Context) -> Result<Review> {
@@ -623,8 +663,17 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
                 .is_some_and(|key| invalid_buckets.contains(&key))
     });
     findings.extend(finish(ctx, deployments));
+    let syntax = data.issues.iter().any(|i| {
+        matches!(
+            i.code,
+            IssueCode::InvalidKubernetesSyntax | IssueCode::InvalidTerraformSyntax
+        )
+    });
     report.configuration_issues = data.issues;
     anyhow::ensure!(!data.incomplete, crate::Reason::ExtractionFailed);
+    if syntax {
+        return Err(crate::report::Skipped(crate::Reason::ExtractionFailed).into());
+    }
     Ok(())
 }
 

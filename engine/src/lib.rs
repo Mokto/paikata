@@ -185,7 +185,7 @@ fn check(analysis: &dyn Analysis, ctx: &Context, report: &mut Report) {
     }) {
         eprintln!("{}: incomplete", analysis.name());
         for prefix in analysis.prefixes() {
-            report.fail(ctx.scope(prefix), Reason::classify(&error));
+            report.record(ctx.scope(prefix), &error);
         }
     }
     report.configuration_issues.extend(analysis.issues());
@@ -243,12 +243,19 @@ fn changes(ctx: &Context, merge_base: &str) -> Option<runner::Diff> {
 
 fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json::Value>> {
     // History covers the pull request's commits whenever the merge base resolves, even on a full scan.
+    let history_base = match &ctx.cli.command {
+        Mode::Run(runner::Job {
+            history_base: Some(base),
+            ..
+        }) => runner::history_base(Path::new(&ctx.input), base, ctx.cli.timeout).ok(),
+        _ => None,
+    };
     let merge_base = match &ctx.cli.command {
         Mode::Run(runner::Job {
             diff_base: Some(base),
             ..
         }) => runner::merge_base(Path::new(&ctx.input), base, ctx.cli.timeout).ok(),
-        _ => None,
+        _ => history_base.clone(),
     };
     let diff = merge_base.as_deref().and_then(|m| changes(ctx, m));
     let tree = match &diff {
@@ -279,13 +286,6 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
     let (failures, bom) = std::thread::scope(|scope| {
         let (ready, first) = std::sync::mpsc::channel();
         let done = ready.clone();
-        let packages = dependencies.then(|| {
-            scope.spawn(move || {
-                let result = ctx.cli.timed("osv_source", || scanners::osv::source(ctx));
-                let _ = ready.send(());
-                result
-            })
-        });
         let results = &mut credentials;
         let tree_check = scope.spawn(move || {
             check(&secrets, files, results);
@@ -299,6 +299,19 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 ctx,
                 &mut history,
             );
+        });
+        let mut prepared = dependencies
+            .then(|| ctx.cli.timed("deps", || deps::prepare(ctx)))
+            .flatten();
+        let extracted = prepared.as_mut().and_then(|p| p.osv.take());
+        let packages = dependencies.then(|| {
+            scope.spawn(move || {
+                let result = ctx
+                    .cli
+                    .timed("osv_source", || scanners::osv::source(ctx, extracted));
+                let _ = ready.send(());
+                result
+            })
         });
         // On small workers, let either initial scan free a lane before starting the other CPU-heavy tools.
         if dependencies && tool::parallelism() <= 2 {
@@ -327,7 +340,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                     .timed("iac", || scanners::trivy::scan(ctx, &mut iac, plan))
                 {
                     eprintln!("infrastructure as code: incomplete");
-                    iac.fail(ctx.scope("iac"), Reason::classify(&error));
+                    iac.record(ctx.scope("iac"), &error);
                 }
             });
             if runs("agent") {
@@ -337,7 +350,9 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let inventory = dependencies
             .then(|| {
                 ctx.cli
-                    .timed("deps", || deps::source(ctx, Some(&mut report.findings)))
+                    .timed("deps", || {
+                        deps::source(ctx, Some(&mut report.findings), prepared)
+                    })
                     .inspect_err(|error| {
                         eprintln!("dependencies and licenses: incomplete");
                         for prefix in ["deps", "license"] {
@@ -373,7 +388,13 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let Some(scan) = scan else {
             return (failures, Ok(None));
         };
-        let bom = sbom::packages(ctx, report, 0, Some(scan));
+        let bom = sbom::packages(
+            ctx,
+            report,
+            0,
+            Some(scan),
+            inventory.and_then(|s| s.snapshot),
+        );
         ctx.cli.timed("remediation", || {
             upgrade::check_manifests(ctx, &mut report.findings)
         });
@@ -421,7 +442,18 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         .into_iter()
         .flatten(),
     );
+    report.skipped_scopes.extend(
+        [
+            credentials.skipped_scopes,
+            history.skipped_scopes,
+            code.skipped_scopes,
+            iac.skipped_scopes,
+        ]
+        .into_iter()
+        .flatten(),
+    );
     report.changes = diff.map(|d| d.changes);
+    report.history = history_base.map(|base| report::HistoryRange { base });
     bom
 }
 

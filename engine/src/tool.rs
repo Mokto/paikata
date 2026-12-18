@@ -112,58 +112,60 @@ pub fn diagnose(mut errors: std::fs::File) -> Result<Option<Reason>> {
     errors.rewind()?;
     let mut bytes = Vec::new();
     errors.take(64 * 1024).read_to_end(&mut bytes)?;
-    bytes.make_ascii_lowercase();
+    Ok(diagnose_text(&String::from_utf8_lossy(&bytes)))
+}
+
+pub fn diagnose_text(text: &str) -> Option<Reason> {
+    let text = text.to_ascii_lowercase();
     // OSV publishes no offline database for Git commits. The caller reports each Git-sourced
     // package as a gap, so the missing database alone is not missing advisory data.
-    let text: String = String::from_utf8_lossy(&bytes)
+    let text: String = text
         .lines()
         .filter(|line| !line.contains("could not load db for git ecosystem"))
         .flat_map(|line| [line, "\n"])
         .collect();
     if text.trim().is_empty() {
-        return Ok(None);
+        return None;
     }
     let mentions = |markers: &[&str]| markers.iter().any(|marker| text.contains(marker));
-    Ok(Some(
-        if mentions(&["context deadline exceeded", "timed out"]) {
-            Reason::Timeout
-        } else if mentions(&[
-            "out of memory",
-            "no space left on device",
-            "too many open files",
-            "cannot allocate memory",
-        ]) {
-            Reason::ResourceLimit
-        } else if mentions(&[
-            "could not load db for",
-            "no offline version of the osv database",
-            "unable to fetch osv database",
-            "failed to download vulnerability db",
-            "cannot skip downloading db",
-            "--skip-db-update cannot be specified on the first run",
-            "--skip-java-db-update cannot be specified on the first run",
-            "failed to initialize vulnerability db",
-            "failed to open db",
-        ]) {
-            Reason::MissingAdvisoryData
-        } else if mentions(&[
-            "unsupported ecosystem",
-            "unsupported format",
-            "unsupported input",
-        ]) {
-            Reason::UnsupportedInput
-        } else if mentions(&[
-            "extractor",
-            "failed to extract",
-            "failed to parse",
-            "error parsing",
-            "failed to decode",
-        ]) {
-            Reason::ExtractionFailed
-        } else {
-            Reason::InternalError
-        },
-    ))
+    Some(if mentions(&["context deadline exceeded", "timed out"]) {
+        Reason::Timeout
+    } else if mentions(&[
+        "out of memory",
+        "no space left on device",
+        "too many open files",
+        "cannot allocate memory",
+    ]) {
+        Reason::ResourceLimit
+    } else if mentions(&[
+        "could not load db for",
+        "no offline version of the osv database",
+        "unable to fetch osv database",
+        "failed to download vulnerability db",
+        "cannot skip downloading db",
+        "--skip-db-update cannot be specified on the first run",
+        "--skip-java-db-update cannot be specified on the first run",
+        "failed to initialize vulnerability db",
+        "failed to open db",
+    ]) {
+        Reason::MissingAdvisoryData
+    } else if mentions(&[
+        "unsupported ecosystem",
+        "unsupported format",
+        "unsupported input",
+    ]) {
+        Reason::UnsupportedInput
+    } else if mentions(&[
+        "extractor",
+        "failed to extract",
+        "failed to parse",
+        "error parsing",
+        "failed to decode",
+    ]) {
+        Reason::ExtractionFailed
+    } else {
+        Reason::InternalError
+    })
 }
 
 pub fn json<T: serde::de::DeserializeOwned>(

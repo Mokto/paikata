@@ -129,9 +129,77 @@ with tempfile.TemporaryDirectory() as work:
         report = run(name, head, *args, source=source)
         assert 'changes' not in report and 'history:acme/repo' in report['failed_scopes'], name
 
+    # A repeat scan checks history only for commits added since one an earlier scan covered, including a
+    # branch merged in that forked before it, and still scans the whole tree.
+    def leaks(report):
+        return {(r['file'], r['fingerprint']) for r in report['findings'] if r['scope'].startswith('history:')}
+
+    def tree(report):
+        return [(r['scope'], r.get('file')) for r in report['findings'] if not r['scope'].startswith('history:')]
+
+    git('checkout', '-qb', 'trunk', ancestor)
+    (repo / 'added.txt').write_text(secret.replace('B2D3', 'C3E4') + '\n')
+    commit()
+    (repo / 'added.txt').unlink()
+    second = commit()
+    git('checkout', '-qb', 'side', ancestor)
+    (repo / 'side.txt').write_text(secret.replace('B2D3', 'D4F5') + '\n')
+    commit()
+    (repo / 'side.txt').write_text('clean\n')
+    commit()
+    git('checkout', '-q', 'trunk')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'merge', '-q', '--no-ff', '-m', 'merge', 'side')
+    tip = git('rev-parse', 'HEAD')
+    git('checkout', '-qb', 'rewritten', second)
+    (repo / 'other.txt').write_text('other\n')
+    rewritten = commit()
+    ranges = root / 'ranges.bundle'
+    git('bundle', 'create', ranges, 'trunk', 'rewritten')
+    everything = run('range-full', tip, source=ranges)
+    earlier = run('range-earlier', second, source=ranges)
+    assert 'history' not in everything and 'history:acme/repo' not in everything['failed_scopes']
+    assert {f for f, _ in leaks(everything)} == {'old.rs', 'added.txt', 'side.txt'}
+    assert {f for f, _ in leaks(earlier)} == {'old.rs', 'added.txt'}
+    ranged = run('range', tip, '--history-base', second, source=ranges)
+    assert ranged['history'] == {'base': second} and 'history:acme/repo' not in ranged['failed_scopes']
+    assert {f for f, _ in leaks(ranged)} == {'side.txt'}
+    assert leaks(earlier) | leaks(ranged) == leaks(everything)
+    assert tree(ranged) == tree(everything) and tree(ranged), (tree(ranged), tree(everything))
+    sarif = json.loads((root / 'range/findings.sarif').read_bytes())
+    assert sarif['runs'][0]['properties']['history'] == {'base': second}
+    assert secret not in json.dumps([ranged, sarif]) and (root / 'range/sbom.cdx.json').exists()
+    assert leaks(run('range-empty', tip, '--history-base', tip, source=ranges)) == set()
+    # A force push leaves the old tip unrelated, an unknown commit has no history to compare and a shallow
+    # boundary among the new commits hides some: each takes the same history as a full scan, never a range.
+    assert leaks(run('rewritten-full', rewritten, source=ranges)) == leaks(earlier)
+    for name, base_sha in [('forced', tip), ('unknown', 'a' * 40)]:
+        report = run('range-' + name, rewritten, '--history-base', base_sha, source=ranges)
+        assert 'history' not in report and 'history:acme/repo' not in report['failed_scopes'], name
+        assert leaks(report) == leaks(earlier), name
+    gap = root / 'range-gap.git'
+    git('init', '-q', '--bare', '--template=', gap, cwd=root)
+    git('fetch', '-q', '--depth=2', f'file://{repo}', 'trunk:refs/heads/trunk', cwd=gap)
+    for boundary in (gap / 'shallow').read_text().split():
+        git('update-ref', 'refs/shallow/' + boundary, boundary, cwd=gap)
+    git('bundle', 'create', root / 'range-gap.bundle', '--all', cwd=gap)
+    report = run('range-gap', tip, '--history-base', second, source=root / 'range-gap.bundle')
+    assert 'history' not in report and 'history:acme/repo' in report['failed_scopes']
+    conflict = subprocess.run(['paikata', 'run', 'acme/repo', tip, '--offline', '--bundle', ranges, '--out',
+                               root / 'range-conflict', '--history-base', second, '--diff-base', base],
+                              capture_output=True)
+    assert conflict.returncode != 0
+
     request = dict(id='pr', repository='acme/repo', commit=head, diff_base=base)
     replies = subprocess.check_output(['paikata', 'worker', 'acme', '--bundles', bundles, '--metrics',
                                        '--out', root / 'reports'], input=json.dumps(request) + '\n', text=True)
     assert list(map(json.loads, replies.splitlines())) == [{'ready': True}, {'id': 'pr', 'status': 'changes'}]
     assert json.loads((root / 'reports/pr/findings.json').read_bytes()) == result
     assert 'paikata_worker_jobs_total{status="changes"} 1' in (root / 'reports/worker.prom').read_text()
+    (root / 'ranges.bundle').rename(bundles / 'range.bundle')
+    jobs = [dict(id='range', repository='acme/repo', commit=tip, history_base=second),
+            dict(id='both', repository='acme/repo', commit=tip, history_base=second, diff_base=base)]
+    replies = subprocess.check_output(['paikata', 'worker', 'acme', '--bundles', bundles, '--out', root / 'range-reports'],
+                                      input=''.join(json.dumps(job) + '\n' for job in jobs), text=True)
+    assert list(map(json.loads, replies.splitlines())) == [
+        {'ready': True}, {'id': 'range', 'status': 'partial'}, {'id': 'both', 'status': 'failed'}], replies
+    assert json.loads((root / 'range-reports/range/findings.json').read_bytes())['history'] == {'base': second}

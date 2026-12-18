@@ -50,27 +50,29 @@ pub fn select<'a>(
 }
 
 // Broader than OSV's name equivalence: collisions only add candidates to the real matcher.
-fn key(name: &str) -> [u8; 8] {
+pub(super) fn key(name: &str) -> [u8; 8] {
     let normalized = name.to_ascii_lowercase().replace(['-', '_', '.'], "");
     Sha256::digest(normalized)[..8].try_into().unwrap()
 }
 
-fn records(
+pub(super) fn records(
     src: &Path,
     names: BTreeSet<[u8; 8]>,
     mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
 ) -> Result<bool> {
-    let Ok(index) = fs::read(src.join("all.idx")) else {
+    let Ok(index) = crate::evidence(&src.join("all.idx"), 64 << 20) else {
         return Ok(false);
     };
     let (rows, tail) = index.as_chunks::<32>();
-    let mut archive = File::open(src.join("all.zip"))?;
+    if !tail.is_empty() {
+        return Ok(false);
+    }
+    let mut archive = crate::regular_file(&src.join("all.zip"))?;
     let comment = format!("paikata-v1:{:x}", Sha256::digest(&index));
     let mut actual = vec![0; comment.len()];
-    if !tail.is_empty()
-        || archive
-            .seek(SeekFrom::End(-(comment.len() as i64)))
-            .is_err()
+    if archive
+        .seek(SeekFrom::End(-(comment.len() as i64)))
+        .is_err()
         || archive.read_exact(&mut actual).is_err()
         || actual != comment.as_bytes()
     {
@@ -89,6 +91,9 @@ fn records(
     let mut data = Vec::new();
     for (offset, row) in selected {
         let length = u32::from_le_bytes(row[16..20].try_into().unwrap());
+        if length > 16 << 20 {
+            return Ok(false);
+        }
         archive.seek(SeekFrom::Start(offset))?;
         data.resize(length as usize, 0);
         archive.read_exact(&mut data)?;

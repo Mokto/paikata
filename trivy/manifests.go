@@ -135,7 +135,6 @@ func (r *review) terraform(path string, data []byte) {
 				line = diag.Subject.Start.Line
 			}
 			r.Issues = append(r.Issues, issue{path, "invalid_terraform_syntax", line})
-			r.Incomplete = true
 			return
 		}
 	}
@@ -173,7 +172,6 @@ func (r *review) kubernetes(path string, data []byte) {
 	}
 	if strings.EqualFold(filepath.Ext(path), ".json") && !json.Valid(data) {
 		r.Issues = append(r.Issues, issue{path, "invalid_kubernetes_syntax", 0})
-		r.Incomplete = true
 		return
 	}
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
@@ -187,7 +185,6 @@ func (r *review) kubernetes(path string, data []byte) {
 		var fields any
 		if err != nil || raw.Decode(&fields) != nil {
 			r.Issues = append(r.Issues, issue{path, "invalid_kubernetes_syntax", 0})
-			r.Incomplete = true
 			return
 		}
 		if raw.Content[0].Kind != yaml.MappingNode {
