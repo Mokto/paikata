@@ -735,29 +735,46 @@ assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["fil
 for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
     assert b"SENTINEL" not in data
 
-# Trivy 0.77 panics on this zone; the panic must cost only its file. ARM checks Trivy cannot place
-# in a file stay findings without a location.
+# A Trivy panic must cost only the file that caused it; a stand-in helper panics until crash.json
+# is skipped. ARM checks Trivy cannot place in a file stay findings without a location.
 iac = root / "iac-isolation"
 (iac / "zone").mkdir(parents=True)
+# Stock Trivy 0.77 panics on a dnssec_config without state; Paikata's build reads it as off.
 (iac / "zone/main.tf").write_text('resource "google_dns_managed_zone" "z" {\n  name = "z"\n  dns_name = "z.example."\n'
                                   '  dnssec_config {\n    default_key_specs {\n      algorithm = "rsasha1"\n    }\n  }\n}\n')
 (iac / "bucket").mkdir()
 (iac / "bucket/main.tf").write_text('resource "aws_s3_bucket" "b" {\n  bucket = "b"\n  acl = "public-read"\n}\n')
-(iac / "aks.json").write_text(json.dumps({
+aks = json.dumps({
     "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
     "contentVersion": "1.0.0.0",
     "resources": [{"name": "aks", "type": "Microsoft.ContainerService/managedClusters", "apiVersion": "2020-02-01",
                    "location": "westeurope", "properties": {"kubernetesVersion": "1.15.7", "dnsPrefix": "aks"}}]},
-    indent=2))
+    indent=2)
+(iac / "aks.json").write_text(aks)
+(iac / "crash.json").write_text(aks)
+helper = root / "panicking-trivy"
+helper.write_text('#!/bin/sh\ncase "$*" in *crash.json*) exec paikata-trivy "$@";; esac\nexit 2\n')
+helper.chmod(0o755)
 out = root / "iac-isolation-out"
-subprocess.run(["paikata", "scan", iac, "--offline", "--out", out], capture_output=True, check=True)
+subprocess.run(["paikata", "scan", iac, "--offline", "--out", out], capture_output=True, check=True,
+               env={**os.environ, "PAIKATA_TRIVY_BIN": str(helper)})
 report = json.loads((out / "findings.json").read_bytes())
 assert "iac:iac-isolation" in report["failed_scopes"], report["failed_scopes"]
-assert report["configuration_issues"] == [{"file": "zone/main.tf", "code": "unevaluated_configuration_file"}], report
+assert report["configuration_issues"] == [{"file": "crash.json", "code": "unevaluated_configuration_file"}], report
 iac_findings = [f for f in report["findings"] if f["scope"] == "iac:iac-isolation"]
-assert any(f.get("file") == "bucket/main.tf" for f in iac_findings), iac_findings
-assert any(f.get("file") == "aks.json" for f in iac_findings), iac_findings
+assert {f.get("file") for f in iac_findings} == {"aks.json", "bucket/main.tf", "zone/main.tf", None}, iac_findings
 assert any(f["rule_id"] == "AZU-0043" and "file" not in f and "line" not in f for f in iac_findings), iac_findings
+dnssec = {f["rule_id"] for f in iac_findings if f.get("file") == "zone/main.tf"}
+assert dnssec, iac_findings
+out = root / "iac-zone-out"
+subprocess.run(["paikata", "scan", iac / "zone", "--offline", "--out", out], capture_output=True, check=True)
+assert {f["rule_id"] for f in json.loads((out / "findings.json").read_bytes())["findings"] if f["scope"].startswith("iac:")} == dnssec
+# Any TRIVY_ setting other than the cache directory sends every file to Trivy.
+out = root / "iac-zone-trivy"
+subprocess.run(["paikata", "scan", iac / "zone", "--offline", "--out", out], capture_output=True, check=True,
+               env={**os.environ, "TRIVY_NO_PROGRESS": "true"})
+assert {f["rule_id"] for f in json.loads((out / "findings.json").read_bytes())["findings"]
+        if f["scope"].startswith("iac:")} == dnssec, dnssec
 
 binary = root / "binary"
 binary.mkdir()

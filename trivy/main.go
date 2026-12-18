@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -152,11 +153,21 @@ func main() {
 	if err != nil {
 		os.Exit(1)
 	}
-	out := json.NewEncoder(os.Stdout)
-	if out.Encode("ready") != nil {
-		return
+	if !serve(os.Stdin, os.Stdout, func(root string, skip []string) (types.Report, error) {
+		return inspect(root, skip, policies)
+	}) {
+		os.Exit(1)
 	}
-	in := bufio.NewScanner(os.Stdin)
+}
+
+// serve answers one report per request line. A Trivy panic answers "crashed" and keeps serving,
+// so the worker can skip the file that caused it instead of restarting and losing the scope.
+func serve(r io.Reader, w io.Writer, scan func(string, []string) (types.Report, error)) bool {
+	out := json.NewEncoder(w)
+	if out.Encode("ready") != nil {
+		return true
+	}
+	in := bufio.NewScanner(r)
 	in.Buffer(nil, 256<<10)
 	for in.Scan() {
 		var request struct {
@@ -164,13 +175,23 @@ func main() {
 			Skip []string
 		}
 		if json.Unmarshal(in.Bytes(), &request) != nil || !filepath.IsAbs(request.Root) {
-			os.Exit(1)
+			return false
 		}
-		report, err := inspect(request.Root, request.Skip, policies)
-		if err != nil || out.Encode(report) != nil {
-			os.Exit(1)
+		var answer any
+		err := func() (err error) {
+			defer func() {
+				if recover() != nil {
+					answer, err = "crashed", nil
+				}
+			}()
+			answer, err = scan(request.Root, request.Skip)
+			return err
+		}()
+		if err != nil || out.Encode(answer) != nil {
+			return false
 		}
 	}
+	return true
 }
 
 func loadPolicies() (*rego.Scanner, error) {

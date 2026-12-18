@@ -1022,11 +1022,15 @@ fn review(ctx: &Context, report: &mut Report) -> Result<()> {
     Ok(())
 }
 
-/// One Trivy configuration scan. The inner error is a crash (exit 2, a Go panic), which
-/// `isolate` can work around; the outer one is any other failure.
+/// One Trivy configuration scan. The inner error is a crash (a Go panic: exit 2, or the warm
+/// helper's "crashed"), which `isolate` can work around; the outer one is any other failure.
 fn config_once(ctx: &Context, skip: &[String]) -> Result<Result<Vec<Finding>, anyhow::Error>> {
     if matches!(&ctx.cli.command, crate::Mode::Run(job) if job.warm_config) {
-        return Ok(Ok(parse(ctx, &crate::worker::config(ctx, skip)?)?));
+        let v = crate::worker::config(ctx, skip)?;
+        if v == "crashed" {
+            return Ok(Err(crate::Reason::InternalError.into()));
+        }
+        return Ok(Ok(parse(ctx, &v)?));
     }
     let mut cmd = trivy(ctx, "config");
     for path in skip {
