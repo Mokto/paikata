@@ -3,7 +3,8 @@
 This is the working inventory of what the `sast` scope detects in application
 source code. Update it in the same change as any source policy. The measured
 table at the end is generated: run `python3 tests/sast.py --matrix` and paste
-the output; `tests/sast.py` fails when it is stale.
+the output; `tests/sast.py` fails when it is stale, and `--static` checks
+only that and the annotations, as the `rust` CI job does.
 
 Status levels:
 

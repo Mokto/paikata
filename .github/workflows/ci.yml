@@ -25,6 +25,8 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: bash tests/publish.sh
+      - run: python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y --no-install-recommends python3-yaml
+      - run: python3 tests/sast.py --static
 
   regression:
     if: github.event_name == 'pull_request'
