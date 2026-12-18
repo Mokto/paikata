@@ -1435,7 +1435,12 @@ JSON serialization of CycloneDX 1.7 from either writer, up to 16 MiB,
 against its package URL, version and properties and requires every library
 reference to belong to exactly one manifest. Flat Cargo additions must pair
 with matching OSV package properties for that lock. They are checked as
-flat packages, not assigned a dependency path. The reader never trusts a generator
+flat packages, not assigned a dependency path. Trivy skips a package without
+a version, so flat npm and PyPI components without one, written for
+unresolved `package.json` ranges and unpinned requirements, add no Trivy
+package; neither do `paikata:manifest:incomplete` properties, which Trivy
+doesn't read. OSV's lookup still reports both as incomplete coverage. An
+inventory with no manifests has nothing for Trivy to match. The reader never trusts a generator
 name, reads source paths or imports a vulnerability verdict. The two feeds
 are checked again, without source reachability evidence.
 

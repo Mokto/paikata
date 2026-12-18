@@ -8,7 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) const GAP: &str = "paikata:manifest:incomplete";
+pub(crate) const GAP: &str = "paikata:manifest:incomplete";
 
 fn filename(file: &str) -> &str {
     file.rsplit('/').next().unwrap()

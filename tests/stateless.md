@@ -1489,6 +1489,30 @@ RSS natively and 419 MiB with Trivy.
 `jasmine`, `marked` and `redux` still convert their native inventory to
 CycloneDX with `trivy convert`.
 
+## Saved inventories with manifest gaps
+
+On the 35-snapshot panel, 22 saved-inventory rechecks used `trivy sbom`
+because the native reader declined their inventories. In 14 the only
+unsupported parts were ones Trivy doesn't match: `paikata:manifest:incomplete`
+metadata properties, which Trivy never reads; flat npm and PyPI components
+without a version, which Paikata writes for unresolved `package.json` ranges
+and unpinned requirements and which Trivy's detector skips; and inventories
+with no manifest at all, such as Composer or gemspec projects without a lock.
+The reader now accepts these exact shapes and OSV's lookup reports the gaps,
+as before. A versioned flat component other than Cargo's still uses Trivy,
+because Trivy matches it.
+
+Those 14 rechecks ran without Trivy, kept `deps` incomplete where it was, and
+their JSON and SARIF equalled both the forced recheck and the previous image's.
+[ecosystems.py](ecosystems.py) compares native and forced rechecks of an
+inventory with a gap, version-less npm and PyPI components and a pinned
+requirement, and of one with no manifest, and asserts that Trivy isn't called.
+
+The remaining eight decline for other reasons: an npm `paikata:osv:package`
+property (axios, nyc, express-jwt, vue, outline), a `bun.lock` manifest
+(hono), a pnpm package with two peer sets (excalidraw) and RubyGems
+prereleases such as `5.2.0.beta2` (brakeman).
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned

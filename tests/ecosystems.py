@@ -245,6 +245,49 @@ def normalized_inventory(folder, fallback):
     return bom
 
 
+def check_recheck_gaps(root):
+    """Manifest gaps and version-less components are OSV's to report, so a recheck needs no Trivy."""
+    shims = root / "gaps-bin"
+    shims.mkdir()
+    (shims / "trivy").write_text('#!/bin/sh\necho "$1" >> "$CALLS"\nexec /usr/local/bin/trivy "$@"\n')
+    (shims / "trivy").chmod(0o700)
+    for name, files in [
+        ("gaps", {"api/requirements.txt": "flask==2.2.2\ngunicorn\n"}),
+        ("gaps-only", {}),
+    ]:
+        repo = root / name
+        files["web/package.json"] = json.dumps(
+            {"name": "web", "version": "1.0.0", "dependencies": {"vite": "^5.0.0", "@types/node": "^20.0.0"}})
+        for path, text in files.items():
+            (repo / path).parent.mkdir(parents=True, exist_ok=True)
+            (repo / path).write_text(text)
+        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+        commit(repo)
+        subprocess.run(["paikata", "sbom", repo, "--offline", "--target", name, "--out", root / f"{name}-sbom"],
+                       timeout=120)
+        saved = root / f"{name}-sbom" / "sbom.cdx.json"
+        bom = json.loads(saved.read_bytes())
+        assert {"name": "paikata:manifest:incomplete", "value": "unresolved_dependency"} in bom["metadata"]["properties"]
+        flat = {c["purl"] for c in bom["components"] if "bom-ref" not in c}
+        assert flat == {"pkg:npm/vite", "pkg:npm/%40types/node"} | (
+            {"pkg:pypi/gunicorn"} if files.get("api/requirements.txt") else set()), flat
+        reports = []
+        for forced in (False, True):
+            out = root / f"{name}-recheck-{forced}"
+            calls = root / f"{name}-{forced}.calls"
+            env = {**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "CALLS": str(calls)}
+            if forced:
+                env["TRIVY_BIN"] = "/usr/local/bin/trivy"
+            subprocess.run(["paikata", "sbom", saved, "--offline", "--target", name, "--metrics", "--out", out],
+                           env=env, timeout=120)
+            if not forced:
+                assert not calls.exists(), calls.read_text()
+                assert "reference_fallbacks{" not in (out / "metrics.prom").read_text()
+            reports.append([(out / f).read_bytes() for f in ("findings.json", "findings.sarif")])
+        assert reports[0] == reports[1], f"native {name} recheck differs from Trivy's"
+        assert json.loads(reports[0][0])["failed_scopes"], "manifest gaps must stay incomplete"
+
+
 def check_package_budget(root):
     """Package records past the tree budget use Trivy, and the metric says why."""
     for total, native in ((50_000, True), (50_002, False)):
@@ -879,6 +922,7 @@ exec /usr/local/bin/trivy "$@"
     check_native_source(root, probe)
     check_uppercase_npm(root)
     check_package_budget(root)
+    check_recheck_gaps(root)
     check_native_cargo(root)
     for mode in ("external", "fallback"):
         markers = root / (mode + "-markers")
