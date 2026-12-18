@@ -86,6 +86,7 @@ use std::{
 };
 
 const RULES: usize = 217;
+const _: () = assert!(RULES <= 256, "history windows index rules with u8");
 const MAX_BYTES: u64 = 1_000_000;
 
 #[derive(serde::Deserialize)]
@@ -126,7 +127,7 @@ pub(super) struct Matcher {
     generic: usize,
     stops: Vec<String>,
     exact: Regex,
-    paths: Vec<Regex>,
+    paths: Regex,
     /// History screen: trigger bit and special case of each rule, YAML keywords by keyword id.
     trigger: Vec<u16>,
     special: Vec<Special>,
@@ -248,14 +249,15 @@ impl Matcher {
             rules[generic].regex.split_once(r"(?:[ \t\w.-]")?.1
         ))?;
         // ASCII classes and case folding match a subset of Go's Unicode patterns on valid UTF-8.
-        let paths = allowlist
+        let paths: Vec<String> = allowlist
             .iter()
             .flat_map(|a| &a.paths)
-            .map(|p| compile(p))
-            .collect::<Option<Vec<_>>>()?;
+            .map(|p| format!("(?:{p})"))
+            .collect();
         if paths.len() != 25 {
             return None;
         }
+        let paths = compile(&paths.join("|"))?;
         let trigger = rules
             .iter()
             .map(|r| {
@@ -568,7 +570,7 @@ fn widen(regex: &str, part: &str) -> Option<Regex> {
 impl Matcher {
     /// Whether Gitleaks' global allowlist certainly skips this path.
     pub(super) fn allowed(&self, path: &[u8]) -> bool {
-        std::str::from_utf8(path).is_ok() && self.paths.iter().any(|p| p.is_match(path))
+        std::str::from_utf8(path).is_ok() && self.paths.is_match(path)
     }
 
     fn check(&self, i: usize, src: &[u8]) -> bool {
@@ -585,7 +587,8 @@ impl Matcher {
 
     /// Screens one whole-line window of a historical blob without knowing its path. Returns
     /// path-class flags and the triggers its keywords arm.
-    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8], utf8: bool) -> (u8, u16) {
+    /// `plain`: the window is valid UTF-8 without a vertical tab.
+    pub(super) fn flags(&self, vs: &mut Scan, src: &[u8], plain: bool) -> (u8, u16) {
         let Some(hits) = vs.hits(src) else {
             return (ANY, 0);
         };
@@ -595,20 +598,31 @@ impl Matcher {
             return (0, 0);
         }
         let (blocks, tail) = src.as_chunks::<32>();
-        let special = blocks.iter().any(|v| {
-            v.iter()
-                .fold(0u8, |mask, &b| mask | (b & 128) | u8::from(b == 11))
-                != 0
-        });
-        if (special || tail.iter().any(|b| *b == 11 || *b >= 128))
-            && (src.contains(&11) || !utf8 && std::str::from_utf8(src).is_err())
+        let special = || {
+            blocks.iter().any(|v| {
+                v.iter()
+                    .fold(0u8, |mask, &b| mask | (b & 128) | u8::from(b == 11))
+                    != 0
+            }) || tail.iter().any(|b| *b == 11 || *b >= 128)
+        };
+        if !plain
+            && special()
+            && (memchr::memchr(11, src).is_some() || simdutf8::basic::from_utf8(src).is_err())
         {
             return (ANY, 0);
         }
         let (mut flags, mut triggers) = (0, 0);
         let mut yaml_line = usize::MAX;
-        // Per rule: the last checked range, and the number of local checks so far.
+        // Per rule: the range still to check, and the number of checks so far.
         let mut covered = [(usize::MAX, 0usize, 0u8); RULES];
+        let (mut open, mut opened) = ([0u8; RULES], 0);
+        let check = |i: usize, (a, b): (usize, usize), flags: &mut u8| {
+            let hit = self.check(i, &src[a..b]);
+            if hit && self.special[i] == Special::Terraform {
+                *flags |= TF;
+            }
+            hit && self.special[i] != Special::Terraform
+        };
         for m in hits {
             let Some(&i) = self.ids.get(m.0) else {
                 // İ lowercases to i + U+0307 for the keyword prefilter only. K and ſ also fold in (?i).
@@ -695,34 +709,34 @@ impl Matcher {
                 _ => {}
             }
             // Every remaining rule's match contains one of its keywords and spans at most three
-            // counted lines (256 bytes after the keyword for window rules), so a check around each
-            // keyword covers it, as does one check of the whole window.
+            // counted lines (256 bytes after the keyword for window rules), so one check of the
+            // overlapping ranges around its keywords covers it, as does one of the whole window.
             let c = &mut covered[i];
-            if c.0 == 0 && c.1 == src.len() || c.0 <= start && m.end() <= c.1 && c.2 == u8::MAX {
+            if c.0 == 0 && c.1 == src.len() {
                 continue;
             }
-            let (a, b) = if src.len() <= LOCAL || c.2 >= 8 {
+            let (a, b) = if src.len() <= LOCAL || c.2 >= 32 {
                 (0, src.len())
             } else if self.rules[i].window {
                 (start.saturating_sub(1), src.len().min(m.end() + 256))
             } else {
                 around(src, start, m.end())
             };
-            *c = (
-                a,
-                b,
-                if (a, b) == (0, src.len()) {
-                    u8::MAX
-                } else {
-                    c.2 + 1
-                },
-            );
-            if self.check(i, &src[a..b]) {
-                if self.special[i] == Special::Terraform {
-                    flags |= TF;
-                } else {
-                    return (ANY, 0);
-                }
+            if c.0 == usize::MAX {
+                open[opened] = i as u8;
+                opened += 1;
+            } else if a <= c.1 && c.0 <= b {
+                (c.0, c.1) = (c.0.min(a), c.1.max(b));
+                continue;
+            } else if check(i, (c.0, c.1), &mut flags) {
+                return (ANY, 0);
+            }
+            *c = (a, b, c.2 + 1);
+        }
+        for &i in &open[..opened] {
+            let c = covered[i as usize];
+            if check(i as usize, (c.0, c.1), &mut flags) {
+                return (ANY, 0);
             }
         }
         (flags, triggers)

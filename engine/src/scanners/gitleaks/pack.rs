@@ -322,15 +322,15 @@ fn push(dirty: &mut Vec<(usize, usize)>, a: usize, b: usize) {
 }
 
 /// Applies a Git delta. `dirty` receives sorted target ranges whose bytes, or whose neighbouring
-/// byte, did not come from the same contiguous copy of the base. `utf8` says whether the base is
-/// valid UTF-8, and then whether the target is: each copy starts and ends on a character boundary
-/// and each insert is valid by itself.
+/// byte, did not come from the same contiguous copy of the base. `plain` says whether the base is
+/// valid UTF-8 without a vertical tab, and then whether the target is: each copy starts and ends
+/// on a character boundary and each insert is plain by itself.
 pub fn apply(
     base: &[u8],
     delta: &[u8],
     out: &mut Vec<u8>,
     dirty: &mut Vec<(usize, usize)>,
-    utf8: &mut bool,
+    plain: &mut bool,
 ) -> Option<()> {
     let boundary = |o: usize| base.get(o).is_none_or(|&b| (b as i8) >= -0x40);
     let mut i = 0;
@@ -364,14 +364,16 @@ pub fn apply(
                 len = 0x10000;
             }
             out.extend_from_slice(base.get(off..off.checked_add(len)?)?);
-            *utf8 &= boundary(off) && boundary(off + len);
+            *plain &= boundary(off) && boundary(off + len);
             if off != src_end && !(t == 0 && off == 0) {
                 push(dirty, t.saturating_sub(1), t + 1);
             }
             src_end = off + len;
         } else if op != 0 {
             let insert = delta.get(i..i + op as usize)?;
-            *utf8 = *utf8 && std::str::from_utf8(insert).is_ok();
+            *plain = *plain
+                && simdutf8::basic::from_utf8(insert).is_ok()
+                && memchr::memchr(11, insert).is_none();
             out.extend_from_slice(insert);
             i += op as usize;
             push(dirty, t.saturating_sub(1), t + op as usize + 1);
@@ -429,22 +431,59 @@ fn delta_ranges_cover_inserts_and_copy_seams() {
     assert!(apply(base, &[8, 4, 0x90, 9], &mut out, &mut dirty, &mut false).is_none());
     assert!(apply(base, &[8, 4, 0], &mut out, &mut dirty, &mut false).is_none());
     let base = "é\nab".as_bytes();
-    let mut utf8 = true;
+    let mut plain = true;
     apply(
         base,
         &[5, 6, 0x91, 2, 3, 3, 0xc3, 0xa9, b'x'],
         &mut out,
         &mut dirty,
-        &mut utf8,
+        &mut plain,
     )
     .unwrap();
-    assert!(utf8 && std::str::from_utf8(&out).is_ok());
+    assert!(plain && std::str::from_utf8(&out).is_ok());
     // A copy that splits é, then an insert that is not valid by itself.
-    apply(base, &[5, 2, 0x91, 1, 2], &mut out, &mut dirty, &mut utf8).unwrap();
-    assert!(!utf8);
-    utf8 = true;
-    apply(base, &[5, 1, 1, 0xa9], &mut out, &mut dirty, &mut utf8).unwrap();
-    assert!(!utf8);
+    apply(base, &[5, 2, 0x91, 1, 2], &mut out, &mut dirty, &mut plain).unwrap();
+    assert!(!plain);
+    plain = true;
+    apply(base, &[5, 1, 1, 0xa9], &mut out, &mut dirty, &mut plain).unwrap();
+    assert!(!plain);
+    plain = true;
+    apply(base, &[5, 1, 1, 11], &mut out, &mut dirty, &mut plain).unwrap();
+    assert!(!plain);
+    // Random copies and inserts over multibyte text: known plain implies plain.
+    let base = "aé€😀\nb".repeat(8).into_bytes();
+    let mut seed = 7u64;
+    let mut next = |n: usize| {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize % n
+    };
+    let mut kept = 0;
+    for _ in 0..2000 {
+        let (mut ops, mut size) = (Vec::new(), 0);
+        for _ in 0..1 + next(5) {
+            if next(3) == 0 {
+                ops.extend([1, [0xc3, 0xa9, b'x', 0x80, 0xf0, 11][next(6)]]);
+                size += 1;
+            } else {
+                let off = next(base.len());
+                let len = (1 + next(6)).min(base.len() - off);
+                ops.extend([0x91, off as u8, len as u8]);
+                size += len;
+            }
+        }
+        let mut delta = vec![base.len() as u8, size as u8];
+        delta.extend(ops);
+        let mut plain = true;
+        apply(&base, &delta, &mut out, &mut dirty, &mut plain).unwrap();
+        assert!(
+            !plain || std::str::from_utf8(&out).is_ok() && !out.contains(&11),
+            "{delta:?}"
+        );
+        kept += usize::from(plain);
+    }
+    assert!(kept > 0);
 }
 
 #[test]
@@ -501,12 +540,12 @@ fn every_object_matches_git() {
         .map(|e| {
             let mut d = Vec::new();
             p.inflate(e, &mut d).unwrap();
-            let utf8 = std::str::from_utf8(&d).is_ok();
-            (e, d, utf8)
+            let plain = std::str::from_utf8(&d).is_ok() && !d.contains(&11);
+            (e, d, plain)
         })
         .collect();
     let (mut kept, mut lost) = (0, 0);
-    while let Some((e, d, utf8)) = stack.pop() {
+    while let Some((e, d, plain)) = stack.pop() {
         let hex: String = p
             .oid(p.pos[e] as usize)
             .iter()
@@ -517,11 +556,11 @@ fn every_object_matches_git() {
         for &c in p.kids(e) {
             let mut out = Vec::new();
             p.inflate(c as usize, &mut buf).unwrap();
-            let mut valid = utf8;
+            let mut valid = plain;
             apply(&d, &buf, &mut out, &mut dirty, &mut valid).unwrap();
             assert!(!valid || std::str::from_utf8(&out).is_ok());
             kept += usize::from(valid);
-            lost += usize::from(utf8 && !valid && std::str::from_utf8(&out).is_ok());
+            lost += usize::from(plain && !valid && std::str::from_utf8(&out).is_ok());
             stack.push((c as usize, out, valid));
         }
     }

@@ -2480,6 +2480,58 @@ which depends on Git's pairing and is not reproduced natively. Windows
 cover 412 MB of 723 MB resolved: most come from small or heavily edited
 files whose four lines of context reach the whole file.
 
+### Third round
+
+Valgrind instruction counts, which a loaded host does not skew, guided
+this round. Outline's native run fell from 11.60 billion instructions on
+`main` to 9.41 billion, Excalidraw's from 6.20 to 5.37 billion. Each
+percentage below is relative to the step before it:
+
+- The `git log` of a commit that needs rename detection starts as soon as
+  the screen flags one of its possible rename targets, and those blobs are
+  screened first. Outline's 120 ms of rename detection in `15b1069` now
+  overlaps the screen; Gitleaks also starts at the first certain candidate.
+- simdutf8, already a dependency through oxc, validates UTF-8, and deltas
+  carry "valid UTF-8 without a vertical tab", so such windows skip two
+  scans per window (−7%).
+- A delta whose changes average under 128 bytes apart is screened whole:
+  its windows covered nearly all of it, and building them cost more than
+  Hyperscan on the rest (−6% Outline, −8% Excalidraw; 256 and 512 were
+  worse on Excalidraw).
+- Each rule's overlapping keyword ranges in a window are merged and
+  checked once, instead of a check per keyword and then the whole window
+  after eight (−4.5%).
+- The tree walk reads an unchanged prefix once and skips an identical tail
+  when the old tree is already known to be well formed, so a malformed
+  entry Git would reject still falls back; walkers take contiguous halves,
+  oldest first (−4%).
+- Smaller: one-pass mode parsing, one pack lookup per scanned blob, one
+  regex for the global path allowlist, lazy rename sizes, parallel narrow
+  logs and policy loading on its own thread.
+
+Tried and dropped: exact UTF-8 tracking across split characters cost more
+in delta application than it saved; `memchr` iterators in span building
+saved under 0.5%.
+
+Isolated, 12 alternating runs each against `main` (`57f93a3`): Outline
+0.656 → 0.523 s wall, 0.99 → 0.82 s CPU; Excalidraw 0.267 → 0.236 s,
+0.48 → 0.43 s CPU. Warm jobs, same snapshots and limits, three images
+rotated, six jobs each (median / p95 s):
+
+| Input | Before #162 | `main` | This round |
+| --- | ---: | ---: | ---: |
+| Outline history | 7.372 / 7.661 | 0.756 / 0.779 | 0.627 / 0.727 |
+| Outline job | 11.26 / 11.50 | 6.32 / 6.38 | 6.28 / 6.37 |
+| Excalidraw history | 4.545 / 4.702 | 0.393 / 0.426 | 0.331 / 0.352 |
+| Excalidraw job | 6.96 / 7.05 | 3.96 / 4.04 | 3.92 / 3.99 |
+
+Outline's history stage is now 11.8× faster than before #162 and
+Excalidraw's 13.7×. Against `main` alone, two jobs per container on
+Excalidraw took 0.884 → 0.804 s history and 9.41 → 9.29 s per job (12
+each), and `fixtures/repo` stayed at 0.009 s history and 0.42 s per job
+(20 each). History findings matched in every run, and JSON and SARIF
+matched `main` byte for byte on both repositories and the fixture.
+
 Correctness: Excalidraw (18) and Outline (37) findings matched `gitleaks git`
 record for record, as did an edge-case history and 26 randomized ones in
 both full and `--diff-base` scans and both checkout layouts. In the
