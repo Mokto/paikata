@@ -26,7 +26,9 @@ func manifests(dir string, load func() (*rego.Scanner, error)) bool {
 	}
 	defer root.Close()
 	r := review{load: load, Checks: []check{}, Private: map[string][]int{}, Issues: []issue{}}
-	remaining, entries := 128<<20, 500000
+	// ponytail: files without Kubernetes markers are read but not reviewed, so they only count
+	// against the larger read budget; a repository with more YAML or JSON than that stays a gap.
+	remaining, unread, entries := 128<<20, 1<<30, 500000
 	err = fs.WalkDir(root.FS(), ".", func(path string, d fs.DirEntry, err error) error {
 		entries--
 		if entries < 0 || err != nil {
@@ -50,21 +52,29 @@ func manifests(dir string, load func() (*rego.Scanner, error)) bool {
 		}
 		defer f.Close()
 		data, err := io.ReadAll(io.LimitReader(f, (16<<20)+1))
-		remaining -= len(data)
-		if remaining < 0 {
+		unread -= len(data)
+		if unread < 0 {
 			return fs.ErrInvalid
 		}
 		terraform := ext == ".tf" || ext == ".tofu" || ext == ".tfvars" || strings.HasSuffix(path, ".tf.json") || strings.HasSuffix(path, ".tofu.json") || strings.HasSuffix(path, ".tfvars.json")
-		if err == nil && len(data) > 16<<20 && !terraform {
-			// kubernetes() skips files without both markers, so an oversized one is not a gap.
-			found, read, err := markers(data, f, remaining)
-			remaining -= read
-			if remaining < 0 {
-				return fs.ErrInvalid
+		if err == nil && !terraform {
+			// kubernetes() skips files without both markers, so they are not gaps or reviews.
+			found := bytes.Contains(data, []byte("apiVersion")) && bytes.Contains(data, []byte("kind"))
+			if len(data) > 16<<20 {
+				var read int
+				found, read, err = markers(data, f, unread)
+				unread -= read
+				if unread < 0 {
+					return fs.ErrInvalid
+				}
 			}
 			if err == nil && !found {
 				return nil
 			}
+		}
+		remaining -= len(data)
+		if remaining < 0 {
+			return fs.ErrInvalid
 		}
 		if err != nil || len(data) > 16<<20 {
 			r.Incomplete = true

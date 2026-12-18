@@ -370,6 +370,17 @@ with tempfile.TemporaryDirectory() as working:
         f.write("- note: apiVersion and kind\n")
     compare_iac(root, repo, mixed=True, partial=rows)
     cassette.unlink()
+    # Recorded YAML beyond the review budget is read but not reviewed unless it has the markers.
+    cassettes = [repo / f"cassettes/{n}.yaml" for n in range(9)]
+    cassettes[0].parent.mkdir()
+    for path in cassettes:
+        path.write_text("interactions:\n- body: " + "x" * (15 << 20) + "\n")
+    compare_iac(root, repo, mixed=True)
+    for path in cassettes:
+        with path.open("a") as f:
+            f.write("- note: apiVersion and kind\n")
+    compare_iac(root, repo, mixed=True, partial=rows)
+    shutil.rmtree(cassettes[0].parent)
 
 
 for group in ("fail", "pass"):
