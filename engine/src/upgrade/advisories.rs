@@ -131,7 +131,7 @@ pub(crate) fn load<'a>(
     details: bool,
 ) -> Option<Lookup> {
     let keys: BTreeSet<_> = requested.into_iter().filter_map(key).collect();
-    if custom_settings() || keys.is_empty() || keys.len() > 10_000 {
+    if custom_settings() || keys.is_empty() || keys.len() > 50_000 {
         return None;
     }
     let dir = cache()?.join("db");

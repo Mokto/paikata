@@ -282,7 +282,7 @@ impl Saved {
             .take_while(|c| c.get("bom-ref").is_none())
             .count();
         let (components, flat) = components.split_at(components.len() - flat_count);
-        if components.len() + flat.len() > 10_512 || links.len() != components.len() + 1 {
+        if components.len() + flat.len() > 50_512 || links.len() != components.len() + 1 {
             return None;
         }
         let mut edges = BTreeMap::new();
@@ -311,7 +311,7 @@ impl Saved {
             return None;
         }
         let mut rows = BTreeMap::new();
-        let mut libraries = 10_000usize;
+        let mut libraries = 50_000usize;
         for app in *apps {
             let id = app.as_str()?;
             let c = remaining.remove(id)?;

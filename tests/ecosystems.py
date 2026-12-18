@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -242,6 +243,71 @@ def normalized_inventory(folder, fallback):
     bom["components"].sort(key=lambda c: c.get("bom-ref", ""))
     bom["dependencies"].sort(key=lambda edge: edge["ref"])
     return bom
+
+
+def check_package_budget(root):
+    """Package records past the tree budget use Trivy, and the metric says why."""
+    for total, native in ((50_000, True), (50_002, False)):
+        repo = root / f"budget-{total}"
+        for half in ("a", "b"):
+            names = [f"p{half}{i}" for i in range(total // 2)]
+            (repo / half).mkdir(parents=True)
+            (repo / half / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+                "": {"dependencies": {n: "1" for n in names}},
+                **{f"node_modules/{n}": {"version": "1.0.0"} for n in names}}}))
+        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+        commit(repo)
+        out = root / f"budget-{total}-out"
+        subprocess.run(["paikata", "sbom", repo, "--offline", "--metrics", "--out", out], check=True, timeout=300)
+        reasons = re.findall(r'paikata_job_reference_fallbacks\{check="packages",reason="([a-z_]+)"\}',
+                             (out / "metrics.prom").read_text())
+        bom = json.loads((out / "sbom.cdx.json").read_bytes())
+        assert reasons == ([] if native else ["limit"]), (total, reasons)
+        assert bom["metadata"]["tools"]["components"][0]["name"] == ("paikata" if native else "trivy")
+        assert sum(c["type"] == "library" for c in bom["components"]) == total
+
+
+def check_uppercase_npm(root):
+    """Trivy lowercases npm names for its database, while OSV matches the advisory's spelling."""
+    repo = root / "uppercase"
+    repo.mkdir()
+    (repo / "package.json").write_text(json.dumps({"dependencies": {"Haraka": "2", "OpenClaw": "2026"}}))
+    (repo / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+        "": {"dependencies": {"Haraka": "2", "OpenClaw": "2026"}},
+        "node_modules/Haraka": {"version": "2.8.8", "dependencies": {"lodash": "4"}},
+        "node_modules/OpenClaw": {"version": "2026.3.1"},
+        "node_modules/lodash": {"version": "4.17.10"}}}, indent=2))
+    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    commit(repo)
+    full_osv = root / "uppercase-osv"
+    full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec osv-scanner "$@"\n')
+    full_osv.chmod(0o700)
+    pattern = r'paikata_job_reference_fallbacks\{check="([a-z]+)",reason="([a-z_]+)"\}'
+    for mode in ("scan", "sbom"):
+        outputs = []
+        for forced in (False, True):
+            out = root / f"uppercase-{mode}-{forced}"
+            env = {**os.environ}
+            if forced:
+                env.update(TRIVY_BIN="/usr/local/bin/trivy", OSV_SCANNER_BIN=str(full_osv))
+            subprocess.run(["paikata", mode, repo, "--offline", "--metrics", "--out", out],
+                           env=env, check=True, timeout=120)
+            reasons = re.findall(pattern, (out / "metrics.prom").read_text())
+            assert forced or not [r for r in reasons if r[0] == "packages"], reasons
+            report = json.loads((out / "findings.json").read_bytes())
+            assert not report["failed_scopes"]
+            if mode == "scan":
+                assert {r["package"] for r in report["findings"] if r["scope"].startswith("deps:")} >= {
+                    "Haraka", "OpenClaw", "lodash"}
+            outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
+                            (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], f"native {mode} differs from Trivy"
+    # A saved inventory names the package after its lowercase package URL, and Trivy and OSV then
+    # disagree on the name, so the recheck stays with Trivy.
+    out = root / "uppercase-recheck"
+    subprocess.run(["paikata", "sbom", root / "uppercase-scan-False" / "sbom.cdx.json", "--target", "uppercase",
+                    "--offline", "--metrics", "--out", out], check=True, timeout=120)
+    assert ("recheck", "inventory") in re.findall(pattern, (out / "metrics.prom").read_text())
 
 
 def check_native_source(root, probe):
@@ -811,6 +877,8 @@ exec /usr/local/bin/trivy "$@"
 ''')
     probe.chmod(0o700)
     check_native_source(root, probe)
+    check_uppercase_npm(root)
+    check_package_budget(root)
     check_native_cargo(root)
     for mode in ("external", "fallback"):
         markers = root / (mode + "-markers")

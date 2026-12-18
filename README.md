@@ -1264,6 +1264,11 @@ optional dependency for another platform that the lock doesn't install is
 dropped from the edges. A missing required dependency, a `link` entry or a
 workspace member still uses the reference tools. Platform filters (`os`,
 `cpu`, `libc`) and a dependency's own `workspaces` field are ignored.
+Uppercase names, which older npm versions published, are kept as written and
+lowercased in the package URL, as Trivy does; two names differing only in
+case use the reference tools. A saved inventory names such a package after
+its package URL, and Trivy then reports `haraka` where OSV reports `Haraka`,
+so rechecking it stays with Trivy.
 
 For npm v2 and v3 locks the [licence reader](engine/src/deps/license.rs)
 handles supported SPDX identifiers, selected aliases, legacy `type` objects
@@ -1420,7 +1425,7 @@ advisory matching.
 Offline `sbom` file and worker rechecks can use the same matcher and
 licence rules on saved source inventories. The reader accepts Paikata's
 JSON serialization of CycloneDX 1.7 from either writer, up to 16 MiB,
-512 manifests, 10,000 libraries and 100,000 edges. It checks each component
+512 manifests, 50,000 libraries and 100,000 edges. It checks each component
 against its package URL, version and properties and requires every library
 reference to belong to exactly one manifest. Flat Cargo additions must pair
 with matching OSV package properties for that lock. They are checked as
@@ -1449,8 +1454,8 @@ See the [oracle comparison](tests/stateless.md#reference-file-coverage).
 Workspace links, unresolved required edges,
 Go replacements and pip ranges all require fallback. The
 reader also falls back above 100,000 directory entries, 512 manifest and
-companion files, 4 MiB per file, 16 MiB total or 10,000 package records
-before merging. Cargo allows 100,000 edges and 10,000 production dependency
+companion files, 4 MiB per file, 16 MiB total or 50,000 package records
+before merging; the fallback metric labels the last `limit`. Cargo allows 100,000 edges and 10,000 production dependency
 declarations. Each npm lock is limited to 100,000 edges and 200,000
 resolution attempts. The legacy dependency tree in v1 and v2 also has a
 16 MiB parsing budget counting nested records at each level. Online scans

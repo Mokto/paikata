@@ -1437,6 +1437,40 @@ reports with forced Trivy, all with 767 findings. On the full panel every
 JSON and SARIF pair matched `main` except `marked`'s. The whole `redux` tree
 still uses Trivy because its six npm locks exceed the 10,000-package budget.
 
+## Uppercase npm names and the package budget
+
+`axios` and `nyc` declined on `JSONStream`: the npm reader rejected uppercase
+names in v2 and v3 locks, with no recorded reason. Trivy keeps the name's case
+in the package and lowercases it in the package URL and for its database
+lookup; OSV-Scanner matches the advisory's spelling. The pinned OSV snapshot
+has 113 npm advisories with uppercase names, including `Haraka`, `Flowise`, and
+both `OpenClaw` and `Openclaw` with different advisories. The reader now
+accepts them and declines two names differing only in case, which share a
+package URL. [ecosystems.py](ecosystems.py) compares `Haraka` and `OpenClaw`
+locks with forced Trivy and OSV-Scanner.
+
+A saved inventory names those packages after the package URL. The forced
+recheck then reports Trivy's `haraka` and OSV's `Haraka` advisories as four
+findings instead of two merged ones, so that recheck stays with Trivy.
+
+The `redux` tree has 10,139 npm and about 2,200 pnpm package records, over the
+10,000-record budget. The npm reader returned before the budget check, so the
+metric said `reader_npm`. The lock map, tree budget, advisory lookups and
+saved-inventory library count now allow 50,000 and the metric reports
+`limit`. Each lock stays within 4 MiB and the tree within 16 MiB.
+
+Ran each `axios` and `nyc` lock alone twice natively and four times forced:
+both now read natively, and reports and CycloneDX components equalled every
+forced run. On the panel, packages ran without either CLI on 13 snapshots
+instead of 12, `redux` included, and every JSON and SARIF pair matched the
+previous image's except `marked`'s forced runs. A 49,999-package lock now
+produces Paikata's own CycloneDX; one `sbom` run each, under the production
+container limits with other containers running, peaked at 385 MiB of process
+RSS natively and 419 MiB with Trivy.
+
+`jasmine`, `marked` and `redux` still convert their native inventory to
+CycloneDX with `trivy convert`.
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned

@@ -49,6 +49,9 @@ fn reader(manifest: &str) -> &'static str {
     }
 }
 
+/// Package records across the tree, before merging. Each reader is also limited to this many.
+const PACKAGES: usize = 50_000;
+
 fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     if !ctx.cli.cached_databases() {
         *reason = "online";
@@ -79,7 +82,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     let cargo = files.iter().any(|f| f == Path::new("Cargo.lock"));
     for file in &files {
         *reason = "limit";
-        if Instant::now() >= deadline {
+        if Instant::now() >= deadline || count > PACKAGES {
             return None;
         }
         let name = file.file_name()?.to_str()?;
@@ -106,7 +109,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
             osv = Some(scan);
             ("cargo", packages)
         } else {
-            let limit = 10_000 - count;
+            let limit = PACKAGES;
             let text = read(file)?;
             let mut sibling = |name| -> Option<Option<String>> {
                 let path = file.with_file_name(name);
@@ -219,6 +222,10 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
             vulnerabilities: None,
             licenses: None,
         });
+    }
+    *reason = "limit";
+    if count > PACKAGES {
+        return None;
     }
     Some(Prepared {
         deadline,
@@ -665,7 +672,7 @@ where
         ) -> Result<Self::Value, A::Error> {
             let mut rows = BTreeMap::new();
             while let Some((key, value)) = map.next_entry()? {
-                if rows.len() == 10_001 || rows.insert(key, value).is_some() {
+                if rows.len() > PACKAGES || rows.insert(key, value).is_some() {
                     return Err(serde::de::Error::custom("ambiguous or oversized lockfile"));
                 }
             }
@@ -880,7 +887,6 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
             .is_some_and(|(scope, package)| plain(scope) && plain(package));
         if !(plain(name) || scoped)
             || name.contains("node_modules")
-            || !legacy && name != name.to_ascii_lowercase()
             || pkg.version.len() > 64
             || !pkg.dev_dependencies.is_empty()
         {
@@ -920,7 +926,7 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     }
     let mut packages = BTreeMap::new();
     let mut lookups = 200_000usize;
-    let mut legacy_urls = BTreeSet::new();
+    let mut urls = BTreeSet::new();
     for (span, path, parent, name, real, p) in &entries {
         let mut deps = Vec::new();
         for dep in p.dependencies.keys().chain(
@@ -964,9 +970,8 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         let location = json!({"StartLine":line(span.start),"EndLine":line(span.end)});
         match packages.entry((*real, &p.version)) {
             std::collections::btree_map::Entry::Vacant(slot) => {
-                if legacy
-                    && !legacy_urls.insert(pkg.metadata["Identifier"]["PURL"].as_str()?.to_owned())
-                {
+                // Names differing only in case share a package URL, and Trivy matches them alike.
+                if !urls.insert(pkg.metadata["Identifier"]["PURL"].as_str()?.to_owned()) {
                     return None;
                 }
                 pkg.metadata.insert("Locations".into(), json!([location]));
@@ -1329,6 +1334,28 @@ mod tests {
             .is_none()
         );
         assert!(npm(&lock.replace(r#""c":"1""#, r#""missing":"1""#), 6).is_none());
+    }
+
+    #[test]
+    fn uppercase_names_keep_their_case_outside_the_package_url() {
+        let lock = r#"{"lockfileVersion":3,"packages":{
+            "":{"dependencies":{"JSONStream":"1"}},
+            "node_modules/JSONStream":{"version":"1.3.5","dependencies":{"through":"2"}},
+            "node_modules/through":{"version":"2.3.8"}
+        }}"#;
+        let (_, packages, registry) = parse("package-lock.json", lock, 2).unwrap();
+        assert!(registry);
+        assert_eq!(packages[0].id.as_deref(), Some("JSONStream@1.3.5"));
+        assert_eq!(
+            packages[0].metadata["Identifier"]["PURL"],
+            "pkg:npm/jsonstream@1.3.5"
+        );
+        assert_eq!(packages[0].relationship.as_deref(), Some("direct"));
+        let collision = lock.replace(
+            r#""node_modules/through":{"version":"2.3.8"}"#,
+            r#""node_modules/through":{"version":"2.3.8"},"node_modules/through/node_modules/jsonstream":{"version":"1.3.5"}"#,
+        );
+        assert!(npm(&collision, 3).is_none());
     }
 
     #[test]

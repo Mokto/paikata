@@ -476,7 +476,7 @@ pub(super) fn lookup(
     purpose: Purpose,
     deadline: Instant,
 ) -> Option<Matches> {
-    if keys.len() > 10_000
+    if keys.len() > 50_000
         || std::env::var_os("OSV_SCANNER_BIN").is_some()
         || !root.is_absolute()
         || !root.symlink_metadata().ok()?.is_dir()
