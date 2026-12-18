@@ -819,8 +819,10 @@ Each finding has a SHA-256 `fingerprint`, `issue_id`, `scope` (`kind:target`), `
 `rule_id`. Optional fields: `package`, `installed_version`, `fixed_version`,
 `dependency`, [`upgrade`](#grouped-package-upgrades), `ids` (advisories and aliases; the CWE for source
 policies), `file`, one-based
-`line`, `epss` (probability) and `kev` (boolean). Split scope on the first
-colon only. The default target
+`line`, `epss` (probability) and `kev` (boolean). An IaC check Trivy cannot place
+in a file, such as a property an ARM or Terraform resource omits, has no `file`
+or `line`; Trivy reports it once per scan even when several resources fail it.
+Split scope on the first colon only. The default target
 is the input basename, image reference or web origin. Set `--target` to a
 stable non-sensitive identifier when mounts, filenames or tags change.
 
@@ -903,6 +905,7 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `invalid_terraform_syntax` | Terraform/OpenTofu HCL, JSON or variable file could not be parsed. |
 | `kubernetes_containers_required` | A Pod or workload template lacks a nonempty list of container objects. |
 | `terraform_versioning_block_required` | A Google Storage bucket uses an HCL attribute instead of a `versioning { ... }` block. |
+| `unevaluated_configuration_file` | Trivy crashed evaluating this IaC file. Paikata skipped it and kept the rest of the scan. |
 | `unlocked_dependencies` | A dependency file declares packages without a supported lockfile or exact registry pins. |
 | `unsupported_dependency_file` | A recognized dependency file or entry has no advisory source Paikata can check. |
 | `unreadable_dependency_file` | A dependency manifest or lockfile could not be parsed. |

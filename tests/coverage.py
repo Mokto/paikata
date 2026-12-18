@@ -735,6 +735,30 @@ assert {(i["file"], i["code"]) for i in report["configuration_issues"] if i["fil
 for data in (result.stdout, result.stderr, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()):
     assert b"SENTINEL" not in data
 
+# Trivy 0.77 panics on this zone; the panic must cost only its file. ARM checks Trivy cannot place
+# in a file stay findings without a location.
+iac = root / "iac-isolation"
+(iac / "zone").mkdir(parents=True)
+(iac / "zone/main.tf").write_text('resource "google_dns_managed_zone" "z" {\n  name = "z"\n  dns_name = "z.example."\n'
+                                  '  dnssec_config {\n    default_key_specs {\n      algorithm = "rsasha1"\n    }\n  }\n}\n')
+(iac / "bucket").mkdir()
+(iac / "bucket/main.tf").write_text('resource "aws_s3_bucket" "b" {\n  bucket = "b"\n  acl = "public-read"\n}\n')
+(iac / "aks.json").write_text(json.dumps({
+    "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+    "contentVersion": "1.0.0.0",
+    "resources": [{"name": "aks", "type": "Microsoft.ContainerService/managedClusters", "apiVersion": "2020-02-01",
+                   "location": "westeurope", "properties": {"kubernetesVersion": "1.15.7", "dnsPrefix": "aks"}}]},
+    indent=2))
+out = root / "iac-isolation-out"
+subprocess.run(["paikata", "scan", iac, "--offline", "--out", out], capture_output=True, check=True)
+report = json.loads((out / "findings.json").read_bytes())
+assert "iac:iac-isolation" in report["failed_scopes"], report["failed_scopes"]
+assert report["configuration_issues"] == [{"file": "zone/main.tf", "code": "unevaluated_configuration_file"}], report
+iac_findings = [f for f in report["findings"] if f["scope"] == "iac:iac-isolation"]
+assert any(f.get("file") == "bucket/main.tf" for f in iac_findings), iac_findings
+assert any(f.get("file") == "aks.json" for f in iac_findings), iac_findings
+assert any(f["rule_id"] == "AZU-0043" and "file" not in f and "line" not in f for f in iac_findings), iac_findings
+
 binary = root / "binary"
 binary.mkdir()
 # Opengrep copies the bytes it can't parse into its JSON report.
