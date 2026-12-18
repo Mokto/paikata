@@ -219,8 +219,9 @@ for each job and a separate output root per worker process.
 - **Job:** `<out>/metrics.prom` (worker: `<out>/<id>/metrics.prom`) contains
   `paikata_job_info{operation,status}`, `paikata_job_duration_seconds`,
   `paikata_job_stage_duration_seconds{stage}`, `paikata_job_report_findings`,
-  `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`
-  and, when an inventory was processed, `paikata_job_sbom_components`.
+  `paikata_job_findings{scope,severity}`, `paikata_job_incomplete_scopes{scope}`,
+  `paikata_job_reference_fallbacks{check,reason}` and, when an inventory was
+  processed, `paikata_job_sbom_components`.
   In the image, `native_screen` measures working-tree candidate selection
   inside `secrets`. It overlaps verification; don't add the two durations.
   On Linux with cgroup v2, `paikata_job_memory_peak_bytes` and
@@ -239,7 +240,8 @@ for each job and a separate output root per worker process.
   `paikata_worker_job_duration_seconds` histogram, and cumulative
   `paikata_worker_stage_duration_seconds_total{stage}`,
   `paikata_worker_findings_total{scope,severity}`,
-  `paikata_worker_incomplete_scopes_total{scope}` and
+  `paikata_worker_incomplete_scopes_total{scope}`,
+  `paikata_worker_reference_fallbacks_total{check,reason}` and
   `paikata_worker_sbom_components_total`. Counters reset on worker restart.
   `paikata_worker_memory_peak_bytes` and
   `paikata_worker_anonymous_memory_peak_bytes` are gauges holding the maximum
@@ -252,12 +254,25 @@ worker file only, not the reports. For one-shot jobs, collect the snapshot
 as a job artifact; do not combine multiple snapshots into one scrape target.
 IDs, repositories, paths, commits and advisory names are not labels.
 Stage times include overlapping work; don't sum them to estimate job latency.
+
+`reference_fallbacks` counts checks handed to Trivy, OSV-Scanner or the
+configuration helper, with fixed reason names:
+
+| `check` | `reason` |
+| --- | --- |
+| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `advisories` (native matching failed) |
+| `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
+| `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
+
+Each check records at most one reason per job. `no_manifests` still runs
+`trivy fs`.
 Worker duration excludes queue time and initial policy compilation.
 
 ```promql
 sum by (status) (rate(paikata_worker_jobs_total[5m]))
 histogram_quantile(0.95, sum by (le) (rate(paikata_worker_job_duration_seconds_bucket[5m])))
 sum by (scope, severity) (increase(paikata_worker_findings_total[1h]))
+sum by (check, reason) (increase(paikata_worker_reference_fallbacks_total[1d]))
 ```
 
 ### Offline worker snapshots
@@ -1343,12 +1358,20 @@ unsupported package shapes use the existing Trivy recheck. The exact JSON
 check prevents duplicate keys from being silently collapsed. A failed
 native lookup retries the complete inventory with Trivy.
 
-This path requires the **entire tree** to be accounted for. Other manifests,
-local caches that may supply licences or edges, installed modules, links,
-binary executables, ambiguous syntax and unsupported files leave the tree to
-Trivy. Up to 512 executable scripts on otherwise supported paths can pass if
-each starts with `#!`, contains only ASCII without NUL and fits in 16 KiB.
-No script is executed. Workspace links, unresolved required edges,
+This path requires the **entire tree** to be accounted for. A file either
+reference tool reads that the readers don't support, local caches that may
+supply licences or edges, installed modules, links and ambiguous syntax leave
+the tree to Trivy. The [file rule](engine/src/scanners/providers.rs) is a
+superset of the pinned `trivy fs --scanners vuln,license` analyzers'
+`Required` checks and the `osv-scanner scan source --offline` extractors'
+`FileRequired` checks: other lock files, SBOMs, other .NET inputs such as
+`*.deps.json` and `Directory.Build.props`, `*requirements*.txt`,
+OS package databases under `etc/`, `usr/`, `var/` and `root/`, Yarn caches and
+egg metadata. Any other file, including executables, is inert for both: Trivy
+disables binary analysis for `fs`, and OSV-Scanner's source presets read none.
+Licence files are inert outside `node_modules` and `.yarn`, which are rejected.
+See the [oracle comparison](tests/stateless.md#reference-file-coverage).
+Workspace links, unresolved required edges,
 Go replacements and pip ranges all require fallback. The
 reader also falls back above 100,000 directory entries, 512 manifest and
 companion files, 4 MiB per file, 16 MiB total or 10,000 package records

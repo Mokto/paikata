@@ -98,14 +98,20 @@ pub fn packages(
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
         let scan = std::thread::scope(|scope| {
             scope.spawn(|| {
-                if let Some(input) = native
-                    && let Some((findings, rows)) = ctx.cli.timed("deps", || input.check(ctx))
-                {
-                    report.findings.extend(findings);
-                    snapshot = Some(rows);
-                } else {
-                    check(&recheck, ctx, report);
+                let reason = match native.map(|input| ctx.cli.timed("deps", || input.check(ctx))) {
+                    Some(Some((findings, rows))) => {
+                        report.findings.extend(findings);
+                        snapshot = Some(rows);
+                        return;
+                    }
+                    Some(None) => "advisories",
+                    None if !ctx.cli.cached_databases() => "online",
+                    None => "inventory",
+                };
+                if saved && matches!(recheck, Recheck::Source) {
+                    ctx.cli.fallback("recheck", reason);
                 }
+                check(&recheck, ctx, report);
             });
             ctx.cli.timed("osv_inventory", || {
                 osv::lookup(ctx, None, inventory.as_mut())

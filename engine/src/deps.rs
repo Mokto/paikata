@@ -220,10 +220,16 @@ pub fn source(
     input: Option<native::Prepared>,
 ) -> Result<Source> {
     let check = findings.is_some();
+    let prepared = input.is_some();
     let (mut report, snapshot, native) =
         match input.and_then(|prepared| native::source(ctx, prepared, check)) {
             Some((report, snapshot)) => (report, snapshot, true),
-            None => (filesystem(ctx, check)?, None, false),
+            None => {
+                if prepared {
+                    ctx.cli.fallback("packages", "advisories");
+                }
+                (filesystem(ctx, check)?, None, false)
+            }
         };
     ensure!(report.schema_version == 2, crate::Reason::ExtractionFailed);
     let rows = report.results.as_deref_mut().unwrap_or_default();

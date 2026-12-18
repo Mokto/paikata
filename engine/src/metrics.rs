@@ -100,6 +100,8 @@ pub struct Stats {
     stages: BTreeMap<String, Duration>,
     findings: BTreeMap<String, BTreeMap<Severity, u64>>,
     incomplete: BTreeMap<String, u64>,
+    #[serde(default)]
+    fallbacks: BTreeMap<String, BTreeMap<String, u64>>,
     components: Option<u64>,
     #[serde(default)]
     pub(crate) memory: Option<Memory>,
@@ -129,6 +131,19 @@ impl Cli {
         let mut stats = self.stats.lock().unwrap();
         *stats.stages.entry(stage.into()).or_default() += elapsed;
         value
+    }
+
+    /// Counts a check handed to a reference tool. Both labels are fixed names, never paths or packages.
+    pub fn fallback(&self, check: &'static str, reason: &'static str) {
+        if self.metrics {
+            let mut stats = self.stats.lock().unwrap();
+            *stats
+                .fallbacks
+                .entry(check.into())
+                .or_default()
+                .entry(reason.into())
+                .or_default() += 1;
+        }
     }
 
     pub fn components(&self, inventory: &serde_json::Value) {
@@ -296,6 +311,21 @@ impl Stats {
         for (scope, count) in &self.incomplete {
             writeln!(file, "{name}{{scope=\"{scope}\"}} {count}")?;
         }
+        let name = format!("{prefix}_reference_fallbacks{suffix}");
+        metric(
+            file,
+            &name,
+            kind,
+            "Checks handed to Trivy or OSV-Scanner, by check and reason.",
+        )?;
+        for (check, reasons) in &self.fallbacks {
+            for (reason, count) in reasons {
+                writeln!(
+                    file,
+                    "{name}{{check=\"{check}\",reason=\"{reason}\"}} {count}"
+                )?;
+            }
+        }
         if let Some(memory) = self.memory {
             render_memory(file, prefix, memory)?;
         }
@@ -336,6 +366,12 @@ impl Worker {
         }
         for (scope, n) in job.incomplete {
             *self.stats.incomplete.entry(scope).or_default() += n;
+        }
+        for (check, reasons) in job.fallbacks {
+            let total = self.stats.fallbacks.entry(check).or_default();
+            for (reason, n) in reasons {
+                *total.entry(reason).or_default() += n;
+            }
         }
         if let Some(count) = job.components {
             *self.stats.components.get_or_insert(0) += count;
@@ -414,6 +450,29 @@ mod tests {
                 anonymous_bytes: 90
             })
         );
+    }
+
+    #[test]
+    fn worker_sums_reference_fallbacks() {
+        let mut worker = Worker::default();
+        for reason in ["unsupported_file", "unsupported_file", "reader_npm"] {
+            let mut job = Stats::default();
+            *job.fallbacks
+                .entry("packages".into())
+                .or_default()
+                .entry(reason.into())
+                .or_default() += 1;
+            worker.add(serde_json::from_value(serde_json::to_value(job).unwrap()).unwrap());
+        }
+        let mut text = Vec::new();
+        worker.stats.render(&mut text, true).unwrap();
+        let text = String::from_utf8(text).unwrap();
+        assert!(text.contains(
+            "paikata_worker_reference_fallbacks_total{check=\"packages\",reason=\"unsupported_file\"} 2\n"
+        ));
+        assert!(text.contains(
+            "paikata_worker_reference_fallbacks_total{check=\"packages\",reason=\"reader_npm\"} 1\n"
+        ));
     }
 
     #[test]

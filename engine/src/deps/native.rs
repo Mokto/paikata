@@ -23,12 +23,45 @@ pub(crate) struct Prepared {
 }
 
 pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
-    if !ctx.cli.cached_databases() || advisories::custom_settings() {
+    let mut reason = "settings";
+    let prepared = prepared(ctx, &mut reason);
+    if prepared.is_none() {
+        ctx.cli.fallback("packages", reason);
+    }
+    prepared
+}
+
+fn reader(manifest: &str) -> &'static str {
+    match manifest {
+        "requirements.txt" => "reader_pip",
+        "poetry.lock" | "uv.lock" => "reader_python",
+        "composer.lock" => "reader_composer",
+        "pom.xml" => "reader_maven",
+        "gradle.lockfile" => "reader_gradle",
+        "Gemfile.lock" => "reader_bundler",
+        "pubspec.lock" => "reader_pub",
+        "go.mod" => "reader_go",
+        "Cargo.lock" | "Cargo.toml" => "reader_cargo",
+        "package-lock.json" => "reader_npm",
+        "pnpm-lock.yaml" => "reader_pnpm",
+        "yarn.lock" => "reader_yarn",
+        _ => "reader",
+    }
+}
+
+fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
+    if !ctx.cli.cached_databases() {
+        *reason = "online";
+        return None;
+    }
+    if advisories::custom_settings() {
         return None;
     }
     let root = Path::new(&ctx.input);
     let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-    let files = providers::dependency_manifests(root, deadline)?;
+    let files = providers::dependency_manifests(root, deadline)
+        .map_err(|r| *reason = r)
+        .ok()?;
     let mut budget = 16 << 20;
     let mut read = |file: &Path| {
         let path = root.join(file);
@@ -45,6 +78,7 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
     let mut checked = BTreeSet::new();
     let cargo = files.iter().any(|f| f == Path::new("Cargo.lock"));
     for file in &files {
+        *reason = "limit";
         if Instant::now() >= deadline {
             return None;
         }
@@ -61,9 +95,11 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
         {
             continue;
         }
+        *reason = "local_cache";
         if checked.insert(name) && !isolated(name)? {
             return None;
         }
+        *reason = reader(name);
         let target = file.to_str()?;
         let (kind, mut packages) = if file == Path::new("Cargo.lock") {
             let (packages, scan) = super::cargo::parse(&files, &mut read)?;
@@ -1277,36 +1313,69 @@ mod tests {
             || providers::dependency_manifests(&root, Instant::now() + Duration::from_secs(2));
         fs::write(root.join("requirements.txt"), "demo==1").unwrap();
         assert_eq!(files().unwrap().len(), 1);
-        for file in [
-            "Gemfile",
-            "gems.locked",
-            "pubspec.yaml",
-            "package_config.json",
-            "go.sum",
-            "Dockerfile.cdx.json",
-            "environment.yml",
-            "inventory.SpDX.yaml",
-            "yarn.lock.bak",
-            "pyproject.toml",
-            "composer.json",
-            "package.json",
+        for (file, reason) in [
+            ("Gemfile", "unpaired_manifest"),
+            ("pubspec.yaml", "unpaired_manifest"),
+            ("go.sum", "unpaired_manifest"),
+            ("pyproject.toml", "unpaired_manifest"),
+            ("composer.json", "unpaired_manifest"),
+            ("package.json", "unpaired_manifest"),
+            ("gems.locked", "unsupported_file"),
+            ("package_config.json", "unsupported_file"),
+            ("Dockerfile.cdx.json", "unsupported_file"),
+            ("environment.yml", "unsupported_file"),
+            ("inventory.SpDX.yaml", "unsupported_file"),
+            ("requirements-dev.txt", "unsupported_file"),
+            ("buildscript-gradle.lockfile", "unsupported_file"),
+            ("app.csproj", "unpaired_manifest"),
+            ("App.CSPROJ", "unsupported_file"),
+            ("Directory.Build.props", "unsupported_file"),
+            ("Pipfile.lock", "unsupported_file"),
+            ("bom.json", "unsupported_file"),
         ] {
             fs::write(root.join(file), "").unwrap();
-            assert!(files().is_none());
+            assert_eq!(files().err(), Some(reason), "{file}");
             fs::remove_file(root.join(file)).unwrap();
         }
-        use std::os::unix::fs::PermissionsExt;
-        let script = root.join("test.sh");
-        fs::write(&script, "#!/bin/sh\nexit 1\n").unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(files().unwrap().len(), 1);
-        for binary in ["#!/bin/sh\n\0", "not a script"] {
-            fs::write(&script, binary).unwrap();
-            assert!(files().is_none());
+        for dir in [
+            "etc",
+            "var/lib/dpkg",
+            "usr/lib",
+            "lib/apk/db",
+            ".yarn/cache",
+        ] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("x"), "").unwrap();
+            assert_eq!(files().err(), Some("unsupported_file"), "{dir}");
+            fs::remove_dir_all(root.join(dir.split('/').next().unwrap())).unwrap();
         }
-        fs::remove_file(script).unwrap();
+        // Neither reference tool reads these with the flags Paikata passes.
+        for file in [
+            "LICENSE",
+            "README",
+            "yarn.lock.bak",
+            "notes.txt",
+            "logo.ai",
+            "config.toml",
+            ".npmrc",
+            "data.json",
+            "ci.yml",
+            "lib/x.erb",
+        ] {
+            let path = root.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, "").unwrap();
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let binary = root.join("tool");
+        fs::write(&binary, b"\x7fELF\0").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(files().unwrap().len(), 1);
+        fs::create_dir(root.join("node_modules")).unwrap();
+        assert_eq!(files().err(), Some("installed"));
+        fs::remove_dir(root.join("node_modules")).unwrap();
         std::os::unix::fs::symlink("requirements.txt", root.join("go.mod")).unwrap();
-        assert!(files().is_none());
+        assert_eq!(files().err(), Some("link"));
     }
 
     #[test]

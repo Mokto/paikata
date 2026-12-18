@@ -5,6 +5,7 @@ import ctypes
 import hashlib
 import json
 import os
+import re
 import select
 import shutil
 import signal
@@ -333,6 +334,10 @@ with tempfile.TemporaryDirectory() as work:
                 expected[f'paikata_job_findings{{scope="{scope}",severity="{severity}"}}'] += 1
             assert expected == {k: v for k, v in metrics.items() if k.startswith("paikata_job_findings{")}
             accumulated.update(expected)
+            fallbacks = {k: v for k, v in metrics.items() if k.startswith("paikata_job_reference_fallbacks{")}
+            assert all(re.fullmatch(r'paikata_job_reference_fallbacks\{check="[a-z]+",reason="[a-z_]+"\}', k)
+                       for k in fallbacks), fallbacks
+            accumulated.update(fallbacks)
             inventory = json.loads((snapshot.parent / "sbom.cdx.json").read_bytes())
             assert metrics["paikata_job_sbom_components"] == len(inventory.get("components", []))
             assert metrics["paikata_job_duration_seconds"] > 0
@@ -344,7 +349,8 @@ with tempfile.TemporaryDirectory() as work:
         assert totals["paikata_worker_memory_peak_bytes"] == max(m["paikata_job_memory_peak_bytes"] for m in peaks)
         assert totals["paikata_worker_anonymous_memory_peak_bytes"] == max(m["paikata_job_anonymous_memory_peak_bytes"] for m in peaks)
         for key, count in accumulated.items():
-            assert totals[key.replace("job_findings", "worker_findings_total")] == count
+            key = key.replace("job_findings", "worker_findings_total")
+            assert totals[key.replace("job_reference_fallbacks", "worker_reference_fallbacks_total")] == count
         assert not proc.stderr.read() and not proc.stdout.read()
         assert not list(scratch.iterdir())
     finally:
