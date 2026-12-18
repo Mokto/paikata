@@ -118,9 +118,11 @@ fn resolve(
 }
 
 /// The package of a snapshot key such as `a@1.0.0(b@2.0.0(c@3.0.0))(c@3.0.0)`.
-pub(super) fn peer_base(id: &str) -> Option<&str> {
+/// The ID without its peer suffix. With `links`, a peer can also be a workspace package, which
+/// pnpm writes as its path with `+` for `/`, like `vue@packages+vue`.
+pub(super) fn peer_base(id: &str, links: bool) -> Option<&str> {
     // Each group holds `name@version`, optionally followed by that peer's own groups.
-    fn groups(mut rest: &str, depth: usize) -> Option<&str> {
+    fn groups(mut rest: &str, depth: usize, links: bool) -> Option<&str> {
         while let Some(inner) = rest.strip_prefix('(') {
             let end = inner.find(['(', ')'])?;
             // pnpm hashes a suffix that would be too long.
@@ -130,19 +132,19 @@ pub(super) fn peer_base(id: &str) -> Option<&str> {
                 continue;
             }
             let (name, version) = inner[..end].rsplit_once('@')?;
+            let linked = || links && version.split('+').all(plain);
             if depth > 8
                 || !valid_name(name)
-                || !plain(version)
-                || semver::Version::parse(version).is_err()
+                || !(plain(version) && semver::Version::parse(version).is_ok() || linked())
             {
                 return None;
             }
-            rest = groups(&inner[end..], depth + 1)?.strip_prefix(')')?;
+            rest = groups(&inner[end..], depth + 1, links)?.strip_prefix(')')?;
         }
         Some(rest)
     }
     let (base, _) = id.split_once('(')?;
-    (id.len() <= 1024 && groups(&id[base.len()..], 0)?.is_empty()).then_some(base)
+    (id.len() <= 1024 && groups(&id[base.len()..], 0, links)?.is_empty()).then_some(base)
 }
 
 // A flow collection on one line, without nesting or characters the line filter rejects.
@@ -308,7 +310,11 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
     let mut remaining = 100_000usize;
     let mut seen = BTreeSet::new();
     for (id, snapshot) in snapshots {
-        let base = if id.contains('(') { peer_base(id)? } else { id };
+        let base = if id.contains('(') {
+            peer_base(id, false)?
+        } else {
+            id
+        };
         if !seen.insert(base) {
             return None;
         }

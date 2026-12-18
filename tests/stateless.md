@@ -1547,6 +1547,31 @@ property (axios, nyc, express-jwt, vue, outline), a `bun.lock` manifest
 (hono), a pnpm package with two peer sets (excalidraw) and RubyGems
 prereleases such as `5.2.0.beta2` (brakeman).
 
+## npm supplements and pnpm peer sets in saved inventories
+
+Five of the eight remaining declined rechecks failed on shapes Trivy handles
+deterministically:
+
+- An npm `paikata:osv:package` property names a package OSV extracted and
+  Trivy didn't: `JSONStream` in axios, nyc and express-jwt, and pnpm's
+  platform binaries in vue. Trivy never reads these properties.
+- Trivy writes `JSONStream` as the component `jsonstream` with the ID
+  `JSONStream@1.3.5`, and its decoder takes the name from the component and
+  the ID from the property. The reader rebuilt the ID from the lowercase name.
+  It now keeps an npm ID that differs only in case, so the recheck reports
+  `jsonstream` as Trivy does, beside OSV's `JSONStream`. The `Haraka` check in
+  [ecosystems.py](ecosystems.py), which #187 left on Trivy, now compares
+  native and forced rechecks byte for byte.
+- vue and excalidraw install a package with two peer sets, such as
+  `fdir@6.5.0(picomatch@4.0.4)` and `fdir@6.5.0(picomatch@4.0.7)`. In source
+  scans this stays with the reference tools, but a recheck reads both IDs
+  from the inventory, and Trivy checks each. vue also has a workspace peer,
+  `vue@packages+vue`, which only the recheck accepts.
+
+On the panel all five rechecks ran without Trivy and their JSON and SARIF
+equalled the forced recheck's. brakeman (RubyGems prereleases), hono
+(`bun.lock`) and outline (a free-text licence) still use Trivy.
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned

@@ -1284,8 +1284,8 @@ workspace member still uses the reference tools. Platform filters (`os`,
 Uppercase names, which older npm versions published, are kept as written and
 lowercased in the package URL, as Trivy does; two names differing only in
 case use the reference tools. A saved inventory names such a package after
-its package URL, and Trivy then reports `haraka` where OSV reports `Haraka`,
-so rechecking it stays with Trivy.
+its package URL and keeps the case in its ID, so a recheck reports Trivy's
+`haraka` beside OSV's `Haraka`, natively as with Trivy.
 
 For npm v2 and v3 locks the [licence reader](engine/src/deps/license.rs)
 handles supported SPDX identifiers, selected aliases, legacy `type` objects
@@ -1469,7 +1469,11 @@ a version, so flat npm and PyPI components without one, written for
 unresolved `package.json` ranges and unpinned requirements, add no Trivy
 package; neither do `paikata:manifest:incomplete` properties, which Trivy
 doesn't read. OSV's lookup still reports both as incomplete coverage. An
-inventory with no manifests has nothing for Trivy to match. The reader never trusts a generator
+inventory with no manifests has nothing for Trivy to match. OSV package
+properties for an npm, Yarn or pnpm lock in the inventory, such as platform
+binaries Trivy leaves out, are OSV's alone too. A pnpm package installed with
+several peer sets is checked once per set, as Trivy checks each ID; a peer
+can be a workspace package written as its path, such as `vue@packages+vue`. The reader never trusts a generator
 name, reads source paths or imports a vulnerability verdict. The two feeds
 are checked again, without source reachability evidence.
 
