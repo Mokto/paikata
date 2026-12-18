@@ -80,7 +80,7 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add "reports/$VERSION.md" "reports/$VERSION.json"
-          git commit -qm "report: $VERSION"
+          git diff --cached --quiet || git commit -qm "report: $VERSION"
           for attempt in 1 2 3; do
             git pull -q --rebase origin main && git push -q origin HEAD:main && break
             [[ $attempt == 3 ]] && exit 1
