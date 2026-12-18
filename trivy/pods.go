@@ -16,6 +16,7 @@ import (
 	"github.com/aquasecurity/trivy/pkg/iac/detection"
 	docker "github.com/aquasecurity/trivy/pkg/iac/scanners/dockerfile/parser"
 	"github.com/aquasecurity/trivy/pkg/iac/scanners/kubernetes/parser"
+	xjson "github.com/aquasecurity/trivy/pkg/x/json"
 	yamlv3 "gopkg.in/yaml.v3"
 	core "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -152,24 +153,26 @@ func dockerCommands(path string, data []byte) []any {
 	var commands []any
 	for _, stage := range files[0].Stages {
 		for _, cmd := range stage.Commands {
+			entry := map[string]any{"cmd": cmd.Cmd, "flags": cmd.Flags, "line": cmd.StartLine}
 			switch cmd.Cmd {
-			case "arg":
-				for i, arg := range cmd.Value {
-					if strings.Count(arg, "=") > 1 {
-						return nil
-					}
-					cmd.Value[i], _, _ = strings.Cut(arg, "=")
-				}
 			case "env":
-				if len(cmd.Value) != 3 {
+				// Only the names matter, and the values may be secrets.
+				if len(cmd.Value)%3 != 0 {
 					return nil
 				}
-				cmd.Value = cmd.Value[:1]
-			case "from", "user", "workdir", "expose", "copy", "add", "run":
+				var names []string
+				for i := 0; i < len(cmd.Value); i += 3 {
+					names = append(names, cmd.Value[i])
+				}
+				cmd.Value = names
+			case "from":
+				entry["name"] = stage.Name
+			case "arg", "user", "workdir", "expose", "copy", "add", "run":
 			default:
 				cmd.Value = nil
 			}
-			commands = append(commands, map[string]any{"cmd": cmd.Cmd, "args": cmd.Value, "flags": cmd.Flags, "line": cmd.StartLine})
+			entry["args"] = cmd.Value
+			commands = append(commands, entry)
 		}
 	}
 	return commands
@@ -205,6 +208,24 @@ func playbook(doc *yamlv3.Node) bool {
 	return true
 }
 
+// armResources reports whether an ARM document may declare resources, as Trivy's detector reads it.
+// A parameters file or a template without resources gives the Azure checks nothing to evaluate.
+func armResources(data []byte) bool {
+	var sniff struct {
+		Resources any `json:"resources"`
+	}
+	if json.Unmarshal(xjson.ToRFC8259(data), &sniff) != nil {
+		return true
+	}
+	switch resources := sniff.Resources.(type) {
+	case nil:
+		return false
+	case []any:
+		return len(resources) > 0
+	}
+	return true
+}
+
 // classify reports whether `trivy config` with its built-in checks ignores a YAML or JSON file outside
 // Ansible projects, and whether a YAML file could start one. The built-in checks cover only Kubernetes,
 // Dockerfile and cloud inputs, so generic YAML and JSON produce nothing.
@@ -214,7 +235,7 @@ func classify(path string, data []byte) (inert, ansible bool) {
 		return !strings.HasSuffix(path, ".tf.json") && !strings.HasSuffix(path, ".tofu.json") &&
 			!strings.HasSuffix(path, ".tfvars.json") && filepath.Base(path) != "modules.json" &&
 			!is(detection.FileTypeKubernetes) && !is(detection.FileTypeCloudFormation) &&
-			!is(detection.FileTypeAzureARM) && !is(detection.FileTypeTerraformPlanJSON), false
+			!(is(detection.FileTypeAzureARM) && armResources(data)) && !is(detection.FileTypeTerraformPlanJSON), false
 	}
 	// The Ansible parser reads only the first document, with the same decoder.
 	var doc yamlv3.Node
@@ -262,7 +283,18 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 		if terraformInput(path) {
 			tf[path] = &fstest.MapFile{Data: data}
 			return nil
-		} else if !bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
+		}
+		// Trivy reads only these names, and skips a Dockerfile its lenient parser rejects without
+		// affecting the others.
+		if !detection.IsType(filepath.Base(path), bytes.NewReader(data), detection.FileTypeDockerfile) {
+			*inert = true
+			return nil
+		}
+		if _, err := docker.NewParser().Parse(context.Background(), bytes.NewReader(data), path); err != nil {
+			*inert = true
+			return nil
+		}
+		if !bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
 			docs = dockerCommands(path, data)
 		}
 		*budget -= len(docs)

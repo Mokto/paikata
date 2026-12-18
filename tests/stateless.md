@@ -1405,6 +1405,50 @@ On the full panel, packages ran without either CLI on 12 snapshots instead of
 matched the earlier image except `marked`: six scans gave five distinct
 reports with each image, all with 767 findings.
 
+## Native Dockerfile policies
+
+The Rust evaluator ports each default Dockerfile policy in the pinned
+`trivy-checks` from its Rego source. Regular expressions run with ASCII
+classes as in Go; inputs with a vertical tab, the one class difference, use
+Trivy. Policies that read shell words use a tokenizer for the mvdan.cc/sh
+subset described in the [README](../README.md#incomplete-coverage).
+
+Trivy evaluates every Dockerfile in a scan as one batch. `applyRule` stops at
+the first input whose query fails and drops that policy's results for all of
+them. Conflicting `ARG` defaults before `FROM` fail DS001's object
+comprehension this way. Two BuildKit files in the corpus below do, so a
+whole-corpus Trivy scan reports no DS-0001 while `main` reported 79. Paikata
+now removes DS-0001 for every Dockerfile in that case and sends all
+Dockerfiles to Trivy when it must read any.
+
+Corpus: 467 files with Dockerfile-like names from pinned public Go modules
+(BuildKit, Trivy, OSV-Scanner, Scalibr, the Docker CLI and others), the
+panel's 8 and the 3 fixtures, plus 280 synthetic cases covering each policy,
+shell form and boundary above. Each file was scanned alone, natively and with
+the decoder disabled so Trivy scans everything.
+
+| Files | Native on `main` | Native now | Reports matching forced Trivy |
+| --- | ---: | ---: | ---: |
+| Public corpus | 92 | 381 | 467 |
+| Synthetic | | 260 | 280 |
+
+All 641 natively evaluated files scanned together also matched. Adding one
+file with conflicting `ARG` defaults removed DS-0001 from all of them
+(933 to 827 findings) in both runs. The whole corpus, which includes files
+Paikata leaves to Trivy, matched with every Dockerfile sent to Trivy.
+
+Of the 86 public files still sent to Trivy, 52 use heredocs, 4 a custom
+`escape`, 2 `ONBUILD`, 3 unsupported flag combinations and 4 the text
+`ignore`; the other 21 use shell syntax or values outside the evaluator's
+subset. Files Trivy reads as neither by name nor by its lenient parser,
+mostly Go sources and golden files, are now inert. So is an ARM parameters
+file: Trivy returns no result for it or for a template with empty
+`resources`, while `resources: {}` is detected as CloudFormation.
+
+On the [reference file coverage](#reference-file-coverage) panel the
+configuration helper ran on 1 snapshot instead of 5: `excalidraw`'s
+Dockerfile uses `FROM --platform`, `RUN --mount` and the word `ignore`.
+
 ## Keyword and advisory matching
 
 Compared `e741174` with the same image build plus the [Gitleaks](../gitleaks.patch)

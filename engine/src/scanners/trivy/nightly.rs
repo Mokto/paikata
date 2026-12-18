@@ -711,6 +711,7 @@ fn terraform_examples(report: &mut String) -> Result<(bool, bool)> {
             paths,
             mixed: false,
             manifests,
+            ..
         } = plan(&root)?
         else {
             anyhow::bail!("unexpected public fixture plan: {name}")
@@ -830,6 +831,7 @@ fn terraform_parity() -> Result<()> {
             paths,
             mixed: false,
             manifests,
+            ..
         } = plan(&root)?
         else {
             anyhow::bail!("non-native Terraform fixture plan")

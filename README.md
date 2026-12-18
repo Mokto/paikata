@@ -1069,13 +1069,28 @@ Source analysis doesn't assume a cluster version or replace versioned `psa`.
 Rust also evaluates supported Dockerfiles and Containerfiles. A
 [Rust parser](engine/src/scanners/trivy/docker.rs) follows BuildKit's line
 joining, comments, `syntax` and `check` directives, word splitting and
-instruction checks as Trivy applies them strictly. The checks cover base images, stage aliases, users,
-ports, working directories, copies, instruction counts, common package-manager
-commands and selected credential patterns. Heredocs, a custom `escape`
-directive, `ONBUILD`, inline `trivy:ignore` comments, flags other than one
-`COPY --from`, complex shell syntax, variable base images and ambiguous
-instructions defer to the Go decoder or full Trivy. The scanner never builds an
-image or runs a Dockerfile instruction.
+instruction checks as Trivy applies them strictly; the Go decoder handles
+the other flags BuildKit accepts. The evaluator ports each default
+`trivy-checks` Dockerfile policy: base images, including variables resolved
+from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
+working directories, copies, instruction counts, package-manager commands
+and credential names and commands. Policies that read shell words use a
+tokenizer that matches mvdan.cc/sh, Trivy's parser, for simple commands
+joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
+`export` and `$NAME` or `${NAME}`. Nested commands, subshells, compound
+statements, comments and other expansions use Trivy, but only when the text
+names a package manager, because otherwise no such policy can match.
+Heredocs, a custom `escape` directive, `ONBUILD`, inline `trivy:ignore`
+comments, two secret names on one line, secret file paths and ambiguous
+instructions also use Trivy.
+
+Trivy evaluates every Dockerfile in a scan as one batch, and a policy that
+fails to evaluate on one file reports nothing for any of them. Conflicting
+`ARG` defaults before `FROM` do this to the base-image check. Paikata applies
+the same rule, and when Trivy must read any Dockerfile it reads all of them.
+Files Trivy wouldn't treat as Dockerfiles, by name or because its parser
+rejects them, are inert. The scanner never builds an image or runs a
+Dockerfile instruction.
 
 For Terraform and OpenTofu, the isolated helper parses the complete set of
 eligible `.tf` and `.tofu` files, grouping files by module directory. Trivy's
@@ -1154,7 +1169,8 @@ Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
 so other YAML and JSON produce no configuration findings. `paikata-decode`
 receives the files the Rust decoder declines and marks one **inert** with
 Trivy's own detectors: it is not a Kubernetes, CloudFormation, Azure ARM or
-Terraform plan document. GitHub workflows, linter settings and
+Terraform plan document. An ARM parameters file or template without
+resources is inert too: the Azure checks evaluate resources only. GitHub workflows, linter settings and
 `tsconfig.json` are typical, also beside Terraform modules; Terraform's own
 JSON forms stay with Trivy. A tree of inert and native files needs no
 `trivy config` run. If `paikata-decode` fails, declined files are unhandled

@@ -115,8 +115,18 @@ pub(crate) enum Plan {
         paths: Vec<String>,
         mixed: bool,
         manifests: usize,
+        // A Dockerfile left for Trivy joins its batch, and one failing policy drops results for all.
+        docker_mixed: bool,
     },
     Trivy,
+}
+
+fn dockerfile(path: &str) -> bool {
+    let lower = path.rsplit('/').next().unwrap_or(path).to_ascii_lowercase();
+    let ext = lower.rsplit_once('.').map_or("", |(_, e)| e);
+    lower.starts_with("dockerfile")
+        || lower.starts_with("containerfile")
+        || matches!(ext, "dockerfile" | "containerfile")
 }
 
 fn terraform_input(path: &str) -> bool {
@@ -134,6 +144,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
     let mut mixed = false;
+    let mut docker_mixed = false;
     let mut manifests = 0;
     let mut candidates = 0;
     let mut ansible_inputs = false;
@@ -204,9 +215,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg" | "inventory") {
                 projects.insert(dir.strip_prefix(root)?.to_owned());
             }
-            let docker = lower.starts_with("dockerfile")
-                || lower.starts_with("containerfile")
-                || matches!(ext, "dockerfile" | "containerfile");
+            let docker = dockerfile(name);
             if matches!(ext, "tf" | "tfvars" | "tofu" | "tfplan")
                 || lower.ends_with(".tf.json")
                 || lower.ends_with(".tfvars.json")
@@ -222,6 +231,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                         "tf" | "json" | "yaml" | "yml" | "tofu" | "tfvars" | "tfplan"
                     ))
             {
+                docker_mixed |= docker;
                 mixed = true;
             } else if docker || matches!(ext, "yaml" | "yml" | "tf" | "tofu" | "tfvars") {
                 let path = entry.path();
@@ -234,6 +244,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                     || (!literal(relative) && !matches!(ext, "yaml" | "yml"))
                     || paths.len() >= 8192
                 {
+                    docker_mixed |= docker;
                     mixed = true;
                 } else {
                     paths.push(relative.to_owned());
@@ -303,6 +314,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             paths,
             mixed,
             manifests,
+            docker_mixed,
         }
     };
     Ok((plan, sast))
@@ -343,7 +355,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     // The helper decides whether Trivy's checks read other JSON, such as a CloudFormation template.
     fs::write(&composer, r#"{"require":{},"Resources":{}}"#).unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 1 } if paths == ["nested/composer.json"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 1, .. } if paths == ["nested/composer.json"])
     );
     fs::remove_file(composer).unwrap();
     // Without an Ansible project marker or YAML that could be a playbook, Trivy ignores extensionless files.
@@ -401,16 +413,16 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
             fs::write(dir.join("LICENSE"), "").unwrap();
             fs::write(dir.join("other.tf"), "").unwrap();
             assert!(
-                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 2 } if paths.len() == 2)
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 2, .. } if paths.len() == 2)
             );
             fs::write(dir.join("example.tfvars"), "enabled = false").unwrap();
             assert!(
-                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths.len() == 3)
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3, .. } if paths.len() == 3)
             );
             fs::remove_file(dir.join("example.tfvars")).unwrap();
             fs::write(dir.join("settings.json"), "{}").unwrap();
             assert!(
-                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths.len() == 3)
+                matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3, .. } if paths.len() == 3)
             );
             fs::remove_file(dir.join("settings.json")).unwrap();
             for extra in [
@@ -436,12 +448,12 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
     }
     fs::write(dir.join("pod.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 1 } if paths == ["nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 1, .. } if paths == ["nested/pod.yaml"])
     );
     fs::write(&lock, r#"{"Resources":{}}"#).unwrap();
     fs::write(root.path().join("*.yaml"), "").unwrap();
     assert!(
-        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3 } if paths == ["*.yaml", "nested/package-lock.json", "nested/pod.yaml"])
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, manifests: 3, .. } if paths == ["*.yaml", "nested/package-lock.json", "nested/pod.yaml"])
     );
     fs::write(dir.join("Chart.yaml"), "").unwrap();
     assert!(
@@ -561,6 +573,7 @@ struct Evaluated {
     handled: Vec<String>,
     /// Files Trivy's built-in checks ignore. Trivy still reads them when it runs.
     inert: usize,
+    inert_paths: Vec<String>,
     reviewed: usize,
     declined: Option<usize>,
     ansible: bool,
@@ -668,16 +681,24 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
         }
         handled.extend(config.paths);
     }
+    let mut latest_failed = false;
+    let mut inert_paths = Vec::new();
     for ((docs, path), &quiet) in data.files.iter().zip(paths).zip(&data.inert) {
         let Some(docs) = docs else {
             ensure!(!quiet || !terraform_input(&path));
             inert += usize::from(quiet);
+            if quiet {
+                inert_paths.push(path);
+            }
             continue;
         };
         ensure!(!quiet && !docs.is_empty());
         let hits = match Path::new(&path).extension().and_then(|s| s.to_str()) {
             Some("yaml" | "yml" | "json") => pods::checks(docs, &data.rules, true, None),
-            _ => docker::checks(docs),
+            _ => docker::checks(docs).map(|(hits, failed)| {
+                latest_failed |= failed;
+                hits
+            }),
         };
         let Ok(hits) = hits else { continue };
         let start = findings.len();
@@ -690,6 +711,10 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
         findings[start..].sort_unstable_by(|a, b| (&a.rule_id, a.line).cmp(&(&b.rule_id, b.line)));
         handled.push(path);
     }
+    // An evaluation error in DS001 for one Dockerfile makes Trivy drop it for all of them.
+    if latest_failed {
+        findings.retain(|f| f.rule_id != "DS-0001");
+    }
     handled.sort_unstable();
     ensure!(handled.windows(2).all(|pair| pair[0] != pair[1]));
     findings.sort_by(|a, b| a.file.cmp(&b.file));
@@ -699,6 +724,7 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
         findings,
         handled,
         inert,
+        inert_paths,
         reviewed,
         declined: data.declined,
         ansible: data.ansible,
@@ -706,13 +732,14 @@ fn evaluate(ctx: &Context, paths: Vec<String>, data: Decoded) -> Result<Evaluate
 }
 
 pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()> {
-    let (paths, mixed, manifests) = match plan {
+    let (paths, mixed, manifests, docker_mixed) = match plan {
         Plan::Skip => return Ok(()),
         Plan::Native {
             paths,
             mixed,
             manifests,
-        } => (paths, mixed, manifests),
+            docker_mixed,
+        } => (paths, mixed, manifests, docker_mixed),
         Plan::Trivy => {
             ctx.cli.fallback("config", "plan");
             return fallback(ctx, report, &[], true);
@@ -726,7 +753,10 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
         return fallback(ctx, report, &[], false);
     }
     let count = paths.len();
-    let Ok(native) = native(ctx, paths) else {
+    // Trivy evaluates every Dockerfile it reads as one batch, so they go to it together.
+    let dockers = !docker_mixed;
+    let all_dockers: Vec<String> = paths.iter().filter(|p| dockerfile(p)).cloned().collect();
+    let Ok(mut native) = native(ctx, paths) else {
         ctx.cli.fallback("config", "helper");
         return fallback(ctx, report, &[], manifests != 0);
     };
@@ -751,9 +781,17 @@ pub(crate) fn scan(ctx: &Context, report: &mut Report, plan: Plan) -> Result<()>
     }
     ctx.cli
         .fallback("config", if mixed { "mixed" } else { "unhandled" });
+    if !dockers
+        || all_dockers
+            .iter()
+            .any(|p| !native.handled.contains(p) && !native.inert_paths.contains(p))
+    {
+        native.handled.retain(|p| !dockerfile(p));
+    }
     // Trivy reads skip-files as patterns, so it rescans files with other names itself.
-    let (handled, rescanned): (Vec<_>, Vec<_>) =
+    let (handled, mut rescanned): (Vec<_>, Vec<_>) =
         native.handled.into_iter().partition(|p| literal(p));
+    rescanned.extend(all_dockers.into_iter().filter(|p| !handled.contains(p)));
     let mut findings = native.findings;
     findings.retain(|f| f.file.as_ref().is_none_or(|file| !rescanned.contains(file)));
 

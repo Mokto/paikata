@@ -8,293 +8,804 @@ pub(super) fn requires_trivy(root: &std::path::Path, path: &str) -> Result<bool>
     ensure!(file.canonicalize()? == file);
     let data = crate::evidence(&file, 1 << 20)?;
     let source = std::str::from_utf8(&data)?;
-    Ok(source.contains("<<")
-        || source.lines().any(|line| {
-            let mut words = line.split_ascii_whitespace();
-            words.next().is_some_and(|s| s.eq_ignore_ascii_case("from"))
-                && words.next().is_some_and(|base| base.contains('$'))
-        }))
+    Ok(source.contains("<<"))
 }
 
-pub(super) fn checks(commands: &[Value]) -> Result<Vec<Hit>> {
-    let mut hits = Vec::new();
-    let mut aliases = BTreeMap::new();
-    let mut bases = Vec::new();
-    let mut stage = "";
-    let mut counts = BTreeMap::new();
-    let mut wget = BTreeSet::new();
-    let mut curl = false;
-    let mut last_user = None;
-    let mut health = false;
-    ensure!(commands[0]["cmd"] == "from");
-    let last_stage = commands.iter().rposition(|c| c["cmd"] == "from").unwrap();
-    for (index, cmd) in commands.iter().enumerate() {
+struct Cmd<'a> {
+    op: &'a str,
+    args: Vec<&'a str>,
+    flags: Vec<&'a str>,
+    line: Option<u64>,
+}
+
+fn rx(pattern: &str) -> regex::bytes::Regex {
+    regex::bytes::RegexBuilder::new(pattern)
+        .unicode(false)
+        .build()
+        .expect("static pattern")
+}
+
+macro_rules! regex {
+    ($pattern:expr) => {{
+        static RE: std::sync::LazyLock<regex::bytes::Regex> =
+            std::sync::LazyLock::new(|| rx($pattern));
+        &*RE
+    }};
+}
+
+const SECRET_ENVS: [&str; 19] = [
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AZURE_CLIENT_ID",
+    "AZURE_CLIENT_SECRET",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GH_ENTERPRISE_TOKEN",
+    "GITHUB_ENTERPRISE_TOKEN",
+    "OPENAI_API_KEY",
+    "HF_TOKEN",
+    "DIGITALOCEAN_ACCESS_TOKEN",
+    "DOCKERHUB_PASSWORD",
+    "FIREBASE_TOKEN",
+    "CI_DEPLOY_PASSWORD",
+    "GOOGLE_API_KEY",
+    "LANGSMITH_API_KEY",
+    "LANGCHAIN_API_KEY",
+    "HEROKU_API_KEY",
+];
+const SECRET_FILE_ENVS: [&str; 3] = [
+    "AWS_CONFIG_FILE",
+    "HF_TOKEN_PATH",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+];
+
+// Rego `trim_left` removes any leading characters in the cutset, not a prefix.
+fn trim_left<'a>(s: &'a str, cutset: &str) -> &'a str {
+    s.trim_start_matches(|c| cutset.contains(c))
+}
+
+// DS031 `is_secret`, with no extra `ds031.included_envs`.
+fn secret(name: &str) -> bool {
+    let env = SECRET_ENVS.contains(&name)
+        || ["VITE_", "REACT_APP_"]
+            .iter()
+            .any(|p| SECRET_ENVS.contains(&trim_left(name, p)));
+    env || !SECRET_FILE_ENVS.contains(&name)
+        && regex!(r"(?i)(?:_|^)(?:apikey|auth|credential|credentials|key|password|pword|passwd|secret|token|usr|psw)(?:_|$)")
+            .is_match(name.as_bytes())
+        && !regex!(r"(?i)(?:_|^)(?:public)(?:_|$)").is_match(name.as_bytes())
+}
+
+fn parse_tag(name: &str) -> (&str, &str) {
+    match name.rsplit_once(':') {
+        Some((image, tag)) if !tag.contains('/') => (image, tag),
+        _ => (name, "latest"),
+    }
+}
+
+// DS001 `eval_string`: OPA replaces every reference at once, so keys must not prefix each other.
+fn substitute(s: &str, vars: &BTreeMap<&str, &str>) -> Result<String> {
+    let pattern = regex!(r"\$\{[^}]+\}|\$[a-zA-Z_][a-zA-Z0-9_]*");
+    let refs: BTreeSet<&str> = pattern
+        .find_iter(s.as_bytes())
+        .map(|m| &s[m.range()])
+        .collect();
+    for a in &refs {
+        ensure!(!refs.iter().any(|b| a != b && b.starts_with(a)));
+    }
+    // Go's replacer makes one pass and, with prefix-free keys, matches at most one per position.
+    let mut out = String::new();
+    let mut rest = s;
+    while !rest.is_empty() {
+        if let Some(r) = refs.iter().find(|r| rest.starts_with(**r)) {
+            let name = r
+                .strip_prefix("${")
+                .and_then(|n| n.strip_suffix('}'))
+                .unwrap_or(&r[1..]);
+            out.push_str(vars.get(name).copied().unwrap_or(""));
+            rest = &rest[r.len()..];
+        } else {
+            let c = rest.chars().next().unwrap();
+            out.push(c);
+            rest = &rest[c.len_utf8()..];
+        }
+    }
+    Ok(out)
+}
+
+fn ending_with_var(s: &str) -> bool {
+    regex!(r"\$\{[^}]+\}|\$[a-zA-Z_][a-zA-Z0-9_]*")
+        .find_iter(s.as_bytes())
+        .any(|m| s.ends_with(&s[m.range()]))
+}
+
+// The `\s+as\s+` split that DS006 and DS012 apply to a lowered stage name.
+fn alias(name: &str) -> Option<String> {
+    let lower = name.to_ascii_lowercase();
+    let parts: Vec<_> = regex!(r"\s+as\s+").split(lower.as_bytes()).collect();
+    match parts.as_slice() {
+        [_, alias] => Some(String::from_utf8_lossy(alias).into_owned()),
+        _ => None,
+    }
+}
+
+// `startswith(cmd[0], prefix)` with the `in` or two-argument forms of DS005 and DS011.
+fn hashed(args: &[&str], prefix: &str, two: bool) -> bool {
+    args.first().is_some_and(|a| a.starts_with(prefix))
+        && (args.len() == 3 && args[1] == "in" || two && args.len() == 2)
+}
+
+/// The hits, and whether DS001 fails to evaluate, which Trivy applies to the whole batch.
+pub(super) fn checks(commands: &[Value]) -> Result<(Vec<Hit>, bool)> {
+    let mut cmds = Vec::new();
+    for cmd in commands {
+        let args = match &cmd["args"] {
+            Value::Null => Vec::new(),
+            _ => list(cmd, "args")?
+                .iter()
+                .map(|a| a.as_str().ok_or_else(|| anyhow::anyhow!("argument")))
+                .collect::<Result<Vec<_>>>()?,
+        };
+        let flags = match &cmd["flags"] {
+            Value::Null => Vec::new(),
+            _ => list(cmd, "flags")?
+                .iter()
+                .map(|a| a.as_str().ok_or_else(|| anyhow::anyhow!("flag")))
+                .collect::<Result<Vec<_>>>()?,
+        };
+        // Go's `\s` differs from Rust's only on a vertical tab; anything non-ASCII stays with Trivy.
+        ensure!(
+            args.iter()
+                .chain(&flags)
+                .all(|s| s.is_ascii() && !s.contains('\x0b'))
+        );
         let line = cmd["line"].as_u64();
         ensure!(line.is_some());
-        let mut flag = |id| hits.push(("DS", id, line));
-        let args = list(cmd, "args")?
-            .iter()
-            .map(|a| a.as_str().ok_or_else(|| anyhow::anyhow!("argument")))
-            .collect::<Result<Vec<_>>>()?;
-        let flags = list(cmd, "flags")?;
-        let op = required(cmd, "cmd")?;
-        ensure!(flags.is_empty() || (op == "copy" && flags.len() == 1));
-        match (op, args.as_slice()) {
-            ("from", [base, rest @ ..]) => {
-                ensure!(!base.contains('$'));
-                if curl {
-                    hits.extend(wget.iter().map(|&line| ("DS", 14, line)));
+        cmds.push(Cmd {
+            op: required(cmd, "cmd")?,
+            args,
+            flags,
+            line,
+        });
+    }
+    // BuildKit allows only ARG before the first FROM; Trivy keeps them as a stage without a FROM.
+    let first = cmds.iter().position(|c| c.op == "from");
+    let first = first.ok_or_else(|| anyhow::anyhow!("no FROM"))?;
+    ensure!(cmds[..first].iter().all(|c| c.op == "arg"));
+    let mut globals = BTreeMap::new();
+    let mut latest_failed = false;
+    for c in &cmds[..first] {
+        let raw = *c.args.first().ok_or_else(|| anyhow::anyhow!("arg"))?;
+        let parts: Vec<_> = regex!(r"\s*=\s*").split(raw.as_bytes()).collect();
+        let (name, value) = match parts.as_slice() {
+            [name, value] => (
+                std::str::from_utf8(name)?,
+                std::str::from_utf8(value)?.trim_matches('"'),
+            ),
+            _ => (raw, ""),
+        };
+        // Conflicting defaults make OPA's object comprehension fail.
+        latest_failed |= globals.insert(name, value).is_some_and(|old| old != value);
+    }
+    let mut hits = Vec::new();
+    let mut flag = |id, line| hits.push(("DS", id, line));
+    let mut stages: Vec<(&str, Vec<&Cmd>)> = Vec::new();
+    for (i, c) in cmds.iter().enumerate().skip(first) {
+        if c.op == "from" {
+            let name = commands[i]["name"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("stage name"))?;
+            stages.push((name, Vec::new()));
+        }
+        stages.last_mut().unwrap().1.push(c);
+    }
+    let aliases: BTreeSet<&str> = stages
+        .iter()
+        .filter_map(|(_, c)| match c[0].args.as_slice() {
+            [_, keyword, alias] if keyword.eq_ignore_ascii_case("as") => Some(*alias),
+            _ => None,
+        })
+        .collect();
+    for (_, c) in &stages {
+        let from = c[0];
+        ensure!(matches!(from.args.len(), 1 | 3));
+        // `resolve_alias` would return two aliases.
+        latest_failed |= from.args.len() == 3 && from.args[0].eq_ignore_ascii_case("as");
+        if latest_failed {
+            continue;
+        }
+        let reference = from.args[0];
+        let tagged = if reference.contains('$') {
+            let resolved = substitute(reference, &globals)?;
+            let (image, tag) = parse_tag(&resolved);
+            (!ending_with_var(&resolved) || !tag.contains('$'))
+                .then(|| (image.to_owned(), tag.to_owned()))
+        } else {
+            let (image, tag) = parse_tag(reference);
+            Some((image.to_owned(), tag.to_owned()))
+        };
+        if let Some((image, tag)) = tagged
+            && !matches!(image.as_str(), "scratch" | "")
+            && !aliases.contains(image.as_str())
+            && tag == "latest"
+        {
+            flag(1, from.line);
+        }
+    }
+    let users: Vec<_> = cmds.iter().filter(|c| c.op == "user").collect();
+    match users.last() {
+        None => flag(2, None),
+        Some(user) => {
+            let name = *user.args.first().ok_or_else(|| anyhow::anyhow!("user"))?;
+            let root = |id: &str| {
+                name == id
+                    || name
+                        .strip_prefix(id)
+                        .and_then(|s| s.strip_prefix(':'))
+                        .is_some_and(|g| !g.is_empty())
+            };
+            if root("root") || root("0") {
+                flag(2, user.line);
+            }
+        }
+    }
+    // DS012: stages whose lowered names differ but share an alias.
+    let named: Vec<_> = stages
+        .iter()
+        .filter_map(|(name, c)| {
+            let lower = name.to_ascii_lowercase();
+            lower
+                .contains(" as ")
+                .then(|| (alias(name), lower, c[0].line))
+        })
+        .collect();
+    let mut duplicate = BTreeSet::new();
+    for (a, (alias_a, name_a, line_a)) in named.iter().enumerate() {
+        for (alias_b, name_b, line_b) in &named[a + 1..] {
+            ensure!(line_a < line_b);
+            if alias_a.is_some() && alias_a == alias_b && name_a != name_b {
+                duplicate.insert(*line_a);
+            }
+        }
+    }
+    for line in duplicate {
+        flag(12, line);
+    }
+    let healthchecks = cmds.iter().filter(|c| c.op == "healthcheck").count();
+    if healthchecks == 0 {
+        flag(26, None);
+    }
+    let last = stages.len() - 1;
+    for (index, (name, stage)) in stages.iter().enumerate() {
+        let mut counts = BTreeMap::new();
+        let current = alias(name);
+        let (mut wget, mut curl) = (Vec::new(), false);
+        for c in stage {
+            let args = c.args.as_slice();
+            match c.op {
+                "cmd" | "entrypoint" | "healthcheck" => {
+                    let n = counts.entry(c.op).or_insert(0);
+                    *n += 1;
+                    if *n == 2 {
+                        flag(
+                            match c.op {
+                                "cmd" => 16,
+                                "entrypoint" => 7,
+                                _ => 23,
+                            },
+                            c.line,
+                        );
+                    }
                 }
-                wget.clear();
-                curl = false;
-                counts.clear();
-                bases.push((*base, line));
-                stage = match rest {
-                    [] => "",
-                    [keyword, alias]
-                        if keyword.eq_ignore_ascii_case("as")
-                            && alias.to_ascii_lowercase() == *alias =>
-                    {
-                        if let Some((previous, start)) = aliases.insert(*alias, (*base, line)) {
-                            ensure!(!previous.eq_ignore_ascii_case(base));
-                            hits.push(("DS", 12, start));
+                "maintainer" => flag(22, c.line),
+                "expose" => {
+                    let mut high = BTreeSet::new();
+                    for port in args {
+                        let number = port.split('/').next().unwrap();
+                        // `to_number` fails on a variable, so OPA skips it; other forms stay with Trivy.
+                        if number.starts_with('$') {
+                            continue;
                         }
-                        alias
+                        ensure!(!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()));
+                        let value = number.trim_start_matches('0');
+                        if value.len() > 5 || value.parse::<u32>().unwrap_or(0) > 65535 {
+                            high.insert(value);
+                        }
                     }
-                    _ => bail!("stage"),
-                };
-            }
-            ("user", [name]) => {
-                let (uid, group) = name.split_once(':').unwrap_or((name, "-"));
-                last_user = Some((matches!(uid, "root" | "0") && !group.is_empty(), line));
-            }
-            ("cmd" | "entrypoint" | "healthcheck", _) => {
-                health |= op == "healthcheck";
-                let n = counts.entry(op).or_insert(0);
-                *n += 1;
-                if *n == 2 {
-                    flag(match op {
-                        "cmd" => 16,
-                        "entrypoint" => 7,
-                        _ => 23,
-                    });
-                }
-            }
-            ("maintainer", _) => flag(22),
-            ("expose", ports) => {
-                let mut high = 0;
-                for port in ports {
-                    let number = port.split('/').next().unwrap();
-                    ensure!(number.bytes().all(|c| c.is_ascii_digit()));
-                    if number.parse::<u32>()? > 65535 {
-                        high += 1;
+                    ensure!(high.len() <= 1);
+                    if !high.is_empty() {
+                        flag(8, c.line);
                     }
-                }
-                ensure!(high <= 1);
-                if high == 1 {
-                    flag(8);
-                }
-                if ports
-                    .iter()
-                    .any(|p| matches!(*p, "22" | "22/tcp" | "22/udp"))
-                {
-                    flag(4);
-                }
-            }
-            ("workdir", [dir]) => {
-                ensure!(
-                    dir.bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"/._-+".contains(&c))
-                );
-                if !dir.starts_with('/') {
-                    flag(9);
-                }
-                if ["/proc/", "/dev/", "/boot/", "/initrd/", "/lost+found/"]
-                    .iter()
-                    .any(|d| dir.starts_with(d))
-                {
-                    flag(30);
-                }
-            }
-            ("copy" | "add", [first, .., dest]) => {
-                ensure!(
-                    !["file:", "multi:", "dir:"]
+                    if args
                         .iter()
-                        .any(|p| first.starts_with(p))
-                );
-                ensure!(!args.iter().any(|a| a.starts_with("--")));
-                if op == "add" {
-                    if !args.iter().any(|s| {
-                        [".tar", "http://", "https://", "git@"]
-                            .iter()
-                            .any(|p| s.contains(p))
-                    }) {
-                        flag(5);
+                        .any(|p| matches!(*p, "22" | "22/tcp" | "22/udp"))
+                    {
+                        flag(4, c.line);
                     }
-                } else {
-                    ensure!(!dest.contains('$') && (!dest.contains('_') || dest.contains('/')));
-                    for f in flags {
-                        let from = f
-                            .as_str()
-                            .and_then(|s| s.strip_prefix("--from="))
-                            .ok_or_else(|| anyhow::anyhow!("copy flag"))?;
-                        if from.eq_ignore_ascii_case(stage) {
-                            flag(6);
+                }
+                "workdir" => {
+                    let dir = *args.first().ok_or_else(|| anyhow::anyhow!("workdir"))?;
+                    if !absolute(dir) {
+                        flag(9, c.line);
+                    }
+                    let trimmed = dir.trim_matches('"');
+                    if ["/proc/", "/boot/", "/dev/", "/initrd/", "/lost+found/"]
+                        .iter()
+                        .any(|d| trimmed.starts_with(d))
+                    {
+                        flag(30, c.line);
+                    }
+                }
+                "add" => {
+                    let joined = args.join(" ");
+                    if [".tar", "http://", "https://", "git@"]
+                        .iter()
+                        .all(|s| !joined.contains(s))
+                        && ["file:", "multi:", "dir:"]
+                            .iter()
+                            .all(|p| !hashed(args, p, true))
+                    {
+                        flag(5, c.line);
+                    }
+                }
+                "copy" => {
+                    let mut from = BTreeSet::new();
+                    for f in &c.flags {
+                        if f.contains("--from=") {
+                            let target = f.split('=').nth(1).unwrap_or_default();
+                            if current
+                                .as_deref()
+                                .is_some_and(|a| a == target.to_ascii_lowercase())
+                            {
+                                from.insert(target);
+                            }
                         }
                     }
-                    if args.len() > 2 && !dest.ends_with('/') {
-                        flag(11);
+                    ensure!(from.len() <= 1);
+                    if !from.is_empty() {
+                        flag(6, c.line);
+                    }
+                    let sources: Vec<_> = args
+                        .iter()
+                        .copied()
+                        .filter(|a| !a.starts_with("--"))
+                        .collect();
+                    if sources.len() > 2
+                        && !hashed(&sources, "file:", false)
+                        && !hashed(&sources, "multi:", false)
+                        && !sources.last().unwrap().ends_with('/')
+                    {
+                        flag(11, c.line);
+                    }
+                    if index == last
+                        && args.len() == 2
+                        && SECRET_FILE_ENVS.contains(&args[1].strip_prefix('$').unwrap_or(args[1]))
+                    {
+                        flag(31, c.line);
                     }
                 }
-            }
-            ("arg" | "env", [key]) => {
-                ensure!(index >= last_stage);
-                ensure!(!key.ends_with("_PATH"));
-                let key = key.to_ascii_lowercase();
-                if !key.split('_').any(|s| s == "public")
-                    && key
-                        .split('_')
-                        .any(|s| matches!(s, "secret" | "password" | "token"))
-                {
-                    flag(31);
-                } else {
-                    ensure!(matches!(
-                        key.as_str(),
-                        "path" | "port" | "version" | "node_env" | "app_version"
-                    ));
-                }
-            }
-            ("run", [shell]) => {
-                run(shell, &mut flag)?;
-                for part in shell.split(" && ") {
-                    if part.starts_with("wget") {
-                        wget.insert(line);
+                "arg" | "env" if index == last => {
+                    let mut names = BTreeSet::new();
+                    for value in args {
+                        let parts: Vec<_> = if c.op == "arg" {
+                            value.split('=').collect()
+                        } else {
+                            vec![value]
+                        };
+                        let name = match parts.as_slice() {
+                            [name] => name,
+                            [name, default] => {
+                                ensure!(default.is_empty() || !SECRET_FILE_ENVS.contains(name));
+                                name
+                            }
+                            _ => continue,
+                        };
+                        // An ENV default isn't decoded, so a secret file path stays with Trivy.
+                        ensure!(c.op == "arg" || !SECRET_FILE_ENVS.contains(name));
+                        if secret(name) {
+                            names.insert(*name);
+                        }
                     }
-                    curl |= part.starts_with("curl");
+                    ensure!(names.len() <= 1);
+                    if !names.is_empty() {
+                        flag(31, c.line);
+                    }
                 }
+                "run" => {
+                    run(c, &mut flag)?;
+                    if args.len() == 1 {
+                        let parts: Vec<_> = regex!(r"\s*&&\s*").split(args[0].as_bytes()).collect();
+                        let uses = |tool: &str| {
+                            parts.iter().any(|p| {
+                                let p = String::from_utf8_lossy(p);
+                                !p.contains("install ")
+                                    && p.trim_start_matches(GO_SPACE).starts_with(tool)
+                            })
+                        };
+                        if uses("wget") {
+                            wget.push(c.line);
+                        }
+                        curl |= uses("curl");
+                    } else if args.len() > 1 {
+                        // An exec-form `curl` counts, but OPA can't index an exec-form `wget` result.
+                        curl |= args[0] == "curl";
+                    }
+                    if index == last
+                        && !c.flags.iter().any(|f| f.starts_with("--mount=type=secret"))
+                        && args.iter().any(|v| {
+                            [
+                                regex!("aws configure set aws_access_key_id"),
+                                regex!("aws configure set aws_secret_access_key"),
+                                regex!("gcloud auth activate-service-account"),
+                                regex!(r"az login.*(?:-p|--password|--federated-token)\s"),
+                                regex!(r"doctl auth init.*(?:-t|--access-token)\s"),
+                            ]
+                            .iter()
+                            .any(|r| r.is_match(v.as_bytes()))
+                        })
+                    {
+                        flag(31, c.line);
+                    }
+                }
+                "from" | "user" | "arg" | "env" | "label" | "volume" | "stopsignal" | "shell" => {}
+                _ => bail!("unsupported instruction"),
             }
-            ("label" | "volume" | "stopsignal" | "shell", _) => (),
-            _ => bail!("unsupported instruction"),
+        }
+        if curl {
+            for line in wget {
+                flag(14, line);
+            }
         }
     }
-    for (base, line) in bases {
-        let (image, tag) = base
-            .rsplit_once(':')
-            .filter(|(_, tag)| !tag.contains('/'))
-            .unwrap_or((base, "latest"));
-        if tag == "latest" && !matches!(image, "" | "scratch") && !aliases.contains_key(image) {
-            hits.push(("DS", 1, line));
-        }
+    if latest_failed {
+        hits.retain(|h| h.1 != 1);
     }
-    if curl {
-        hits.extend(wget.into_iter().map(|line| ("DS", 14, line)));
-    }
-    if let (true, line) = last_user.unwrap_or((true, None)) {
-        hits.push(("DS", 2, line));
-    }
-    if !health {
-        hits.push(("DS", 26, None));
-    }
-    Ok(hits)
+    Ok((hits, latest_failed))
 }
 
-fn run(shell: &str, mut flag: impl FnMut(u16)) -> Result<()> {
-    let parts: Vec<_> = shell.split(" && ").collect();
-    ensure!(
-        !shell.contains("  ")
-            && parts.iter().all(|s| !s.is_empty()
-                && s.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b" /._-:".contains(&c)))
-    );
+const GO_SPACE: [char; 5] = ['\t', '\n', '\x0c', '\r', ' '];
+
+// DS009: `^["']?(/[A-z0-9-_+]*)|([A-z0-9-_+]:\\.*)|(\$[{}A-z0-9-_+].*)`, with Go's
+// unanchored second and third alternatives.
+fn absolute(dir: &str) -> bool {
+    let word = |b: u8| (b'A'..=b'z').contains(&b) || b.is_ascii_digit() || b"-_+".contains(&b);
+    let b = dir.as_bytes();
+    dir.strip_prefix(['"', '\''])
+        .unwrap_or(dir)
+        .starts_with('/')
+        || b.windows(3)
+            .any(|w| word(w[0]) && w[1] == b':' && w[2] == b'\\')
+        || b.windows(2)
+            .any(|w| w[0] == b'$' && (word(w[1]) || b"{}".contains(&w[1])))
+}
+
+// Policies that read RUN text: regular expressions on the raw value, or shell words.
+fn run(c: &Cmd, flag: &mut impl FnMut(u16, Option<u64>)) -> Result<()> {
+    let args = c.args.as_slice();
+    let Some(first) = args.first() else {
+        return Ok(());
+    };
+    let joined = args.join(" ");
     let mut ids = BTreeSet::new();
-    for (index, part) in parts.iter().enumerate() {
-        let words: Vec<_> = part.split(' ').collect();
-        let next = parts.get(index + 1).copied().unwrap_or_default();
-        let mut check = |id, fail| {
-            if fail {
+    if args.len() == 1
+        && first
+            .split("&&")
+            .any(|p| p.trim_start_matches(GO_SPACE).starts_with("sudo"))
+    {
+        ids.insert(10);
+    }
+    if args.iter().any(|v| {
+        regex!(r"\s*&&\s*")
+            .split(v.as_bytes())
+            .any(|p| p.starts_with(b"cd "))
+    }) {
+        ids.insert(13);
+    }
+    let apt = regex!(r"apt-get (-(-)?[a-zA-Z]+ *)*install(-(-)?[a-zA-Z]+ *)*");
+    if apt.is_match(joined.as_bytes()) {
+        static FORMS: std::sync::LazyLock<[Vec<regex::bytes::Regex>; 2]> =
+            std::sync::LazyLock::new(|| {
+                let flags = r"\s*(-(-)?[a-zA-Z]+\s*)*";
+                let pkgs = r"([a-z\d][a-z\d+\-.]+(?:=[\w.+\-~:]+)?\s*)*";
+                [
+                    r"((-([a-xzA-XZ])*y([a-xzA-XZ])*)|(--yes)|(--assume-yes))",
+                    "--no-install-recommends",
+                ]
+                .map(|wanted| {
+                    let combined = format!("{flags}{wanted}{flags}");
+                    [
+                        format!("apt-get{combined}install"),
+                        format!("apt-get{flags}install{combined}"),
+                        format!("apt-get{flags}install{flags}{pkgs}{combined}"),
+                    ]
+                    .iter()
+                    .map(|p| rx(p))
+                    .collect()
+                })
+            });
+        for (id, forms) in [21, 29].into_iter().zip(FORMS.iter()) {
+            if !forms.iter().any(|r| r.is_match(joined.as_bytes())) {
                 ids.insert(id);
             }
-        };
-        let (tool, args) = words.split_first().unwrap();
-        let package_tool = |s: &str| {
-            ["apt", "apt-get", "apk", "yum", "dnf", "zypper"]
-                .iter()
-                .any(|p| s.ends_with(p))
-        };
-        ensure!(!args.iter().any(|a| package_tool(a)));
-        ensure!(
-            !["aws ", "gcloud ", "az ", "doctl "]
-                .iter()
-                .any(|s| part.contains(s))
-        );
-        if *tool != "apt-get" || args != ["update"] {
-            ensure!(!args.iter().any(|s| matches!(*s, "update" | "up")));
         }
-        match *tool {
-            "apt-get" if args == ["update"] => {
-                ensure!(index == 0 && (parts.len() == 1 || next.starts_with("apt-get install ")));
-                check(17, parts.len() == 1);
+    }
+    // DS019, DS020 and DS027 read only the first value and need a final clean.
+    for (id, install, clean) in [
+        (
+            19,
+            regex!(
+                r"(dnf install)|(dnf in)|(dnf reinstall)|(dnf rei)|(dnf install-n)|(dnf install-na)|(dnf install-nevra)"
+            ),
+            regex!(
+                r"(dnf install)|(dnf in)|(dnf reinstall)|(dnf rei)|(dnf install-n)|(dnf install-na)|(dnf install-nevra)|(dnf clean all)"
+            ),
+        ),
+        (
+            20,
+            regex!(
+                r"(zypper in)|(zypper remove)|(zypper rm)|(zypper source-install)|(zypper si)|(zypper patch)|(zypper (-(-)?[a-zA-Z]+ *)*install)"
+            ),
+            regex!(
+                r"(zypper in)|(zypper remove)|(zypper rm)|(zypper source-install)|(zypper si)|(zypper patch)|(zypper (-(-)?[a-zA-Z]+ *)*install)|(zypper clean)|(zypper cc)"
+            ),
+        ),
+        (
+            27,
+            regex!(r"(microdnf install)|(microdnf reinstall)"),
+            regex!(r"(microdnf install)|(microdnf reinstall)|(microdnf clean all)"),
+        ),
+    ] {
+        if install.is_match(first.as_bytes()) {
+            let last = clean
+                .find_iter(first.as_bytes())
+                .last()
+                .map(|m| m.as_bytes());
+            let cleaned = match id {
+                20 => matches!(last, Some(b"zypper clean" | b"zypper cc")),
+                19 => last == Some(b"dnf clean all"),
+                _ => last == Some(b"microdnf clean all"),
+            };
+            if !cleaned {
+                ids.insert(id);
             }
-            "apt-get" if args.first() == Some(&"install") => {
-                ensure!(
-                    index + 1 == parts.len()
-                        && (index == 0 || parts[index - 1] == "apt-get update")
-                );
-                let (flags, names) =
-                    args[1..].split_at(args[1..].iter().take_while(|s| s.starts_with('-')).count());
-                ensure!(
-                    !names.is_empty()
-                        && names.iter().all(|s| !s.starts_with('-'))
-                        && flags.iter().all(|s| matches!(
-                            *s,
-                            "-y" | "--yes" | "--assume-yes" | "--no-install-recommends"
-                        ))
-                );
-                check(
-                    21,
-                    !flags
-                        .iter()
-                        .any(|s| matches!(*s, "-y" | "--yes" | "--assume-yes")),
-                );
-                check(29, !flags.contains(&"--no-install-recommends"));
+        }
+    }
+    // DS015, DS017 and DS025 use Trivy's shell parser. Without a package manager's name
+    // none can match, so its parse is only needed then.
+    if ["apt", "yum", "apk", "dnf", "zypper"]
+        .iter()
+        .any(|m| joined.contains(m))
+    {
+        let words = shell(&joined)?;
+        let indexes = |managers: &[&str], verbs: &[&str]| -> Vec<usize> {
+            words
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| {
+                    w.iter().enumerate().any(|(i, m)| {
+                        managers.contains(&m.as_str())
+                            && w[i + 1..].iter().any(|v| verbs.contains(&v.as_str()))
+                    })
+                })
+                .map(|(idx, _)| idx)
+                .collect()
+        };
+        let installs = [
+            "upgrade",
+            "install",
+            "source-install",
+            "reinstall",
+            "groupinstall",
+            "localinstall",
+            "add",
+        ];
+        for managers in [
+            &["apt-get", "apt"][..],
+            &["yum"],
+            &["apk"],
+            &["dnf"],
+            &["zypper"],
+        ] {
+            let updates = indexes(managers, &["update", "up"]);
+            let added = indexes(managers, &installs);
+            if !updates.is_empty() && !updates.iter().any(|u| added.iter().any(|i| u < i)) {
+                ids.insert(17);
             }
-            "apk" => {
-                ensure!(args.starts_with(&["add"]) || args.starts_with(&["--no-cache", "add"]));
-                ensure!(
-                    args.iter()
-                        .all(|s| !s.starts_with('-') || *s == "--no-cache")
-                );
-                check(25, !args.contains(&"--no-cache"));
-            }
-            "yum" | "dnf" | "microdnf" | "zypper" => {
-                ensure!(index == 0 && args.first() == Some(&"install"));
-                let (id, clean) = match *tool {
-                    "yum" => (15, "yum clean all"),
-                    "dnf" => (19, "dnf clean all"),
-                    "microdnf" => (27, "microdnf clean all"),
-                    _ => (20, "zypper clean"),
-                };
-                ensure!(parts.len() == 1 || (parts.len() == 2 && next == clean));
-                check(id, next != clean);
-                // Trivy 0.77 also matches the dnf suffix in microdnf.
-                check(19, id == 27 && next != clean);
-                break;
-            }
-            _ => {
-                ensure!(!package_tool(tool));
-                ensure!(
-                    !part.contains("install ")
-                        || !(tool.starts_with("wget") || tool.starts_with("curl"))
-                );
-                check(10, tool.starts_with("sudo"));
-                check(13, *tool == "cd" && !args.is_empty());
-            }
+        }
+        let yum = indexes(&["yum"], &["install"]);
+        let all: Vec<_> = (0..words.len())
+            .filter(|&i| words[i].iter().any(|w| w == "all"))
+            .collect();
+        if let Some(install) = yum.last()
+            && all.last().is_none_or(|clean| install >= clean)
+        {
+            ids.insert(15);
+        }
+        if words.iter().any(|w| {
+            w[0] == "apk"
+                && w.iter()
+                    .filter(|t| !t.starts_with('-'))
+                    .nth(1)
+                    .map(String::as_str)
+                    == Some("add")
+                && !w.iter().any(|t| t == "--no-cache")
+        }) {
+            ids.insert(25);
         }
     }
     for id in ids {
-        flag(id);
+        flag(id, c.line);
     }
     Ok(())
+}
+
+/// The calls `sh.parse_commands` finds with mvdan.cc/sh, as printed words, for simple commands
+/// joined by `&&`, `||`, `;`, `|` or `&`. Anything with nested commands, compound statements or
+/// expansions beyond `$NAME` and `${NAME}` is an error, so the file stays with Trivy.
+fn shell(text: &str) -> Result<Vec<Vec<String>>> {
+    let b = text.as_bytes();
+    let mut calls = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut assigning = true;
+    let mut assigned = false;
+    let mut redirect = false;
+    let mut need = false;
+    let mut i = 0;
+    let mut end =
+        |words: &mut Vec<String>, assigning: &mut bool, assigned: &mut bool| -> Result<()> {
+            // A declaration builtin is a DeclClause, not a call.
+            let declaration = matches!(
+                words.first().map(String::as_str),
+                Some("export" | "declare" | "local" | "readonly" | "typeset" | "nameref")
+            );
+            ensure!(!(declaration && *assigned));
+            if !declaration && !words.is_empty() {
+                calls.push(std::mem::take(words));
+            }
+            words.clear();
+            *assigning = true;
+            *assigned = false;
+            Ok(())
+        };
+    let mut operands = 0;
+    while i < b.len() {
+        match b[i] {
+            b' ' | b'\t' => i += 1,
+            b'&' | b'|' | b';' => {
+                ensure!(!redirect);
+                let op = if b.get(i + 1) == Some(&b[i]) { 2 } else { 1 };
+                ensure!(b[i] != b';' || op == 1);
+                ensure!(!matches!(b.get(i + op), Some(b'&' | b'|' | b'>')));
+                // An empty command is a parse error.
+                ensure!(!words.is_empty() || operands > 0);
+                end(&mut words, &mut assigning, &mut assigned)?;
+                operands = 0;
+                // `&&`, `||` and `|` need a command after them.
+                need = op == 2 || b[i] == b'|';
+                i += op;
+            }
+            b'<' | b'>' => {
+                ensure!(!redirect && b.get(i + 1) != Some(&b'<') && b.get(i + 1) != Some(&b'('));
+                i += 1;
+                if matches!(b.get(i), Some(b'>' | b'&' | b'|')) {
+                    i += 1;
+                }
+                redirect = true;
+                need = false;
+                operands += 1;
+            }
+            _ => {
+                let start = i;
+                let mut quote = None;
+                while i < b.len() {
+                    let c = b[i];
+                    match quote {
+                        Some(b'\'') if c == b'\'' => quote = None,
+                        Some(b'\'') => {}
+                        Some(_) if c == b'"' => quote = None,
+                        None if matches!(c, b' ' | b'\t' | b'&' | b'|' | b';' | b'<' | b'>') => {
+                            break;
+                        }
+                        None if matches!(c, b'(' | b')' | b'`' | b'#' | b'!' | b'{' | b'}') => {
+                            // A brace inside a word is literal; `#` starts a comment only at a word start.
+                            ensure!(
+                                matches!(c, b'{' | b'}' | b'#' | b'!')
+                                    && i > start
+                                    && !matches!(b[i - 1], b'$')
+                            );
+                        }
+                        None | Some(_) if c == b'\\' => {
+                            ensure!(i + 1 < b.len());
+                            i += 1;
+                        }
+                        None if c == b'\'' || c == b'"' => quote = Some(c),
+                        _ if c == b'`' => bail!("command substitution"),
+                        _ => {}
+                    }
+                    if c == b'$' && quote != Some(b'\'') {
+                        let rest = &b[i + 1..];
+                        let n = if rest.first() == Some(&b'{') {
+                            let close = rest.iter().position(|&x| x == b'}');
+                            let close = close.ok_or_else(|| anyhow::anyhow!("parameter"))?;
+                            ensure!(close > 1 && name(&rest[1..close]));
+                            close + 1
+                        } else {
+                            let n = rest
+                                .iter()
+                                .take_while(|x| x.is_ascii_alphanumeric() || **x == b'_')
+                                .count();
+                            ensure!(n > 0 && !rest[0].is_ascii_digit());
+                            n
+                        };
+                        i += n;
+                    }
+                    i += 1;
+                }
+                ensure!(quote.is_none());
+                let word = &text[start..i];
+                need = false;
+                if redirect {
+                    redirect = false;
+                    continue;
+                }
+                // A descriptor number written directly before `<` or `>` belongs to the redirect.
+                if matches!(b.get(i), Some(b'<' | b'>')) && word.bytes().all(|x| x.is_ascii_digit())
+                {
+                    continue;
+                }
+                if assigning && let Some((key, _)) = word.split_once('=') {
+                    // An indexed assignment is an array element.
+                    ensure!(!key.contains('['));
+                    if name(key.strip_suffix('+').unwrap_or(key).as_bytes()) {
+                        assigned = true;
+                        operands += 1;
+                        continue;
+                    }
+                }
+                if words.is_empty() {
+                    ensure!(
+                        !matches!(
+                            word,
+                            "if" | "then"
+                                | "else"
+                                | "elif"
+                                | "fi"
+                                | "do"
+                                | "done"
+                                | "case"
+                                | "esac"
+                                | "while"
+                                | "until"
+                                | "for"
+                                | "select"
+                                | "function"
+                                | "in"
+                                | "[["
+                                | "]]"
+                                | "time"
+                                | "coproc"
+                                | "let"
+                                | "{"
+                                | "}"
+                        ) && !word.starts_with('#')
+                    );
+                }
+                assigning = false;
+                words.push(word.to_owned());
+                operands += 1;
+            }
+        }
+    }
+    ensure!(!redirect && !need);
+    end(&mut words, &mut assigning, &mut assigned)?;
+    Ok(calls)
+}
+
+fn name(s: &[u8]) -> bool {
+    !s.is_empty()
+        && !s[0].is_ascii_digit()
+        && s.iter().all(|c| c.is_ascii_alphanumeric() || *c == b'_')
 }
 
 // BuildKit's Dockerfile parser and strict instruction checks, as reduced by pods.go
@@ -338,6 +849,8 @@ pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
         if end && first.is_empty() {
             continue;
         }
+        // Trivy names a stage after the FROM line; only a plain single line is reproduced here.
+        let original = (end && raw.trim_end_matches(['\r', '\n']) == token).then_some(token);
         let mut line = first.to_owned();
         while !end {
             let Some(raw) = lines.next() else { break };
@@ -350,7 +863,7 @@ pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
             line.push_str(part);
             end = done;
         }
-        commands.push(instruction(&line, start)?);
+        commands.push(instruction(&line, start, original)?);
     }
     (!commands.is_empty()).then_some(commands)
 }
@@ -383,7 +896,7 @@ fn whitespace(c: char) -> bool {
     matches!(c, '\t' | '\x0b' | '\x0c' | '\r' | ' ')
 }
 
-fn instruction(line: &str, start: usize) -> Option<Value> {
+fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value> {
     let line = line.trim();
     let (name, rest) = match line.find(whitespace) {
         Some(i) => (&line[..i], line[i..].trim_start_matches(whitespace)),
@@ -486,21 +999,26 @@ fn instruction(line: &str, start: usize) -> Option<Value> {
     if !valid {
         return None;
     }
+    let mut name = None;
     match cmd.as_str() {
-        "arg" => {
-            for value in &mut values {
-                if value.matches('=').count() > 1 {
-                    return None;
-                }
-                value.truncate(value.find('=').unwrap_or(value.len()));
+        // Only the names matter, and the values may be secrets.
+        "env" if !values.len().is_multiple_of(3) => return None,
+        "env" => values = values.into_iter().step_by(3).collect(),
+        "from" => {
+            let joined = values.join(" ");
+            if original != Some(&format!("FROM {joined}")) {
+                return None;
             }
+            name = Some(joined);
         }
-        "env" if values.len() != 3 => return None,
-        "env" => values.truncate(1),
-        "from" | "user" | "workdir" | "expose" | "copy" | "add" | "run" => {}
+        "arg" | "user" | "workdir" | "expose" | "copy" | "add" | "run" => {}
         _ => values.clear(),
     }
-    Some(serde_json::json!({"cmd": cmd, "args": values, "flags": flags, "line": start}))
+    let mut out = serde_json::json!({"cmd": cmd, "args": values, "flags": flags, "line": start});
+    if let Some(name) = name {
+        out["name"] = name.into();
+    }
+    Some(out)
 }
 
 fn fields(args: &str) -> Vec<String> {
@@ -644,11 +1162,15 @@ fn dockerfile_lines_flags_and_fallback() {
     let source = "# syntax=docker/dockerfile:1\n# check=skip=all\nARG BASE=debian:12 OTHER\nFROM ${BASE} AS build\nRUN apt-get update \\\n# inline comment\n\n    && apt-get install -y curl\nENV PATH /usr/local/bin:$PATH\nCOPY --from=build [\"/a\", \"/b\"]\nHEALTHCHECK CMD curl -f http://localhost/\nUSER app:app\n";
     let commands = parse("app/Dockerfile.dev", source).unwrap();
     let get = |i: usize, key: &str| commands[i][key].clone();
-    assert_eq!(get(0, "args"), serde_json::json!(["BASE", "OTHER"]));
+    assert_eq!(
+        get(0, "args"),
+        serde_json::json!(["BASE=debian:12", "OTHER"])
+    );
     assert_eq!(
         get(1, "args"),
         serde_json::json!(["${BASE}", "AS", "build"])
     );
+    assert_eq!(get(1, "name"), "${BASE} AS build");
     assert_eq!(
         get(2, "args"),
         serde_json::json!(["apt-get update     && apt-get install -y curl"])
@@ -673,8 +1195,8 @@ fn dockerfile_lines_flags_and_fallback() {
         ("Dockerfile", "FROM a b\n"),
         ("Dockerfile", "FROM scratch\nSHELL /bin/sh -c\n"),
         ("Dockerfile", "FROM scratch\nRUN [\"a\", 1]\n"),
-        ("Dockerfile", "FROM scratch\nENV A=1 B=2\n"),
-        ("Dockerfile", "FROM scratch\nARG A=b=c\n"),
+        ("Dockerfile", "FROM  scratch\n"),
+        ("Dockerfile", "FROM scratch \\\n  AS base\n"),
         ("Dockerfile", "FROM scratch\nCOPY one\n"),
         ("Dockerfile", "FROM scratch\nONBUILD RUN id\n"),
         ("Dockerfile", "FROM scratch\nFOO bar\n"),
@@ -682,6 +1204,9 @@ fn dockerfile_lines_flags_and_fallback() {
     ] {
         assert!(parse(name, text).is_none(), "{name}: {text}");
     }
+    let env = parse("Dockerfile", "FROM scratch\nENV A=1 B=\"2 3\"\nARG A=b=c\n").unwrap();
+    assert_eq!(env[1]["args"], serde_json::json!(["A", "B"]));
+    assert_eq!(env[2]["args"], serde_json::json!(["A=b=c"]));
     let shell = parse(
         "Containerfile",
         "FROM scratch\nRUN [\"sh\", \"-c\", \"id\"]\nCMD id\nRUN not [json\n",
