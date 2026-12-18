@@ -190,12 +190,15 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 return Ok((Plan::Trivy, Sast::all()));
             }
             let name = entry.file_name();
-            let Some(name) = name.to_str().filter(|s| s.is_ascii()) else {
+            let Some(name) = name.to_str() else {
                 return Ok((Plan::Trivy, Sast::all()));
             };
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             sast.observe(&entry, &lower, ext);
+            // Trivy's skip list can't name this file, so it scans everything. The languages
+            // Opengrep needs don't depend on the name's encoding.
+            links |= !name.is_ascii();
             if links {
                 continue;
             }
