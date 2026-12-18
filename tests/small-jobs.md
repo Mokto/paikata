@@ -2984,7 +2984,7 @@ separate from job latency. Median idle worker RSS excluding the helper was
 
 **PSA without a helper.** The image no longer ships `paikata-psa`;
 `psa` and source non-root checks have no runtime fallback. The Go helper
-remains a test oracle, mounted read-only from the `psa-reference` build stage.
+remains a test oracle, mounted read-only from the `reference` build stage.
 Differential cases fix the decoder rules before removal: 57 scalar spellings
 in 9 policy-relevant positions plus 56 structural documents (570 per profile).
 Profiles: restricted and baseline at v1.34, restricted v1.18 and baseline
@@ -3114,6 +3114,135 @@ JSON and SARIF were byte-identical between the builds. Where most files still
 need Trivy, its process dominates and the saving is the decoder start and
 evaluation. The 11 MiB higher peak on the credentials repository was not
 investigated. Not measured: a quiet host and worker jobs.
+
+## Declined files without the Go decoder
+
+After #182 and #185, `paikata-decode` still received every Dockerfile, YAML and
+JSON file the Rust decoders declined. It decoded some of them and classified
+the rest: **inert** (Trivy's built-in checks ignore it), a possible Ansible
+playbook, and whether Paikata's manifest review would find nothing. Rust now
+does all of it, and the image no longer contains the helper; it is built in the
+`reference` stage as a test oracle next to `paikata-psa`, and
+`PAIKATA_DECODE_BIN` selects it explicitly.
+
+**Design.** Every classification is one-sided. Rust marks a file inert, rules
+out a playbook or attests a no-op review only when it can prove the Go result
+would be the same; otherwise the file stays unhandled and Trivy reads it,
+which costs time but never findings.
+
+- Dockerfiles: Trivy reads only the names its detector accepts, and skips a
+  file BuildKit's lenient parser rejects. Rust proves the second only for an
+  unknown instruction on a logical line, such as a template's `{{` or
+  `CROSS_BUILD_COPY`.
+- YAML: Trivy's Kubernetes and CloudFormation detectors need `apiVersion`,
+  `kind` and `metadata`, or `Resources`. Without a `---` line Trivy reads one
+  document, so Rust checks its top-level keys. With one, Trivy parses each part
+  on its own, so Rust requires each word to appear in some scalar of the whole
+  stream: a key in any part is text the stream holds in a scalar, not a
+  comment. Tags, merge keys, aliases at the top level and YAML Granit can't
+  parse fall back to the raw text.
+- JSON: parsed with serde and matched like `encoding/json`, including
+  case-insensitive struct fields with `ſ` and Kelvin folding, ARM resources
+  and CloudFormation's `map[string]map[string]any`. JSON with comments is
+  invalid for every detector except ARM's, which needs a `$schema` key.
+- Playbooks: a root that starts with anything but a list, alias or node
+  property can't be one, parseable or not; a list is parsed.
+- Review: files without both markers and Helm templates are skipped, as in Go.
+  Otherwise Rust walks the YAML and rejects what yaml.v3 or `ManifestNode`
+  could fail on (duplicate or merge keys, anchors, tags, numbers in other
+  bases, special floats, exponents, long integers, dates) and kinds whose pod
+  spec the review inspects.
+
+BuildKit flags no longer need Go either: the Rust parser applies `BFlags.Parse`
+for `FROM`, `COPY`, `ADD` and `RUN` and the parse-time `--mount`, `--network`
+and `--security` checks. On the 396-file Dockerfile corpus Rust now decodes
+267 files exactly as the Go decoder and declines 129; Go decoded two of those
+(`ONBUILD`, a quoted flag). Of the 20 files that newly parse, each compared
+alone with Trivy, 2 matched and 18 reach Trivy anyway, through the shell
+tokenizer's deferral.
+
+**Differential.** Each file ran alone through the Go decoder, frozen before any
+comparison (`classification_matches_go`, ignored; `parser_matches_go_decoder`).
+
+| Corpus | Files | Rust decoded | Inert, both | Missed inert | Missed review | Go decoded, now Trivy | Rust unsafe |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Development: 8 repositories | 4,352 | 410 | 1,711 | 96 | 147 | 45 | 0 |
+| Held-out: 8 other repositories | 3,929 | 890 | 2,058 | 125 | 42 | 103 | 0 |
+| Dockerfile corpus | 396 | 267 | 20 | 0 | – | 2 | 0 |
+
+"Unsafe" means Rust claimed inert, not a playbook or a no-op review where Go
+didn't. Development repositories: ansible-examples, aws-cloudformation-templates,
+todo-nodejs-mongo, argo-cd, helm/examples, prometheus, ingress-nginx and
+super-linter. Held-out: microservices-demo, kustomize, ansible-lint,
+opentelemetry-helm-charts, azd-starter-bicep, aws-cdk-examples, traefik and
+docusaurus, all shallow clones whose revisions and blob IDs were recorded
+first. The held-out run first gave 146 missed inert files with 0 unsafe; it
+then motivated the single-document rule (a workflow embedding a manifest in a
+block scalar), so the second held-out row isn't independent for that rule.
+
+Most remaining misses are Helm templates inside charts, which Trivy scans
+anyway because of `Chart.yaml`, invalid YAML and manifests Rust declines.
+Files Go decoded but Rust declines go to Trivy now: unquoted timestamps from
+`kubectl get -o yaml` dumps, and kinds the Rust decoder doesn't validate yet
+(IngressClass, HorizontalPodAutoscaler v1, admission webhooks, `List`).
+
+**Scans.** kubernetes/examples, the Dockerfile corpus and four Terraform inputs
+gave byte-identical JSON and SARIF to forced Trivy with no decoder process.
+Full offline scans of all 16 repositories gave identical IaC findings, failed
+scopes and Trivy fallback reasons with `main` (#185) and this change; those
+repositories fall back for other reasons, so their wall times show only noise.
+
+**Timing.** A small tree with a workflow, `tsconfig.json` with comments, a
+kustomization, a Deployment and a Dockerfile using `RUN --mount` sent four
+files to `paikata-decode` on `main` and now none. Six alternating pairs, 2 CPUs,
+1 GiB, offline, shared host (load about 11), medians: IaC stage 15.9 → 1.1 ms,
+CPU 219 → 197 ms, maximum RSS 103 MiB both; job wall 80 → 75 ms, within the
+62–99 ms spread. Reports were identical. Not measured: a quiet host, worker
+jobs and image build time.
+
+## Links and non-ASCII names in IaC discovery
+
+Any symlink or non-ASCII file name used to send the whole tree to `trivy
+config`. In 16 open-source repositories that was the most common fallback
+(5 repositories). Neither rule was needed:
+
+- Trivy's walker (`pkg/fanal/walker/fs.go`) passes only regular files to the
+  analyzers, `filepath.WalkDir` doesn't follow directory links, and the
+  misconfig scanners read the in-memory filesystem built from those files.
+  Ansible's OS-path reads are for host configuration such as
+  `/etc/ansible/hosts`, not repository files. Paikata's Go manifest review
+  also skips non-regular files. A link and everything behind it is therefore
+  invisible to configuration checks, and discovery now ignores it. Static
+  analysis still keeps the full rule set for links.
+- A path Trivy's skip list can't name was already rescanned by Trivy and its
+  native findings dropped (`literal`). The only non-ASCII hazard is name
+  detection. Go's case mapping and folding turn exactly four runes into ASCII
+  letters (`İ`, `ı`, `ſ` and the Kelvin sign, checked over all of Unicode),
+  so Trivy can detect `Doc\u{212A}erfile` as a Dockerfile. A name with one
+  of them makes the tree mixed, and Dockerfiles join Trivy's batch.
+
+macOS's filesystem treats the Kelvin sign as `K`, so that fixture is created
+inside the Linux container.
+
+**Fixtures** (Rust unit controls and container runs, compared with forced
+Trivy). Links to a YAML file, a Dockerfile, a `Chart.yaml`, chart, Terraform
+module and Ansible `roles` directories outside the tree, `/etc/hosts` and a
+missing target; Kubernetes YAML and JSON under `æøå/`; `新.md`. Before, Trivy
+ran on the whole tree. After, neither Trivy nor the review ran, and JSON and
+SARIF were byte-identical to forced Trivy (31 IaC findings). With a module
+behind a link, Rust's Terraform declines the configuration and Trivy reads
+the remainder, as it would without the link. With `naïve/main.tf`,
+`café/Dockerfile`, `ſervice.yaml` and the Kelvin-sign Dockerfile added,
+Trivy rescans those and results are again byte-identical (59 findings).
+
+**Repositories.** Full offline scans of the 16 repositories from
+[declined files](#declined-files-without-the-go-decoder) gave identical IaC
+findings and failed scopes before and after. Four of the five former whole-tree
+fallbacks now reach a later reason: argo-cd (a possible playbook), super-linter
+and kustomize (charts or project inputs), docusaurus (declined files; job wall
+3.8 → 1.6 s, one run each). ansible-lint keeps it: every configuration file
+sits under an Ansible project marker, so nothing is native. The remaining
+reasons, not links, now decide the fallback rate.
 
 ## Live Kubernetes
 

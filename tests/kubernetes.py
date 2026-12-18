@@ -700,7 +700,8 @@ spec: {selector: {matchLabels: {app: demo}}, endpoints: [{port: metrics}]}
                   "  securityContext: {unknown: 1}", "  securityContext: {runAsUser: !!int 123}"]:
         other.write_text(workload.replace("  securityContext: {runAsUser: 123}", extra))
         compare_iac(root, repo, partial=partial)
-        assert "paikata-decode" in (root / "calls").read_text().splitlines()
+        # Rust declines the file and classifies it without the Go decoder, so Trivy reads it.
+        assert (root / "calls").read_text().splitlines() == ["manifests"]
         (root / "calls").unlink()
     for path in repo.glob("*.y*ml"):
         path.unlink()
@@ -732,12 +733,23 @@ spec: {selector: {matchLabels: {app: demo}}, endpoints: [{port: metrics}]}
     assert sum(r["file"] == "pretty-role.json" and r["rule_id"] == "KSV-0048" for r in json_rows) == 2
 
     other = repo / "other.json"
-    for body in ["{}", pretty[:-1], pretty.replace('"kind":', '"kind": "Service", "kind":'),
+    # Trivy's detectors ignore empty and invalid JSON, so no configuration scan runs. The review
+    # still reads invalid JSON with both markers and reports its syntax, which leaves IaC incomplete.
+    other.write_text("{}")
+    compare_iac(root, repo)
+    assert not (root / "calls").exists()
+    other.write_text(pretty[:-1])
+    (root / "config-args").unlink(missing_ok=True)
+    compare_iac(root, repo, partial=json_rows, mixed=True)
+    assert (root / "calls").read_text().splitlines() == ["manifests"]
+    assert not (root / "config-args").exists()
+    (root / "calls").unlink()
+    for body in [pretty.replace('"kind":', '"kind": "Service", "kind":'),
                  pretty.replace("123", "-1"), pretty.replace("123", "0123")]:
         other.write_text(body)
         compare_iac(root, repo, partial=json_rows)
-        # The Go decoder classifies JSON the Rust one declines; this stub fails, so Trivy reads it.
-        assert (root / "calls").read_text().splitlines() == ["paikata-decode", "manifests"]
+        # Rust declines and classifies the JSON without the Go decoder, so Trivy reads it.
+        assert (root / "calls").read_text().splitlines() == ["manifests"]
         (root / "calls").unlink()
     other.unlink()
 

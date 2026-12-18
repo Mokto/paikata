@@ -96,7 +96,12 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     sed -i '/^func New(moduleFS fs.FS, moduleSource string, opts ...Option) /a\        opts = append(opts, OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata"))' "$parser" && \
     grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
     go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /shared.go /manifests.go && \
-    /paikata-trivy metadata > /rules.json && \
+    /paikata-trivy metadata > /rules.json
+
+# Go reference decoder for tests; the scanner image doesn't contain it.
+FROM warm AS decode
+WORKDIR /tmp/trivy
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-decode /pods.go /shared.go /terraform.go /manifests.go
 
 FROM go AS psa
@@ -106,8 +111,9 @@ COPY psa/go.mod psa/go.sum psa/main.go ./
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go build -mod=readonly -trimpath -ldflags="-s -w" -o /paikata-psa .
 
-FROM scratch AS psa-reference
+FROM scratch AS reference
 COPY --from=psa /paikata-psa /
+COPY --from=decode /paikata-decode /
 
 FROM zap AS headless
 WORKDIR /zap
@@ -134,7 +140,7 @@ COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
-COPY --from=warm /paikata-trivy /paikata-decode /usr/local/bin/
+COPY --from=warm /paikata-trivy /usr/local/bin/
 COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/

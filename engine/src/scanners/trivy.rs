@@ -140,7 +140,6 @@ fn plan(root: &Path) -> Result<Plan> {
 
 pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut sast = Sast::default();
-    let mut links = false;
     let mut paths = Vec::new();
     let mut terraform_inputs = 0;
     let mut mixed = false;
@@ -160,6 +159,16 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 return Ok((Plan::Trivy, Sast::all()));
             }
             let ty = entry.file_type()?;
+            // Go's case mapping and folding turn only these into ASCII letters, so Trivy may detect
+            // a name, a Dockerfile included, that ASCII matching misses.
+            if entry
+                .file_name()
+                .to_string_lossy()
+                .contains(['\u{130}', '\u{131}', '\u{17F}', '\u{212A}'])
+            {
+                mixed = true;
+                docker_mixed = true;
+            }
             if ty.is_dir() {
                 let name = entry.file_name();
                 if matches!(
@@ -182,7 +191,8 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 ) {
                     return Ok((Plan::Trivy, Sast::all()));
                 }
-                links = true;
+                // Trivy's walker and the manifest review read regular files only and don't follow
+                // links, so a link and everything behind it is invisible to configuration checks.
                 sast.require_all();
                 continue;
             }
@@ -196,12 +206,6 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             sast.observe(&entry, &lower, ext);
-            // Trivy's skip list can't name this file, so it scans everything. The languages
-            // Opengrep needs don't depend on the name's encoding.
-            links |= !name.is_ascii();
-            if links {
-                continue;
-            }
             // Match manifests.go even for JSON files excluded from native discovery.
             let manifest = matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars");
             candidates += usize::from(manifest);
@@ -281,9 +285,6 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             }
         }
     }
-    if links {
-        return Ok((Plan::Trivy, sast));
-    }
     if paths.len() + json.len() <= 8192 {
         paths.append(&mut json);
     }
@@ -321,6 +322,32 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
         }
     };
     Ok((plan, sast))
+}
+
+#[test]
+fn links_and_non_ascii_names_keep_native_discovery() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("æøå");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("pod.yaml"), "").unwrap();
+    fs::write(root.path().join("新.md"), "").unwrap();
+    // Trivy never follows a link, so linked configuration and folders are invisible to it.
+    std::os::unix::fs::symlink("æøå/pod.yaml", root.path().join("link.yaml")).unwrap();
+    std::os::unix::fs::symlink("æøå", root.path().join("roles")).unwrap();
+    std::os::unix::fs::symlink("æøå", root.path().join("Dockerfile")).unwrap();
+    assert!(
+        matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: false, docker_mixed: false, .. } if paths == ["æøå/pod.yaml"])
+    );
+    // Go lowercases a Kelvin sign to `k`: Trivy reads this Dockerfile and evaluates it with others.
+    fs::write(dir.join("Doc\u{212A}erfile"), "").unwrap();
+    assert!(matches!(
+        plan(root.path()).unwrap(),
+        Plan::Native {
+            mixed: true,
+            docker_mixed: true,
+            ..
+        }
+    ));
 }
 
 #[test]
@@ -585,9 +612,11 @@ struct Evaluated {
 }
 
 fn native(ctx: &Context, paths: Vec<String>) -> Result<Evaluated> {
+    // The Go decoder is a test-only reference, selected explicitly.
     let data = match yaml::decode(ctx, &paths) {
         Some(data) => data,
-        None => decode(ctx, &paths)?,
+        None if std::env::var_os("PAIKATA_DECODE_BIN").is_some() => decode(ctx, &paths)?,
+        None => anyhow::bail!("no rule metadata"),
     };
     ensure!(data.files.len() == paths.len() && data.inert.len() == paths.len());
     evaluate(ctx, paths, data)

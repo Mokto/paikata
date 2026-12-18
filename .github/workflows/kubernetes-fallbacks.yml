@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       - name: Build the manifest decoder and extract pinned Trivy
         run: |
-          docker build --target warm -t decoder .
+          docker build --target decode -t decoder .
           container=$(docker create decoder)
           docker cp "$container:/paikata-trivy" "$RUNNER_TEMP/paikata-trivy"
           docker cp "$container:/paikata-decode" "$RUNNER_TEMP/paikata-decode"

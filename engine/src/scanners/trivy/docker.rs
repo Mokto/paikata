@@ -810,21 +810,77 @@ fn name(s: &[u8]) -> bool {
 
 // BuildKit's Dockerfile parser and strict instruction checks, as reduced by pods.go
 // `dockerCommands`. None means the Go decoder and Trivy decide.
-pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
+/// Trivy's Dockerfile detector, by file name. `None` when Go's Unicode case folding could differ.
+fn detected(path: &str) -> Option<bool> {
     let base = path.rsplit('/').next()?;
     let ext = base.rfind('.').map_or("", |i| &base[i..]);
     let stem = &base[..base.len() - ext.len()];
-    if !["Dockerfile", "Containerfile"]
-        .iter()
-        .any(|name| stem == *name || ext.get(1..).is_some_and(|e| e.eq_ignore_ascii_case(name)))
-        || text.contains("<<")
-        || text.to_ascii_lowercase().contains("ignore")
+    if !ext.is_ascii() {
+        return None;
+    }
+    Some(
+        ["Dockerfile", "Containerfile"].iter().any(|name| {
+            stem == *name || ext.get(1..).is_some_and(|e| e.eq_ignore_ascii_case(name))
+        }),
+    )
+}
+
+pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
+    if detected(path) != Some(true) || text.to_ascii_lowercase().contains("ignore") {
+        return None;
+    }
+    let mut commands = Vec::new();
+    for (line, start, original) in lines(text)? {
+        commands.push(instruction(&line, start, original)?);
+    }
+    (!commands.is_empty()).then_some(commands)
+}
+
+/// Whether Trivy skips the file: it isn't named as a Dockerfile, or an instruction is unknown, which
+/// fails BuildKit's `ParseInstruction` in Trivy's lenient parser too. `false` when unsure.
+pub(super) fn rejected(path: &str, text: &str) -> bool {
+    match detected(path) {
+        Some(false) => true,
+        None => false,
+        Some(true) => lines(text).is_some_and(|lines| {
+            lines.iter().any(|(line, ..)| {
+                let name = line.trim().split(whitespace).next().unwrap_or_default();
+                ![
+                    "add",
+                    "arg",
+                    "cmd",
+                    "copy",
+                    "entrypoint",
+                    "env",
+                    "expose",
+                    "from",
+                    "healthcheck",
+                    "label",
+                    "maintainer",
+                    "onbuild",
+                    "run",
+                    "shell",
+                    "stopsignal",
+                    "user",
+                    "volume",
+                    "workdir",
+                ]
+                .contains(&name.to_ascii_lowercase().as_str())
+            })
+        }),
+    }
+}
+
+/// BuildKit's logical lines: (joined line, first line number, the line itself when it has no
+/// continuation). `None` for heredocs, a custom escape and other syntax not reproduced here.
+fn lines(text: &str) -> Option<Vec<(String, usize, Option<&str>)>> {
+    if text.contains("<<")
         || text.starts_with('\u{feff}')
         || text.chars().any(|c| c.is_whitespace() && !c.is_ascii())
     {
         return None;
     }
-    let mut commands = Vec::new();
+    let mut out = Vec::new();
     let mut lines = text.split_inclusive('\n');
     let mut number = 0;
     let mut directives = true;
@@ -863,9 +919,9 @@ pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
             line.push_str(part);
             end = done;
         }
-        commands.push(instruction(&line, start, original)?);
+        out.push((line, start, original));
     }
-    (!commands.is_empty()).then_some(commands)
+    Some(out)
 }
 
 fn directive(token: &str) -> Option<&'static str> {
@@ -964,38 +1020,35 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
         }
         _ => return None,
     };
-    // instructions.ParseInstruction; the evaluator accepts only `COPY --from`.
-    let valid = match (cmd.as_str(), flags.as_slice()) {
-        (_, []) => true,
-        ("copy", [flag]) => flag.starts_with("--from="),
-        _ => false,
-    } && match cmd.as_str() {
-        "from" => match values.as_slice() {
-            [_] => true,
-            [_, keyword, name] => {
-                let name = name.to_ascii_lowercase();
-                keyword.eq_ignore_ascii_case("as")
-                    && name.starts_with(|c: char| c.is_ascii_lowercase())
-                    && name
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c))
-            }
-            _ => false,
-        },
-        "user" | "workdir" | "maintainer" | "stopsignal" => values.len() == 1,
-        "copy" | "add" => values.len() >= 2,
-        "expose" => !values.is_empty(),
-        "volume" => !values.is_empty() && values.iter().all(|v| !v.trim().is_empty()),
-        "env" | "label" => !values.is_empty() && values.chunks(3).all(|kv| !kv[0].is_empty()),
-        "arg" => !values.is_empty() && values.iter().all(|v| !v.starts_with('=')),
-        "shell" => json && !values.is_empty(),
-        "healthcheck" => match values.first().map(|t| t.to_ascii_uppercase()).as_deref() {
-            Some("NONE") => values.len() == 1,
-            Some("CMD") => !json || values.len() > 1,
-            _ => false,
-        },
-        _ => true,
-    };
+    // instructions.ParseInstruction
+    let valid = flags_valid(&cmd, &flags)
+        && match cmd.as_str() {
+            "from" => match values.as_slice() {
+                [_] => true,
+                [_, keyword, name] => {
+                    let name = name.to_ascii_lowercase();
+                    keyword.eq_ignore_ascii_case("as")
+                        && name.starts_with(|c: char| c.is_ascii_lowercase())
+                        && name.chars().all(|c| {
+                            c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c)
+                        })
+                }
+                _ => false,
+            },
+            "user" | "workdir" | "maintainer" | "stopsignal" => values.len() == 1,
+            "copy" | "add" => values.len() >= 2,
+            "expose" => !values.is_empty(),
+            "volume" => !values.is_empty() && values.iter().all(|v| !v.trim().is_empty()),
+            "env" | "label" => !values.is_empty() && values.chunks(3).all(|kv| !kv[0].is_empty()),
+            "arg" => !values.is_empty() && values.iter().all(|v| !v.starts_with('=')),
+            "shell" => json && !values.is_empty(),
+            "healthcheck" => match values.first().map(|t| t.to_ascii_uppercase()).as_deref() {
+                Some("NONE") => values.len() == 1,
+                Some("CMD") => !json || values.len() > 1,
+                _ => false,
+            },
+            _ => true,
+        };
     if !valid {
         return None;
     }
@@ -1005,7 +1058,13 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
         "env" if !values.len().is_multiple_of(3) => return None,
         "env" => values = values.into_iter().step_by(3).collect(),
         "from" => {
-            let joined = values.join(" ");
+            // Trivy names the stage after the original line, flags included.
+            let joined = flags
+                .iter()
+                .copied()
+                .chain(values.iter().map(String::as_str))
+                .collect::<Vec<_>>()
+                .join(" ");
             if original != Some(&format!("FROM {joined}")) {
                 return None;
             }
@@ -1019,6 +1078,74 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
         out["name"] = name.into();
     }
     Some(out)
+}
+
+/// BuildKit's strict `BFlags.Parse` and the parse-time RUN hooks. HEALTHCHECK durations, devices,
+/// quoted flags and unknown flags are left to Trivy.
+fn flags_valid(cmd: &str, flags: &[&str]) -> bool {
+    #[derive(PartialEq)]
+    enum Kind {
+        Bool,
+        Str,
+        Strs,
+    }
+    use Kind::*;
+    let allowed: &[(&str, Kind)] = match cmd {
+        "copy" => &[
+            ("chown", Str),
+            ("from", Str),
+            ("chmod", Str),
+            ("link", Bool),
+            ("exclude", Strs),
+            ("parents", Bool),
+        ],
+        "add" => &[
+            ("chown", Str),
+            ("chmod", Str),
+            ("link", Bool),
+            ("keep-git-dir", Bool),
+            ("checksum", Str),
+            ("unpack", Bool),
+            ("exclude", Strs),
+        ],
+        "from" => &[("platform", Str)],
+        "run" => &[("mount", Strs), ("network", Str), ("security", Str)],
+        _ => &[],
+    };
+    let mut used = BTreeSet::new();
+    flags.iter().all(|flag| {
+        let (name, value) = match flag[2..].split_once('=') {
+            Some((name, value)) => (name, Some(value)),
+            None => (&flag[2..], None),
+        };
+        let Some((_, kind)) = allowed.iter().find(|(n, _)| *n == name) else {
+            return false;
+        };
+        if !used.insert(name) && *kind != Strs {
+            return false;
+        }
+        match (kind, value) {
+            (Bool, None) => true,
+            (Bool, Some(v)) => ["true", "false"].contains(&v.to_ascii_lowercase().as_str()),
+            (_, None) => false,
+            (_, Some(v)) => match name {
+                "network" => ["default", "none", "host"].contains(&v),
+                "security" => ["sandbox", "insecure"].contains(&v),
+                // Without an expander, parseMount checks only the CSV syntax and `from`.
+                "mount" => {
+                    !v.is_empty()
+                        && !v.contains('"')
+                        && v.split(',').all(|field| match field.split_once('=') {
+                            Some((key, value)) if key.eq_ignore_ascii_case("from") => {
+                                value.find('$').is_none_or(|i| i == value.len() - 1)
+                            }
+                            _ => true,
+                        })
+                }
+                _ => true,
+            },
+        }
+    })
 }
 
 fn fields(args: &str) -> Vec<String> {
@@ -1187,10 +1314,6 @@ fn dockerfile_lines_flags_and_fallback() {
         ("Dockerfile", "# syntax=a\n# syntax=b\nFROM scratch\n"),
         ("Dockerfile", "FROM scratch\nRUN <<EOF\nid\nEOF\n"),
         ("Dockerfile", "FROM scratch # trivy:ignore:DS002\n"),
-        (
-            "Dockerfile",
-            "FROM scratch\nRUN --mount=type=cache,target=/x id\n",
-        ),
         ("Dockerfile", "FROM scratch AS Build!\n"),
         ("Dockerfile", "FROM a b\n"),
         ("Dockerfile", "FROM scratch\nSHELL /bin/sh -c\n"),
@@ -1215,4 +1338,33 @@ fn dockerfile_lines_flags_and_fallback() {
     assert_eq!(shell[1]["args"], serde_json::json!(["sh", "-c", "id"]));
     assert_eq!(shell[2]["args"], serde_json::json!([]));
     assert_eq!(shell[3]["args"], serde_json::json!(["not [json"]));
+}
+
+#[test]
+fn buildkit_flags_and_rejected_files() {
+    let ok = |text: &str| parse("Dockerfile", text).is_some();
+    assert!(ok(
+        "FROM --platform=linux/amd64 alpine AS a\nCOPY --from=a --link --chown=1 --exclude=x --exclude=y a b\n"
+    ));
+    assert!(ok(
+        "FROM alpine\nRUN --mount=type=cache,target=/x --network=none id\nADD --checksum=sha256:0 --unpack=false a b\n"
+    ));
+    assert!(!ok("FROM alpine\nRUN --mount=from=$X,target=/x id\n"));
+    assert!(!ok("FROM alpine\nRUN --mount=\"type=bind\" id\n"));
+    assert!(!ok("FROM alpine\nRUN --network=bridge id\n"));
+    assert!(!ok("FROM alpine\nCOPY --link=maybe a b\n"));
+    assert!(!ok("FROM alpine\nCOPY --chown=1 --chown=2 a b\n"));
+    assert!(!ok("FROM alpine\nUSER --x=1 app\n"));
+    assert!(!ok("FROM alpine\nHEALTHCHECK --interval=5s CMD true\n"));
+    let stage = parse("Dockerfile", "FROM --platform=x alpine AS a\n").unwrap();
+    assert_eq!(stage[0]["name"], "--platform=x alpine AS a");
+    assert!(rejected("Dockerfile", "{{ include \"x\" }}\nFROM alpine\n"));
+    assert!(rejected("a/Dockerfile", "FROM a\nCROSS_BUILD_COPY a b\n"));
+    assert!(rejected("Dockerfile_test.go", "package main\n"));
+    assert!(!rejected("Dockerfile", "FROM alpine\nRUN a \\\n  b\n"));
+    assert!(!rejected(
+        "Dockerfile",
+        "FROM alpine\nRUN <<EOF\nCROSS id\nEOF\n"
+    ));
+    assert!(!rejected("a.Do\u{212a}kerfile", "{{\n"));
 }
