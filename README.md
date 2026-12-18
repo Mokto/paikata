@@ -1098,7 +1098,8 @@ joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
 statements, comments and other expansions use Trivy, but only when the text
 names a package manager, because otherwise no such policy can match.
 Heredocs, a custom `escape` directive, `ONBUILD`, `HEALTHCHECK` and quoted
-flags, inline `trivy:ignore` comments, two secret names on one line, secret
+flags, inline ignore rules (any text with `trivy:` or `tfsec:`; Trivy matches
+those prefixes exactly, so a comment that only says "ignore" stays native), two secret names on one line, secret
 file paths and ambiguous instructions also use Trivy.
 
 Trivy evaluates every Dockerfile in a scan as one batch, and a policy that
