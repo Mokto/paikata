@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.1](https://github.com/Mokto/paikata/compare/v0.17.0...v0.17.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* stop unreviewed YAML and JSON from exhausting the Trivy manifest review budget ([#172](https://github.com/Mokto/paikata/issues/172)) ([ece9927](https://github.com/Mokto/paikata/commit/ece99270b3fc203f11da951c38b3af7bd5704a49))
+
+
+### Performance Improvements
+
+* speed up native Git history secret screening by about 17% ([#173](https://github.com/Mokto/paikata/issues/173)) ([f276656](https://github.com/Mokto/paikata/commit/f276656c57abbc80eb9d34cee7143a124642d4dc))
+
 ## [0.17.0](https://github.com/Mokto/paikata/compare/v0.16.0...v0.17.0) (2026-12-18)
 
 
