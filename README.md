@@ -2885,6 +2885,11 @@ runs, pass the pinned archive as a positional argument (a directory of
 archives for Rust source, usage evidence or whole repositories). Scans are offline and
 never run upstream code. An incomplete scan is not a negative result.
 
+After each release, [the evaluation workflow](.github/workflows/eval.yml) scores
+the published image against held-out golden sets kept in a private repository.
+Its log shows progress only and the scores stay private, so rule changes cannot
+be tuned against those sets. It needs the `PAIKATA_EVAL_TOKEN` secret.
+
 - [Checkov fixtures](tests/accuracy.py) compare Paikata with independent
   Dockerfile, Kubernetes and Terraform labels from [Checkov](https://github.com/bridgecrewio/checkov/tree/cff67cf32c09a4d481a096b2b8e0d3ac8ef04f50/tests)
   (Apache-2.0). The original 102 file cases remain a separate score. The
