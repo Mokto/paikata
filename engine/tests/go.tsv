@@ -57,3 +57,8 @@ handlers.go	go-sql-injection	1872	1877
 handlers.go	go-ssrf	3078	3084
 handlers.go	go-ssrf	3230	3231
 handlers.go	go-template-injection	5052	5056
+coverage.go	go-command-injection	621	641
+coverage.go	go-command-injection	820	858
+coverage.go	go-sql-injection	1015	1086
+coverage.go	go-sql-injection	1309	1377
+coverage.go	go-command-injection	1545	1569

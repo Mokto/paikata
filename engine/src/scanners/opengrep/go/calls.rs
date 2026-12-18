@@ -252,6 +252,7 @@ struct Call<'a, 'p> {
     receiver: Value<'a>,
     args: Vec<(Node<'a>, Value<'a>)>,
     src: &'a str,
+    external: bool,
 }
 
 impl<'a> Call<'a, '_> {
@@ -319,6 +320,69 @@ impl<'a> Check<'a> {
         Some(())
     }
 
+    /// `(*T)(x)` and `(T)(x)` convert one value to a type declared elsewhere. Nothing but flow survives.
+    fn conversion(&mut self, n: Node<'a>, fun: Node<'a>, depth: usize) -> Option<Value<'a>> {
+        let mut inner = children(fun).next()?;
+        if inner.kind() == "unary_expression" && field(inner, "operator")?.kind() == "*" {
+            inner = field(inner, "operand")?;
+        }
+        let name = match inner.kind() {
+            "identifier" => self.text(inner),
+            "selector_expression" => self.text(field(inner, "operand")?),
+            _ => return None,
+        };
+        if self.functions.contains_key(name)
+            || self.scopes.iter().any(|s| s.vars.contains_key(name))
+        {
+            return None;
+        }
+        let mut args = children(field(n, "arguments")?);
+        let arg = args.next()?;
+        if args.next().is_some() {
+            return None;
+        }
+        let value = self.visit(arg, depth)?;
+        if !value.ty.is_empty()
+            || !value.member.is_empty()
+            || value.literal.is_some()
+            || value.fixed
+        {
+            return None;
+        }
+        Some(Value::input(value.flow))
+    }
+
+    /// Whether a receiver expression can only be a type declared outside this file: a chain of
+    /// selections and calls rooted at an imported package or a request, with no assertion or
+    /// conversion that could name a local type.
+    fn external(&self, mut n: Node<'a>) -> bool {
+        loop {
+            n = match n.kind() {
+                "selector_expression" | "index_expression" => match field(n, "operand") {
+                    Some(operand) => operand,
+                    None => return false,
+                },
+                "call_expression" => match field(n, "function") {
+                    Some(function) => function,
+                    None => return false,
+                },
+                "parenthesized_expression" => match children(n).next() {
+                    Some(inner) => inner,
+                    None => return false,
+                },
+                "identifier" => {
+                    let root = self.text(n);
+                    return if self.scopes.iter().any(|s| s.vars.contains_key(root)) {
+                        request(self.get(root).ty)
+                    } else {
+                        self.imports.contains(root)
+                    };
+                }
+                _ => return false,
+            };
+        }
+    }
+
     pub(super) fn call(&mut self, n: Node<'a>, depth: usize) -> Option<Value<'a>> {
         let fun = field(n, "function")?;
         let path = self.text(fun);
@@ -330,9 +394,10 @@ impl<'a> Check<'a> {
             let value = self.visit(args.next()?, depth)?;
             return args.next().is_none().then_some(Value::input(value.flow));
         }
-        if fun.kind() == "parenthesized_expression" || field(n, "type_arguments").is_some() {
-            return None;
+        if fun.kind() == "parenthesized_expression" {
+            return self.conversion(n, fun, depth);
         }
+        let mut external = false;
         let (base, name, receiver) = if fun.kind() == "selector_expression" {
             let obj = field(fun, "operand")?;
             let base = self.text(obj);
@@ -340,6 +405,7 @@ impl<'a> Check<'a> {
             if path.strip_prefix(base)?.strip_prefix('.')? != name {
                 return None;
             }
+            external = self.external(obj);
             (self.package(base), name, self.visit(obj, depth)?)
         } else {
             ("", path, self.visit(fun, depth)?)
@@ -370,6 +436,7 @@ impl<'a> Check<'a> {
             receiver,
             args: values,
             src: self.src,
+            external,
         };
         self.patterns(n, &call)?;
         // A direct deferred call is a syntactic match but not a sink in Opengrep's flow graph.
@@ -395,9 +462,11 @@ impl<'a> Check<'a> {
         } = *call;
         let ty = receiver.ty;
         let len = args.len();
-        if let Some(decl) = self.functions.get(name).copied() {
-            let relevant =
-                result.flow != 0 || !ty.is_empty() || args.iter().any(|(_, v)| request(v.ty));
+        if let Some(decl) = self.functions.get(name).copied().filter(|_| !call.external) {
+            // A method call on a typed receiver with no data flowing in or out gives the method nothing to do.
+            let relevant = result.flow != 0
+                || (!ty.is_empty() && (base.is_empty() || request(ty)))
+                || args.iter().any(|(_, v)| request(v.ty));
             if !base.is_empty()
                 && let Some(method) = decl
                 && method.kind() == "method_declaration"
