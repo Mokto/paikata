@@ -826,7 +826,8 @@ fn detected(path: &str) -> Option<bool> {
 }
 
 pub(super) fn parse(path: &str, text: &str) -> Option<Vec<Value>> {
-    if detected(path) != Some(true) || text.to_ascii_lowercase().contains("ignore") {
+    // Trivy's inline ignore rules start with these exact prefixes (`pkg/iac/ignore`).
+    if detected(path) != Some(true) || text.contains("trivy:") || text.contains("tfsec:") {
         return None;
     }
     let mut commands = Vec::new();
@@ -1314,6 +1315,7 @@ fn dockerfile_lines_flags_and_fallback() {
         ("Dockerfile", "# syntax=a\n# syntax=b\nFROM scratch\n"),
         ("Dockerfile", "FROM scratch\nRUN <<EOF\nid\nEOF\n"),
         ("Dockerfile", "FROM scratch # trivy:ignore:DS002\n"),
+        ("Dockerfile", "#tfsec:ignore:DS002\nFROM scratch\n"),
         ("Dockerfile", "FROM scratch AS Build!\n"),
         ("Dockerfile", "FROM a b\n"),
         ("Dockerfile", "FROM scratch\nSHELL /bin/sh -c\n"),
@@ -1326,6 +1328,12 @@ fn dockerfile_lines_flags_and_fallback() {
         ("Dockerfile", "# only a comment\n"),
     ] {
         assert!(parse(name, text).is_none(), "{name}: {text}");
+    }
+    for text in [
+        "# do not IGNORE this\nFROM scratch\n",
+        "# Trivy:ignore:DS002\nFROM scratch\n",
+    ] {
+        assert!(parse("Dockerfile", text).is_some(), "{text}");
     }
     let env = parse("Dockerfile", "FROM scratch\nENV A=1 B=\"2 3\"\nARG A=b=c\n").unwrap();
     assert_eq!(env[1]["args"], serde_json::json!(["A", "B"]));

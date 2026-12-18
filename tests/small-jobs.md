@@ -3332,3 +3332,22 @@ Settings 26.0 → 26.9 ms wall and 14.5 → 14.2 ms CPU. The newer build won
 unchanged (16.0 and 16.3 MiB); the shared cgroup peaks (39.1 and 27.7 MiB)
 cannot be attributed to one build. The larger slowdown did not repeat, but
 this does not rule out a small regression on a quiet host.
+
+## Dockerfiles that mention "ignore"
+
+The Rust Dockerfile parser and the Go reference decoder declined any file
+containing `ignore` in any case, to leave Trivy's inline ignore rules to
+Trivy. Trivy's `pkg/iac/ignore` splits each line at spaces, trims `#`, `/`
+and `*`, and only accepts a part starting with exactly `trivy:` or `tfsec:`.
+Both decoders now decline only text containing one of those prefixes. On the
+panel this was excalidraw's last configuration fallback: its Dockerfile says
+"do not ignore optional dependencies".
+
+Ten synthetic Dockerfiles (an `ignore` comment, `--ignore-scripts`,
+`Trivy:ignore` and `TRIVY:IGNORE`, which Trivy doesn't honour, real
+`trivy:ignore` and `tfsec:ignore` rules, `xtrivy:ignore`, a bare `ignore:`
+rule) and the four corpus files mentioning `ignore` each gave identical JSON
+and SARIF natively and with forced Trivy; only the `trivy:` and `tfsec:` files
+still reported a fallback. `parser_matches_go_decoder` over the Dockerfiles of
+the panel and corpus found the nine newly decoded files (the corpus holds four of them twice) identical to the Go
+decoder's output.

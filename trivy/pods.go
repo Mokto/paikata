@@ -294,7 +294,8 @@ func (r *review) decodeFile(root *os.Root, path string, remaining, budget *int, 
 			*inert = true
 			return nil
 		}
-		if !bytes.Contains(bytes.ToLower(data), []byte("ignore")) {
+		// Trivy's inline ignore rules start with these exact prefixes.
+		if !bytes.Contains(data, []byte("trivy:")) && !bytes.Contains(data, []byte("tfsec:")) {
 			docs = dockerCommands(path, data)
 		}
 		*budget -= len(docs)
