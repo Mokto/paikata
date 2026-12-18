@@ -1078,7 +1078,7 @@ Terraform are measured in [tests/coverage.py](../tests/coverage.py) instead.
 | go | browser-security | 1 | 2 | 1 | 0 | 0 |
 | go | cryptography | 3 | 5 | 4 | 0 | 0 |
 | go | file-handling | 3 | 9 | 7 | 0 | 0 |
-| go | injection | 4 | 19 | 15 | 0 | 0 |
+| go | injection | 4 | 24 | 15 | 0 | 0 |
 | go | input-validation | 1 | 4 | 3 | 0 | 0 |
 | go | output-encoding | 2 | 6 | 7 | 0 | 0 |
 | go | secrets | 1 | 2 | 1 | 0 | 0 |
