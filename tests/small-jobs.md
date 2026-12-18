@@ -3351,3 +3351,34 @@ and SARIF natively and with forced Trivy; only the `trivy:` and `tfsec:` files
 still reported a fallback. `parser_matches_go_decoder` over the Dockerfiles of
 the panel and corpus found the nine newly decoded files (the corpus holds four of them twice) identical to the Go
 decoder's output.
+
+## Health checks and ERB YAML after the Go decoder
+
+After #194 three panel snapshots handed configuration to Trivy that the Go
+decoder had handled: outline's Dockerfile, whose `HEALTHCHECK --interval=1m`
+the Rust parser declined because it knew no `HEALTHCHECK` flags, and two ERB
+YAML files in jasmine and brakeman. ERB doesn't parse as YAML, so the
+classifier falls back to the raw text, and a `%` anywhere (jasmine) or a `!`
+in a comment (brakeman) kept them from being inert.
+
+- `HEALTHCHECK CMD` accepts BuildKit's `--interval`, `--timeout`,
+  `--start-period`, `--start-interval` and `--retries`. Durations follow
+  `parseOptInterval` for unsigned `ns` to `h` terms; a fraction needs 2 ms,
+  not 1 ms, because Go rounds it through a float. Signs, `µs`, a leading `.`
+  and flags on `NONE`, which BuildKit never parses, are declined.
+- The raw-text fallback no longer counts `%`: a key is literal unless a
+  double-quoted escape or a tag produces it, and tag URI escapes need a `!`.
+  Escapes and tags on comment lines don't count either, splitting lines at
+  libyaml's breaks (CR, LF, NEL, LS, PS); a comment line can only end inside
+  a scalar as content that includes the `#`.
+
+**Differential.** Every YAML, JSON and Dockerfile in the 35 panel snapshots
+plus the 467-file Dockerfile corpus (1,679 files, the corpus twice) ran alone
+through the Go decoder from the `reference` stage, with 27 synthetic
+`HEALTHCHECK` variants. `classification_matches_go` went from 1,019 to 1,022
+inert files and from 515 to 518 Rust-decoded files, with no unsafe result;
+`parser_matches_go_decoder` found every Rust decoding identical to Go's. Go
+also accepts `+1s`, `.5s`, `1.5ms` and flags on `NONE`, which Rust declines.
+The 27 variants and outline's Dockerfile each gave identical JSON and SARIF
+natively and with forced Trivy, as did full scans of outline, jasmine and
+brakeman, which no longer report a configuration fallback.

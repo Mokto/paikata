@@ -207,7 +207,17 @@ fn classify(path: &str, text: &str) -> (bool, bool) {
     let has = |word: &str| match (complete, exact) {
         (true, true) => keys.iter().any(|k| k == word),
         (true, false) => scalars.iter().any(|s| s.contains(word)),
-        _ => text.contains(word) || text.contains(['\\', '!', '%']),
+        // A key's text is literal unless a double-quoted escape or a tag such as `!!binary`
+        // produces it. Neither works on a comment line; libyaml also breaks lines at NEL, LS and PS.
+        _ => {
+            text.contains(word)
+                || text
+                    .split(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'])
+                    .any(|l| {
+                        !l.trim_start_matches([' ', '\t']).starts_with('#')
+                            && l.contains(['\\', '!'])
+                    })
+        }
     };
     let possible = has("apiVersion") && has("kind") && has("metadata") || has("Resources");
     (!possible, false)
@@ -1086,6 +1096,22 @@ fn declined_files_are_classified_conservatively() {
         (true, false)
     );
     assert_eq!(yaml("{{ template \"x\" }}\nhosts: [\n"), (true, false));
+    // ERB doesn't parse, and `%` can't spell a key outside a tag.
+    assert_eq!(
+        yaml("a: <%= x ? %Q(\"#{y}\") : nil %>\n<% if z %>\n"),
+        (true, false)
+    );
+    assert_eq!(
+        yaml("a: <%= x %>\n  b: [\napiVersion kind metadata\n"),
+        (false, false)
+    );
+    assert_eq!(
+        yaml("# Keep it private!\na: <% x %>\n  b: [\n"),
+        (true, false)
+    );
+    let tagged = "? !!binary YXBpVmVyc2lvbg==\n: v1\n? !!binary a2luZA==\n: X\n? !!binary bWV0YWRhdGE=\n: {}\n  b: [\n";
+    assert_eq!(yaml(tagged), (false, false));
+    assert_eq!(yaml(&format!("# c\u{2028}{tagged}")), (false, false));
     // Kubernetes, CloudFormation, escaped and tagged keys, and possible playbooks are not.
     assert_eq!(
         yaml("apiVersion: v1\nkind: X\nmetadata: {}\n"),

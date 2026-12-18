@@ -1044,7 +1044,8 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
             "arg" => !values.is_empty() && values.iter().all(|v| !v.starts_with('=')),
             "shell" => json && !values.is_empty(),
             "healthcheck" => match values.first().map(|t| t.to_ascii_uppercase()).as_deref() {
-                Some("NONE") => values.len() == 1,
+                // BuildKit ignores flags on NONE without parsing them.
+                Some("NONE") => values.len() == 1 && flags.is_empty(),
                 Some("CMD") => !json || values.len() > 1,
                 _ => false,
             },
@@ -1111,6 +1112,13 @@ fn flags_valid(cmd: &str, flags: &[&str]) -> bool {
         ],
         "from" => &[("platform", Str)],
         "run" => &[("mount", Strs), ("network", Str), ("security", Str)],
+        "healthcheck" => &[
+            ("interval", Str),
+            ("timeout", Str),
+            ("start-period", Str),
+            ("start-interval", Str),
+            ("retries", Str),
+        ],
         _ => &[],
     };
     let mut used = BTreeSet::new();
@@ -1132,6 +1140,8 @@ fn flags_valid(cmd: &str, flags: &[&str]) -> bool {
             (_, Some(v)) => match name {
                 "network" => ["default", "none", "host"].contains(&v),
                 "security" => ["sandbox", "insecure"].contains(&v),
+                "retries" => v.is_empty() || v.len() <= 9 && v.bytes().all(|b| b.is_ascii_digit()),
+                "interval" | "timeout" | "start-period" | "start-interval" => interval(v),
                 // Without an expander, parseMount checks only the CSV syntax and `from`.
                 "mount" => {
                     !v.is_empty()
@@ -1147,6 +1157,48 @@ fn flags_valid(cmd: &str, flags: &[&str]) -> bool {
             },
         }
     })
+}
+
+/// Whether BuildKit's `parseOptInterval` accepts the value: empty, zero or at least 1ms per Go's
+/// `time.ParseDuration`. Only unsigned `ns`, `us`, `ms`, `s`, `m` and `h` terms are reproduced;
+/// Go rounds fractions through a float, so a fractional value needs a margin above 1ms.
+fn interval(value: &str) -> bool {
+    if value.is_empty() || value == "0" {
+        return true;
+    }
+    let (mut total, mut fraction, mut rest) = (0u128, false, value);
+    while !rest.is_empty() {
+        let digits = |s: &str| s.bytes().take_while(u8::is_ascii_digit).count();
+        let whole = digits(rest);
+        let (int, after) = rest.split_at(whole);
+        let (frac, after) = match after.strip_prefix('.') {
+            Some(after) => after.split_at(digits(after)),
+            None => ("", after),
+        };
+        if int.is_empty() || int.len() > 18 || frac.len() > 18 {
+            return false;
+        }
+        let unit_len = after.bytes().take_while(u8::is_ascii_alphabetic).count();
+        let unit: u128 = match &after[..unit_len] {
+            "ns" => 1,
+            "us" => 1_000,
+            "ms" => 1_000_000,
+            "s" => 1_000_000_000,
+            "m" => 60_000_000_000,
+            "h" => 3_600_000_000_000,
+            _ => return false,
+        };
+        let scale = 10u128.pow(frac.len() as u32);
+        total +=
+            int.parse::<u128>().unwrap() * unit + frac.parse::<u128>().unwrap_or(0) * unit / scale;
+        fraction |= frac.bytes().any(|b| b != b'0');
+        rest = &after[unit_len..];
+        if total > 1 << 62 {
+            return false;
+        }
+    }
+    let zero = !value.bytes().any(|b| (b'1'..=b'9').contains(&b));
+    zero || total >= if fraction { 2_000_000 } else { 1_000_000 }
 }
 
 fn fields(args: &str) -> Vec<String> {
@@ -1363,7 +1415,9 @@ fn buildkit_flags_and_rejected_files() {
     assert!(!ok("FROM alpine\nCOPY --link=maybe a b\n"));
     assert!(!ok("FROM alpine\nCOPY --chown=1 --chown=2 a b\n"));
     assert!(!ok("FROM alpine\nUSER --x=1 app\n"));
-    assert!(!ok("FROM alpine\nHEALTHCHECK --interval=5s CMD true\n"));
+    assert!(!ok(
+        "FROM alpine\nHEALTHCHECK --interval=5s --mount=x CMD true\n"
+    ));
     let stage = parse("Dockerfile", "FROM --platform=x alpine AS a\n").unwrap();
     assert_eq!(stage[0]["name"], "--platform=x alpine AS a");
     assert!(rejected("Dockerfile", "{{ include \"x\" }}\nFROM alpine\n"));
@@ -1375,4 +1429,43 @@ fn buildkit_flags_and_rejected_files() {
         "FROM alpine\nRUN <<EOF\nCROSS id\nEOF\n"
     ));
     assert!(!rejected("a.Do\u{212a}kerfile", "{{\n"));
+}
+
+#[test]
+fn healthcheck_flags_follow_buildkit() {
+    for (value, ok) in [
+        ("", true),
+        ("0", true),
+        ("0s", true),
+        ("0.0s", true),
+        ("1ms", true),
+        ("1m30s", true),
+        ("1.5s", true),
+        ("1.s", true),
+        ("999us", false),
+        ("1.5ms", false),
+        ("0.0000001s", false),
+        ("00", false),
+        ("1", false),
+        ("-1s", false),
+        ("+1s", false),
+        (".5s", false),
+        ("1µs", false),
+        ("1d", false),
+        ("99999999999999999999h", false),
+    ] {
+        assert_eq!(interval(value), ok, "{value}");
+    }
+    let parsed = |line: &str| parse("Dockerfile", &format!("FROM a\n{line}\n")).is_some();
+    assert!(parsed(
+        "HEALTHCHECK --interval=1m --timeout=3s --start-period=0 --start-interval=5s --retries=3 CMD true"
+    ));
+    assert!(parsed("HEALTHCHECK --retries= CMD true"));
+    assert!(!parsed("HEALTHCHECK --retries=-1 CMD true"));
+    assert!(!parsed("HEALTHCHECK --retries=9999999999 CMD true"));
+    assert!(!parsed("HEALTHCHECK --interval CMD true"));
+    assert!(!parsed("HEALTHCHECK --interval=1s --interval=2s CMD true"));
+    assert!(!parsed("HEALTHCHECK --unknown=1 CMD true"));
+    assert!(!parsed("HEALTHCHECK --interval=1s NONE"));
+    assert!(parsed("HEALTHCHECK NONE"));
 }
