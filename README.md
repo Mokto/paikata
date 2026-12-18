@@ -1083,13 +1083,28 @@ Source analysis doesn't assume a cluster version or replace versioned `psa`.
 Rust also evaluates supported Dockerfiles and Containerfiles. A
 [Rust parser](engine/src/scanners/trivy/docker.rs) follows BuildKit's line
 joining, comments, `syntax` and `check` directives, word splitting and
-instruction checks as Trivy applies them strictly. The checks cover base images, stage aliases, users,
-ports, working directories, copies, instruction counts, common package-manager
-commands and selected credential patterns. Heredocs, a custom `escape`
-directive, `ONBUILD`, inline `trivy:ignore` comments, flags other than one
-`COPY --from`, complex shell syntax, variable base images and ambiguous
-instructions defer to the Go decoder or full Trivy. The scanner never builds an
-image or runs a Dockerfile instruction.
+instruction checks as Trivy applies them strictly; the Go decoder handles
+the other flags BuildKit accepts. The evaluator ports each default
+`trivy-checks` Dockerfile policy: base images, including variables resolved
+from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
+working directories, copies, instruction counts, package-manager commands
+and credential names and commands. Policies that read shell words use a
+tokenizer that matches mvdan.cc/sh, Trivy's parser, for simple commands
+joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
+`export` and `$NAME` or `${NAME}`. Nested commands, subshells, compound
+statements, comments and other expansions use Trivy, but only when the text
+names a package manager, because otherwise no such policy can match.
+Heredocs, a custom `escape` directive, `ONBUILD`, inline `trivy:ignore`
+comments, two secret names on one line, secret file paths and ambiguous
+instructions also use Trivy.
+
+Trivy evaluates every Dockerfile in a scan as one batch, and a policy that
+fails to evaluate on one file reports nothing for any of them. Conflicting
+`ARG` defaults before `FROM` do this to the base-image check. Paikata applies
+the same rule, and when Trivy must read any Dockerfile it reads all of them.
+Files Trivy wouldn't treat as Dockerfiles, by name or because its parser
+rejects them, are inert. The scanner never builds an image or runs a
+Dockerfile instruction.
 
 For Terraform and OpenTofu, the isolated helper parses the complete set of
 eligible `.tf` and `.tofu` files, grouping files by module directory. Trivy's
@@ -1168,7 +1183,8 @@ Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
 so other YAML and JSON produce no configuration findings. `paikata-decode`
 receives the files the Rust decoder declines and marks one **inert** with
 Trivy's own detectors: it is not a Kubernetes, CloudFormation, Azure ARM or
-Terraform plan document. GitHub workflows, linter settings and
+Terraform plan document. An ARM parameters file or template without
+resources is inert too: the Azure checks evaluate resources only. GitHub workflows, linter settings and
 `tsconfig.json` are typical, also beside Terraform modules; Terraform's own
 JSON forms stay with Trivy. A tree of inert and native files needs no
 `trivy config` run. If `paikata-decode` fails, declined files are unhandled
@@ -1225,9 +1241,18 @@ installation, including scoped, peer and optional dependencies. In v2 and
 v3 a root declaration marks only the top-level installation as direct.
 The v1 `requires` graph does not establish directness. Two versions
 of one package keep separate paths. Copies of the same version merge only
-when their dependency edges and licences agree. `package.json` next to
-the lock is not a second set of installed versions. OSV and remediation
-still inspect declarations independently.
+when their dependency edges agree; a licence missing from one copy is taken
+from another, as Trivy does, but two different licences use the reference
+tools. `package.json` next to the lock is not a second set of installed
+versions. OSV and remediation still inspect declarations independently.
+
+An alias such as `string-width-cjs` names the package after its `name`
+field in both tools, while Trivy's dependency edge keeps the folder name.
+Bundled packages (`inBundle`) count as ordinary installations, and an
+optional dependency for another platform that the lock doesn't install is
+dropped from the edges. A missing required dependency, a `link` entry or a
+workspace member still uses the reference tools. Platform filters (`os`,
+`cpu`, `libc`) and a dependency's own `workspaces` field are ignored.
 
 For npm v2 and v3 locks the [licence reader](engine/src/deps/license.rs)
 handles supported SPDX identifiers, selected aliases, legacy `type` objects
@@ -1248,9 +1273,15 @@ expressions with other licences go to Trivy.
 The [pnpm and Yarn readers](engine/src/deps/node.rs) require registry
 versions and a complete graph. For pnpm v9 the single root importer
 identifies direct dependencies, including development dependencies. Each
-`packages` entry must have one matching `snapshots` entry. A peer suffix
-stays in the snapshot ID and dependency edges, not in the installed version.
-OSV checks the package coordinates, not the snapshot IDs.
+`packages` entry must have one matching `snapshots` entry. A peer suffix,
+which can nest or be a hash, stays in the snapshot ID and dependency edges,
+not in the installed version. OSV checks the package coordinates, not the
+snapshot IDs. Platform filters, deprecation notices, peer ranges and metadata,
+`optional` and `transitivePeerDependencies` are ignored, as both tools
+ignore them. Trivy drops an aliased dependency such as `b-cjs: b@1.0.0`
+from the edges; a package reached only that way stays a development
+dependency. Multiple importers, `overrides` and a package installed with
+more than one set of peers use the reference tools.
 
 For Yarn, selectors must resolve to unique lock entries. Without `package.json`
 the reader leaves directness unknown. With a named, versioned root it

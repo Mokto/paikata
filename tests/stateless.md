@@ -1366,6 +1366,89 @@ running the configuration scan. A playbook, CloudFormation YAML and JSON, an
 ARM template and a plan JSON each still run it. No timings: other scanner
 containers overlapped every run.
 
+## Native npm and pnpm lock features
+
+Traced each lock the [reference file coverage](#reference-file-coverage)
+panel still left to Trivy, then compared every changed rule with the pinned
+sources. Trivy's `parseV2` names an aliased package after its `name` field
+but resolves edges by folder, so `string-width-cjs@4.2.3` stays an edge
+without a package; Scalibr also reports the real name. Neither tool reads
+`inBundle`, `bundleDependencies`, `libc` or a dependency's `workspaces`
+(Scalibr only tags a `bundled` group, which Paikata doesn't use for npm).
+Trivy skips edges it can't resolve and fills a missing licence from any copy.
+Its pnpm v9 parser ignores platform, deprecation, peer metadata and
+`optional` fields, cuts a snapshot key at the first `(` and drops an edge
+like `wrap-ansi-cjs: wrap-ansi@7.0.0`, whose `name@version` isn't a package.
+
+| Snapshot | Cause | Now |
+| --- | --- | --- |
+| `leaflet` | `libc` | Native |
+| `jasmine` | Aliases and uninstalled optional dependencies for other platforms | Lock native; Git dependencies keep OSV extraction |
+| `redux` | 35-character prerelease, one-sided licence; pnpm platform lists, nested and hashed peer suffixes, alias edges | 2 npm and 3 pnpm locks native; 4 example locks have conflicting duplicate installations |
+| `marked` | `inBundle`, then conflicting duplicate installations | Reference tools |
+| `outline` | Yarn 4: `peerDependencies`, `bin`, `conditions`, `dependenciesMeta`, `patch:` entries, prerelease ranges | Reference tools |
+| `excalidraw` | pnpm workspaces, `overrides`, one package with two peer sets | Reference tools |
+
+Conflicting duplicate installations still use the reference tools: Trivy
+keeps whichever copy Go's map iteration reaches first.
+
+Ran `scan`, directory `sbom` and a saved recheck for each of 23 locks from 13
+snapshots alone, with its `package.json`, natively and with `TRIVY_BIN` and
+`OSV_SCANNER_BIN` forced. Eight locks ran without either package CLI, five of
+them newly, and their JSON, SARIF and CycloneDX components and edges matched
+the reference. Every other report matched too, except `marked`, which Trivy
+itself reports differently between runs. All 23 saved rechecks ran natively
+and matched.
+
+On the full panel, packages ran without either CLI on 12 snapshots instead of
+11, and `jasmine` no longer runs `trivy fs`. The 210 JSON and SARIF pairs
+matched the earlier image except `marked`: six scans gave five distinct
+reports with each image, all with 767 findings.
+
+## Native Dockerfile policies
+
+The Rust evaluator ports each default Dockerfile policy in the pinned
+`trivy-checks` from its Rego source. Regular expressions run with ASCII
+classes as in Go; inputs with a vertical tab, the one class difference, use
+Trivy. Policies that read shell words use a tokenizer for the mvdan.cc/sh
+subset described in the [README](../README.md#incomplete-coverage).
+
+Trivy evaluates every Dockerfile in a scan as one batch. `applyRule` stops at
+the first input whose query fails and drops that policy's results for all of
+them. Conflicting `ARG` defaults before `FROM` fail DS001's object
+comprehension this way. Two BuildKit files in the corpus below do, so a
+whole-corpus Trivy scan reports no DS-0001 while `main` reported 79. Paikata
+now removes DS-0001 for every Dockerfile in that case and sends all
+Dockerfiles to Trivy when it must read any.
+
+Corpus: 467 files with Dockerfile-like names from pinned public Go modules
+(BuildKit, Trivy, OSV-Scanner, Scalibr, the Docker CLI and others), the
+panel's 8 and the 3 fixtures, plus 280 synthetic cases covering each policy,
+shell form and boundary above. Each file was scanned alone, natively and with
+the decoder disabled so Trivy scans everything.
+
+| Files | Native on `main` | Native now | Reports matching forced Trivy |
+| --- | ---: | ---: | ---: |
+| Public corpus | 92 | 381 | 467 |
+| Synthetic | | 260 | 280 |
+
+All 641 natively evaluated files scanned together also matched. Adding one
+file with conflicting `ARG` defaults removed DS-0001 from all of them
+(933 to 827 findings) in both runs. The whole corpus, which includes files
+Paikata leaves to Trivy, matched with every Dockerfile sent to Trivy.
+
+Of the 86 public files still sent to Trivy, 52 use heredocs, 4 a custom
+`escape`, 2 `ONBUILD`, 3 unsupported flag combinations and 4 the text
+`ignore`; the other 21 use shell syntax or values outside the evaluator's
+subset. Files Trivy reads as neither by name nor by its lenient parser,
+mostly Go sources and golden files, are now inert. So is an ARM parameters
+file: Trivy returns no result for it or for a template with empty
+`resources`, while `resources: {}` is detected as CloudFormation.
+
+On the [reference file coverage](#reference-file-coverage) panel the
+configuration helper ran on 1 snapshot instead of 5: `excalidraw`'s
+Dockerfile uses `FROM --platform`, `RUN --mount` and the word `ignore`.
+
 ## Keyword and advisory matching
 
 Compared `e741174` with the same image build plus the [Gitleaks](../gitleaks.patch)

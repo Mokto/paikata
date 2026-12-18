@@ -258,6 +258,17 @@ exec "{shutil.which("paikata-trivy")}" "$@"
     return report, elapsed
 
 
+def forced(root, repo, out):
+    """Report bytes when the decoder fails, so Trivy scans every configuration file."""
+    stub = root / "no-decode"
+    stub.write_text("#!/bin/sh\nexit 2\n")
+    stub.chmod(0o700)
+    subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "forced"], check=True,
+                   env={**os.environ, "PAIKATA_DECODE_BIN": str(stub)})
+    for name in ("findings.json", "findings.sarif"):
+        assert (root / "forced" / name).read_bytes() == (root / out / name).read_bytes(), name
+
+
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
@@ -477,6 +488,13 @@ with tempfile.TemporaryDirectory() as working:
     (repo / "tsconfig.json").write_text('{"compilerOptions": {"strict": true}}')
     (repo / "secrets.yml").write_text("production:\n  key: <%= ENV['KEY'] %>\n")
     (repo / "Dockerfile").write_text("FROM alpine:3.20\nUSER app\nHEALTHCHECK CMD true\n")
+    # Trivy reads neither as a Dockerfile: one fails its parser, the other has another name.
+    (repo / "Dockerfile.dockerignore").write_text("**/.git\n")
+    (repo / "dockerfile_test.go").write_text("package main\n")
+    (repo / "infra").mkdir()
+    (repo / "infra/main.parameters.json").write_text(json.dumps({
+        "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
+        "contentVersion": "1.0.0.0", "parameters": {"location": {"value": "${AZURE_LOCATION}"}}}))
     subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
     subprocess.run(["git", "add", "."], cwd=repo, check=True)
     subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
@@ -521,18 +539,41 @@ for group in ("fail", "pass"):
             native, _ = compare_iac(root, repo)
             assert not any(r["rule_id"] == "AWS-0037" for r in native["findings"])
             (repo / "main.tf").write_text('resource "aws_efs_file_system" "demo" { encrypted = try(var.enabled, true) }\n')
+            # Variable base images, shell words and ARG defaults are evaluated natively.
             (repo / "Dockerfile").write_text("ARG BASE=alpine\nFROM $BASE\nUSER root\n")
-            (repo / "other.Dockerfile").write_text("FROM scratch\nRUN apk add update\n")
-            (repo / "arg.Dockerfile").write_text("FROM scratch\nARG DEMO_SECRET=one=two\n")
-            compare_iac(root, repo, partial=[r for r in rows if r["file"] == "duplicate.Dockerfile"])
+            (repo / "other.Dockerfile").write_text(
+                "FROM scratch AS build\nRUN apk add update && export A=1 && echo \"$A\" > /dev/null 2>&1\n"
+                "COPY --chown=a:b --from=build /a /b\nWORKDIR $HOME\n")
+            (repo / "arg.Dockerfile").write_text("FROM scratch\nARG DEMO_SECRET=one=two\nENV A=1 GITHUB_TOKEN=2\n")
             fallback, _ = compare_iac(root, repo, mixed=True)
             assert any(r["rule_id"] == "AWS-0037" for r in fallback["findings"])
-            assert not any(p.endswith(".tf") for p in (root / "config-args").read_text().splitlines())
+            args = (root / "config-args").read_text().splitlines()
+            skipped = {Path(p).name for flag, p in zip(args, args[1:]) if flag == "--skip-files"}
+            assert {"Dockerfile", "other.Dockerfile", "arg.Dockerfile", "duplicate.Dockerfile"} <= skipped
+            assert not any(p.endswith(".tf") for p in args)
+            forced(root, repo, "out")
+            found = {(r["file"], r["rule_id"]) for r in fallback["findings"]}
+            assert {("Dockerfile", "DS-0001"), ("other.Dockerfile", "DS-0006"), ("other.Dockerfile", "DS-0017"),
+                    ("other.Dockerfile", "DS-0025"), ("arg.Dockerfile", "DS-0031")} <= found
+            assert ("other.Dockerfile", "DS-0009") not in found
+            # A Dockerfile left for Trivy joins its batch, so every Dockerfile goes with it.
+            (repo / "subshell.Dockerfile").write_text("FROM scratch\nRUN (apk add curl)\n")
+            compare_iac(root, repo, partial=[])
+            compare_iac(root, repo, mixed=True)
+            assert "--skip-files" not in (root / "config-args").read_text().splitlines()
+            forced(root, repo, "out")
+            # Conflicting global ARG defaults make Trivy's DS001 fail for every Dockerfile.
+            (repo / "subshell.Dockerfile").write_text("ARG A=1\nARG A=2\nFROM alpine\n")
+            conflict, _ = compare_iac(root, repo, mixed=True)
+            assert not any(r["rule_id"] == "DS-0001" for r in conflict["findings"])
+            forced(root, repo, "out")
             (repo / "variable.tf").unlink()
             (repo / "main.tf").unlink()
             (root / "calls").unlink(missing_ok=True)
             for path in repo.glob("*.Dockerfile"):
                 path.unlink()
+            # A lone Dockerfile with a heredoc goes to Trivy without the decoder.
+            (repo / "Dockerfile").write_text("FROM scratch\nRUN <<EOF\nid\nEOF\n")
             decoder = root / "paikata-decode"
             decoder.write_text('#!/bin/sh\necho decode >> "' + str(root / "calls") + '"\nexit 2\n')
             decoder.chmod(0o700)
