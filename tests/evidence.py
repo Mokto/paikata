@@ -100,6 +100,14 @@ def exports():
                     failed=None if complete else "cloud-azure-storage:fixture")
         assert doc["cloud"]["checks"] == (4 if complete else 3)
         assert [f["rule_id"] for f in doc["findings"]] == ["azure-storage-shared-key"]
+    for purge in ({}, {"enablePurgeProtection": None}):
+        vault = {"id": "SENTINEL", "properties": {"enableRbacAuthorization": True, **purge}}
+        doc = cloud("azure-vault", {"value": [vault]})
+        assert doc["cloud"]["checks"] == 2
+        assert [f["rule_id"] for f in doc["findings"]] == ["azure-vault-purge"]
+    doc = cloud("azure-vault", {"value": [{"id": "SENTINEL", "properties": {"enablePurgeProtection": True}}]},
+                failed="cloud-azure-vault:fixture")
+    assert doc["cloud"]["checks"] == 1 and not doc["findings"]
     for config in ({}, {"ipConfiguration": {"ipv4Enabled": "true"}}):
         settings = dict(backupConfiguration={"enabled": True}, deletionProtectionEnabled=True, **config)
         doc = cloud("gcp-sql", {"items": [{"selfLink": "SENTINEL", "settings": settings}]},
