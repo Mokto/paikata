@@ -470,17 +470,18 @@ then `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below, Git and curl for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
-`PAIKATA_TRIVY_BIN`, `PAIKATA_DECODE_BIN`, `PAIKATA_TYPESCRIPT_BIN` and `CURL_BIN` override PATH for
+`PAIKATA_TRIVY_BIN`, `PAIKATA_TYPESCRIPT_BIN` and `CURL_BIN` override PATH for
 one-shot commands. Use the Docker image for `worker`; its child processes
 use the image tools. `psa` and source non-root checks run in Rust and need
 no helper. The [Go reference](psa/main.go) is a test oracle only; set
 `PAIKATA_PSA_BIN` to compare against it.
-For source IaC scans, build `paikata-trivy` and `paikata-decode` together
-using the pinned Trivy module and commands in the [Dockerfile](Dockerfile)
-`warm` stage. The first helper generates the rule metadata embedded in the
-second. The image also provides that metadata to Rust at
-`/usr/share/paikata/trivy-rules.json`. Without the Go decoder, files not
-decoded in Rust fall back to Trivy.
+For source IaC scans, build `paikata-trivy` using the pinned Trivy module and
+commands in the [Dockerfile](Dockerfile) `warm` stage. It generates the rule
+metadata the image provides to Rust at `/usr/share/paikata/trivy-rules.json`.
+Without that file, Dockerfiles, Kubernetes manifests and Terraform go to
+Trivy. The Go decoder `paikata-decode` is a test oracle in the `reference`
+build stage, not part of the image; set `PAIKATA_DECODE_BIN` to compare
+against it.
 `PAIKATA_TRIVY_BIN` supplies the download-disabled `config` fallback;
 `TRIVY_BIN` supplies the other Trivy commands and takes precedence for
 package checks when set.
@@ -1066,10 +1067,10 @@ are checked against the same small field sets the reference decoder accepts.
 
 Uncertain scalar types, aliases, explicit tags, duplicate or unknown fields
 and unsupported kinds defer the **whole file**, not just the uncertain
-document. YAML can use `paikata-decode`; unsupported JSON goes to Trivy
-config and manifest review. Other supported files still use Rust. See
+document. Such files go to Trivy config and manifest review. Other supported
+files still use Rust. See
 [JSON and legacy API comparisons](tests/small-jobs.md#kubernetes-json-and-legacy-apis).
-An explicit `PAIKATA_DECODE_BIN` selects the helper. Custom policy caches still require Trivy. This is not
+Custom policy caches still require Trivy. This is not
 API server validation: for legacy FC, RBD, ScaleIO and StorageOS Pod volumes
 and StorageOS persistent volumes, Trivy checks the source type, not the
 plugin's options. See [decoder comparisons](tests/small-jobs.md#kubernetes-source-decoding).
@@ -1081,8 +1082,8 @@ Source analysis doesn't assume a cluster version or replace versioned `psa`.
 Rust also evaluates supported Dockerfiles and Containerfiles. A
 [Rust parser](engine/src/scanners/trivy/docker.rs) follows BuildKit's line
 joining, comments, `syntax` and `check` directives, word splitting and
-instruction checks as Trivy applies them strictly; the Go decoder handles
-the other flags BuildKit accepts. The evaluator ports each default
+instruction checks as Trivy applies them strictly, including the flags BuildKit
+accepts on `FROM`, `COPY`, `ADD` and `RUN` and their parse-time checks. The evaluator ports each default
 `trivy-checks` Dockerfile policy: base images, including variables resolved
 from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
 working directories, copies, instruction counts, package-manager commands
@@ -1092,9 +1093,9 @@ joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
 `export` and `$NAME` or `${NAME}`. Nested commands, subshells, compound
 statements, comments and other expansions use Trivy, but only when the text
 names a package manager, because otherwise no such policy can match.
-Heredocs, a custom `escape` directive, `ONBUILD`, inline `trivy:ignore`
-comments, two secret names on one line, secret file paths and ambiguous
-instructions also use Trivy.
+Heredocs, a custom `escape` directive, `ONBUILD`, `HEALTHCHECK` and quoted
+flags, inline `trivy:ignore` comments, two secret names on one line, secret
+file paths and ambiguous instructions also use Trivy.
 
 Trivy evaluates every Dockerfile in a scan as one batch, and a policy that
 fails to evaluate on one file reports nothing for any of them. Conflicting
@@ -1115,9 +1116,7 @@ which Rust embeds; the state keeps a boolean, not the value. A file Rust can't
 parse exactly like `hclsyntax`, such as one with template directives or
 provider functions, sends every Terraform file to Trivy. An expression,
 conversion or adapter input whose exact Trivy result Rust can't vouch for
-sends its configuration to Trivy. An explicit `PAIKATA_DECODE_BIN` sends the
-batch, Terraform included, to the Go decoder, which remains the reference.
-See [Terraform without the Go decoder](tests/small-jobs.md#terraform-without-the-go-decoder).
+sends its configuration to Trivy. See [Terraform without the Go decoder](tests/small-jobs.md#terraform-without-the-go-decoder).
 The scanner never invokes Terraform, initializes providers, executes
 data sources or downloads modules. Full Trivy fallback uses the same pinned
 build with module downloads and shared module cache resolution disabled.
@@ -1183,24 +1182,34 @@ needs Trivy, the entire file goes to Trivy. Helm charts and detected Ansible
 projects stay together. The native path is bounded to 8,192 YAML documents,
 Dockerfile instructions and Terraform resources combined, 1 MiB per file,
 8 MiB total and 64 containers per Pod. Unsafe exclusions, oversized
-skip lists, cached policy bundles and decoder process failures can send the
-whole tree to Trivy.
+skip lists and cached policy bundles can send the whole tree to Trivy.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
-so other YAML and JSON produce no configuration findings. `paikata-decode`
-receives the files the Rust decoder declines and marks one **inert** with
-Trivy's own detectors: it is not a Kubernetes, CloudFormation, Azure ARM or
-Terraform plan document. An ARM parameters file or template without
-resources is inert too: the Azure checks evaluate resources only. GitHub workflows, linter settings and
+so other YAML and JSON produce no configuration findings. Rust marks a file
+the decoder declines **inert** only when it can prove that none of Trivy's
+detectors matches: it is not a Kubernetes, CloudFormation, Azure ARM or
+Terraform plan document. The detectors need keys such as `apiVersion`, `kind`
+and `metadata`, or `Resources`. In YAML, Rust looks for them in every scalar
+of the whole stream, so a key Trivy finds in a `---`-separated part, behind
+an escape or through a merge can't be missed, while comments don't count;
+tags or YAML Rust can't parse fall back to the raw text. JSON is parsed and
+matched the way Go's `encoding/json` does, including case-insensitive
+struct fields. An ARM parameters file or template without resources is inert
+too: the Azure checks evaluate resources only. JSON with comments is invalid
+for every detector except ARM's. GitHub workflows, linter settings and
 `tsconfig.json` are typical, also beside Terraform modules; Terraform's own
-JSON forms stay with Trivy. A tree of inert and native files needs no
-`trivy config` run. If `paikata-decode` fails, declined files are unhandled
-and Trivy reads them. Extensionless and `.ini` files feed only
+JSON forms stay with Trivy. A Dockerfile is inert when Trivy wouldn't read it
+by name or BuildKit rejects an unknown instruction, such as a template's
+`{{`. Anything Rust can't prove stays unhandled, and Trivy reads it.
+See [classifying declined files](tests/small-jobs.md#declined-files-without-the-go-decoder).
+A tree of inert and native files needs no `trivy config` run. Extensionless and `.ini` files feed only
 Ansible, and Helm templates, `NOTES.txt` and `.helmignore` only charts, so
 they are inert without an Ansible project marker or a `Chart.yaml`.
 A YAML file whose first document is a list containing a `hosts` key, a merge
 key or an alias could be a playbook that pulls neighbouring files into a
-project. Then, as for an unread YAML file, Trivy scans the whole tree with no
+project. Rust rules this out only when the first document starts with
+something other than a list, alias or node property, or when it parses the
+list. Then, as for an unread YAML file, Trivy scans the whole tree with no
 exclusions. Inert files are never passed as skip-files; when Trivy runs for
 another reason it reads them too. YAML with other names can be decoded but
 not excluded, so Trivy rescans it and Paikata drops its native findings.
@@ -1212,9 +1221,11 @@ manifests: they are skipped and don't count towards the 128 MiB, only
 towards 1 GiB of bytes read, so recorded test cassettes don't exhaust the
 review. A larger YAML or JSON file is searched for both markers in chunks;
 with both it stays unread and a gap.
-This second pass is skipped when there are no such files or the Rust
-Terraform review and the decoder already reviewed all of them without issues. Package metadata without both
-markers doesn't count. In mixed trees it uses the same Kubernetes review on
+This second pass is skipped when there are no such files or Rust has already
+shown it would find nothing: Terraform passed the Rust review, and a declined
+YAML or JSON file lacks both markers, is a Helm template, or passes the
+decoder's syntax checks without a kind whose pod spec the review inspects.
+Package metadata without both markers doesn't count. In mixed trees it uses the same Kubernetes review on
 YAML and JSON. A parse error, unread file, invalid bucket versioning assignment,
 legacy DeploymentConfig or private namespace suppression keeps the diagnostic
 pass. With a single Dockerfile candidate and no manifests, a heredoc marker or variable

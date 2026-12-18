@@ -584,9 +584,11 @@ struct Evaluated {
 }
 
 fn native(ctx: &Context, paths: Vec<String>) -> Result<Evaluated> {
+    // The Go decoder is a test-only reference, selected explicitly.
     let data = match yaml::decode(ctx, &paths) {
         Some(data) => data,
-        None => decode(ctx, &paths)?,
+        None if std::env::var_os("PAIKATA_DECODE_BIN").is_some() => decode(ctx, &paths)?,
+        None => anyhow::bail!("no rule metadata"),
     };
     ensure!(data.files.len() == paths.len() && data.inert.len() == paths.len());
     evaluate(ctx, paths, data)

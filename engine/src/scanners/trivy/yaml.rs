@@ -21,6 +21,8 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
     };
     let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
     let mut bytes = 8 << 20;
+    // Classifying a file the decoder declined needs no parse budget, only its own read budget.
+    let mut spare = 8 << 20;
     let mut events = 250_000;
     let mut documents: usize = 8192;
     let mut pending = Vec::new();
@@ -53,13 +55,16 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             data.files.push(None);
             continue;
         }
+        let parsing = bytes > 0 && documents > 0 && events > 0 && Instant::now() < deadline;
+        let text = if parsing {
+            read(&mut bytes)
+        } else {
+            read(&mut spare)
+        };
         let docs = (|| {
-            if bytes == 0 || documents == 0 || events == 0 || Instant::now() >= deadline {
-                return None;
-            }
-            let text = read(&mut bytes)?;
+            let text = text.as_deref().filter(|_| parsing)?;
             if !manifest(path) {
-                let commands = super::docker::parse(path, &text)?;
+                let commands = super::docker::parse(path, text)?;
                 documents = documents.checked_sub(commands.len())?;
                 return Some(commands);
             }
@@ -68,7 +73,7 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             {
                 return None;
             }
-            let (docs, safe, private) = parse(&text, &mut events, &mut documents)?;
+            let (docs, safe, private) = parse(text, &mut events, &mut documents)?;
             if verify {
                 data.nonroot.insert(path.clone(), safe);
             }
@@ -78,7 +83,7 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
             Some(docs)
         })();
         if docs.is_none() {
-            pending.push(index);
+            pending.push((index, text));
         }
         data.files.push(docs);
     }
@@ -98,25 +103,376 @@ pub(super) fn decode(ctx: &Context, paths: &[String]) -> Option<Decoded> {
         let _ = fallback;
     }
     // Reviewed Terraform inputs count on both sides, so only declined manifests decide.
-    data.declined =
-        Some(pending.iter().filter(|&&i| manifest(&paths[i])).count() + data.reviewed_manifests);
-    if pending.is_empty() {
-        return Some(data);
+    data.declined = Some(
+        pending.iter().filter(|(i, _)| manifest(&paths[*i])).count() + data.reviewed_manifests,
+    );
+    // Declined files stay unhandled, so Trivy reads them, unless Trivy's checks provably ignore
+    // them. A YAML file that could be an Ansible playbook sends the whole tree to Trivy.
+    for (index, text) in pending {
+        let path = &paths[index];
+        let yaml = path.ends_with(".yaml") || path.ends_with(".yml");
+        let Some(text) = text else {
+            data.ansible |= yaml;
+            continue;
+        };
+        if !manifest(path) {
+            data.inert[index] = super::docker::rejected(path, &text);
+            continue;
+        }
+        let (inert, ansible) = classify(path, &text);
+        data.inert[index] = inert;
+        data.ansible |= ansible;
+        data.reviewed_manifests += usize::from(reviewed(path, &text));
     }
-    // The Go decoder also shows which declined files Trivy's checks ignore and whether one could be
-    // an Ansible playbook. Without it they stay unhandled, so Trivy reads them.
-    let names: Vec<_> = pending.iter().map(|&i| paths[i].clone()).collect();
-    let Ok(other) = super::decode(ctx, &names) else {
-        return Some(data);
-    };
-    for (&index, (docs, quiet)) in pending.iter().zip(other.files.into_iter().zip(other.inert)) {
-        data.files[index] = docs;
-        data.inert[index] = quiet;
-    }
-    data.ansible = other.ansible;
-    data.reviewed_manifests += other.reviewed_manifests;
-    data.private.extend(other.private);
     Some(data)
+}
+
+/// Whether `trivy config` with its built-in checks provably ignores a declined YAML or JSON file
+/// outside Ansible projects, and whether a YAML file could start one. The checks cover only
+/// Kubernetes, CloudFormation, Azure ARM and Terraform plan JSON.
+fn classify(path: &str, text: &str) -> (bool, bool) {
+    if path.ends_with(".json") {
+        let base = path.rsplit('/').next().unwrap_or(path);
+        let terraform = [".tf.json", ".tofu.json", ".tfvars.json"]
+            .iter()
+            .any(|s| path.ends_with(s))
+            || base == "modules.json";
+        return (!terraform && !json_detected(text), false);
+    }
+    if !not_playbook(text) {
+        return (false, true);
+    }
+    // Trivy splits the file at `---` lines and parses each part on its own; a key in any part is
+    // text the whole stream holds in a scalar, never in a comment. Without such a line it reads
+    // only the first document, so only its top-level keys count. A tag could decode a key from
+    // base64, and a merge or alias could add keys.
+    let options = granit_parser::options! { flow_nesting_limit: 64, block_nesting_limit: 64 };
+    let mut scalars = Vec::new();
+    let mut keys = Vec::new();
+    let mut exact = !text.contains("\n---\n") && !text.contains("\r\n---\r\n");
+    let mut complete = false;
+    // (mapping, expecting a key) per open collection.
+    let mut stack: Vec<(bool, bool)> = Vec::new();
+    let mut document = 0;
+    for event in Parser::new_from_str_with_options(text, options).take(1_000_000) {
+        let Ok((event, _)) = event else { break };
+        if event.tag().is_some() {
+            break;
+        }
+        let node = matches!(
+            event,
+            Event::Scalar { .. }
+                | Event::Alias { .. }
+                | Event::SequenceStart { .. }
+                | Event::MappingStart { .. }
+        );
+        if node && document == 1 && stack.len() == 1 && stack[0] == (true, true) {
+            match &event {
+                Event::Scalar { value, .. } if value != "<<" => keys.push(value.to_string()),
+                _ => exact = false,
+            }
+        }
+        let done = match event {
+            Event::DocumentStart { .. } => {
+                document += 1;
+                false
+            }
+            Event::StreamEnd { .. } => {
+                complete = true;
+                false
+            }
+            Event::Scalar { value, .. } => {
+                scalars.push(value);
+                true
+            }
+            Event::Alias { .. } => true,
+            Event::SequenceStart { .. } => {
+                stack.push((false, false));
+                false
+            }
+            Event::MappingStart { .. } => {
+                stack.push((true, true));
+                false
+            }
+            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => {
+                stack.pop();
+                true
+            }
+            _ => false,
+        };
+        if done && let Some((true, expect)) = stack.last_mut() {
+            *expect = !*expect;
+        }
+    }
+    let has = |word: &str| match (complete, exact) {
+        (true, true) => keys.iter().any(|k| k == word),
+        (true, false) => scalars.iter().any(|s| s.contains(word)),
+        _ => text.contains(word) || text.contains(['\\', '!', '%']),
+    };
+    let possible = has("apiVersion") && has("kind") && has("metadata") || has("Resources");
+    (!possible, false)
+}
+
+/// Whether Paikata's Go manifest review provably finds nothing in a declined YAML or JSON file.
+/// It skips files without both markers and Helm templates. Otherwise it reads every document with
+/// yaml.v3 and Trivy's `ManifestNode`, and inspects the pod specs of workload kinds. Reading fails
+/// on duplicate or merge keys and on plain numbers Go can't convert, such as `0x1F`, `.inf` or
+/// large integers; anything Rust can't rule out counts as unreviewed.
+fn reviewed(path: &str, text: &str) -> bool {
+    if !text.contains("apiVersion")
+        || !text.contains("kind")
+        || format!("/{path}").contains("/templates/") && text.contains("{{")
+    {
+        return true;
+    }
+    if path.ends_with(".json")
+        && (text.contains('\\') || serde_json::from_str::<serde::de::IgnoredAny>(text).is_err())
+    {
+        return false;
+    }
+    // Plain scalars yaml.v3 types as numbers or timestamps that Go may fail to convert: other
+    // bases, underscores, special floats, exponents (overflow), long integers and dates. Other
+    // text such as `10.0.0.1` or `1.2.3` stays a string.
+    let risky = |v: &str| {
+        let u = v.trim_start_matches(['+', '-']).to_ascii_lowercase();
+        let bytes = u.as_bytes();
+        u.starts_with("0b")
+            || u.starts_with("0o")
+            || u.starts_with("0x")
+            || u.starts_with(".inf")
+            || u.starts_with(".nan")
+            || u.contains('_')
+            || u.bytes().all(|b| b.is_ascii_digit()) && u.len() > 18
+            || u.contains('e')
+                && u.bytes()
+                    .all(|b| b.is_ascii_digit() || b"e.+-".contains(&b))
+            || bytes.len() >= 8 && bytes[..4].iter().all(u8::is_ascii_digit) && bytes[4] == b'-'
+    };
+    let options = granit_parser::options! {
+        disallow_directives: true,
+        strict_indentation: true,
+        flow_nesting_limit: 64,
+        block_nesting_limit: 64,
+    };
+    // (mapping, expecting a key, keys) per open collection.
+    let mut stack: Vec<(bool, bool, BTreeSet<String>)> = Vec::new();
+    let mut kind_next = false;
+    let mut kinds = Vec::new();
+    for event in Parser::new_from_str_with_options(text, options).take(1_000_000) {
+        let Ok((event, _)) = event else { return false };
+        if event.anchor_id().is_some() || event.tag().is_some() {
+            return false;
+        }
+        let key = stack.last().is_some_and(|f| f.0 && f.1);
+        let done = match event {
+            Event::StreamEnd { .. } => {
+                return kinds.iter().all(|k: &String| {
+                    !matches!(
+                        k.as_str(),
+                        "Pod"
+                            | "CronJob"
+                            | "Deployment"
+                            | "StatefulSet"
+                            | "DaemonSet"
+                            | "ReplicaSet"
+                            | "DeploymentConfig"
+                            | "ReplicationController"
+                            | "Job"
+                    )
+                });
+            }
+            Event::Scalar { value, style, .. } => {
+                let plain = style.is_plain();
+                if plain
+                    && value.starts_with(|c: char| "0123456789+-.".contains(c))
+                    && risky(&value)
+                {
+                    return false;
+                }
+                if key {
+                    let frame = stack.last_mut().unwrap();
+                    if value == "<<"
+                        // yaml.v3 reads `on` and `yes` as strings, booleans, nulls and numbers not.
+                        || plain
+                            && ([
+                                "true", "True", "TRUE", "false", "False", "FALSE", "", "null",
+                                "Null", "NULL", "~",
+                            ]
+                            .contains(&value.as_ref())
+                                || value.starts_with(|c: char| "0123456789+-.".contains(c)))
+                        || !frame.2.insert(value.to_string())
+                    {
+                        return false;
+                    }
+                    kind_next = stack.len() == 1 && value == "kind";
+                } else {
+                    if kind_next {
+                        kinds.push(value.to_string());
+                    }
+                    kind_next = false;
+                }
+                true
+            }
+            Event::Alias { .. } => return false,
+            Event::SequenceStart { .. } | Event::MappingStart { .. } if key => return false,
+            Event::SequenceStart { .. } => {
+                kind_next = false;
+                stack.push((false, false, BTreeSet::new()));
+                false
+            }
+            Event::MappingStart { .. } => {
+                kind_next = false;
+                stack.push((true, true, BTreeSet::new()));
+                false
+            }
+            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => {
+                stack.pop();
+                true
+            }
+            _ => false,
+        };
+        if done && let Some((true, expect, _)) = stack.last_mut() {
+            *expect = !*expect;
+        }
+    }
+    false
+}
+
+/// Whether one of Trivy's JSON detectors, which read the first value, could match. `true` when
+/// unsure.
+fn json_detected(text: &str) -> bool {
+    let Ok(doc) = serde_json::from_str::<Value>(text) else {
+        // Invalid JSON, such as JSON with comments, fails every detector but the ARM one, which
+        // strips comments first and needs a `$schema` key. Escapes could spell that key; serde
+        // stops at a depth Go accepts.
+        let folded = text.replace('ſ', "s").replace('\u{212a}', "k");
+        return serde_json::from_str::<serde::de::IgnoredAny>(text).is_ok()
+            || text.contains('\\')
+            || text.matches(['[', '{']).count() > 100
+            || folded.to_ascii_lowercase().contains("$schema");
+    };
+    let Some(doc) = doc.as_object() else {
+        return false;
+    };
+    // encoding/json matches struct fields case-insensitively, folding `ſ` and the Kelvin sign.
+    // `None` when several keys match.
+    let field = |name: &str| {
+        let mut found = doc.iter().filter(|(k, _)| {
+            k.replace('ſ', "s")
+                .replace('\u{212a}', "k")
+                .eq_ignore_ascii_case(name)
+        });
+        match (found.next(), found.next()) {
+            (None, _) => Some(None),
+            (Some((_, v)), None) => Some(Some(v)),
+            _ => None,
+        }
+    };
+    let kubernetes = ["apiVersion", "kind", "metadata"]
+        .iter()
+        .all(|k| doc.contains_key(*k));
+    let plan = doc.contains_key("terraform_version") && doc.contains_key("format_version");
+    let resources = field("Resources");
+    // Resources that aren't objects of objects fail the detector's decode.
+    let cloudformation = match resources {
+        Some(Some(Value::Object(map))) => map.values().all(|v| v.is_object() || v.is_null()),
+        Some(_) => false,
+        None => true,
+    };
+    let not_arm = match field("$schema") {
+        Some(None) => true,
+        Some(Some(Value::String(schema))) => {
+            !schema.starts_with("https://schema.management.azure.com/schemas")
+        }
+        _ => false,
+    };
+    let no_resources = match resources {
+        Some(None | Some(Value::Null)) => true,
+        Some(Some(Value::Array(list))) => list.is_empty(),
+        _ => false,
+    };
+    kubernetes || plan || cloudformation || !(not_arm || no_resources)
+}
+
+/// Whether the first YAML document provably isn't a play list, as Paikata's Go `playbook` reads it:
+/// a sequence with an alias item, or a mapping item with a non-scalar, `hosts` or `<<` key.
+fn not_playbook(text: &str) -> bool {
+    // Only a sequence, an alias or a node with properties can start a root that isn't a mapping
+    // or a scalar, parseable or not.
+    let mut first = None;
+    for line in text.trim_start_matches('\u{feff}').lines() {
+        let line = line.trim();
+        let content = match line.strip_prefix("---") {
+            Some(rest) if rest.is_empty() || rest.starts_with([' ', '\t']) => rest.trim_start(),
+            _ if line.starts_with('%') || line == "..." => continue,
+            _ => line,
+        };
+        if !content.is_empty() && !content.starts_with('#') {
+            first = content.chars().next();
+            break;
+        }
+    }
+    match first {
+        None => return true,
+        Some(c) if !"-[&!*".contains(c) => return true,
+        _ => {}
+    }
+    let options = granit_parser::options! {
+        disallow_directives: true,
+        flow_nesting_limit: 64,
+        block_nesting_limit: 64,
+    };
+    let mut events = Parser::new_from_str_with_options(text, options)
+        .take(250_000)
+        .map_while(|r| r.ok().map(|(event, _)| event));
+    fn skip<'a>(first: &Event<'a>, events: &mut impl Iterator<Item = Event<'a>>) -> Option<()> {
+        let mut depth = usize::from(matches!(
+            first,
+            Event::SequenceStart { .. } | Event::MappingStart { .. }
+        ));
+        while depth > 0 {
+            match events.next()? {
+                Event::SequenceStart { .. } | Event::MappingStart { .. } => depth += 1,
+                Event::SequenceEnd { .. } | Event::MappingEnd { .. } => depth -= 1,
+                _ => {}
+            }
+        }
+        Some(())
+    }
+    (|| {
+        if !matches!(events.next()?, Event::StreamStart { .. }) {
+            return None;
+        }
+        match events.next()? {
+            Event::StreamEnd { .. } => return Some(true),
+            Event::DocumentStart { .. } => {}
+            _ => return None,
+        }
+        match events.next()? {
+            Event::MappingStart { .. } | Event::Scalar { .. } => Some(true),
+            Event::SequenceStart { .. } => loop {
+                let item = events.next()?;
+                match item {
+                    Event::SequenceEnd { .. } => return Some(true),
+                    Event::Scalar { .. } => {}
+                    Event::SequenceStart { .. } => skip(&item, &mut events)?,
+                    Event::MappingStart { .. } => loop {
+                        match events.next()? {
+                            Event::MappingEnd { .. } => break,
+                            Event::Scalar { value, .. } if value != "hosts" && value != "<<" => {
+                                let value = events.next()?;
+                                skip(&value, &mut events)?;
+                            }
+                            _ => return Some(false),
+                        }
+                    },
+                    _ => return Some(false),
+                }
+            },
+            _ => Some(false),
+        }
+    })()
+    .unwrap_or(false)
 }
 
 fn scalar(value: Cow<'_, str>, plain: bool) -> Option<Value> {
@@ -625,4 +981,188 @@ fn validation_does_not_add_fields() {
     let class = "apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: demo}\nprovisioner: example.invalid/disk\n";
     let (docs, ..) = parse(class, &mut 1000, &mut 1).unwrap();
     assert!(docs[0].get("spec").is_none());
+}
+
+#[test]
+#[ignore = "needs a corpus in PAIKATA_CLASSIFY_ROOT and per-file Go decoder output in PAIKATA_CLASSIFY_ORACLE"]
+fn classification_matches_go() {
+    let root = std::path::PathBuf::from(std::env::var("PAIKATA_CLASSIFY_ROOT").unwrap());
+    let oracle: serde_json::Map<String, Value> = serde_json::from_slice(
+        &std::fs::read(std::env::var("PAIKATA_CLASSIFY_ORACLE").unwrap()).unwrap(),
+    )
+    .unwrap();
+    let mut counts = std::collections::BTreeMap::<&str, usize>::new();
+    for (path, go) in &oracle {
+        let text = std::fs::read(root.join(path))
+            .ok()
+            .filter(|b| b.len() <= 1 << 20)
+            .and_then(|b| String::from_utf8(b).ok());
+        let manifest = path.ends_with(".yaml") || path.ends_with(".yml") || path.ends_with(".json");
+        let yaml = path.ends_with(".yaml") || path.ends_with(".yml");
+        let decoded = text.as_deref().is_some_and(|text| {
+            if !manifest {
+                return super::docker::parse(path, text).is_some();
+            }
+            !(path.ends_with(".json") && !text.trim_start().starts_with('{')
+                || path.split('/').any(|p| p == "templates") && text.contains("{{"))
+                && parse(text, &mut 250_000, &mut 8192).is_some()
+        });
+        if decoded {
+            *counts.entry("rust-decoded").or_default() += 1;
+            continue;
+        }
+        let (inert, ansible, reviewed) = match &text {
+            None => (false, yaml, false),
+            Some(text) if !manifest => (super::docker::rejected(path, text), false, false),
+            Some(text) => {
+                let (inert, ansible) = classify(path, text);
+                (inert, ansible, reviewed(path, text))
+            }
+        };
+        let go_reviewed = go["reviewed"].as_u64().unwrap() > 0;
+        let mut kinds = vec![];
+        if go["decoded"] == true {
+            kinds.push("go-decoded");
+        }
+        match (inert, go["inert"] == true) {
+            (true, false) => kinds.push("UNSAFE-inert"),
+            (false, true) => kinds.push("missed-inert"),
+            (true, true) => kinds.push("inert"),
+            _ => {}
+        }
+        match (ansible, go["ansible"] == true) {
+            (false, true) => kinds.push("UNSAFE-ansible"),
+            (true, false) => kinds.push("extra-ansible"),
+            (true, true) => kinds.push("ansible"),
+            _ => {}
+        }
+        match (reviewed, go_reviewed) {
+            (true, false) => kinds.push("UNSAFE-reviewed"),
+            (false, true) => kinds.push("missed-reviewed"),
+            _ => {}
+        }
+        for kind in &kinds {
+            *counts.entry(kind).or_default() += 1;
+        }
+        if kinds.iter().any(|k| k.starts_with("UNSAFE"))
+            || std::env::var_os("SHOW_ALL").is_some()
+                && kinds.iter().any(|k| {
+                    k.starts_with("missed") || k.starts_with("extra") || *k == "go-decoded"
+                })
+        {
+            println!("{kinds:?} {path}");
+        }
+    }
+    println!("{counts:?}");
+    assert!(!counts.keys().any(|k| k.starts_with("UNSAFE")));
+}
+
+#[test]
+fn declined_files_are_classified_conservatively() {
+    let yaml = |text: &str| classify("a.yaml", text);
+    let json = |text: &str| classify("a.json", text).0;
+    // Inert: Trivy's detectors need keys these files don't hold, even in comments or plain scalars.
+    assert_eq!(
+        yaml("on: push\njobs:\n  a:\n    run: echo a \\\n      b\n"),
+        (true, false)
+    );
+    assert_eq!(
+        yaml("# Resources: apiVersion kind metadata\nkey: v\n"),
+        (true, false)
+    );
+    assert_eq!(
+        yaml("apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\n"),
+        (true, false)
+    );
+    assert_eq!(yaml("- name: install\n  apt: {name: git}\n"), (true, false));
+    assert_eq!(
+        yaml(
+            "on: push\njobs:\n  a:\n    run: |\n      apiVersion: v1\n      kind: X\n      metadata: {}\n"
+        ),
+        (true, false)
+    );
+    assert_eq!(
+        yaml("a: 1\n--- # c\napiVersion: v1\nkind: X\nmetadata: {}\n"),
+        (true, false)
+    );
+    assert_eq!(yaml("{{ template \"x\" }}\nhosts: [\n"), (true, false));
+    // Kubernetes, CloudFormation, escaped and tagged keys, and possible playbooks are not.
+    assert_eq!(
+        yaml("apiVersion: v1\nkind: X\nmetadata: {}\n"),
+        (false, false)
+    );
+    assert_eq!(yaml("Resources: {}\n"), (false, false));
+    assert_eq!(
+        yaml("a: |\n  x\n---\napiVersion: v1\nkind: X\nmetadata: {}\n"),
+        (false, false)
+    );
+    assert_eq!(
+        yaml("x: &k {apiVersion: v1, kind: X, metadata: {}}\n<<: *k\n"),
+        (false, false)
+    );
+    assert_eq!(
+        yaml("--- \nb: 1\napiVersion: v1\nkind: X\nmetadata: {}\n"),
+        (false, false)
+    );
+    assert_eq!(
+        yaml("\"\\x61piVersion\": v1\nkind: X\nmetadata: {}\n"),
+        (false, false)
+    );
+    assert_eq!(yaml("? !!binary UmVzb3VyY2Vz\n: {}\n"), (false, false));
+    assert_eq!(yaml("- hosts: all\n"), (false, true));
+    assert_eq!(yaml("- &a {x: 1}\n- *a\n"), (false, true));
+    assert_eq!(yaml("- {<<: {x: 1}}\n"), (false, true));
+    assert!(json("{\"compilerOptions\": {}}"));
+    assert!(json("// comment\n{\"compilerOptions\": {},}"));
+    assert!(json("[1, 2]"));
+    assert!(json(
+        r#"{"$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#", "parameters": {"a": {"value": 1}}}"#
+    ));
+    assert!(json(r#"{"Resources": {"A": ["Fn::ForEach"]}}"#));
+    assert!(!json(
+        r#"{"$schema": "https://schema.management.azure.com/schemas/x#", "resources": [{}]}"#
+    ));
+    assert!(!json(
+        r#"{"\u0061piVersion": "v1", "kind": "X", "metadata": {}}"#
+    ));
+    assert!(!json(r#"{"reſources": {"A": {}}}"#));
+    assert!(!json(
+        r#"{"terraform_version": "1", "format_version": "1"}"#
+    ));
+    assert!(!json("// comment\n{\"$schema\": 1}"));
+    assert!(!classify("a.tf.json", "{}").0);
+    // The review skips files without both markers and reads others; pod kinds can produce issues.
+    assert!(reviewed("a.yaml", "kind: X\n"));
+    assert!(reviewed(
+        "a.yaml",
+        "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: a}\n"
+    ));
+    assert!(!reviewed(
+        "a.yaml",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: a}\n"
+    ));
+    assert!(!reviewed("a.yaml", "apiVersion: v1\nkind: X\na: 1\na: 2\n"));
+    assert!(!reviewed("a.yaml", "apiVersion: v1\nkind: X\n<<: 1\n"));
+    assert!(reviewed(
+        "a.yml",
+        "on: push\njobs: {a: {run: echo apiVersion kind}}\nn: 1.20\nm: 3\n"
+    ));
+    assert!(!reviewed("a.yaml", "apiVersion: v1\nkind: X\nport: 0x1F\n"));
+    assert!(!reviewed("a.yaml", "apiVersion: v1\nkind: X\nn: .inf\n"));
+    assert!(!reviewed(
+        "a.yaml",
+        "apiVersion: v1\nkind: X\nn: 12345678901234567890\n"
+    ));
+    assert!(!reviewed(
+        "a.yaml",
+        "apiVersion: v1\nkind: X\nt: 2018-07-18T04:40:44Z\n"
+    ));
+    assert!(!reviewed(
+        "a.yaml",
+        "apiVersion: v1\nkind: X\ntrue: 1\nTrue: 2\n"
+    ));
+    assert!(!reviewed(
+        "a.yaml",
+        "apiVersion: v1\nkind: X\n---\napiVersion: batch/v1\nkind: Job\n"
+    ));
 }

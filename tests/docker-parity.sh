@@ -8,7 +8,7 @@ reference=$(mktemp -d)
 chmod 755 "$reference" # mktemp creates 0700; the image's non-root user must read the mounted helper
 trap 'rm -rf "$reference"' EXIT
 if [ "$shard" = all ] || [ "$shard" = kubernetes ]; then
-    docker build --target psa-reference --output "type=local,dest=$reference" .
+    docker build --target reference --output "type=local,dest=$reference" .
 fi
 docker run --rm -i -e SHARD="$shard" --cap-drop ALL --security-opt=no-new-privileges \
     -v "$reference:/reference:ro" \
@@ -167,7 +167,7 @@ python3 /tests/sast_heldout.py > heldout.json || { cat heldout.json; exit 1; }
 python3 -c 'import json; d = json.load(open("heldout.json")); print("sast held-out", d["javascript"]["scores"], d["python"]["scores"], d["php"]["scores"], d["java"]["scores"], d["go"]["scores"], d["ruby"]["scores"], d["csharp"]["scores"], d["c"]["scores"])'
 fi
 if want kubernetes; then
-if command -v paikata-psa; then exit 1; fi
+if command -v paikata-psa || command -v paikata-decode; then exit 1; fi
 PATH="/reference:$PATH" python3 /tests/kubernetes.py
 python3 /tests/cluster.py
 fi
