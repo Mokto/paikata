@@ -51,15 +51,18 @@ jobs:
           repository: ${{ env.EVAL_REPO }}
           token: ${{ secrets.PAIKATA_EVAL_TOKEN }}
           path: eval
-      # Public upstream corpora only; advisory databases are downloaded fresh on every run.
+      # Public upstream corpora only; advisory databases are downloaded fresh on every run. The run
+      # ID in the key saves a new cache each time, so files a partial run missed are kept once fetched.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             eval/.cache/dl
             eval/.cache/creddata
             eval/.cache/cve
-          key: paikata-eval-corpora-${{ hashFiles('eval/corpora/**') }}
-          restore-keys: paikata-eval-corpora-
+          key: paikata-eval-corpora-${{ hashFiles('eval/corpora/**') }}-${{ github.run_id }}
+          restore-keys: |
+            paikata-eval-corpora-${{ hashFiles('eval/corpora/**') }}-
+            paikata-eval-corpora-
       - name: Build the harness
         working-directory: eval
         run: cargo build --release --locked
