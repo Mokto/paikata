@@ -211,6 +211,19 @@ with tempfile.TemporaryDirectory() as work:
     assert issues(scan("range-inventory", "sbom", repo, failed=("sbom",))) == {("node/package.json", "unlocked_dependencies")}
     assert not dependencies(scan("range-check", "sbom", "range/sbom.cdx.json", failed=("deps",)))
     (repo / "node/package.json").unlink()
+    # OSV-Scanner exits 127 on an unreadable lockfile. Only that file is the gap, and in test data none.
+    write({"py/pyproject.toml": '[tool.poetry]\nname = "x"\nversion = "0.1.0"\n', "py/poetry.lock": "Not a lockfile\n"})
+    commit(repo)
+    for mode, failed in (("scan", ("malware", "deps")), ("sbom", ("sbom",))):
+        broken = scan(f"broken-{mode}", mode, repo, failed=failed)
+        assert {d["code"] for d in broken["diagnostics"]} == {"extraction_failed"}, broken["diagnostics"]
+        assert issues(broken) == {("py/poetry.lock", "unreadable_dependency_file")}, issues(broken)
+    (repo / "tests").mkdir()
+    (repo / "py").rename(repo / "tests/fixtures")
+    commit(repo)
+    for mode in ("scan", "sbom"):
+        assert not issues(scan(f"broken-fixture-{mode}", mode, repo))
+    shutil.rmtree(repo / "tests")
     write({"git/package.json": '{"dependencies":{"lodash":"github:acme/PRIVATE_SENTINEL","ms":"2.1.3"}}',
            "git/package-lock.json": json.dumps({"lockfileVersion": 3, "packages": {
         "": {"dependencies": {"lodash": "github:acme/PRIVATE_SENTINEL", "ms": "2.1.3"}},

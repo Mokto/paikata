@@ -492,13 +492,14 @@ fn run(ctx: &Context, input: Input, view: Result<Option<tempfile::TempDir>>) -> 
     if view.is_err() {
         scan.problems.insert(Reason::MissingAdvisoryData);
     }
-    for file in unreadable {
-        scan.gap(&file, Reason::ExtractionFailed);
-    }
+    // OSV-Scanner exits 127 when an extractor fails; with no other error the named files are the gap.
     if let Some(reason) = reason {
         scan.problems.insert(reason);
-    } else if status == 127 {
+    } else if status == 127 && unreadable.is_empty() {
         scan.problems.insert(Reason::InternalError);
+    }
+    for file in unreadable {
+        scan.gap(&file, Reason::ExtractionFailed);
     }
     let mut versionless = Vec::new();
     let mut bun_locks = BTreeMap::new();
