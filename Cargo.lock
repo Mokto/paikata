@@ -1479,7 +1479,7 @@ dependencies = [
 
 [[package]]
 name = "paikata"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "paikata-engine",
@@ -1489,7 +1489,7 @@ dependencies = [
 
 [[package]]
 name = "paikata-engine"
-version = "0.18.0"
+version = "0.19.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
