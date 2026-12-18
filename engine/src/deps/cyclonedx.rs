@@ -508,14 +508,20 @@ impl Source {
                 {
                     top.push(id.clone());
                 }
+                // Trivy drops a key naming no package in the file, such as an npm alias folder, and
+                // leaves a package whose every key was dropped out of the graph.
+                let declared = match pkg.metadata.get("DependsOn") {
+                    Some(values) => values.as_array()?.as_slice(),
+                    None => &[],
+                };
                 let mut deps = Vec::new();
-                if let Some(values) = pkg.metadata.get("DependsOn") {
-                    for dep in values.as_array()? {
-                        deps.push(ids.get(dep.as_str()?)?);
-                    }
+                for dep in declared {
+                    deps.extend(ids.get(dep.as_str()?));
                 }
-                deps.sort_unstable();
-                edges.push(json!({"ref":id,"dependsOn":deps}));
+                if declared.is_empty() || !deps.is_empty() {
+                    deps.sort_unstable();
+                    edges.push(json!({"ref":id,"dependsOn":deps}));
+                }
             }
             if top.is_empty() {
                 return None;
@@ -627,4 +633,58 @@ fn saved_inventory_requires_consistent_coordinates_and_one_owner_per_reference()
     }
     bom["dependencies"][0]["ref"] = bom["dependencies"][1]["ref"].clone();
     assert!(decode(&bom).is_none());
+}
+
+#[test]
+fn dangling_dependency_keys_are_dropped_as_trivy_does() {
+    let deps = |d: &[&str]| d.iter().map(|s| s.to_string()).collect();
+    let packages = vec![
+        native::package(
+            "npm",
+            "cliui",
+            "8.0.2",
+            Some("direct"),
+            deps(&["wrap-ansi-cjs@7.0.0", "wrap-ansi@7.0.0"]),
+        )
+        .unwrap(),
+        native::package("npm", "wrap-ansi", "7.0.0", Some("indirect"), vec![]).unwrap(),
+        native::package(
+            "npm",
+            "only-alias",
+            "1.0.0",
+            Some("direct"),
+            deps(&["strip-ansi-cjs@6.0.1"]),
+        )
+        .unwrap(),
+    ];
+    let source = Source {
+        native: true,
+        labels: Default::default(),
+        snapshot: None,
+        inventory: super::TrivyReport {
+            schema_version: 2,
+            results: Some(vec![Row {
+                target: "package-lock.json".into(),
+                package_type: Some("npm".into()),
+                class: Some("lang-pkgs".into()),
+                packages: Some(packages),
+                licenses: None,
+                vulnerabilities: None,
+            }]),
+            metadata: BTreeMap::from([("ArtifactName".into(), json!("fixture"))]),
+        },
+    };
+    let bom = source.cyclonedx().unwrap();
+    let edges: BTreeMap<_, _> = bom["dependencies"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| (e["ref"].as_str().unwrap(), e["dependsOn"].clone()))
+        .collect();
+    assert_eq!(
+        edges["pkg:npm/cliui@8.0.2"],
+        json!(["pkg:npm/wrap-ansi@7.0.0"])
+    );
+    assert_eq!(edges["pkg:npm/wrap-ansi@7.0.0"], json!([]));
+    assert!(!edges.contains_key("pkg:npm/only-alias@1.0.0"));
 }

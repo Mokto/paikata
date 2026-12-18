@@ -1437,6 +1437,24 @@ reports with forced Trivy, all with 767 findings. On the full panel every
 JSON and SARIF pair matched `main` except `marked`'s. The whole `redux` tree
 still uses Trivy because its six npm locks exceed the 10,000-package budget.
 
+## Dangling npm alias edges in CycloneDX
+
+`jasmine`, `marked` and `redux` read their npm locks natively but still wrote
+CycloneDX with `trivy convert`. The inventory keeps Trivy's dependency keys,
+and an alias such as `string-width-cjs` or a tarball package installed as
+`marked-repo` leaves a key that names no package in the file. Paikata's
+writer declined on such a key; Trivy's encoder skips it, and a package whose
+every key was skipped gets no entry in the dependency graph. The writer now
+does the same.
+
+The normalized CycloneDX from `trivy convert` and from Paikata matched for all
+three trees: components, dependency graph, root and vulnerabilities, with
+bom-refs mapped to package URLs and IDs. On the panel, no snapshot that reads
+packages natively still runs `trivy convert`, and every JSON and SARIF pair
+matched the previous image's except `marked`'s forced runs and the recheck of
+their Trivy-made inventory. `jasmine` and `marked` keep OSV extraction for
+their Git and tarball dependencies.
+
 ## Uppercase npm names and the package budget
 
 `axios` and `nyc` declined on `JSONStream`: the npm reader rejected uppercase
