@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.17.0](https://github.com/Mokto/paikata/compare/v0.16.0...v0.17.0) (2026-12-18)
+
+
+### Features
+
+* report scopes that only skipped named files in skipped_scopes ([#169](https://github.com/Mokto/paikata/issues/169)) ([483f42d](https://github.com/Mokto/paikata/commit/483f42d2bb0abc8a248f1b477d8b7cfc644621f0))
+* scan Git history only for commits added since a covered base ([#171](https://github.com/Mokto/paikata/issues/171)) ([5ba6cfb](https://github.com/Mokto/paikata/commit/5ba6cfb1a1c0174962cd56876256d7f957a4981b))
+
 ## [0.16.0](https://github.com/Mokto/paikata/compare/v0.15.1...v0.16.0) (2026-12-17)
 
 
