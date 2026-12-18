@@ -1087,7 +1087,7 @@ Rust also evaluates supported Dockerfiles and Containerfiles. A
 [Rust parser](engine/src/scanners/trivy/docker.rs) follows BuildKit's line
 joining, comments, `syntax` and `check` directives, word splitting and
 instruction checks as Trivy applies them strictly, including the flags BuildKit
-accepts on `FROM`, `COPY`, `ADD` and `RUN` and their parse-time checks. The evaluator ports each default
+accepts on `FROM`, `COPY`, `ADD`, `RUN` and `HEALTHCHECK CMD` and their parse-time checks. The evaluator ports each default
 `trivy-checks` Dockerfile policy: base images, including variables resolved
 from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
 working directories, copies, instruction counts, package-manager commands
@@ -1097,9 +1097,10 @@ joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
 `export` and `$NAME` or `${NAME}`. Nested commands, subshells, compound
 statements, comments and other expansions use Trivy, but only when the text
 names a package manager, because otherwise no such policy can match.
-Heredocs, a custom `escape` directive, `ONBUILD`, `HEALTHCHECK` and quoted
-flags, inline ignore rules (any text with `trivy:` or `tfsec:`; Trivy matches
-those prefixes exactly, so a comment that only says "ignore" stays native), two secret names on one line, secret
+Heredocs, a custom `escape` directive, `ONBUILD`, quoted flags,
+`HEALTHCHECK` durations other than plain `ns` to `h` terms, inline ignore
+rules (any text with `trivy:` or `tfsec:`; Trivy matches those prefixes
+exactly, so a comment that only says "ignore" stays native), two secret names on one line, secret
 file paths and ambiguous instructions also use Trivy.
 
 Trivy evaluates every Dockerfile in a scan as one batch, and a policy that
@@ -1197,7 +1198,9 @@ Terraform plan document. The detectors need keys such as `apiVersion`, `kind`
 and `metadata`, or `Resources`. In YAML, Rust looks for them in every scalar
 of the whole stream, so a key Trivy finds in a `---`-separated part, behind
 an escape or through a merge can't be missed, while comments don't count;
-tags or YAML Rust can't parse fall back to the raw text. JSON is parsed and
+tags or YAML Rust can't parse fall back to the raw text, where a key
+must appear literally unless a line other than a comment holds an escape or
+a tag, such as `!!binary`. ERB templates are typical. JSON is parsed and
 matched the way Go's `encoding/json` does, including case-insensitive
 struct fields. An ARM parameters file or template without resources is inert
 too: the Azure checks evaluate resources only. JSON with comments is invalid
