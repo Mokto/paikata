@@ -1664,7 +1664,8 @@ Manifests and lockfiles under a test data directory are still checked, but
 one that can't be read or resolved doesn't leave `deps` or `malware`
 incomplete and gets no configuration issue. A test data directory is any
 directory named `fixture`, `fixtures`, `__fixtures__` or `testdata`, in any
-case, or a `src/test/resources` directory. Scaffolding templates get the
+case, or Maven's `src/test/resources`, `src/test/resources-*` or
+`src/test/projects` directories. Scaffolding templates get the
 same treatment: a directory named `template` or `templates`, or starting with
 `template-`, inside a `create-*` package, such as
 `packages/create-vite/template-react/package.json`. Static analysis excuses
