@@ -2290,8 +2290,12 @@ helper parse and evaluate at most two roots concurrently, bounded by
 `GOMAXPROCS`. Each parser has its own options and evaluation context.
 Policy evaluation stays in Trivy's original root order. The [IAM adapter
 correction](trivy/iam.patch) restores singleton wildcard resources for the
-pinned AWS-0346 check in Terraform fallback. The helpers disable Trivy's
-deferred log buffer before processing inputs.
+pinned AWS-0346 check in Terraform fallback. The [DNSSEC adapter
+correction](trivy/dnssec.patch) reads a Google DNS zone's `dnssec_config`
+without `state` as off, where stock Trivy panics. If Trivy panics on another
+input, the warm helper answers that request as crashed and keeps serving, so the
+worker skips the file as `unevaluated_configuration_file` like a CLI scan does.
+The helpers disable Trivy's deferred log buffer before processing inputs.
 
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |

@@ -43,10 +43,6 @@ fn zones(m: &Modules) -> J {
                 let dnssec = match b.block("dnssec_config") {
                     None => Meta::of(b).obj([("enabled", Meta::of(b).val(false))]),
                     Some(d) => {
-                        let Some(state) = d.attr("state") else {
-                            unsure();
-                            return J::Null;
-                        };
                         let specs: Vec<J> = d
                             .blocks("default_key_specs")
                             .map(|k| {
@@ -56,13 +52,12 @@ fn zones(m: &Modules) -> J {
                                 ])
                             })
                             .collect();
-                        Meta::of(d).obj([
-                            (
-                                "enabled",
-                                Meta::attr(d, state).val(equals(d, "state", "on")),
-                            ),
-                            ("defaultkeyspecs", list(specs)),
-                        ])
+                        // Paikata's Trivy build reads an omitted state as off (trivy/dnssec.patch).
+                        let enabled = match d.attr("state") {
+                            Some(state) => Meta::attr(d, state).val(equals(d, "state", "on")),
+                            None => Meta::of(d).val(false),
+                        };
+                        Meta::of(d).obj([("enabled", enabled), ("defaultkeyspecs", list(specs))])
                     }
                 };
                 Meta::of(b).obj([

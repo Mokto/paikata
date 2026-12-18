@@ -1,0 +1,59 @@
+--- a/adapt.go
++++ b/adapt.go
+@@ -41,10 +41,15 @@
+ 	}
+ 
+ 	stateAttr := DNSSecBlock.GetAttribute("state")
++	// An omitted state is off. GetMetadata on the missing attribute would dereference nil.
++	enabled := iacTypes.BoolDefault(false, DNSSecBlock.GetMetadata())
++	if stateAttr != nil {
++		enabled = iacTypes.Bool(stateAttr.Equals("on"), stateAttr.GetMetadata())
++	}
+ 
+ 	DNSSec := dns.DNSSec{
+ 		Metadata:        DNSSecBlock.GetMetadata(),
+-		Enabled:         iacTypes.Bool(stateAttr.Equals("on"), stateAttr.GetMetadata()),
++		Enabled:         enabled,
+ 		DefaultKeySpecs: adaptKeySpecs(DNSSecBlock),
+ 	}
+ 
+--- a/adapt_test.go
++++ b/adapt_test.go
+@@ -62,6 +62,37 @@
+ 				},
+ 			},
+ 		},
++		{
++			name: "dnssec without state",
++			terraform: `
++resource "google_dns_managed_zone" "example" {
++  name     = "example-zone"
++  dns_name = "example.com."
++  dnssec_config {
++    default_key_specs {
++      algorithm = "rsasha1"
++      key_type  = "keySigning"
++    }
++  }
++}
++`,
++			expected: dns.DNS{
++				ManagedZones: []dns.ManagedZone{
++					{
++						Visibility: iacTypes.StringTest("public"),
++						DNSSec: dns.DNSSec{
++							Enabled: iacTypes.BoolTest(false),
++							DefaultKeySpecs: []dns.KeySpecs{
++								{
++									Algorithm: iacTypes.StringTest("rsasha1"),
++									KeyType:   iacTypes.StringTest("keySigning"),
++								},
++							},
++						},
++					},
++				},
++			},
++		},
+ 	}
+ 
+ 	for _, test := range tests {

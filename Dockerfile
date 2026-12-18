@@ -81,7 +81,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 FROM go AS warm
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
-COPY trivy/main.go trivy/shared.go trivy/pods.go trivy/manifests.go trivy/terraform.go trivy/roots.patch trivy/references.patch trivy/iam.patch trivy/objects.patch /
+COPY trivy/main.go trivy/shared.go trivy/pods.go trivy/manifests.go trivy/terraform.go trivy/roots.patch trivy/references.patch trivy/iam.patch trivy/objects.patch trivy/dnssec.patch trivy/main_test.go /
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     go mod download -json github.com/aquasecurity/trivy@v0.77.0 > /tmp/module && \
     grep -Fq 'h1:B3EW+sy125g++U1Qp6L4WUd1Yw4JKMM1KI7hQxH+oIA=' /tmp/module && \
@@ -90,11 +90,14 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     cp -R . /tmp/trivy && cd /tmp/trivy && \
     git apply --directory=pkg/iac/terraform/context /objects.patch && \
     go test -mod=readonly ./pkg/iac/terraform/context && \
+    git apply --directory=pkg/iac/adapters/terraform/google/dns /dnssec.patch && \
+    go test -mod=readonly ./pkg/iac/adapters/terraform/google/dns && \
     git apply --directory=pkg/iac/scanners/terraform /roots.patch /references.patch /iam.patch && \
     go test -mod=readonly ./pkg/iac/scanners/terraform/parser -run 'ForEach|CountMetaArgument' && \
     parser=pkg/iac/scanners/terraform/parser/parser.go && \
     sed -i '/^func New(moduleFS fs.FS, moduleSource string, opts ...Option) /a\        opts = append(opts, OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata"))' "$parser" && \
     grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
+    go test -mod=readonly /main.go /shared.go /manifests.go /main_test.go && \
     go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /shared.go /manifests.go && \
     /paikata-trivy metadata > /rules.json
 
