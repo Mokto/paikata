@@ -136,6 +136,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/publish.sh release
 
+  evaluate:
+    needs: release
+    uses: ./.github/workflows/eval.yml
+    with:
+      version: ${{ github.ref_name }}
+    secrets:
+      PAIKATA_EVAL_TOKEN: ${{ secrets.PAIKATA_EVAL_TOKEN }}
+
   dispatch:
     needs: release
     runs-on: ubuntu-24.04
