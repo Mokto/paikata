@@ -325,6 +325,13 @@ fn evaluate(ctx: &Context, summary: &mut Summary, findings: &mut Vec<Finding>) -
                     }
                     _ => None,
                 },
+                "azure-vault-purge" => match setting {
+                    None | Some(Value::Null) => Some((
+                        false,
+                        "absent (Azure omits it until purge protection is enabled)",
+                    )),
+                    Some(on) => on.as_bool().map(|b| (b, if b { "true" } else { "false" })),
+                },
                 "hetzner-server-backups" => setting.and_then(backup_window),
                 "hetzner-server-public-address" => {
                     let ipv4 = primary_ip(row.pointer("/public_net/ipv4"), false);

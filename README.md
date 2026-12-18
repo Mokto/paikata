@@ -572,7 +572,7 @@ account data, infer access from IAM or establish what is deployed now.
 | `aws-rds` | DescribeDBInstances: `DBInstances[].DBInstanceArn` | Storage encryption, standalone instance deletion protection, public endpoint setting |
 | `aws-ebs` | DescribeVolumes: `Volumes[].VolumeId` | Volume encryption |
 | `azure-storage` | ARM Storage Accounts list: `value[].id` | HTTPS-only, shared key, anonymous blob access and public network defaults |
-| `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection and Azure RBAC |
+| `azure-vault` | ARM Key Vault list: `value[].id` | Purge protection (Azure omits the setting until enabled, so absent counts as off) and Azure RBAC |
 | `gcp-bucket` | Cloud Storage JSON API: `items[].selfLink` | Uniform bucket-level access and versioning |
 | `gcp-sql` | Cloud SQL Admin API: `items[].selfLink` | Primary backups, deletion protection and public IPv4 |
 | `hetzner-server` | [List Servers](https://docs.hetzner.cloud/reference/cloud#tag/servers): `servers[].id` | Deletion and rebuild protection, automatic backups, public Primary IPs |
