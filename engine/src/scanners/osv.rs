@@ -971,12 +971,14 @@ pub(crate) fn fixture(file: &str) -> bool {
         ["fixture", "fixtures", "__fixtures__", "testdata"]
             .iter()
             .any(|f| d.eq_ignore_ascii_case(f))
-    }) || dirs.windows(3).any(|w| w == ["src", "test", "resources"])
-        || dirs
-            .iter()
-            .skip_while(|d| !d.starts_with("create-"))
-            .skip(1)
-            .any(|d| *d == "template" || *d == "templates" || d.starts_with("template-"))
+    }) || dirs.windows(3).any(|w| {
+        w[..2] == ["src", "test"]
+            && (w[2] == "projects" || w[2] == "resources" || w[2].starts_with("resources-"))
+    }) || dirs
+        .iter()
+        .skip_while(|d| !d.starts_with("create-"))
+        .skip(1)
+        .any(|d| *d == "template" || *d == "templates" || d.starts_with("template-"))
 }
 
 #[test]
@@ -987,6 +989,8 @@ fn excuses_only_test_data_directories() {
         "a/__fixtures__/x/package-lock.json",
         "pkg/testdata/go.mod",
         "its/src/test/resources/x/a.pom",
+        "core/src/test/resources-project-builder/foo/pom.xml",
+        "core/src/test/projects/MNG-7648/pom.xml",
         "packages/create-vite/template-lit/package.json",
         "packages/create-next-app/templates/app/js/package.json",
     ] {
@@ -997,6 +1001,9 @@ fn excuses_only_test_data_directories() {
         "fixtures.json",
         "src/fixtures-app/package.json",
         "src/test/java/pom.xml",
+        "src/test/pom.xml",
+        "src/test/resourcesx/pom.xml",
+        "src/main/projects/pom.xml",
         "resources/src/test/package.json",
         "package.json",
         "packages/create-vite/package.json",
