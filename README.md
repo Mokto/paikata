@@ -1240,11 +1240,15 @@ For nested npm locks, each dependency resolves to the nearest recorded
 installation, including scoped, peer and optional dependencies. In v2 and
 v3 a root declaration marks only the top-level installation as direct.
 The v1 `requires` graph does not establish directness. Two versions
-of one package keep separate paths. Copies of the same version merge only
-when their dependency edges agree; a licence missing from one copy is taken
-from another, as Trivy does, but two different licences use the reference
-tools. `package.json` next to the lock is not a second set of installed
-versions. OSV and remediation still inspect declarations independently.
+of one package keep separate paths. Copies of the same version merge into
+one package whose edges are the union of every copy's, so it can depend on
+two versions of one child. Trivy keeps only the edges of whichever copy Go's
+map iteration reaches first, so its graph for such a lock changes between
+runs; the union contains each of them and is the same every run. A licence
+missing from one copy is taken from another, as Trivy does, but two
+different licences use the reference tools. `package.json` next to the lock
+is not a second set of installed versions. OSV and remediation still inspect
+declarations independently.
 
 An alias such as `string-width-cjs` names the package after its `name`
 field in both tools, while Trivy's dependency edge keeps the folder name.

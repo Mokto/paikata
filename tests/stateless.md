@@ -1405,6 +1405,38 @@ On the full panel, packages ran without either CLI on 12 snapshots instead of
 matched the earlier image except `marked`: six scans gave five distinct
 reports with each image, all with 767 findings.
 
+## Duplicate npm installations
+
+Trivy's npm parser collapses installations by package ID and records edges
+only for the first copy it reaches (`parse.go` skips the rest), iterating a
+Go map. When copies of one version have different children, its graph changes
+between runs. Paikata now takes the union of the copies' edges instead of
+declining. Two copies with different licences still use the reference tools.
+
+For each of 14 `package-lock.json` files from 9 panel snapshots, alone with
+its `package.json`, ran `scan` and directory `sbom` twice natively and four
+times with `TRIVY_BIN` and `OSV_SCANNER_BIN` forced. For the 12 locks read
+without `trivy fs`:
+
+- Native runs were byte-identical to each other.
+- CycloneDX components matched every forced run.
+- Every edge of every forced run was in the native graph. A lock oracle,
+  resolving each installation's dependencies by nearest `node_modules` in
+  Python, contained every native edge.
+- Findings matched every forced run apart from `dependency` and
+  `remediation`, including fingerprints.
+
+| Locks | Forced graph variants | Native now |
+| --- | ---: | --- |
+| `mocha`; `redux` `counter-ts`, `shopping-cart`, `todos`, `tree-view` | 2–3 | Yes, newly; reports equal to all four forced runs |
+| `marked` | 4 | Without `trivy fs`; a GitHub tarball keeps OSV extraction |
+| `axios`, `nyc` | 1–3 | No: uppercase `JSONStream` |
+
+Six whole-tree scans of `marked` gave one report natively and four distinct
+reports with forced Trivy, all with 767 findings. On the full panel every
+JSON and SARIF pair matched `main` except `marked`'s. The whole `redux` tree
+still uses Trivy because its six npm locks exceed the 10,000-package budget.
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned
