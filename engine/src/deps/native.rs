@@ -974,11 +974,19 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
             }
             std::collections::btree_map::Entry::Occupied(mut slot) => {
                 let saved = slot.get_mut();
-                // Trivy collapses installations by ID. Conflicting edges or licences depend on
-                // traversal order, but a missing licence is filled from any copy.
+                // Trivy collapses installations by ID and keeps the edges of whichever copy Go's
+                // map iteration reaches first. The union holds every result it can give.
                 if saved.metadata.get("DependsOn") != pkg.metadata.get("DependsOn") {
-                    return None;
+                    let deps: BTreeSet<String> = [&*saved, &pkg]
+                        .iter()
+                        .filter_map(|p| p.metadata.get("DependsOn")?.as_array())
+                        .flatten()
+                        .filter_map(|dep| Some(dep.as_str()?.to_owned()))
+                        .collect();
+                    edges = edges.checked_sub(deps.len())?;
+                    saved.metadata.insert("DependsOn".into(), json!(deps));
                 }
+                // A missing licence is filled from any copy, but of two Trivy keeps the first.
                 match (
                     saved.metadata.get("Licenses"),
                     pkg.metadata.remove("Licenses"),
@@ -1262,7 +1270,7 @@ mod tests {
     }
 
     #[test]
-    fn nearest_installation_wins_and_only_equivalent_copies_merge() {
+    fn nearest_installation_wins_and_copies_merge_their_edges() {
         let lock = r#"{"lockfileVersion":3,"packages":{
             "":{"dependencies":{"a":"1","shared":"1"}},
             "node_modules/a":{"version":"1.0.0","optionalDependencies":{"@org/b":"1"}},
@@ -1286,13 +1294,21 @@ mod tests {
             packages[2].metadata["DependsOn"],
             json!(["c@1.0.0", "shared@1.0.0"])
         );
-        assert!(
-            npm(
-                &lock.replace(r#""dev":true"#, r#""dependencies":{"c":"1"}"#),
-                6
-            )
-            .is_none()
+        // The two copies of `shared` resolve `c` to different versions; the merged package keeps both.
+        let children = lock.replace(r#""dev":true"#, r#""dependencies":{"c":"1"}"#);
+        let children = children.replace(
+            r#""node_modules/shared":{"version":"1.0.0"}"#,
+            r#""node_modules/shared":{"version":"1.0.0","dependencies":{"c":"2"}}"#,
         );
+        let (_, packages, _) = parse("package-lock.json", &children, 6).unwrap();
+        assert_eq!(packages[1].id.as_deref(), Some("shared@1.0.0"));
+        assert_eq!(
+            packages[1].metadata["DependsOn"],
+            json!(["c@1.0.0", "c@2.0.0"])
+        );
+        let one_sided = lock.replace(r#""dev":true"#, r#""dependencies":{"c":"1"}"#);
+        let (_, packages, _) = parse("package-lock.json", &one_sided, 6).unwrap();
+        assert_eq!(packages[1].metadata["DependsOn"], json!(["c@1.0.0"]));
         // Trivy fills a missing licence from any copy, but keeps whichever of two it reaches first.
         let licensed = lock.replace(r#""dev":true"#, r#""license":"MIT""#);
         let (_, packages, _) = parse("package-lock.json", &licensed, 6).unwrap();
