@@ -3200,6 +3200,50 @@ CPU 219 → 197 ms, maximum RSS 103 MiB both; job wall 80 → 75 ms, within the
 62–99 ms spread. Reports were identical. Not measured: a quiet host, worker
 jobs and image build time.
 
+## Links and non-ASCII names in IaC discovery
+
+Any symlink or non-ASCII file name used to send the whole tree to `trivy
+config`. In 16 open-source repositories that was the most common fallback
+(5 repositories). Neither rule was needed:
+
+- Trivy's walker (`pkg/fanal/walker/fs.go`) passes only regular files to the
+  analyzers, `filepath.WalkDir` doesn't follow directory links, and the
+  misconfig scanners read the in-memory filesystem built from those files.
+  Ansible's OS-path reads are for host configuration such as
+  `/etc/ansible/hosts`, not repository files. Paikata's Go manifest review
+  also skips non-regular files. A link and everything behind it is therefore
+  invisible to configuration checks, and discovery now ignores it. Static
+  analysis still keeps the full rule set for links.
+- A path Trivy's skip list can't name was already rescanned by Trivy and its
+  native findings dropped (`literal`). The only non-ASCII hazard is name
+  detection. Go's case mapping and folding turn exactly four runes into ASCII
+  letters (`İ`, `ı`, `ſ` and the Kelvin sign, checked over all of Unicode),
+  so Trivy can detect `Doc\u{212A}erfile` as a Dockerfile. A name with one
+  of them makes the tree mixed, and Dockerfiles join Trivy's batch.
+
+macOS's filesystem treats the Kelvin sign as `K`, so that fixture is created
+inside the Linux container.
+
+**Fixtures** (Rust unit controls and container runs, compared with forced
+Trivy). Links to a YAML file, a Dockerfile, a `Chart.yaml`, chart, Terraform
+module and Ansible `roles` directories outside the tree, `/etc/hosts` and a
+missing target; Kubernetes YAML and JSON under `æøå/`; `新.md`. Before, Trivy
+ran on the whole tree. After, neither Trivy nor the review ran, and JSON and
+SARIF were byte-identical to forced Trivy (31 IaC findings). With a module
+behind a link, Rust's Terraform declines the configuration and Trivy reads
+the remainder, as it would without the link. With `naïve/main.tf`,
+`café/Dockerfile`, `ſervice.yaml` and the Kelvin-sign Dockerfile added,
+Trivy rescans those and results are again byte-identical (59 findings).
+
+**Repositories.** Full offline scans of the 16 repositories from
+[declined files](#declined-files-without-the-go-decoder) gave identical IaC
+findings and failed scopes before and after. Four of the five former whole-tree
+fallbacks now reach a later reason: argo-cd (a possible playbook), super-linter
+and kustomize (charts or project inputs), docusaurus (declined files; job wall
+3.8 → 1.6 s, one run each). ansible-lint keeps it: every configuration file
+sits under an Ansible project marker, so nothing is native. The remaining
+reasons, not links, now decide the fallback rate.
+
 ## Live Kubernetes
 
 Four alternating pairs per input on shared Linux arm64 with other scanner
