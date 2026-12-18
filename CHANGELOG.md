@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.19.0](https://github.com/Mokto/paikata/compare/v0.18.0...v0.19.0) (2026-12-18)
+
+
+### Features
+
+* **deps:** merge the edges of duplicate npm installations ([#184](https://github.com/Mokto/paikata/issues/184)) ([57739da](https://github.com/Mokto/paikata/commit/57739da1d644a506d798b00d1680ca0659ffcc22))
+* evaluate more Dockerfiles and npm/pnpm locks natively instead of via Trivy ([#182](https://github.com/Mokto/paikata/issues/182)) ([a290f20](https://github.com/Mokto/paikata/commit/a290f20cc51eeb5473eaede74b2198a96d274a80))
+* **iac:** evaluate Terraform in Rust instead of paikata-decode ([#185](https://github.com/Mokto/paikata/issues/185)) ([7b851c5](https://github.com/Mokto/paikata/commit/7b851c542dc592694cb567a3d31900d75c59e4de))
+
+
+### Bug Fixes
+
+* **deps:** read uppercase npm names and count the package budget across the tree ([#187](https://github.com/Mokto/paikata/issues/187)) ([f0146c6](https://github.com/Mokto/paikata/commit/f0146c6db6fdcdc6b321d3a50afaa6f72a1b6a09))
+* **deps:** treat Maven src/test/projects and src/test/resources-* as test data ([#189](https://github.com/Mokto/paikata/issues/189)) ([cd0548e](https://github.com/Mokto/paikata/commit/cd0548e7e9d831d888430a14025a5f74144f507b))
+* **iac:** keep IaC results when Trivy cannot place or evaluate a file ([#191](https://github.com/Mokto/paikata/issues/191)) ([20416d3](https://github.com/Mokto/paikata/commit/20416d3e4827a4a2da76463a2364bad69a62753c))
+* keep native Go, PHP, Ruby and Rust policies when a repository has shell scripts or non-ASCII file names ([#186](https://github.com/Mokto/paikata/issues/186)) ([62dfeab](https://github.com/Mokto/paikata/commit/62dfeab06136d2069fab0ce7c2e9feeea54393da))
+* **sbom:** drop dangling dependency keys when writing CycloneDX, as Trivy does ([#188](https://github.com/Mokto/paikata/issues/188)) ([1cc438c](https://github.com/Mokto/paikata/commit/1cc438c9344a0f4b420e15700395afd1802056b7))
+* **sbom:** name the files behind an incomplete directory inventory ([#190](https://github.com/Mokto/paikata/issues/190)) ([ade1d71](https://github.com/Mokto/paikata/commit/ade1d71970aab5b45ec6c4b87fff8e8fd46ac459))
+
+
+### Performance Improvements
+
+* pass Opengrep fallback files explicitly up to an argv size limit instead of 256 files ([#195](https://github.com/Mokto/paikata/issues/195)) ([3193876](https://github.com/Mokto/paikata/commit/3193876eee30c4cceccb929ebf29a366e77868ec))
+
 ## [0.18.0](https://github.com/Mokto/paikata/compare/v0.17.1...v0.18.0) (2026-12-18)
 
 
