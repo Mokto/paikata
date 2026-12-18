@@ -48,6 +48,8 @@ const GROUPS: &[(&str, &[&str])] = &[
 ];
 
 const MAX_EXPLICIT_TARGETS: usize = 256;
+/// Explicit targets travel in argv, which Linux caps near 128 KiB in the worst case (small stack limit) and macOS at 1 MiB.
+const MAX_TARGET_ARGV: usize = 96 * 1024;
 const SERIAL_FILES: usize = 192;
 const SERIAL_BYTES: u64 = 64 * 1024;
 
@@ -669,7 +671,7 @@ impl Native<'_> {
         seconds: u64,
     ) -> Result<Vec<(BTreeSet<&'a str>, Result<Value>)>> {
         let jobs = jobs.min(files.len());
-        if files.len() > MAX_EXPLICIT_TARGETS {
+        if files.iter().map(|f| f.len() + 1).sum::<usize>() > MAX_TARGET_ARGV {
             return Ok(vec![(files, scan(rules, [root], seconds, jobs, MAX_BYTES))]);
         }
         let run = |rules: &Path, files: &BTreeSet<&str>, workers: usize| {
