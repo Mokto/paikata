@@ -1,5 +1,5 @@
 use super::{Context, Package, Reason, Scan};
-use anyhow::{Context as _, Result, ensure};
+use anyhow::{Context as _, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -609,6 +609,7 @@ fn discover(ctx: &Context, scan: &mut Scan) -> Result<()> {
                 return Ok(());
             }
             Manifest {
+                root,
                 file,
                 scan,
                 packages: &mut packages,
@@ -889,6 +890,7 @@ fn pnpm_importers(path: &Path, limit: u64) -> (Vec<String>, u64) {
 }
 
 struct Manifest<'a> {
+    root: &'a Path,
     file: &'a str,
     scan: &'a mut Scan,
     packages: &'a mut usize,
@@ -922,6 +924,56 @@ pub(super) fn local(manifest: &str, spec: &str) -> bool {
         }
     }
     true
+}
+
+/// Whether `word` appears in `line` as a whole identifier, such as `dependencies` but not
+/// `dependenciesInfo`.
+fn mentions(line: &str, word: &str) -> bool {
+    let ident = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    line.match_indices(word).any(|(i, _)| {
+        !ident(line[..i].chars().next_back()) && !ident(line[i + word.len()..].chars().next())
+    })
+}
+
+/// A dependency line: `Some(Some(pin))` for a literal coordinate, `Some(None)` for a project
+/// module or a build tool that isn't literal, and `None` when it can't be resolved.
+fn gradle_declaration(line: &str, groovy: bool) -> Option<Option<(&str, &str)>> {
+    let (config, arg) = line.split_once(['(', ' '])?;
+    let tool = config == "classpath";
+    // Variant configurations such as `debugImplementation` or `androidTestApi` count too.
+    let base = ["Implementation", "Api", "RuntimeOnly", "CompileOnly"]
+        .iter()
+        .find_map(|suffix| config.strip_suffix(suffix))
+        .is_some_and(|prefix| prefix.bytes().all(|b| b.is_ascii_alphanumeric()));
+    let lower = config.starts_with(|c: char| c.is_ascii_lowercase());
+    if !tool
+        && !(lower && base)
+        && !["implementation", "api", "runtimeOnly", "compileOnly"].contains(&config)
+    {
+        return None;
+    }
+    let arg = if line.as_bytes()[config.len()] == b'(' {
+        arg.strip_suffix(')')?
+    } else if groovy {
+        arg
+    } else {
+        return None;
+    }
+    .trim();
+    if let Some(path) = arg
+        .strip_prefix("project(")
+        .and_then(|p| p.strip_suffix(')'))
+        && quoted(path).is_some_and(|p| p.starts_with(':'))
+    {
+        return Some(None);
+    }
+    let coordinate = quoted(arg).and_then(|s| s.rsplit_once(':'));
+    match coordinate {
+        Some(_) if tool && arg.contains('$') => Some(None),
+        Some(pin) => Some(Some(pin)),
+        None if tool => Some(None),
+        None => None,
+    }
 }
 
 pub(super) fn quoted(s: &str) -> Option<&str> {
@@ -1123,7 +1175,7 @@ impl Manifest<'_> {
             "status" => return self.vcpkg(src),
             "fish_plugins" => return self.fisher(src),
             "Gemfile" | "gems.rb" => return self.gemfile(src),
-            "build.gradle" | "build.gradle.kts" => return self.gradle_build(src),
+            "build.gradle" | "build.gradle.kts" => return self.gradle_build(src, 0),
             "Gemfile.lock" | "gems.locked" => {
                 let mut lines = src.lines();
                 ensure!(
@@ -1480,68 +1532,53 @@ impl Manifest<'_> {
         Ok(())
     }
 
-    fn gradle_build(&mut self, src: &str) -> Result<()> {
-        // A build script that never names these, like Flutter's generated root
-        // `android/build.gradle`, declares no dependency. ponytail: lexical, so a comment or
-        // string with one of the words still counts as a declaration.
-        if ![
-            "dependencies",
-            "plugins",
-            "apply",
-            "classpath",
-            "buildscript",
-        ]
-        .iter()
-        .any(|word| src.contains(word))
-        {
-            return Ok(());
-        }
+    fn gradle_build(&mut self, src: &str, depth: usize) -> Result<()> {
+        // Plugins, `buildscript` classpath entries and the Flutter SDK script are build tools,
+        // not libraries the project ships, so only `dependencies` blocks declare packages.
+        // ponytail: lexical and line-based, so a block opened mid-line or a comment that
+        // mentions `dependencies` leaves the file unresolved.
         let mut lines = src
             .lines()
             .map(str::trim)
             .filter(|s| !s.is_empty() && !s.starts_with("//"));
-        ensure!(
-            lines.next() == Some("dependencies {"),
-            Reason::UnresolvedDependency
-        );
         let mut pins = Vec::new();
-        for line in lines.by_ref() {
-            if line == "}" {
-                ensure!(lines.next().is_none(), Reason::UnresolvedDependency);
-                for (module, version) in pins {
-                    self.pin("maven", module, version)?;
+        while let Some(line) = lines.next() {
+            if line != "dependencies {" {
+                ensure!(
+                    !mentions(line, "dependencies"),
+                    Reason::UnresolvedDependency
+                );
+                if let Some(from) = line.strip_prefix("apply from:") {
+                    let from = quoted(from.trim()).context(Reason::UnresolvedDependency)?;
+                    if !from.contains("/packages/flutter_tools/gradle/") {
+                        // A script in the repository is read with the same rules.
+                        let inside =
+                            !from.starts_with('/') && local(self.file, &format!("./{from}"));
+                        ensure!(depth < 4 && inside, Reason::UnresolvedDependency);
+                        let script = Path::new(self.file).parent().unwrap().join(from);
+                        let bytes = crate::evidence(&self.root.join(script), 1 << 20)
+                            .context(Reason::UnresolvedDependency)?;
+                        self.gradle_build(std::str::from_utf8(&bytes)?, depth + 1)?;
+                    }
                 }
-                return Ok(());
+                continue;
             }
-            let (config, arg) = line
-                .split_once(['(', ' '])
-                .context(Reason::UnresolvedDependency)?;
-            ensure!(
-                matches!(
-                    config,
-                    "implementation"
-                        | "api"
-                        | "runtimeOnly"
-                        | "compileOnly"
-                        | "testImplementation"
-                        | "testRuntimeOnly"
-                ),
-                Reason::UnresolvedDependency
-            );
-            let arg = if line.as_bytes()[config.len()] == b'(' {
-                arg.strip_suffix(')')
-                    .context(Reason::UnresolvedDependency)?
-            } else {
-                ensure!(self.file.ends_with(".gradle"), Reason::UnresolvedDependency);
-                arg
-            };
-            pins.push(
-                quoted(arg.trim())
-                    .and_then(|s| s.rsplit_once(':'))
-                    .context(Reason::UnresolvedDependency)?,
-            );
+            loop {
+                let line = lines.next().context(Reason::ExtractionFailed)?;
+                if line == "}" {
+                    break;
+                }
+                match gradle_declaration(line, self.file.ends_with(".gradle")) {
+                    Some(Some(pin)) => pins.push(pin),
+                    Some(None) => {}
+                    None => bail!(Reason::UnresolvedDependency),
+                }
+            }
         }
-        Err(Reason::ExtractionFailed.into())
+        for (module, version) in pins {
+            self.pin("maven", module, version)?;
+        }
+        Ok(())
     }
 
     fn gradle(&mut self, data: &Value) -> Result<()> {
@@ -1795,4 +1832,45 @@ fn pnpm_importers_span_documents_and_stop_at_the_limit() {
         pnpm_importers(&path, cut).0,
         [".", ".", "examples/.test/app"]
     );
+}
+
+#[test]
+fn gradle_lines() {
+    let pin = |m, v| Some(Some((m, v)));
+    assert_eq!(gradle_declaration("api 'a:b:1.0'", true), pin("a:b", "1.0"));
+    assert_eq!(
+        gradle_declaration("debugImplementation(\"a:b:1.0\")", false),
+        pin("a:b", "1.0")
+    );
+    assert_eq!(
+        gradle_declaration("classpath 'com.android.tools.build:gradle:7.3.0'", true),
+        pin("com.android.tools.build:gradle", "7.3.0")
+    );
+    assert_eq!(
+        gradle_declaration(
+            "classpath \"org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlin\"",
+            true
+        ),
+        Some(None)
+    );
+    assert_eq!(
+        gradle_declaration("implementation project(':core')", true),
+        Some(None)
+    );
+    assert_eq!(
+        gradle_declaration("implementation(project(\":core\"))", false),
+        Some(None)
+    );
+    assert_eq!(gradle_declaration("api 'a:b:1.0'", false), None);
+    assert_eq!(
+        gradle_declaration("implementation files('x.jar')", true),
+        None
+    );
+    assert_eq!(
+        gradle_declaration("implementation platform('a:bom:1')", true),
+        None
+    );
+    assert_eq!(gradle_declaration("Implementation 'a:b:1'", true), None);
+    assert!(mentions("project.dependencies.add(x)", "dependencies"));
+    assert!(!mentions("dependenciesInfo {", "dependencies"));
 }

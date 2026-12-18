@@ -113,6 +113,13 @@ enum Mode {
         #[arg(long, hide = true, requires_all = ["offline", "target"])]
         worker_sha256: Option<String>,
     },
+    /// Download common Maven parent POMs and BOMs from Maven Central into a new advisory snapshot.
+    MavenMirror {
+        dest: PathBuf,
+        /// An earlier mirror whose POMs are reused instead of downloaded again.
+        #[arg(long)]
+        previous: Option<PathBuf>,
+    },
 }
 
 fn regular_file(path: &Path) -> Result<fs::File> {
@@ -471,9 +478,10 @@ fn fixture() -> Context<'static> {
 pub fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     let started = std::time::Instant::now();
-    let memory = (cli.metrics && !matches!(cli.command, Mode::Worker(_)))
-        .then(metrics::Monitor::start)
-        .flatten();
+    let memory = (cli.metrics
+        && !matches!(cli.command, Mode::Worker(_) | Mode::MavenMirror { .. }))
+    .then(metrics::Monitor::start)
+    .flatten();
     if let Some(name) = &cli.target {
         ensure!(
             !name.is_empty()
@@ -488,6 +496,10 @@ pub fn main() -> Result<ExitCode> {
     let mut staged = None;
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
+        Mode::MavenMirror { dest, previous } => {
+            scanners::osv::pom::mirror(dest, previous.as_deref())?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Mode::Cloud { path, .. } | Mode::Verify(verify::Verify { artifact: path, .. }) => {
             ensure!(cli.target.is_some(), "provide a stable --target identifier");
             ensure!(!cli.enrich, "offline checks do not support enrichment");
@@ -616,7 +628,7 @@ pub fn main() -> Result<ExitCode> {
         }
     }
     match cli.command {
-        Mode::Worker(_) => unreachable!(),
+        Mode::Worker(_) | Mode::MavenMirror { .. } => unreachable!(),
         Mode::Run(_) | Mode::Scan { .. } => {
             let bom = check_source(&ctx, &mut report)?;
             if let Some(dir) = checkout {

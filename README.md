@@ -304,6 +304,20 @@ docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
   paikata:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
 ```
 
+To resolve Maven versions that remote parent POMs and imported BOMs manage,
+add a POM mirror to the OSV snapshot before publishing it. This is the only
+step that needs network access, to Maven Central:
+
+```sh
+paikata maven-mirror "$PWD/osv-snapshot/maven" --previous "$PREVIOUS/maven"
+```
+
+It mirrors the 100 newest releases of [common parents and BOMs](engine/src/scanners/osv/pom.rs),
+such as Spring Boot, Jackson, Netty, JUnit, Quarkus and the Apache parents,
+with every parent and BOM they need: about 21,000 POMs and 190 MB. The first
+run downloads them in about 20 minutes. `--previous` hard-links POMs from an
+earlier mirror, so a nightly rebuild downloads only the version lists and new releases.
+
 The Python helper retains every ZIP entry without compression and writes
 a package-name index beside each archive. It publishes the snapshot only
 after all ecosystems are ready. **Rebuild older snapshots once to enable
@@ -1449,17 +1463,31 @@ with `dependency.declared: true`. For these rows `installed_version` is the
 **declared pin**, not an observed installation. A successful declaration
 check does not cover unlisted transitive packages. Supplemental CycloneDX
 libraries backed only by declarations have `paikata:manifest:declared=true`.
-A registry package listed without a version, such as a Maven dependency
-whose version a remote parent POM or BOM manages, leaves `deps` incomplete
-with `unresolved_dependency`.
+A registry package listed without a version leaves `deps` incomplete with
+`unresolved_dependency`. A Maven dependency whose version a remote parent
+POM or imported BOM manages is resolved from the snapshot's
+[POM mirror](#offline-worker-snapshots), following Maven's precedence: the
+POM's own and inherited `dependencyManagement`, interpolated with the
+module's properties, then imported BOMs in order. In-repository parents are
+read through `relativePath`. If a parent or BOM that could set the version
+isn't mirrored, the version stays unresolved. Profiles and repositories
+declared in the POM are not read.
 
 The fallback reads npm runtime, development, optional and peer declarations
 (including literal npm aliases), Composer requirements, Cargo dependencies,
 Python `==` pins (including build requirements, extras and environment markers, which are not evaluated) and literal Poetry versions. Gradle support includes catalog
-versions and a standalone `dependencies` block with one literal coordinate
-per line in Groovy or Kotlin. A build script that mentions none of
-`dependencies`, `plugins`, `apply`, `classpath` or `buildscript`, such as
-Flutter's generated root `android/build.gradle`, declares nothing. A catalog entry does not prove use. Gemfiles
+versions and `dependencies` blocks, at any depth, with one literal coordinate
+per line in Groovy or Kotlin, in any `implementation`, `api`, `runtimeOnly`
+or `compileOnly` configuration including variants such as
+`debugImplementation`. A `project(':module')` entry is project code.
+Plugins and `buildscript` classpath entries are build tools, not shipped
+libraries: `plugins` blocks, `apply plugin:` and the Flutter SDK's
+`flutter.gradle` declare nothing, and a literal classpath coordinate is
+inventoried while one with a variable is skipped. A script applied with
+`apply from:` from inside the repository is read with the same rules; a
+missing or remote one leaves the file unresolved. So does any other mention
+of `dependencies`, such as `project.dependencies.add`, and a `platform(...)`,
+`files(...)` or variable entry. A catalog entry does not prove use. Gemfiles
 must use simple quoted `gem` declarations and an optional public source.
 Build scripts are never run. An unlocked `setup.py` is read from its syntax
 tree: `install_requires`, `setup_requires`, `tests_require` and
