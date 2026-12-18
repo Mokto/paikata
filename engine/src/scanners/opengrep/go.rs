@@ -62,6 +62,7 @@ impl Provider for Go {
             deadline,
             scopes: vec![Scope::default()],
             functions: HashMap::new(),
+            imports: Default::default(),
             aliases: HashMap::new(),
             returns: Vec::new(),
             matches: Vec::new(),
@@ -205,6 +206,8 @@ impl<'a> Value<'a> {
         let ty = match (self.ty, other.ty) {
             (a, b) if a == b => a,
             ("" | "string", "" | "string") => "",
+            ("", t) | (t, "") if plain(t) => t,
+            (a, b) if plain(a) && plain(b) => "",
             _ => return None,
         };
         Some(Self {
@@ -254,6 +257,7 @@ struct Check<'a> {
     deadline: Instant,
     scopes: Vec<Scope<'a>>,
     functions: HashMap<&'a str, Option<Node<'a>>>,
+    imports: std::collections::HashSet<&'a str>,
     aliases: HashMap<&'a str, &'a str>,
     returns: Vec<Value<'a>>,
     matches: Vec<Match>,
@@ -264,6 +268,28 @@ struct Check<'a> {
     jwt: bool,
     has_goto: bool,
     steps: usize,
+}
+
+/// A type no policy looks at. The others carry meaning a merge of two branches would lose.
+fn plain(ty: &str) -> bool {
+    !matches!(
+        ty,
+        "*http.Request"
+            | "*gin.Context"
+            | "echo.Context"
+            | "*fiber.Ctx"
+            | "httprouter.Params"
+            | "*tar.Header"
+            | "*zip.File"
+            | "*template.Template"
+            | "http.ResponseWriter"
+            | "time.Duration"
+            | "decoder"
+            | "literal bytes"
+            | "clean path"
+            | "trim slash"
+            | "next result"
+    )
 }
 
 fn pointer(ty: &str) -> &'static str {
@@ -303,6 +329,21 @@ impl<'a> Check<'a> {
         if path.contains('\\') {
             return None;
         }
+        let mut parts = path.rsplit('/');
+        let mut last = parts.next().unwrap_or_default();
+        if last.starts_with('v') && last[1..].bytes().all(|b| b.is_ascii_digit()) && last.len() > 1
+        {
+            last = parts.next().unwrap_or_default();
+        }
+        let bound = field(n, "name").map_or(last, |a| self.text(a));
+        if bound != "_"
+            && bound != "."
+            && bound
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            self.imports.insert(bound);
+        }
         self.random |= matches!(path, "math/rand" | "math/rand/v2");
         self.crypto_random |= path == "crypto/rand";
         self.text_template |= path == "text/template";
@@ -327,11 +368,14 @@ impl<'a> Check<'a> {
                 || package.is_empty()
                 || package.len() > 128
                 || alias.len() > 128
-                || !package
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-                || self.aliases.insert(alias, package).is_some()
             {
+                return None;
+            }
+            // A last segment such as `go-radix` or `yaml.v3` is no Go identifier, so no policy names it.
+            let identifier = package
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if identifier && self.aliases.insert(alias, package).is_some() {
                 return None;
             }
         }
@@ -1201,7 +1245,7 @@ impl<'a> Check<'a> {
             self.visit(init, depth)?;
         }
         let cond = field(n, "condition")?;
-        self.visit(cond, depth)?;
+        let tested = self.visit(cond, depth)?;
         let neg = field(cond, "operator").is_some_and(|op| op.kind() == "!");
         let test = if neg { field(cond, "operand")? } else { cond };
         let mut guard = None;
@@ -1235,6 +1279,8 @@ impl<'a> Check<'a> {
                 _ => None,
             };
         } else if matches!(field(test, "operator").map(|o| o.kind()), Some("&&" | "||"))
+            // A condition that reads no flowing value has no guard to model.
+            && tested.flow != 0
             && (self.text(test).contains("Contains")
                 || self.text(test).contains("HasPrefix")
                 || self.text(test).contains("IsLocal")

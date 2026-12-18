@@ -1969,6 +1969,44 @@ starts, did not reproduce a median regression: startup 327 / 313 ms (ranges
 179 / 179 MiB, sampled anon 139 / 147 MiB. All 24 jobs matched. These
 samples do not establish a general startup or memory improvement.
 
+### Go on real repositories
+
+The gosec samples and the nine annotated files undersell how often the provider
+defers on production code. On the non-test `.go` files of four public
+repositories, the first reason each file went to Opengrep was a conversion
+or generic call (`(*T)(nil)`, `f[T](x)`), a call to a same-file method name on
+a typed receiver with nothing flowing in or out, a branch merge of a typed and
+an untyped value (`""` against `bool`, `error`, `*slog.Logger`), an import alias
+whose last path segment is not a Go identifier (`go-radix`, `go-toml/v2`), and an
+`&&`/`||` condition that reads no flowing value but names `Contains`, `HasPrefix`
+or `[`. Those now run natively. A receiver chain rooted at an imported package
+or a request cannot be a same-file type, so its method names no longer collide
+with local methods.
+
+Files finished natively, **before / after**, with Opengrep 2.1.0 (21 Go rules)
+as the reference. `tests/native-parity.sh` compared every one of them by rule
+and byte range: no differences on any repository or on the 370 gosec files.
+
+| Repository | Go files | Native before | Native after |
+| --- | ---: | ---: | ---: |
+| gohugoio/hugo | 566 | 187 | 288 |
+| gin-gonic/gin | 59 | 34 | 38 |
+| caddyserver/caddy | 230 | 57 | 103 |
+| prometheus/prometheus | 470 | 141 | 228 |
+
+[coverage.go](sast/go/coverage.go) holds one case for each change, with a
+finding after it, and its Opengrep ranges are in [go.tsv](../engine/tests/go.tsv).
+It went to Opengrep before the change.
+
+SAST stage, scanner v0.17.1 against this build, Docker with two CPUs, medians of
+three single runs on a loaded machine: caddy 7.5 to 2.5 s, prometheus
+7.2 to 6.9 s, gin 0.7 to 0.6 s, hugo unchanged at 6.5 s. Hugo still defers 278
+files, above `MAX_EXPLICIT_TARGETS` (256), so Opengrep rescans the whole tree.
+Still deferred, by file count over the four repositories: writes to a variable
+declared in an enclosing scope while a value flows (55), tainted package-level
+declarations (54), switches with an initializer or an untainted identifier tag (47), calls to a same-file
+function with flowing arguments (45) and `for` loops that append (22).
+
 ### Go branches and archive extraction
 
 Compared with the alias build, 23 more gosec files ran natively (two G201,
