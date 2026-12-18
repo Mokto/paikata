@@ -5,6 +5,7 @@ image=${1:-$(docker build -q .)}
 shard=${2:-all}
 case $shard in all | parity | source | heldout | kubernetes) ;; *) echo "unknown shard: $shard" >&2; exit 2 ;; esac
 reference=$(mktemp -d)
+chmod 755 "$reference" # mktemp creates 0700; the image's non-root user must read the mounted helper
 trap 'rm -rf "$reference"' EXIT
 if [ "$shard" = all ] || [ "$shard" = kubernetes ]; then
     docker build --target psa-reference --output "type=local,dest=$reference" .
