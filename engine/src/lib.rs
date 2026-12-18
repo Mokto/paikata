@@ -379,7 +379,11 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let failures = report.failed_scopes.len();
         let mut generate = || {
             if dependencies {
-                check(&sbom::Inventory(inventory.as_ref()), ctx, report)
+                check(
+                    &sbom::Inventory(inventory.as_ref(), Default::default()),
+                    ctx,
+                    report,
+                )
             }
         };
         if outside {
@@ -644,7 +648,11 @@ pub fn main() -> Result<ExitCode> {
         }
         Mode::Sbom { .. } | Mode::Image { .. } => {
             if !sbom::existing(&ctx) {
-                check(&sbom::Inventory(None), &ctx, &mut report);
+                check(
+                    &sbom::Inventory(None, Default::default()),
+                    &ctx,
+                    &mut report,
+                );
             }
             sbom::analyze(&ctx, &mut report, 0)?;
         }

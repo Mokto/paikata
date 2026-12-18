@@ -1308,7 +1308,12 @@ fn supplement(
     Ok(changed)
 }
 
-pub fn inventory(ctx: &Context, bom: &mut Value, native: Option<Scan>) -> Result<()> {
+pub fn inventory(
+    ctx: &Context,
+    bom: &mut Value,
+    native: Option<Scan>,
+    issues: &mut Vec<crate::scanners::trivy::ConfigurationIssue>,
+) -> Result<()> {
     let mut scan = extract(ctx, native).unwrap_or_else(|error| Scan {
         problems: BTreeSet::from([Reason::classify(&error)]),
         ..Default::default()
@@ -1316,6 +1321,9 @@ pub fn inventory(ctx: &Context, bom: &mut Value, native: Option<Scan>) -> Result
     manifests::collect(ctx, &mut scan);
     let files = catalog(ctx, bom, &mut scan)?;
     supplement(bom, &scan, &files)?;
+    issues.extend(scan.gap_files.iter().map(|(file, reason)| {
+        crate::scanners::trivy::ConfigurationIssue::dependency(file, *reason)
+    }));
     let gaps = scan.gap_files.iter().map(|(_, reason)| reason);
     if let Some(reason) = scan.problems.iter().chain(gaps).min() {
         return Err((*reason).into());

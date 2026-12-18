@@ -911,7 +911,8 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `source_analysis_limit_reached` | Static analysis skipped a source file over 1,000,000 bytes or stopped on a time or memory limit. |
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
-the files behind a `deps` scope gap: manifests Paikata reads itself,
+the files behind a `deps` scope gap, and behind an `sbom` gap when `sbom` inventories a
+directory: manifests Paikata reads itself,
 lockfile entries without a checkable version, registry coordinate or
 advisory source (such as CocoaPods and conda), and lockfiles OSV-Scanner
 reports it could not extract. The
