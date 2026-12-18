@@ -2489,8 +2489,11 @@ between providers and Opengrep, with a stub Opengrep.
 
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
-checks run concurrently. Extensionless executables, links, uncertain
-discovery and unrecognized rule layouts keep the full rule set.
+checks run concurrently. Extensionless executables with a shell shebang add
+the `bash` group, and ones without a shebang add nothing; any other shebang,
+unreadable files, links, uncertain discovery and unrecognized rule layouts
+keep the full rule set. Non-ASCII file names don't: Trivy scans everything,
+but the languages are still known.
 When upgrading Opengrep, check its filename and interpreter matching against
 `GROUPS` in [engine/src/scanners/opengrep.rs](engine/src/scanners/opengrep.rs).
 

@@ -112,14 +112,24 @@ impl Sast {
             return;
         }
         // Extensionless executables (including dotfiles) may select a language by shebang.
-        if !name.trim_start_matches('.').contains('.')
+        let mut ext = ext;
+        if name != "dockerfile"
+            && !name.trim_start_matches('.').contains('.')
             && !entry
                 .metadata()
                 .is_ok_and(|m| m.permissions().mode() & 0o111 == 0)
         {
             self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
-            self.require_all();
-            return;
+            match shebang(&entry.path()) {
+                Some(Shebang::Shell) => ext = "sh",
+                // Opengrep selects no language for a file without a shebang.
+                Some(Shebang::None) => return,
+                // Native policies only find files by extension, so they must not run alone.
+                Some(Shebang::Other) | None => {
+                    self.require_all();
+                    return;
+                }
+            }
         }
         if self.languages.len() == GROUPS.len() {
             return;
@@ -964,6 +974,30 @@ fn extensionless(path: &str) -> bool {
     !name.trim_start_matches('.').contains('.')
 }
 
+enum Shebang {
+    Shell,
+    Other,
+    None,
+}
+
+fn shebang(path: &Path) -> Option<Shebang> {
+    use std::io::Read;
+    let mut prefix = Vec::new();
+    crate::regular_file(path)
+        .ok()?
+        .take(256)
+        .read_to_end(&mut prefix)
+        .ok()?;
+    let line = prefix.split(|b| *b == b'\n').next().unwrap_or_default();
+    Some(if !line.starts_with(b"#!") {
+        Shebang::None
+    } else if shebang_shell(&String::from_utf8_lossy(line)) {
+        Shebang::Shell
+    } else {
+        Shebang::Other
+    })
+}
+
 fn shebang_shell(src: &str) -> bool {
     let Some(line) = src.lines().next().and_then(|l| l.strip_prefix("#!")) else {
         return false;
@@ -1697,6 +1731,39 @@ fn selects_complete_language_groups() -> Result<()> {
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
     assert_eq!(select(), RULES);
     fs::remove_file(&script)?;
+    // A shell script, an executable Dockerfile or a binary doesn't make every language possible.
+    for (name, body, group) in [
+        ("mvn", "#!/bin/sh\n", "bash"),
+        ("run", "#!/usr/bin/env bash\n", "bash"),
+        ("Dockerfile", "FROM scratch\n", "dockerfile"),
+        ("tool", "\x7fELF", ""),
+    ] {
+        let path = repo.path().join(name);
+        fs::write(&path, body)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        let config = select();
+        let languages: BTreeSet<_> = config
+            .lines()
+            .filter_map(|line| line.strip_prefix("    languages: "))
+            .collect();
+        let expected: BTreeSet<_> = (!group.is_empty())
+            .then(|| format!("[{group}]"))
+            .into_iter()
+            .collect();
+        assert_eq!(
+            languages,
+            expected.iter().map(String::as_str).collect(),
+            "{name}"
+        );
+        fs::remove_file(path)?;
+    }
+    fs::write(repo.path().join("pkg.go"), "{}")?;
+    fs::write(repo.path().join("misérables.webp"), "")?;
+    assert_eq!(
+        select().matches("    languages: [go]").count(),
+        select().matches("    languages: ").count()
+    );
+    assert!(!select().is_empty());
     std::os::unix::fs::symlink("missing", repo.path().join("link"))?;
     assert_eq!(select(), RULES);
     Ok(())
