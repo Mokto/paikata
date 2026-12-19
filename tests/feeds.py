@@ -59,7 +59,10 @@ with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 44
     offline, _ = run("offline", "--offline", CURL_CA_BUNDLE=str(root / "cert"))
     assert json.loads(offline)["failed_scopes"] == ["eol:fixture"]
     assert not requests
-    assert run("native", CURL_CA_BUNDLE=str(root / "cert")) == reference
-    assert sorted(path for path, _ in requests) == sorted(feeds)
-    assert len({peer for _, peer in requests}) == 1, "expected one TLS connection for both feed requests"
+    (root / "cert.pem").symlink_to("cert")
+    for setting, bundle in [("CURL_CA_BUNDLE", "cert"), ("SSL_CERT_FILE", "cert.pem")]:
+        requests.clear()
+        assert run(setting, **{setting: str(root / bundle)}) == reference
+        assert sorted(path for path, _ in requests) == sorted(feeds)
+        assert len({peer for _, peer in requests}) == 1, "expected one TLS connection for both feed requests"
     site.shutdown()

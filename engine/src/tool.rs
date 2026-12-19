@@ -228,7 +228,7 @@ fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
         if bundle.is_none() && !path.try_exists()? {
             continue;
         }
-        let pem = crate::evidence(path, 4 << 20)?;
+        let pem = crate::evidence(&path.canonicalize()?, 4 << 20)?;
         let mut roots = Vec::new();
         for item in parse_pem(&pem) {
             let PemItem::Certificate(cert) = item? else {
