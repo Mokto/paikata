@@ -44,10 +44,12 @@ def check_config_reads():
             os.close(fd)
 
 
-def bundle(name, source):
+def bundle(name):
     tree = root / name
     tree.mkdir()
-    if source:
+    if name == "plain":
+        (tree / "README.md").write_text("fixture\n")
+    elif name == "first":
         shutil.copytree("/fixtures/repo", tree, dirs_exist_ok=True)
         (tree / "alias").symlink_to("Dockerfile")
         (tree / "independent").mkdir()
@@ -70,7 +72,7 @@ def bundle(name, source):
     subprocess.run([GIT, "init", "-q", "--template=", tree], check=True)
     commit = [GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
-    if not source:
+    if name == "second":
         previous = tree / "previous.yaml"
         previous.write_text(f"password: {deleted}\nkey: {access}\n")
         subprocess.run([GIT, "add", previous.name], cwd=tree, check=True)
@@ -85,7 +87,7 @@ def bundle(name, source):
     subprocess.run(commit, cwd=tree, check=True)
     sha = subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=tree, text=True).strip()
     subprocess.run([GIT, "bundle", "create", bundles / f"{name}.bundle", "HEAD"], cwd=tree, check=True)
-    if not source:
+    if name == "second":
         subprocess.run(["paikata", "scan", tree, "--target", f"acme/{name}", "--offline", "--out", root / "local"], check=True)
     shutil.rmtree(tree)
     return dict(id=name, repository=f"acme/{name}", commit=sha)
@@ -210,9 +212,9 @@ with tempfile.TemporaryDirectory() as work:
     dummy = "DummyA9JhxT4PmN1cYwQ"
     deleted = "DeletedB7GzxL5TnW2qKp"
     access = "AKIA" + "B2D3F4G5H6J7K2LM"
-    first, second = bundle("first", True), bundle("second", False)
+    plain, first, second = bundle("plain"), bundle("first"), bundle("second")
     cold = []
-    for req in [first] * args.repeat + [second]:
+    for req in [first] * args.repeat + [second, plain]:
         if (root / req["id"]).exists():
             shutil.rmtree(root / req["id"])
         start = time.monotonic()
@@ -228,7 +230,7 @@ with tempfile.TemporaryDirectory() as work:
     recheck(root / "first/sbom.cdx.json")
     start = time.monotonic()
     proc = subprocess.Popen(["paikata", "worker", "acme", "--metrics", "--bundles", bundles, "--out", reports,
-                             "--timeout", "3", "--max-jobs", str(args.repeat + 11)],
+                             "--timeout", "3", "--max-jobs", str(args.repeat + 13)],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, env={**os.environ, "TMPDIR": str(scratch)})
     try:
@@ -239,6 +241,9 @@ with tempfile.TemporaryDirectory() as work:
         (bundles / "link.bundle").symlink_to(bundles / "first.bundle")
         submit(dict(first, id="link"), "failed")
         assert not children(proc)
+        submit(plain, "complete")
+        assert not children(proc)
+        compare(root / "plain", reports / "plain")
         start = time.monotonic()
         submit(first, "complete")
         first_job = time.monotonic() - start
@@ -304,7 +309,7 @@ with tempfile.TemporaryDirectory() as work:
             compare(root / "first", reports / name)
             assert helper() == pid
             assert not any(p.is_file() for p in scratch.rglob("*")), "worker retained job files"
-        print(f"Worker: {startup:.3f}s startup, {first_job:.3f}s first job, {statistics.median(cold):.3f}s one-shot, "
+        print(f"Worker: {startup:.3f}s startup, {first_job:.3f}s first helper job, {statistics.median(cold):.3f}s one-shot, "
               f"{statistics.median(warm):.3f}s warm ({args.repeat} runs)", flush=True)
         (bundles / "invalid.bundle").write_bytes(b"not a git bundle")
         submit(dict(first, id="invalid"), "failed")
@@ -313,7 +318,12 @@ with tempfile.TemporaryDirectory() as work:
         os.link(bundles / "second.bundle", bundles / "after.bundle")
         submit(dict(second, id="after"), "complete")
         compare(root / "second", reports / "after")
-        os.kill(helper(), signal.SIGSTOP)
+        pid = helper()
+        os.link(bundles / "plain.bundle", bundles / "again.bundle")
+        submit(dict(plain, id="again"), "complete")
+        compare(root / "plain", reports / "again")
+        assert helper() == pid
+        os.kill(pid, signal.SIGSTOP)
         for name in ("stalled", "recovered"):
             os.link(bundles / "first.bundle", bundles / (name + ".bundle"))
         submit(dict(first, id="stalled"), "partial")
@@ -329,16 +339,16 @@ with tempfile.TemporaryDirectory() as work:
         compare(root / "first", reports / "recovered")
         assert proc.wait(timeout=10) == 0
         totals = samples(reports / "worker.prom")
-        for status, count in [("complete", args.repeat + 4), ("partial", 1), ("failed", 6)]:
+        for status, count in [("complete", args.repeat + 6), ("partial", 1), ("failed", 6)]:
             assert totals[f'paikata_worker_jobs_total{{status="{status}"}}'] == count
-        assert totals["paikata_worker_job_duration_seconds_count"] == args.repeat + 11
+        assert totals["paikata_worker_job_duration_seconds_count"] == args.repeat + 13
         buckets = [v for k, v in totals.items() if k.startswith("paikata_worker_job_duration_seconds_bucket")]
-        assert buckets == sorted(buckets) and buckets[-1] == args.repeat + 11
+        assert buckets == sorted(buckets) and buckets[-1] == args.repeat + 13
         assert totals['paikata_worker_incomplete_scopes_total{scope="iac"}'] == 1
         accumulated = Counter()
         peaks = []
         snapshots = list(reports.glob("*/metrics.prom"))
-        assert len(snapshots) == args.repeat + 5
+        assert len(snapshots) == args.repeat + 7
         for snapshot in snapshots:
             metrics = samples(snapshot)
             data = json.loads((snapshot.parent / "findings.json").read_bytes())

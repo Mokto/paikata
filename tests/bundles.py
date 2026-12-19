@@ -121,7 +121,8 @@ def measure(mode, root, requests):
             key = (req["repository"], req["sbom_sha256" if args.sbom else "commit"])
             if expected.setdefault(key, current) != current:
                 raise RuntimeError(f"report parity failed in {mode} job {i}")
-            partial = bool(json.loads((folder / "findings.json").read_bytes())["failed_scopes"])
+            failed = json.loads((folder / "findings.json").read_bytes())["failed_scopes"]
+            partial = bool(failed)
             if worker and partial != (reply["status"] == "partial"):
                 raise RuntimeError("worker status differs from report")
             incomplete += partial
@@ -131,15 +132,19 @@ def measure(mode, root, requests):
                 if args.history_check and i == 1:
                     from history import check
                     check(args.history_check, Path(args.repo[0][2]), req["commit"], folder, current)
+            needs_helper = False
             for line in (folder / "metrics.prom").read_text().splitlines():
+                if line.startswith('paikata_job_reference_fallbacks{check="config",') and 'reason="review"' not in line:
+                    needs_helper = True
                 if not partial and line.startswith('paikata_job_stage_duration_seconds{stage="'):
                     stages[line.split('"')[1]].append(float(line.split()[-1]))
                 elif line.startswith('paikata_job_incomplete_scopes{scope="'):
                     failures[line.split('"')[1]] += int(line.split()[-1])
             shutil.rmtree(folder)
             if worker and i < len(requests):
-                pid, snapshot = idle(worker, scratch, not args.sbom)
-                if helper is not None and pid != helper:
+                restart = any(s.startswith("iac:") for s in failed)
+                pid, snapshot = idle(worker, scratch, not restart and (helper is not None or needs_helper))
+                if not restart and helper is not None and pid != helper:
                     raise RuntimeError(f"helper replaced after job {i}")
                 helper = pid
                 samples.append(snapshot)

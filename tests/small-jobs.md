@@ -70,6 +70,35 @@ from readiness to the first request. Launch to first bundle result rose
 24.04 ms comparing medians (2.68 ms median within-pair increase). These
 small samples don't establish a throughput gain for repository jobs.
 
+### Starting only when a bundle requests configuration
+
+Compared with `b4699d6`, which starts the helper for every first valid
+bundle. Linux arm64, two CPUs, 2 GiB, no network, identical read-only
+snapshots and `--metrics`. Each fresh container ran three jobs with the
+same full bundle and different IDs. One warm-up pair per input was excluded;
+the measured pairs alternated build order. The tiny bundle contains a README;
+the helper case adds `bucket.tf` from the first [worker fixture](worker.py).
+The [1,001-commit history](history.md#workload) needs no helper. All jobs
+completed with byte-identical JSON and SARIF per input. Medians before / after:
+
+| Metric | Tiny (7 pairs) | Helper (7 pairs) | History (3 pairs) |
+| --- | ---: | ---: | ---: |
+| Ready (ms) | 2.39 / 2.35 | 2.47 / 2.51 | 2.68 / 2.61 |
+| First request (ms) | 334.42 / 63.65 | 348.29 / 319.85 | 1686.41 / 1436.36 |
+| Second request (ms) | 64.77 / 62.91 | 82.22 / 64.53 | 1453.33 / 1448.40 |
+| Third request (ms) | 59.57 / 61.53 | 70.70 / 70.47 | 1421.90 / 1444.21 |
+| Total CPU (ms) | 637.96 / 298.85 | 846.86 / 846.70 | 5215.88 / 4924.43 |
+| Idle worker RSS (MiB) | 11.63 / 11.06 | 11.88 / 11.31 | 11.88 / 11.25 |
+| Idle helper RSS (MiB) | 180.19 / 0 | 176.80 / 182.85 | 146.93 / 0 |
+| Idle cgroup (MiB) | 138.75 / 33.88 | 122.72 / 131.72 | 152.39 / 71.94 |
+| Peak cgroup (MiB) | 166.61 / 60.70 | 187.40 / 190.76 | 404.11 / 323.84 |
+
+Request times exclude readiness. CPU covers worker launch through retirement,
+including the driver. Idle samples follow the second reply. RSS includes
+shared mappings; cgroup memory includes the driver and charged file cache.
+The savings are in skipped startup, not faster warm jobs. The third tiny
+request took 1.96 ms longer and the helper case used 9 MiB more between jobs.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
