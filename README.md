@@ -262,7 +262,7 @@ configuration helper, with fixed reason names:
 | --- | --- |
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
-| `image` | `online`, `settings`, `archive` (not a single-image `docker save` archive Rust reads), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
+| `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
 Each check records at most one reason per job. `no_manifests` still runs
@@ -1552,7 +1552,7 @@ including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity
 ### Native image checks
 
 With cached databases, `paikata image --archive` reads supported single-image
-`docker save` archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
+Docker and OCI tar archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
 It builds the CycloneDX inventory and checks the same package records without
 running `trivy image` or `trivy sbom`. The reader
 follows Trivy 0.77.0: layers in order with whiteouts and opaque directories,
@@ -1569,9 +1569,24 @@ with a port of Trivy's licence normalization, SPDX lists and categories
 names Trivy would read back from the inventory, so a recheck of the saved
 inventory agrees with it.
 
+For a `docker save` tar, `manifest.json` takes precedence even if the tar also
+contains an OCI index. For an OCI-only tar, Paikata follows one image through
+up to four single-entry indexes, starting at `index.json` in an OCI 1.0.0
+layout. It checks descriptor sizes and SHA-256 digests for the referenced
+indexes, manifest, config and layer blobs. It does not interpret annotations
+as repository tags or digests. Multi-image indexes and external blobs are
+unsupported: Paikata does not choose a platform or fetch missing content.
+
+Trivy 0.77.0 accepts OCI directories, not OCI-only tars. When a supported OCI
+layout needs Trivy, Paikata copies only the layout metadata and referenced
+blobs into a temporary directory, never extracting the layer files. It restores
+the original archive name in the inventory. This fallback uses a fresh in-memory
+Trivy layer cache unless `TRIVY_CACHE_BACKEND` is set: recompression can
+change the blob digest without changing Trivy's cache key.
+
 Registry and daemon images still use Trivy. For archives, the `image` fallback
-metric records why Rust handed the job to Trivy. Examples include a missing
-`manifest.json`, duplicate outer file names, zstd layers, other distributions, a
+metric records why Rust handed the job to Trivy. Examples include duplicate
+outer file names, other distributions, a
 file another Trivy analyzer would read (language package metadata such as
 `package.json` or `.dist-info`, Java archives, SBOM files, RPM databases),
 an executable with Go or Rust build information, Ubuntu ESM status,
@@ -1585,7 +1600,11 @@ libdeflate for single-member gzip layers whose compressed and expanded buffers
 limit. Larger and multi-member gzip layers stream through
 [flate2](https://github.com/rust-lang/flate2-rs) (MIT or Apache-2.0) and
 [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (Zlib). Uncompressed
-layers stream directly. See [the checks and measurements](tests/small-jobs.md#native-image-archives).
+layers stream directly. Zstandard layers stream through [zstd-rs](https://github.com/gyscos/zstd-rs)
+and [Zstandard](https://github.com/facebook/zstd) ([BSD-3-Clause](engine/src/image/zstd.LICENSE))
+with a maximum 64 MiB decoder window. OCI layer blobs are also limited to
+2 GiB in total before expansion. See [archive measurements](tests/small-jobs.md#native-image-archives)
+and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives).
 
 ### Saved image inventories
 

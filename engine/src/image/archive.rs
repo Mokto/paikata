@@ -1,5 +1,8 @@
 //! Docker and OCI image archives as `trivy image --input` reads them through
 //! go-containerregistry, and layer tars as Trivy's `walker.LayerTar` walks them.
+mod oci;
+
+pub(crate) use oci::layout;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
@@ -217,8 +220,30 @@ pub(super) struct Image {
     pub config: serde_json::Value,
     pub tags: Vec<String>,
     pub diff_ids: Vec<String>,
-    blobs: Vec<String>,
+    blobs: Vec<Blob>,
     outer: Outer,
+}
+
+struct Blob {
+    name: String,
+    encoding: Option<Encoding>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Encoding {
+    Tar,
+    Gzip,
+    Zstd,
+}
+
+impl Encoding {
+    fn detect(magic: [u8; 4]) -> Self {
+        match magic {
+            [0x28, 0xb5, 0x2f, 0xfd] => Self::Zstd,
+            [0x1f, 0x8b, ..] => Self::Gzip,
+            _ => Self::Tar,
+        }
+    }
 }
 
 struct Outer {
@@ -237,6 +262,7 @@ impl Outer {
         let mut block = [0u8; BLOCK];
         let mut headers = 4096usize;
         let mut metadata = 8usize << 20;
+        let mut safe_layout = true;
         while at < total {
             headers = headers.checked_sub(1)?;
             file.seek(SeekFrom::Start(at)).ok()?;
@@ -276,7 +302,12 @@ impl Outer {
                     continue;
                 }
                 b'0' | b'\0' | b'7' => {}
-                _ => continue,
+                _ => {
+                    safe_layout &= kind == b'5';
+                    long = None;
+                    pax_name = None;
+                    continue;
+                }
             }
             let mut name = cstr(&block[0..100])?;
             if &block[257..263] == b"ustar\0" {
@@ -288,11 +319,12 @@ impl Outer {
             if let Some(n) = long.take().or(pax_name.take()) {
                 name = n;
             }
+            safe_layout &= !name.starts_with('/') && !name.split('/').any(|part| part == "..");
             if entries.insert(clean(&name), (data_at, size)).is_some() {
                 return None;
             }
         }
-        Some(Self { file, entries })
+        (safe_layout || entries.contains_key("manifest.json")).then_some(Self { file, entries })
     }
 
     fn read(&mut self, name: &str, limit: u64) -> Option<Vec<u8>> {
@@ -311,27 +343,40 @@ fn sha256(data: &[u8]) -> String {
     format!("sha256:{:x}", Sha256::digest(data))
 }
 
-/// Opens a single-image `docker save` archive. Archives Rust can't read the way
-/// go-containerregistry does return `None`.
-pub(super) fn open(path: &std::path::Path) -> Option<Image> {
-    let mut outer = Outer::open(path)?;
+fn docker(outer: &mut Outer) -> Option<(Vec<u8>, Vec<Blob>, Vec<String>)> {
     let manifest: serde_json::Value =
         serde_json::from_slice(&outer.read("manifest.json", 1 << 20)?).ok()?;
     let [entry] = manifest.as_array()?.as_slice() else {
         return None;
     };
     let config_bytes = outer.read(entry["Config"].as_str()?, 8 << 20)?;
-    let config: serde_json::Value = serde_json::from_slice(&config_bytes).ok()?;
-    let diff_ids: Vec<String> = config["rootfs"]["diff_ids"]
+    let blobs: Vec<Blob> = entry["Layers"]
         .as_array()?
         .iter()
-        .map(|v| v.as_str().map(String::from))
+        .map(|v| {
+            Some(Blob {
+                name: clean(v.as_str()?),
+                encoding: None,
+            })
+        })
         .collect::<Option<_>>()?;
-    let blobs: Vec<String> = entry["Layers"]
-        .as_array()?
-        .iter()
-        .map(|v| v.as_str().map(String::from))
-        .collect::<Option<_>>()?;
+    if blobs.len() > 256 {
+        return None;
+    }
+    // go-containerregistry selects the compressed or plain Docker reader from the first layer.
+    if blobs.len() > 1 {
+        let mut plain = None;
+        for blob in &blobs {
+            let &(at, size) = outer.entries.get(&blob.name)?;
+            outer.file.seek(SeekFrom::Start(at)).ok()?;
+            let mut magic = [0; 4];
+            (&mut outer.file).take(size).read_exact(&mut magic).ok()?;
+            let raw = Encoding::detect(magic) == Encoding::Tar;
+            if plain.replace(raw).is_some_and(|first| first != raw) {
+                return None;
+            }
+        }
+    }
     let tags: Vec<String> = match entry.get("RepoTags") {
         None | Some(serde_json::Value::Null) => vec![],
         Some(v) => v
@@ -348,6 +393,28 @@ pub(super) fn open(path: &std::path::Path) -> Option<Image> {
     }) {
         return None;
     }
+    Some((config_bytes, blobs, tags))
+}
+
+pub(super) fn open(path: &std::path::Path) -> Option<Image> {
+    let mut outer = Outer::open(path)?;
+    let (id, config, blobs, tags) = if outer.entries.contains_key("manifest.json") {
+        let (bytes, blobs, tags) = docker(&mut outer)?;
+        (
+            sha256(&bytes),
+            serde_json::from_slice(&bytes).ok()?,
+            blobs,
+            tags,
+        )
+    } else {
+        let layout = oci::parse(&mut outer)?;
+        (layout.id, layout.config, layout.layers, Vec::new())
+    };
+    let diff_ids: Vec<String> = config["rootfs"]["diff_ids"]
+        .as_array()?
+        .iter()
+        .map(|v| v.as_str().map(String::from))
+        .collect::<Option<_>>()?;
     let unique: std::collections::HashSet<_> = diff_ids.iter().collect();
     if blobs.len() != diff_ids.len()
         || blobs.is_empty()
@@ -357,7 +424,7 @@ pub(super) fn open(path: &std::path::Path) -> Option<Image> {
         return None;
     }
     Some(Image {
-        id: sha256(&config_bytes),
+        id,
         config,
         tags,
         diff_ids,
@@ -374,11 +441,14 @@ impl Image {
         deadline: Instant,
         visit: impl FnOnce(&mut dyn Read) -> Option<R>,
     ) -> Result<(String, u64, R), &'static str> {
-        let &(at, size) = self
-            .outer
-            .entries
-            .get(&clean(self.blobs.get(index).ok_or("archive")?))
-            .ok_or("archive")?;
+        let layer = self.blobs.get(index).ok_or("archive")?;
+        let &(at, size) = self.outer.entries.get(&layer.name).ok_or("archive")?;
+        let checked = |digest: String, total, result| {
+            if layer.encoding.is_some() && !oci::matches(&layer.name, &digest) {
+                return Err("archive");
+            }
+            Ok((digest, total, result))
+        };
         if Instant::now() >= deadline {
             return Err("limit");
         }
@@ -388,21 +458,23 @@ impl Image {
         file.take(size)
             .read_exact(&mut magic)
             .map_err(|_| "archive")?;
-        if magic == [0x28, 0xb5, 0x2f, 0xfd] {
+        let encoding = Encoding::detect(magic);
+        if layer.encoding.is_some_and(|expected| expected != encoding) {
             return Err("archive");
         }
-        let gzip = magic[..2] == [0x1f, 0x8b];
-        if gzip && let Some((blob, tar)) = Self::whole(file, at, size, remaining) {
+        if encoding == Encoding::Gzip
+            && let Some((blob, tar)) = Self::whole(file, at, size, remaining)
+        {
             let result = visit(&mut tar.as_slice()).ok_or("inventory")?;
-            return Ok((sha256(&blob), tar.len() as u64, result));
+            return checked(sha256(&blob), tar.len() as u64, result);
         }
         file.seek(SeekFrom::Start(at)).map_err(|_| "archive")?;
         let mut source = file.take(size);
         let input = Timed(&mut source, deadline);
-        if !gzip {
-            if size > remaining {
-                return Err("limit");
-            }
+        if encoding == Encoding::Tar && size > remaining {
+            return Err("limit");
+        }
+        if encoding == Encoding::Tar && layer.encoding.is_none() {
             let mut input = BufReader::with_capacity(BUFFER, input);
             let result = visit(&mut input).ok_or("inventory")?;
             io::copy(&mut input, &mut io::sink()).map_err(|_| "archive")?;
@@ -411,8 +483,17 @@ impl Image {
                 .ok_or("archive");
         }
         let mut hashed = Hashed(input, Sha256::new());
-        let decoder =
-            flate2::bufread::MultiGzDecoder::new(BufReader::with_capacity(BUFFER, &mut hashed));
+        let buffered = BufReader::with_capacity(BUFFER, &mut hashed);
+        let decoder: Box<dyn Read + '_> = match encoding {
+            Encoding::Tar => Box::new(buffered),
+            Encoding::Gzip => Box::new(flate2::bufread::MultiGzDecoder::new(buffered)),
+            Encoding::Zstd => {
+                let mut zstd =
+                    zstd::stream::Decoder::with_buffer(buffered).map_err(|_| "archive")?;
+                zstd.window_log_max(26).map_err(|_| "archive")?;
+                Box::new(zstd)
+            }
+        };
         let mut bounded = Timed(decoder, deadline).take(remaining + 1);
         let mut tar = BufReader::with_capacity(BUFFER, &mut bounded);
         let result = visit(&mut tar);
@@ -424,10 +505,12 @@ impl Image {
         }
         let result = result.ok_or("inventory")?;
         let total = remaining + 1 - bounded.limit();
+        drop(bounded);
         let digest = format!("sha256:{:x}", hashed.1.finalize());
-        (source.limit() == 0)
-            .then_some((digest, total, result))
-            .ok_or("archive")
+        if source.limit() != 0 {
+            return Err("archive");
+        }
+        checked(digest, total, result)
     }
 
     fn whole(file: &mut File, at: u64, size: u64, remaining: u64) -> Option<(Vec<u8>, Vec<u8>)> {
@@ -523,7 +606,13 @@ mod tests {
         let (a, b) = tar.split_at(150_000);
         let single = gzip(&tar);
         let multi = [gzip(a), gzip(b)].concat();
-        let blobs = [single.clone(), multi.clone(), tar.clone()];
+        let zstd = zstd::encode_all(tar.as_slice(), 1).unwrap();
+        let frames = [
+            zstd::encode_all(a, 1).unwrap(),
+            zstd::encode_all(b, 1).unwrap(),
+        ]
+        .concat();
+        let blobs = [&single, &multi, &tar, &zstd, &frames];
         let mut file = tempfile::tempfile().unwrap();
         let mut entries = HashMap::new();
         let mut at = 0;
@@ -536,8 +625,13 @@ mod tests {
             id: String::new(),
             config: serde_json::Value::Null,
             tags: Vec::new(),
-            diff_ids: vec![String::new(); 3],
-            blobs: vec!["0".into(), "1".into(), "2".into()],
+            diff_ids: vec![String::new(); blobs.len()],
+            blobs: (0..blobs.len())
+                .map(|i| Blob {
+                    name: i.to_string(),
+                    encoding: None,
+                })
+                .collect(),
             outer: Outer { file, entries },
         };
         let deadline = Instant::now() + std::time::Duration::from_secs(30);
@@ -551,9 +645,15 @@ mod tests {
             Some(head)
         };
         let want = (tar.len() as u64, tar[..1000].to_vec());
-        for (i, digest) in [sha256(&single), sha256(&multi), String::new()]
-            .into_iter()
-            .enumerate()
+        for (i, digest) in [
+            sha256(&single),
+            sha256(&multi),
+            String::new(),
+            sha256(&zstd),
+            sha256(&frames),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let (d, total, head) = image.layer(i, budget, deadline, read).unwrap();
             assert_eq!((d, (total, head)), (digest, want.clone()), "layer {i}");
@@ -566,5 +666,7 @@ mod tests {
                 "limit"
             );
         }
+        image.outer.entries.get_mut("4").unwrap().1 -= 1;
+        assert!(image.layer(4, budget, deadline, read).is_err());
     }
 }

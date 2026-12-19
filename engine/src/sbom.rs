@@ -206,13 +206,33 @@ fn generate(ctx: &Context) -> Result<Value> {
     let image = matches!(ctx.cli.command, Mode::Image { .. });
     let mut cmd = deps::trivy(ctx, if image { "image" } else { "fs" });
     cmd.args(["--format", "cyclonedx"]);
-    if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+    let layout = if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
         cmd.arg("--input");
-    } else if image && ctx.cli.offline {
-        cmd.args(["--image-src", "docker"]);
-    }
-    let v = tool::advisory_json(cmd.arg(&ctx.input), ctx.cli.timeout)?;
+        crate::image::oci_layout(ctx)
+    } else {
+        if image && ctx.cli.offline {
+            cmd.args(["--image-src", "docker"]);
+        }
+        None
+    };
+    let input = if let Some(dir) = &layout {
+        // Trivy caches by diff ID, so a Docker cache hit can give the wrong OCI blob digest.
+        if std::env::var_os("TRIVY_CACHE_BACKEND").is_none() {
+            cmd.env("TRIVY_CACHE_BACKEND", "memory");
+        }
+        dir.path()
+    } else {
+        ctx.input.as_ref()
+    };
+    let mut v: Value = tool::advisory_json(cmd.arg(input), ctx.cli.timeout)?;
     validate(&v)?;
+    if layout.is_some() {
+        ensure!(
+            v["metadata"]["component"]["type"] == "container",
+            crate::Reason::ExtractionFailed
+        );
+        v["metadata"]["component"]["name"] = Value::String(ctx.input.clone());
+    }
     Ok(v)
 }
 
