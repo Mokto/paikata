@@ -6,7 +6,7 @@ mod manifests;
 mod native;
 pub mod pom;
 mod setup_py;
-pub(crate) use index::forecast;
+pub(crate) use index::{forecast, prepare};
 pub(crate) use lockfiles::yaml;
 pub(crate) use manifests::project;
 

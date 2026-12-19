@@ -50,7 +50,7 @@ def measure():
 
 
 def container(tree):
-    return ['docker', 'run', '--rm', '--network', 'none', '--read-only', '--cpus', '2',
+    return ['--network', 'none', '--read-only', '--cpus', '2',
             '--memory', '2g', '--memory-swap', '2g', '--cap-drop', 'ALL',
             '--security-opt=no-new-privileges', '--tmpfs', '/tmp:rw,exec,size=1200m',
             '-v', f'{tree}:/tree:ro', '-w', '/tmp']
@@ -58,16 +58,16 @@ def container(tree):
 
 def scan(tree, out, image, volume):
     out.mkdir()
-    cmd = container(tree) + [
+    cmd = ['tests/docker-test.sh', *container(tree),
         '-v', f'{volume}:/data:ro', '-e', 'TRIVY_CACHE_DIR=/data',
         '-e', 'OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/data/osv', '-e', 'PAIKATA_WORKER_CPUS=2',
         '-v', f'{out}:/out:rw', '-v', f'{Path(__file__).resolve()}:/measure.py:ro',
-        '--entrypoint', 'python3', image, '-I', '/measure.py', 'measure']
+        image, '-I', '/measure.py', 'measure']
     (out / 'metrics.json').write_bytes(subprocess.check_output(cmd, timeout=270))
 
 
 def reference(tree, out, image):
-    cmd = container(tree) + [
+    cmd = ['docker', 'run', '--rm', *container(tree),
         '-v', f'{Path("rules.yaml").resolve()}:/rules.yaml:ro', '-e', 'OPENGREP_SEND_METRICS=off',
         '-e', 'OCAMLRUNPARAM=s=4000000', '--entrypoint', 'opengrep', image, 'scan',
         '--config', '/rules.yaml', '--jobs', '2', '--no-rewrite-rule-ids', '--disable-nosem',

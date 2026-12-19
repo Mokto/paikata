@@ -61,14 +61,14 @@ would not detect. The original measurements above remain unchanged.
 
 ## Reproduction
 
-Run `python3 /tests/repositories.py` in the scanner image with warm databases to download the six checksummed archives. For an isolated run, save each `https://codeload.github.com/<project>/tar.gz/<revision>` as `$ARCHIVES/<snapshot>.tgz` using the table in [the runner](repositories.py). From the repository root:
+Run `/tests/repositories.py` using `./tests/docker-test.sh` with warm databases to download the six checksummed archives. For an isolated run, save each `https://codeload.github.com/<project>/tar.gz/<revision>` as `$ARCHIVES/<snapshot>.tgz` using the table in [the runner](repositories.py). From the repository root:
 
 ```sh
-docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+./tests/docker-test.sh --network none --cap-drop ALL --security-opt no-new-privileges \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$OSV_SNAPSHOT:/osv:ro" \
   -v "$PWD/tests:/tests:ro" -v "$ARCHIVES:/archives:ro" \
-  --entrypoint python3 "$IMAGE" /tests/repositories.py /archives
+  "$IMAGE" /tests/repositories.py /archives
 ```
 
 ## Unscored successor

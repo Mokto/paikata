@@ -52,14 +52,14 @@ These are regression results, not a new held-out measurement.
 
 ## Reproduction
 
-Run `python3 /tests/remediation.py` in a scanner image with warm Trivy and npm OSV databases to download the checksummed pairs. For isolated replay, place the two original files under each of `$PAIRS/{library,getting-started,desktop}/` using the pinned revisions above. From the repository root:
+Run `/tests/remediation.py` using `./tests/docker-test.sh` with warm Trivy and npm OSV databases to download the checksummed pairs. For isolated replay, place the two original files under each of `$PAIRS/{library,getting-started,desktop}/` using the pinned revisions above. From the repository root:
 
 ```sh
-docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+./tests/docker-test.sh --network none --cap-drop ALL --security-opt no-new-privileges \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$OSV_SNAPSHOT:/osv:ro" \
   -v "$PWD/tests:/tests:ro" -v "$PAIRS:/pairs:ro" \
-  --entrypoint python3 "$IMAGE" /tests/remediation.py /pairs
+  "$IMAGE" /tests/remediation.py /pairs
 ```
 
 The runner rejects partial reports, missing coordinates, contradictory grouped suggestions, compatibility disagreements, lost installed matches and residual advisories. The native verification uses fresh lockfiles, not the planner's candidate SBOM or index predictions. Do not pool source and inventory results as independent measurements.
@@ -518,11 +518,11 @@ synthetic commit, not upstream history. Neither the scanner nor the
 reference runs project code.
 
 ```sh
-docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges \
+./tests/docker-test.sh --network none --cap-drop ALL --security-opt no-new-privileges \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$OSV_SNAPSHOT:/osv:ro" \
   -v "$PWD/tests:/tests:ro" -v "$PAIRS:/pairs:ro" \
-  --entrypoint python3 "$IMAGE" /tests/remediation.py --parents /pairs > "$PAIRS/results.json" &&
+  "$IMAGE" /tests/remediation.py --parents /pairs > "$PAIRS/results.json" &&
   reference --score < "$PAIRS/results.json"
 ```
 

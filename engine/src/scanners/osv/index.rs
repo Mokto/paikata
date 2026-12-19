@@ -5,12 +5,136 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
-    io::{BufWriter, Read, Seek, SeekFrom, Write},
+    io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
-use zip::{ZipWriter, write::SimpleFileOptions};
+use zip::{CompressionMethod, ZipArchive, ZipWriter, write::SimpleFileOptions};
 
 pub const CACHE: &str = "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY";
+
+const ENTRY_LIMIT: u64 = 16 << 20;
+const INDEX_LIMIT: u64 = 64 << 20;
+
+fn stored() -> SimpleFileOptions {
+    SimpleFileOptions::default().compression_method(CompressionMethod::Stored)
+}
+
+pub(crate) fn prepare(source: &Path, dest: &Path) -> Result<()> {
+    ensure!(
+        !dest.try_exists()? && !dest.is_symlink(),
+        "destination already exists"
+    );
+    let input = source.join("osv-scalibr");
+    ensure!(
+        input.symlink_metadata()?.is_dir(),
+        "expected an OSV cache directory"
+    );
+    let entries = fs::read_dir(input)?
+        .take(257)
+        .collect::<std::io::Result<Vec<_>>>()?;
+    ensure!(
+        (1..=256).contains(&entries.len()),
+        "invalid ecosystem count"
+    );
+    let stage = tempfile::tempdir_in(dest.parent().unwrap_or(Path::new(".")))?;
+    let output = stage.path().join("osv-scalibr");
+    fs::create_dir(&output)?;
+    for entry in entries {
+        ensure!(
+            entry.file_type()?.is_dir(),
+            "expected an ecosystem directory"
+        );
+        let target = output.join(entry.file_name());
+        fs::create_dir(&target)?;
+        repack(&entry.path().join("all.zip"), &target)?;
+    }
+    File::create(output.join("paikata-v1"))?;
+    fs::rename(stage.path(), dest)?;
+    Ok(())
+}
+
+fn repack(source: &Path, target: &Path) -> Result<()> {
+    #[derive(serde::Deserialize)]
+    struct Record {
+        #[serde(default)]
+        affected: Vec<Affected>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Affected {
+        package: Option<PackageName>,
+    }
+    #[derive(serde::Deserialize)]
+    struct PackageName {
+        name: Option<String>,
+    }
+
+    let (input, size) = crate::file_size(source)?;
+    ensure!(size <= 8 << 30, "OSV archive too large");
+    let mut archive = ZipArchive::new(BufReader::new(input))?;
+    ensure!(archive.len() <= 1_000_000, "too many OSV entries");
+    let file = File::create(target.join("all.zip"))?;
+    let mut out = ZipWriter::new(&file);
+    let mut rows = Vec::new();
+    let mut data = Vec::new();
+    let mut found = false;
+    let mut total = 0;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i)?;
+        ensure!(
+            entry.enclosed_name().is_some() && !entry.is_symlink(),
+            "unsafe ZIP entry"
+        );
+        ensure!(entry.size() <= ENTRY_LIMIT, "OSV entry too large");
+        total += entry.size();
+        ensure!(total <= 8 << 30, "expanded OSV archive too large");
+        data.clear();
+        entry
+            .by_ref()
+            .take(ENTRY_LIMIT + 1)
+            .read_to_end(&mut data)?;
+        ensure!(
+            data.len() as u64 == entry.size(),
+            "incorrect ZIP entry size"
+        );
+        let name = entry.name()?;
+        out.start_file(&name, stored())?;
+        let offset = (&file).stream_position()?;
+        out.write_all(&data)?;
+        if !name.ends_with(".json") {
+            continue;
+        }
+        found = true;
+        let record: Record = serde_json::from_slice(&data)?;
+        let mut keys = BTreeSet::new();
+        for affected in record.affected {
+            let name = affected.package.and_then(|p| p.name).unwrap_or_default();
+            keys.insert(if name.is_empty() || !name.is_ascii() {
+                [0; 8]
+            } else {
+                key(&name)
+            });
+        }
+        ensure!(
+            rows.len() + keys.len() <= INDEX_LIMIT as usize / 32,
+            "OSV index too large"
+        );
+        let mut row = [0; 32];
+        row[8..16].copy_from_slice(&offset.to_le_bytes());
+        row[16..20].copy_from_slice(&(data.len() as u32).to_le_bytes());
+        row[20..].copy_from_slice(&Sha256::digest(&data)[..12]);
+        for key in keys {
+            row[..8].copy_from_slice(&key);
+            rows.push(row);
+        }
+    }
+    ensure!(found, "no OSV records");
+    rows.sort_unstable();
+    let index = rows.as_flattened();
+    fs::write(target.join("all.idx"), index)?;
+    out.set_comment(format!("paikata-v1:{:x}", Sha256::digest(index)))?;
+    out.finish()?;
+    Ok(())
+}
 
 pub fn root() -> Option<PathBuf> {
     let dir = PathBuf::from(std::env::var_os(CACHE)?).join("osv-scalibr");
@@ -60,7 +184,7 @@ pub(super) fn records(
     names: BTreeSet<[u8; 8]>,
     mut visit: impl FnMut(u64, &[u8]) -> Result<()>,
 ) -> Result<bool> {
-    let Ok(index) = crate::evidence(&src.join("all.idx"), 64 << 20) else {
+    let Ok(index) = crate::evidence(&src.join("all.idx"), INDEX_LIMIT) else {
         return Ok(false);
     };
     let (rows, tail) = index.as_chunks::<32>();
@@ -79,7 +203,6 @@ pub(super) fn records(
         return Ok(false);
     }
 
-    // prepare-osv-cache.py stores the name hash, byte offset, length and payload hash.
     let mut selected = BTreeMap::new();
     for name in names {
         let start = rows.partition_point(|r| r[..8] < name[..]);
@@ -91,7 +214,7 @@ pub(super) fn records(
     let mut data = Vec::new();
     for (offset, row) in selected {
         let length = u32::from_le_bytes(row[16..20].try_into().unwrap());
-        if length > 16 << 20 {
+        if u64::from(length) > ENTRY_LIMIT {
             return Ok(false);
         }
         archive.seek(SeekFrom::Start(offset))?;
@@ -110,7 +233,7 @@ fn subset(src: &Path, dest: &Path, names: BTreeSet<[u8; 8]>) -> Result<bool> {
     let file = File::create(dest.join("all.zip"))?;
     let mut out = ZipWriter::new_stream(BufWriter::new(file));
     let usable = records(src, names, |offset, data| {
-        out.start_file(format!("{offset}.json"), SimpleFileOptions::default())?;
+        out.start_file(format!("{offset}.json"), stored())?;
         out.write_all(data)?;
         Ok(())
     })?;
@@ -164,6 +287,46 @@ pub(crate) fn forecast(batch: &BTreeSet<Release>) -> BTreeSet<Release> {
         }
     }
     hints
+}
+
+#[test]
+fn snapshot_publishes_only_complete_archives_and_never_replaces_one() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let src = root.path().join("osv-scalibr/test");
+    let dest = root.path().join("snapshot");
+    fs::create_dir_all(&src)?;
+    let write = |data: &[u8]| -> Result<()> {
+        let mut zip = ZipWriter::new(File::create(src.join("all.zip"))?);
+        zip.start_file("metadata", stored())?;
+        zip.write_all(b"keep")?;
+        zip.start_file(
+            "entry.json",
+            stored().compression_method(CompressionMethod::Deflated),
+        )?;
+        zip.write_all(data)?;
+        zip.finish()?;
+        Ok(())
+    };
+    write(b"{")?;
+    assert!(prepare(root.path(), &dest).is_err());
+    assert_eq!(fs::read_dir(root.path())?.count(), 1);
+    let data = br#"{"affected":[{"package":{"name":"one"}},{"package":{"name":"ONE"}},{}]}"#;
+    write(data)?;
+    prepare(root.path(), &dest)?;
+    assert!(dest.join("osv-scalibr/paikata-v1").is_file());
+    assert!(prepare(root.path(), &dest).is_err());
+    let snapshot = dest.join("osv-scalibr/test");
+    assert_eq!(fs::metadata(snapshot.join("all.idx"))?.len(), 64);
+    for name in [key("one"), [0; 8]] {
+        let mut count = 0;
+        assert!(records(&snapshot, BTreeSet::from([name]), |_, bytes| {
+            assert_eq!(bytes, data);
+            count += 1;
+            Ok(())
+        })?);
+        assert_eq!(count, 1);
+    }
+    Ok(())
 }
 
 #[test]

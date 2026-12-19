@@ -10,16 +10,18 @@ trap 'rm -rf "$reference"' EXIT
 if [ "$shard" = all ] || [ "$shard" = kubernetes ]; then
     docker build --target reference --output "type=local,dest=$reference" .
 fi
-docker run --rm -i -e SHARD="$shard" --cap-drop ALL --security-opt=no-new-privileges \
+./tests/docker-test.sh -i -e SHARD="$shard" --cap-drop ALL --security-opt=no-new-privileges \
     -v "$reference:/reference:ro" \
     -v "$PWD/fixtures:/fixtures:ro" \
     -v "$PWD/engine/src/reachability/rustsec.json:/engine/src/reachability/rustsec.json:ro" \
     -v "$PWD/engine/src/scanners/perl.json:/engine/src/scanners/perl.json:ro" \
-    -v "$PWD/scripts/prepare-osv-cache.py:/prepare.py:ro" \
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-if command -v curl; then echo 'unexpected curl in runtime image' >&2; exit 1; fi
+for tool in curl python python3; do
+    if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
+done
+python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 want parity && python3 /tests/changes.py
 cp -R /fixtures/repo checkout
@@ -37,7 +39,7 @@ paikata scan checkout --target fixture --out local
 want parity && paikata sbom checkout --offline --target fixture --out inventory
 rm -rf checkout
 python3 /tests/ecosystems.py --warm
-python3 /prepare.py download offline
+paikata prepare-osv-cache download offline
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/offline"
 export TRIVY_CACHE_DIR="${TRIVY_CACHE_DIR:-$HOME/.cache/trivy}"
 if want parity; then
@@ -178,13 +180,13 @@ fi
 SH
 
 if [ "$shard" = all ] || [ "$shard" = parity ]; then
-    docker run --rm --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
-        -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" --entrypoint python3 "$image" /tests/feeds.py
+    ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
+        -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" "$image" /tests/feeds.py
 fi
 
 if [ "$shard" = all ] || [ "$shard" = source ]; then
-docker run --rm -i --network none --hostname localhost --cap-drop ALL --security-opt=no-new-privileges \
-    --entrypoint python3 "$image" - <<'PY'
+./tests/docker-test.sh -i --network none --hostname localhost --cap-drop ALL --security-opt=no-new-privileges \
+    "$image" - <<'PY'
 import json
 import subprocess
 import tempfile
