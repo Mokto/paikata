@@ -35,6 +35,41 @@ upstream. Interleaving the two builds in ten-job blocks (200 jobs each)
 reproduced the difference again: 185 ms upstream vs 215 ms native. The exact
 wall-time gap is sensitive to host load.
 
+## JSON and SARIF output
+
+These benchmarks only write synthetic reports to a temporary directory.
+They don't run analysis or start a worker. To reproduce, build the test
+binary with `cargo test --release --locked -p paikata-engine --lib --no-run`.
+Use the executable path Cargo prints as `$bin`:
+
+```sh
+for size in small large metadata; do
+    /usr/bin/time -l "$bin" --ignored --nocapture --exact "report::report_write_$size"
+done
+```
+
+Use `/usr/bin/time -v` on Linux. For the baseline, apply only `sample_row`,
+`benchmark_writes` and the three `report_write_*` tests to `2e408cd`.
+Compare the printed SHA-256 digests of both files. They matched for every
+sample.
+
+Apple M5 Max, macOS arm64, Rust 1.100.0. One warm-up per build and input,
+then seven fresh processes per build, alternating which ran first.
+Medians **before / after**. Divide the printed time for the `Report::write`
+loop by the number of pairs. CPU (user + system) and peak RSS cover the test
+process including input construction, all writes and hashing the final pair.
+
+| Synthetic input | Pairs per process | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| One finding | 1,000 | 0.428 / 0.426 | 425.4 / 423.0 | 8.38 / 8.22 |
+| 10,000 findings | 5 | 37.27 / 16.29 | 195.7 / 90.0 | 16.23 / 15.89 |
+| 10,000 deployments, no findings | 5 | 3.01 / 1.56 | 20.5 / 13.3 | 14.59 / 12.66 |
+
+The one-row timing difference was smaller than run-to-run variation.
+The writer now serializes common SARIF fields directly in key order and
+borrows the deployment map instead of copying it into a second JSON tree.
+It uses a 64 KiB output buffer. These figures don't measure scan latency.
+
 ## Where the time goes
 
 Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,
