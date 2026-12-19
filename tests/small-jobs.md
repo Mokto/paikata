@@ -3534,7 +3534,7 @@ scanner in Go, and through the Rust port: 16,455 results, no difference,
 34 declined for text outside ASCII. 89,292 Debian and Alpine version pairs
 from the advisory buckets, the panel's packages and edge cases gave the same
 validity and order as go-deb-version and go-apk-version.
-[tests/images.py](images.py) builds five synthetic archives (whiteouts,
+[tests/images.py](images.py) originally built five synthetic archives (whiteouts,
 updated status files, epochs, source versions, `available` digests, an
 Ubuntu `lsb-release`, apk provides and checksums, a `package.json` and a Go
 binary) and compares native and forced runs in the parity shard.
@@ -3674,3 +3674,47 @@ Indexing benefits from skipping the component trees. The lifecycle stage now
 pays for reconstructing package records and checking the graph: on the
 Ubuntu `sbom` case it went from 0.012 to 0.511 ms. Overall recheck times
 moved in both directions. The decoder does not remove a Trivy process.
+
+## OCI and zstd archives
+
+**Reference.** Trivy 0.77.0 reads `manifest.json` from Docker tars but
+expects `index.json` in a directory for OCI. Running it directly on the same
+OCI-only tar produced no inventory. The reference for the new format is the
+corresponding OCI directory, not that failed tar read. A tar containing both
+formats still uses the Docker manifest. The OCI inventory has no Docker tags
+or repository digests; even a plain OCI layer carries its blob digest.
+
+**Controls.** [tests/images.py](images.py) compares ordinary and forced runs
+for Docker zstd, plain OCI, nested OCI indexes, two zstd layers with a whiteout,
+and an OCI image that requires the reference reader. It checks which reader
+ran, archive identity, the normalized inventory, JSON and SARIF. Six invalid
+cases cover an ambiguous index, incorrect size, invalid digest syntax and
+altered manifest, config and layer bytes. They must leave the SBOM scope
+incomplete and no inventory on disk. Rust tests also cover compressed and
+concatenated zstd frames, a truncated second frame, expanded-byte limits and
+expired deadlines.
+
+Reusing the same Trivy cache between formats initially returned a previous
+layer digest for the same uncompressed diff ID. The forced tests and OCI
+fallback use an in-memory cache to isolate each run. Changing the digest in
+the expected inventory would have hidden the error.
+
+**Development panel.** Repacked the 27 archives above as OCI with gzip,
+OCI with zstd and Docker with zstd, plus one plain OCI Alpine 3.21 tar
+(82 pairs). The config and uncompressed bytes were unchanged. Each pair
+ran offline with the same archive path and fresh layer caches. All JSON
+and SARIF reports matched forced Trivy byte for byte. Of these:
+
+- 64 ran natively. All normalized inventories matched, including layer
+  attribution. For the 43 native OCI cases the comparison also ran Trivy
+  directly on the corresponding directory, normalizing the input name.
+  Against the original Docker inventories, package components and dependency
+  graphs agreed after mapping the root reference and allowing the layer
+  digest to change with the blob encoding.
+- 15 used the reference reader and produced inventories. Six Node.js pairs
+  differed only in Trivy's `FilePath` choice for duplicate npm installs.
+  All 65 differing selections were checked against the package names and
+  versions in the original layers. These are not byte-identical SBOMs.
+- Three `nginx:1.27` runs still lacked the Java database and produced no
+  inventory. The other 79 runs had an incomplete offline lifecycle scope.
+  This is a format comparison, not a complete-scan performance result.

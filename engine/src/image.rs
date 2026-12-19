@@ -1,4 +1,4 @@
-//! Native inventory and check of `docker save` archives of Debian, Ubuntu and Alpine images,
+//! Native inventory and check of Docker and OCI archives of Debian, Ubuntu and Alpine images,
 //! in one pass and without Trivy. Anything else declines and keeps the Trivy path.
 mod archive;
 mod detect;
@@ -12,6 +12,11 @@ mod versions;
 use crate::Context;
 use serde_json::Value;
 use std::time::{Duration, Instant};
+
+pub(crate) fn oci_layout(ctx: &Context) -> Option<tempfile::TempDir> {
+    let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
+    archive::layout(ctx.input.as_ref(), deadline)
+}
 
 pub(crate) fn saved_components(bom: &Value) -> Option<impl Iterator<Item = (String, String)>> {
     let inventory = saved::decode(bom)?;

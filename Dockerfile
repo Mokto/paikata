@@ -153,5 +153,6 @@ COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
 COPY engine/src/parsers/ruby.LICENSE /usr/share/doc/prism/copyright
 COPY engine/src/parsers/php.LICENSE /usr/share/doc/mago/copyright
 COPY engine/src/scanners/gitleaks/libdeflate.LICENSE /usr/share/doc/libdeflate/copyright
+COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/paikata"]

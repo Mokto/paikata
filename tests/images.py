@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native image archive checks against forced Trivy, on synthetic `docker save` archives.
+"""Native image archive checks against forced Trivy, on synthetic Docker and OCI archives.
 
 Run inside the scanner image with prewarmed databases and a writable TRIVY_CACHE_DIR.
 """
@@ -25,22 +25,42 @@ def tar(files):
     return buf.getvalue()
 
 
-def archive(path, layers, labels=None):
-    blobs, diff_ids = {}, []
-    for i, files in enumerate(layers):
+def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False):
+    blobs, diff_ids, descriptors = {}, [], []
+
+    def add(data, kind):
+        digest = hashlib.sha256(data).hexdigest()
+        blobs['blobs/sha256/' + digest] = data
+        return {'digest': 'sha256:' + digest, 'size': len(data), 'mediaType': 'application/vnd.oci.image.' + kind}
+
+    for files in layers:
         files = {k: (v.encode() if isinstance(v, str) else v, 0o644) if not isinstance(v, tuple) else v
                  for k, v in files.items()}
         raw = tar(files)
         diff_ids.append("sha256:" + hashlib.sha256(raw).hexdigest())
-        blob = raw
-        blobs["blobs/sha256/" + hashlib.sha256(blob).hexdigest()] = blob
+        if zstd:
+            # One single-segment Zstandard frame containing a final raw block (RFC 8878).
+            size = (len(raw) - 256).to_bytes(2, 'little')
+            block = (len(raw) << 3 | 1).to_bytes(3, 'little')
+            raw = b'\x28\xb5\x2f\xfd\x60' + size + block + raw
+        descriptors.append(add(raw, 'layer.v1.tar+zstd' if zstd else 'layer.v1.tar'))
     config = json.dumps({"architecture": "arm64", "os": "linux",
                          "config": {"Labels": labels or {}},
                          "rootfs": {"type": "layers", "diff_ids": diff_ids}}).encode()
-    cfg = "blobs/sha256/" + hashlib.sha256(config).hexdigest()
-    manifest = json.dumps([{"Config": cfg, "RepoTags": ["fixture:1"], "Layers": list(blobs)}]).encode()
-    Path(path).write_bytes(tar({cfg: (config, 0o444), "manifest.json": (manifest, 0o644),
-                                **{k: (v, 0o444) for k, v in blobs.items()}}))
+    layer_names = list(blobs)
+    cfg = add(config, 'config.v1+json')
+    manifest = json.dumps({'schemaVersion': 2, 'config': cfg, 'layers': descriptors}).encode()
+    desc = add(manifest, 'manifest.v1+json')
+    desc['annotations'] = {'org.opencontainers.image.ref.name': 'not-a-repo-tag:1'}
+    if nested:
+        desc = add(json.dumps({'schemaVersion': 2, 'manifests': [desc]}).encode(), 'index.v1+json')
+    blobs['index.json'] = json.dumps({'schemaVersion': 2, 'manifests': [desc]}).encode()
+    blobs['oci-layout'] = b'{"imageLayoutVersion":"1.0.0"}'
+    if not oci:
+        blobs['manifest.json'] = json.dumps([{'Config': 'blobs/' + cfg['digest'].replace(':', '/'),
+                                             'RepoTags': ['fixture:1'], 'Layers': layer_names}]).encode()
+    Path(path).write_bytes(tar({k: (v, 0o444) for k, v in blobs.items()}))
+    return blobs
 
 
 def dpkg(*packages):
@@ -96,13 +116,14 @@ def bom(path):
                     for c in b["components"]), key=lambda c: c["bom-ref"])
     root = sorted((p["name"], p["value"]) for p in b["metadata"]["component"]["properties"])
     deps = sorted((key[d["ref"]], sorted(key[x] for x in d.get("dependsOn", []))) for d in b["dependencies"])
-    return comps, root, deps
+    return comps, root, deps, b['metadata']['component']['name']
 
 
 def scan(archive_path, out, forced):
     env = dict(os.environ)
     if forced:
-        env["TRIVY_BIN"] = "/usr/local/bin/trivy"
+        # Trivy caches by uncompressed diff ID, even when recompression changes the blob digest.
+        env.update(TRIVY_BIN="/usr/local/bin/trivy", TRIVY_CACHE_BACKEND="memory")
     shutil.rmtree(out, ignore_errors=True)
     subprocess.run(["paikata", "image", "--archive", str(archive_path), "--offline", "--metrics",
                     "--out", str(out)], env=env, check=False, capture_output=True, timeout=600)
@@ -110,13 +131,44 @@ def scan(archive_path, out, forced):
     return 'check="image"' not in metrics
 
 
+def reject_invalid_oci(tmp):
+    path = tmp / 'invalid.tar'
+    blobs = archive(path, [ALPINE], oci=True, zstd=True)
+    index = json.loads(blobs['index.json'])
+    desc, = index['manifests']
+    ambiguous = [desc, desc]
+    wrong_size = [{**desc, 'size': desc['size'] + 1}]
+    unsafe = [{**desc, 'digest': 'sha256:../index.json'}]
+    invalid = [{**blobs, 'index.json': json.dumps({**index, 'manifests': m}).encode()}
+               for m in (ambiguous, wrong_size, unsafe)]
+    for name in blobs:
+        if name.startswith('blobs/'):
+            invalid.append({**blobs, name: blobs[name][:-1] + b'!'})
+    for i, bad in enumerate(invalid):
+        path.write_bytes(tar({k: (v, 0o444) for k, v in bad.items()}))
+        out = tmp / f'invalid-{i}'
+        assert not scan(path, out, False)
+        assert not (out / 'sbom.cdx.json').exists()
+        assert any(s.startswith('sbom:') for s in json.loads((out / 'findings.json').read_text())['failed_scopes'])
+
+
 def main():
     failed = []
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        for name, (layers, native) in CASES.items():
+        reject_invalid_oci(tmp)
+        cases = {k: (k, {}) for k in CASES}
+        cases.update({
+            'docker-zstd': ('debian', dict(zstd=True)),
+            'oci': ('ubuntu', dict(oci=True)),
+            'oci-zstd': ('debian', dict(oci=True, zstd=True)),
+            'oci-nested': ('alpine', dict(oci=True, nested=True)),
+            'oci-mixed': ('node', dict(oci=True, zstd=True)),
+        })
+        for name, (case, options) in cases.items():
+            layers, native = CASES[case]
             path = tmp / f"{name}.tar"
-            archive(path, layers, {"maintainer": "fixture"})
+            archive(path, layers, {"maintainer": "fixture"}, **options)
             ran = scan(path, tmp / f"{name}-native", False)
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
@@ -126,6 +178,7 @@ def main():
                 "json": (a / "findings.json").read_bytes() == (b / "findings.json").read_bytes(),
                 "sarif": (a / "findings.sarif").read_bytes() == (b / "findings.sarif").read_bytes(),
                 "inventory": bom(a / "sbom.cdx.json") == bom(b / "sbom.cdx.json"),
+                "identity": json.loads((a / 'sbom.cdx.json').read_text())['metadata']['component']['name'] == str(path),
                 "findings": not native or any(f["scope"].startswith("image:") for f in report["findings"]),
                 "complete": not any(s.split(":")[0] in ("image", "license", "sbom") for s in report["failed_scopes"]),
             }
