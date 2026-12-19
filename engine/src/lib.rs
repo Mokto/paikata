@@ -7,6 +7,7 @@ mod deps;
 mod enrich;
 mod eol;
 mod history;
+mod image;
 mod metrics;
 mod parsers;
 mod psa;
@@ -380,7 +381,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let mut generate = || {
             if dependencies {
                 check(
-                    &sbom::Inventory(inventory.as_ref(), Default::default()),
+                    &sbom::Inventory(inventory.as_ref(), Default::default(), Default::default()),
                     ctx,
                     report,
                 )
@@ -405,6 +406,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
             0,
             Some(scan),
             inventory.and_then(|s| s.snapshot),
+            None,
         );
         ctx.cli.timed("remediation", || {
             upgrade::check_manifests(ctx, &mut report.findings)
@@ -647,14 +649,11 @@ pub fn main() -> Result<ExitCode> {
             }
         }
         Mode::Sbom { .. } | Mode::Image { .. } => {
+            let inventory = sbom::Inventory(None, Default::default(), Default::default());
             if !sbom::existing(&ctx) {
-                check(
-                    &sbom::Inventory(None, Default::default()),
-                    &ctx,
-                    &mut report,
-                );
+                check(&inventory, &ctx, &mut report);
             }
-            sbom::analyze(&ctx, &mut report, 0)?;
+            sbom::analyze(&ctx, &mut report, 0, inventory.2.into_inner().unwrap())?;
         }
         Mode::Cloud { kind, .. } => cli.timed("cloud", || cloud::check(&ctx, kind, &mut report)),
         Mode::Verify(ref verification) => check(verification, &ctx, &mut report),

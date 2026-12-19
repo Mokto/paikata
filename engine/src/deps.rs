@@ -8,7 +8,7 @@ use std::{
 };
 
 mod cyclonedx;
-pub(crate) use cyclonedx::Saved;
+pub(crate) use cyclonedx::{Saved, property, uuid};
 mod bundler;
 mod cargo;
 mod composer;
@@ -78,6 +78,12 @@ const RECHECK: &str = r#"[{{range $i, $r := .}}{{if $i}},{{end}}
 {"Target":{{mustToJson .Target}},"Type":{{mustToJson .Type}},"Licenses":{{mustToJson .Licenses}},
 "Vulnerabilities":[{{range $j, $v := .Vulnerabilities}}{{if $j}},{{end}}
 {{mustToJson (list .VulnerabilityID .VendorIDs .PkgName (or .PkgPath nil) .InstalledVersion (or .FixedVersion nil) (or .Title nil) .Severity)}}{{end}}]}{{end}}]"#;
+
+/// Findings from rows in the `RECHECK` template's shape, produced without Trivy.
+pub(crate) fn rows(ctx: &Context, rows: Value, kind: &str) -> Result<Vec<Finding>> {
+    let mut rows: Vec<Row> = serde_json::from_value(rows)?;
+    take_findings(ctx, &mut rows, kind, true)
+}
 
 pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
     let mut cmd = scan(ctx, "sbom", "vuln,license");

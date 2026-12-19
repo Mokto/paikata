@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn uuid(random: &mut impl Read) -> Option<String> {
+pub(crate) fn uuid(random: &mut impl Read) -> Option<String> {
     let mut bytes = [0; 16];
     random.read_exact(&mut bytes).ok()?;
     bytes[6] = (bytes[6] & 15) | 64;
@@ -27,7 +27,7 @@ fn uuid(random: &mut impl Read) -> Option<String> {
     ))
 }
 
-fn property(name: &str, value: &str) -> Value {
+pub(crate) fn property(name: &str, value: &str) -> Value {
     json!({"name":format!("aquasecurity:trivy:{name}"), "value":value})
 }
 

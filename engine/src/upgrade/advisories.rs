@@ -125,15 +125,7 @@ fn cache() -> Option<PathBuf> {
     Some(base.join("trivy"))
 }
 
-pub(crate) fn load<'a>(
-    requested: impl IntoIterator<Item = &'a Release>,
-    deadline: Instant,
-    details: bool,
-) -> Option<Lookup> {
-    let keys: BTreeSet<_> = requested.into_iter().filter_map(key).collect();
-    if custom_settings() || keys.is_empty() || keys.len() > 50_000 {
-        return None;
-    }
+fn open(deadline: Instant) -> Option<bolt::Database> {
     let dir = cache()?.join("db");
     if !dir.is_absolute() || !dir.symlink_metadata().ok()?.is_dir() {
         return None;
@@ -151,7 +143,108 @@ pub(crate) fn load<'a>(
         .ok()?;
     }
     let file = crate::regular_file(&dir.join("trivy.db")).ok()?;
-    let mut db = bolt::Database::open(file, deadline)?;
+    bolt::Database::open(file, deadline)
+}
+
+/// Advisories of one OS bucket, such as `debian 12`, as `db.GetAdvisories` reads them.
+pub(crate) struct OsAdvisories {
+    /// `DataSource.ID` for the bucket, empty when the bucket has none.
+    pub source: String,
+    /// Source package name to vulnerability ID and raw advisory.
+    pub rows: BTreeMap<String, Records>,
+    /// Vulnerability details. A missing ID has no record, as `GetVulnerability` fails.
+    pub details: BTreeMap<String, Detail>,
+}
+
+pub(crate) fn os_advisories(
+    bucket: &str,
+    names: &BTreeSet<String>,
+    deadline: Instant,
+) -> Option<OsAdvisories> {
+    if custom_settings() || names.len() > 50_000 {
+        return None;
+    }
+    let mut db = open(deadline)?;
+    let mut root = BTreeMap::new();
+    db.visit(&db.root(), true, None, |key, value| {
+        if key.len() > 512 || value.len() != 16 || root.len() >= 4096 {
+            return None;
+        }
+        root.insert(key.to_owned(), value.to_vec());
+        Some(())
+    })?;
+    let mut source = String::new();
+    db.visit(
+        root.get("data-source")?,
+        false,
+        Some(&[bucket]),
+        |_, value| {
+            let item: serde_json::Value = serde_json::from_slice(value).ok()?;
+            source = item["BaseID"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .or_else(|| item["ID"].as_str())?
+                .to_owned();
+            Some(())
+        },
+    )?;
+    let mut out = OsAdvisories {
+        source,
+        rows: BTreeMap::new(),
+        details: BTreeMap::new(),
+    };
+    let Some(header) = root.get(bucket) else {
+        return Some(out);
+    };
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut selected = Vec::new();
+    db.visit(header, true, Some(&names), |name, value| {
+        if selected.len() >= names.len() || value.len() > 1040 {
+            return None;
+        }
+        selected.push((name.to_owned(), value.to_vec()));
+        Some(())
+    })?;
+    let mut remaining = 64usize << 20;
+    let mut ids = BTreeSet::new();
+    for (name, child) in selected {
+        let records = out.rows.entry(name).or_default();
+        db.visit(&child, false, None, |id, value| {
+            remaining = remaining.checked_sub(id.len() + value.len() + 32)?;
+            if id.is_empty() || id.len() > 512 || !value.starts_with(b"{") {
+                return None;
+            }
+            records.insert(id.to_owned(), serde_json::from_slice(value).ok()?);
+            ids.insert(id.to_owned());
+            Some(())
+        })?;
+    }
+    let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+    db.visit(
+        root.get("vulnerability")?,
+        false,
+        Some(&ids),
+        |id, value| {
+            if let Ok(detail) = serde_json::from_slice::<Detail>(value) {
+                remaining = remaining.checked_sub(detail.size() + id.len())?;
+                out.details.insert(id.to_owned(), detail);
+            }
+            Some(())
+        },
+    )?;
+    Some(out)
+}
+
+pub(crate) fn load<'a>(
+    requested: impl IntoIterator<Item = &'a Release>,
+    deadline: Instant,
+    details: bool,
+) -> Option<Lookup> {
+    let keys: BTreeSet<_> = requested.into_iter().filter_map(key).collect();
+    if custom_settings() || keys.is_empty() || keys.len() > 50_000 {
+        return None;
+    }
+    let mut db = open(deadline)?;
     lookup(&mut db, &keys, details)
 }
 

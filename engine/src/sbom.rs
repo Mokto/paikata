@@ -10,6 +10,8 @@ use std::{fs, path::Path};
 pub struct Inventory<'a>(
     pub Option<&'a deps::Source>,
     pub std::sync::Mutex<Vec<crate::scanners::trivy::ConfigurationIssue>>,
+    /// Findings rows from the native image check, which wrote the inventory too.
+    pub std::sync::Mutex<Option<Value>>,
 );
 enum Recheck {
     Source,
@@ -72,8 +74,13 @@ fn validate(v: &Value) -> Result<()> {
     Ok(())
 }
 
-pub fn analyze(ctx: &Context, report: &mut Report, start: usize) -> Result<()> {
-    let bom = packages(ctx, report, start, None, None)?;
+pub fn analyze(
+    ctx: &Context,
+    report: &mut Report,
+    start: usize,
+    native: Option<Value>,
+) -> Result<()> {
+    let bom = packages(ctx, report, start, None, None, native)?;
     lifecycle(ctx, report, bom);
     Ok(())
 }
@@ -84,6 +91,7 @@ pub fn packages(
     start: usize,
     source: Option<osv::Scan>,
     mut snapshot: Option<crate::upgrade::advisories::Snapshot>,
+    image_rows: Option<Value>,
 ) -> Result<Option<Value>> {
     let saved = existing(ctx);
     let (mut inventory, recheck, native) = if saved {
@@ -102,6 +110,12 @@ pub fn packages(
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
         let scan = std::thread::scope(|scope| {
             scope.spawn(|| {
+                if let Some(rows) = image_rows
+                    && let Ok(findings) = deps::rows(ctx, rows, recheck.prefixes()[0])
+                {
+                    report.findings.extend(findings);
+                    return;
+                }
                 let reason = match native.map(|input| ctx.cli.timed("deps", || input.check(ctx))) {
                     Some(Some((findings, rows))) => {
                         report.findings.extend(findings);
@@ -227,6 +241,18 @@ impl Analysis for Inventory<'_> {
             let mut bom = convert(ctx, source).or_else(|_| generate(ctx))?;
             dependency::store(&mut bom, &source.labels);
             bom
+        } else if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
+            let target = fs::canonicalize(&ctx.cli.out)?.join("sbom.cdx.json");
+            match crate::image::check(ctx, &target) {
+                Ok(native) => {
+                    *self.2.lock().unwrap() = Some(native.rows);
+                    native.bom
+                }
+                Err(reason) => {
+                    ctx.cli.fallback("image", reason);
+                    generate(ctx)?
+                }
+            }
         } else {
             generate(ctx)?
         };

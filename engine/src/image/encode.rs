@@ -1,0 +1,234 @@
+//! The CycloneDX inventory `trivy image --format cyclonedx` writes for an OS image, from
+//! `pkg/sbom/io/encode.go` and `pkg/sbom/cyclonedx/marshal.go`.
+use super::{
+    archive::Image,
+    licensing,
+    os::{Inventory, Package, format_version},
+};
+use crate::deps::{property, uuid};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+fn escape(s: &str, out: &mut String) {
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~:".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+}
+
+/// `purl.New` for dpkg and apk packages, rendered by packageurl-go.
+pub(super) fn purl(inventory: &Inventory, pkg: &Package) -> String {
+    let os = &inventory.os;
+    let alpine = os.family == "alpine";
+    let (kind, name) = if alpine {
+        ("apk", pkg.name.to_lowercase())
+    } else {
+        ("deb", pkg.name.clone())
+    };
+    let mut qualifiers = Vec::new();
+    if !pkg.arch.is_empty() {
+        qualifiers.push(("arch", pkg.arch.clone()));
+    }
+    if pkg.epoch != 0 {
+        qualifiers.push(("epoch", pkg.epoch.to_string()));
+    }
+    qualifiers.push((
+        "distro",
+        if alpine {
+            os.name.clone()
+        } else {
+            format!("{}-{}", os.family, os.name)
+        },
+    ));
+    qualifiers.sort_by_key(|q| q.0);
+    let mut out = format!("pkg:{kind}/");
+    escape(&os.family.to_lowercase(), &mut out);
+    out.push('/');
+    escape(&name, &mut out);
+    let version = format_version(0, &pkg.version, &pkg.release);
+    if !version.is_empty() {
+        out.push('@');
+        escape(&version, &mut out);
+    }
+    out.push('?');
+    for (i, (k, v)) in qualifiers.iter().enumerate() {
+        if i > 0 {
+            out.push('&');
+        }
+        escape(k, &mut out);
+        out.push('=');
+        escape(v, &mut out);
+    }
+    out
+}
+
+fn properties(mut props: Vec<(String, String)>) -> Value {
+    props.retain(|(_, v)| !v.is_empty());
+    props.sort();
+    Value::Array(props.iter().map(|(k, v)| property(k, v)).collect())
+}
+
+pub(super) fn bom(
+    image: &Image,
+    inventory: &Inventory,
+    licenses: &[Vec<Value>],
+    name: &str,
+) -> Option<Value> {
+    let mut random = std::io::BufReader::new(std::fs::File::open("/dev/urandom").ok()?);
+    let root = uuid(&mut random)?;
+    let os_ref = uuid(&mut random)?;
+    let mut root_props = vec![
+        ("SchemaVersion".to_string(), "2".to_string()),
+        ("ImageID".into(), image.id.clone()),
+        ("Size".into(), inventory.size.to_string()),
+    ];
+    if let Some(labels) = image.config["config"]["Labels"].as_object() {
+        for (k, v) in labels {
+            root_props.push((format!("Labels:{k}"), v.as_str()?.to_owned()));
+        }
+    }
+    for id in &image.diff_ids {
+        root_props.push(("DiffID".into(), id.clone()));
+    }
+    for tag in &image.tags {
+        root_props.push(("RepoTag".into(), tag.clone()));
+    }
+    if let Some(tag) = image.tags.first() {
+        root_props.push(("Reference".into(), tag.clone()));
+    }
+    let purls: Vec<String> = inventory
+        .packages
+        .iter()
+        .map(|p| purl(inventory, p))
+        .collect();
+    let mut counts = BTreeMap::new();
+    for p in &purls {
+        *counts.entry(p.as_str()).or_insert(0) += 1;
+    }
+    let mut components = Vec::new();
+    let mut by_id: BTreeMap<&str, String> = BTreeMap::new();
+    let mut refs = Vec::new();
+    for ((pkg, url), choices) in inventory.packages.iter().zip(&purls).zip(licenses) {
+        let id = if counts[url.as_str()] == 1 {
+            url.clone()
+        } else {
+            uuid(&mut random)?
+        };
+        let version = if pkg.epoch != 0 {
+            format!(
+                "{}:{}",
+                pkg.epoch,
+                format_version(0, &pkg.version, &pkg.release)
+            )
+        } else {
+            format_version(0, &pkg.version, &pkg.release)
+        };
+        let mut props = vec![
+            ("PkgID".to_string(), pkg.id.clone()),
+            ("PkgType".into(), inventory.os.family.clone()),
+            ("SrcName".into(), pkg.src_name.clone()),
+            ("SrcVersion".into(), pkg.src_version.clone()),
+            ("SrcRelease".into(), pkg.src_release.clone()),
+            ("LayerDigest".into(), pkg.layer_digest.clone()),
+            ("LayerDiffID".into(), pkg.layer_diff_id.clone()),
+        ];
+        if pkg.src_epoch != 0 {
+            props.push(("SrcEpoch".into(), pkg.src_epoch.to_string()));
+        }
+        if let Some(third) = pkg.third_party {
+            props.push((
+                "RepositoryClass".into(),
+                if third { "third-party" } else { "official" }.into(),
+            ));
+        }
+        let mut c =
+            json!({"type":"library","bom-ref":id,"name":pkg.name,"version":version,"purl":url});
+        if let Some((alg, value, source)) = &pkg.digest {
+            let prefix = match *alg {
+                "SHA-256" => "sha256",
+                "SHA-1" => "sha1",
+                _ => "md5",
+            };
+            c["hashes"] = json!([{"alg":alg,"content":value}]);
+            props.push(("SourcedDigest".into(), format!("{source}:{prefix}:{value}")));
+        }
+        if !pkg.maintainer.is_empty() {
+            c["supplier"] = json!({"name":pkg.maintainer});
+        }
+        if !choices.is_empty() {
+            c["licenses"] = Value::Array(choices.clone());
+        }
+        c["properties"] = properties(props);
+        components.push(c);
+        by_id.insert(&pkg.id, id.clone());
+        refs.push(id);
+    }
+    let children: BTreeSet<&str> = inventory
+        .packages
+        .iter()
+        .flat_map(|p| p.depends_on.iter().map(String::as_str))
+        .collect();
+    let mut edges = Vec::new();
+    let mut top = Vec::new();
+    for (pkg, id) in inventory.packages.iter().zip(&refs) {
+        if !children.contains(pkg.id.as_str()) {
+            top.push(id.clone());
+        }
+        let mut deps: Vec<String> = pkg
+            .depends_on
+            .iter()
+            .filter_map(|d| by_id.get(d.as_str()).cloned())
+            .collect();
+        deps.sort();
+        deps.dedup();
+        if !deps.is_empty() || pkg.depends_on.is_empty() {
+            edges.push(json!({"ref":id,"dependsOn":deps}));
+        }
+    }
+    top.sort();
+    edges.push(json!({"ref":os_ref,"dependsOn":top}));
+    edges.push(json!({"ref":root,"dependsOn":[os_ref]}));
+    components.push(
+        json!({"type":"operating-system","bom-ref":os_ref,"name":inventory.os.family,
+        "version":inventory.os.name,"properties":properties(vec![
+            ("Class".into(),"os-pkgs".into()),("Type".into(),inventory.os.family.clone())])}),
+    );
+    components.sort_by(|a, b| a["bom-ref"].as_str().cmp(&b["bom-ref"].as_str()));
+    edges.sort_by(|a, b| a["ref"].as_str().cmp(&b["ref"].as_str()));
+    let now = time::OffsetDateTime::now_utc();
+    let timestamp = format!(
+        "{}T{:02}:{:02}:{:02}+00:00",
+        now.date(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    );
+    Some(json!({
+        "$schema":"http://cyclonedx.org/schema/bom-1.7.schema.json",
+        "bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+        "serialNumber":format!("urn:uuid:{}",uuid(&mut random)?),
+        "metadata":{"timestamp":timestamp,
+            "tools":{"components":[{"type":"application","name":"paikata","version":env!("CARGO_PKG_VERSION")}]},
+            "component":{"type":"container","bom-ref":root,"name":name,"properties":properties(root_props)}},
+        "components":components,
+        "dependencies":edges,
+        "vulnerabilities":[],
+    }))
+}
+
+/// CycloneDX licence choices per package, and the names `trivy sbom` reads back from them.
+type Licences = (Vec<Vec<Value>>, Vec<Vec<String>>);
+
+pub(super) fn licenses(inventory: &Inventory) -> Option<Licences> {
+    let mut choices = Vec::new();
+    let mut names = Vec::new();
+    for pkg in &inventory.packages {
+        let c = licensing::cyclonedx(&pkg.licenses)?;
+        names.push(licensing::decoded(&c));
+        choices.push(c);
+    }
+    Some((choices, names))
+}
