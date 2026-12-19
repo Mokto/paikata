@@ -7,7 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
+	"time"
 
 	checks "github.com/aquasecurity/trivy-checks"
 	db "github.com/aquasecurity/trivy-db/pkg/types"
@@ -169,7 +171,11 @@ func serve(r io.Reader, w io.Writer, scan func(string, []string) (types.Report, 
 	}
 	in := bufio.NewScanner(r)
 	in.Buffer(nil, 256<<10)
-	for in.Scan() {
+	// Return startup scratch pages only if the helper is still waiting for its first request.
+	trim := time.AfterFunc(time.Second, debug.FreeOSMemory)
+	more := in.Scan()
+	trim.Stop()
+	for ; more; more = in.Scan() {
 		var request struct {
 			Root string
 			Skip []string
