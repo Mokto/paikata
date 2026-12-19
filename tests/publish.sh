@@ -15,6 +15,31 @@ cargo metadata --locked --offline --no-deps --format-version 1 |
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+
+root="$tmp/root"
+mkdir -p "$root/usr/lib/jvm/bin" "$root/zap" "$root/opt"
+printf metadata > "$root/opt/java"
+footprint() {
+    COPYFILE_DISABLE=1 tar -C "$root" -cf - . | python3 tests/runtime-footprint.py > "$tmp/footprint"
+}
+footprint
+grep -Fxq "Executables: \`java\`: 0, \`zap.sh\`: 0. Libraries: \`libjvm.so\`: 0." "$tmp/footprint"
+printf java > "$root/usr/lib/jvm/bin/java"
+ln -s usr/lib/jvm/bin/java "$root/java"
+printf jvm > "$root/opt/libjvm.so"
+printf shell > "$root/zap/zap.sh"
+chmod +x "$root/usr/lib/jvm/bin/java" "$root/zap/zap.sh"
+footprint
+diff -u - "$tmp/footprint" <<'EXPECTED'
+| Installed files | Bytes |
+| --- | ---: |
+| All regular files | 20 |
+| `/usr/lib/jvm` | 4 |
+| `/zap` | 5 |
+
+Executables: `java`: 1, `zap.sh`: 1. Libraries: `libjvm.so`: 1.
+EXPECTED
+
 export IMAGE=ghcr.io/example/scanner GITHUB_REPOSITORY=example/scanner
 export GITHUB_OUTPUT="$tmp/output" GITHUB_STEP_SUMMARY="$tmp/summary"
 export GITHUB_SHA=0123456789012345678901234567890123456789
