@@ -271,7 +271,7 @@ impl Analysis for Inventory<'_> {
             let target = fs::canonicalize(&ctx.cli.out)?.join("sbom.cdx.json");
             match crate::image::check(ctx, &target) {
                 Ok(native) => {
-                    *self.2.lock().unwrap() = Some(native.rows);
+                    *self.2.lock().unwrap() = native.rows;
                     native.bom
                 }
                 Err(reason) => {

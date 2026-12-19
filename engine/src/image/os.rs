@@ -1,4 +1,4 @@
-//! Trivy's OS analyzers for Debian, Ubuntu and Alpine layers, and `applier.ApplyLayers`.
+//! Debian, Ubuntu, Alpine and installed Node.js packages, merged as in `applier.ApplyLayers`.
 //! Any file another enabled analyzer could read declines the image, so Trivy keeps it.
 use super::{archive, licensing, versions};
 use regex::Regex;
@@ -90,6 +90,7 @@ struct LayerResult {
     os: Os,
     /// File path and packages, as `PackageInfo`.
     packages: Vec<(String, Vec<Package>)>,
+    node: BTreeMap<String, Option<Package>>,
     /// Copyright file path, package directory name and licences.
     licenses: Vec<(String, String, Vec<String>)>,
 }
@@ -177,8 +178,7 @@ fn foreign(path: &str) -> bool {
     let ext = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
     matches!(
         base,
-        "package.json"
-            | "installed.json"
+        "installed.json"
             | "Cargo.lock"
             | "Cargo.toml"
             | "packages.config"
@@ -544,7 +544,11 @@ fn binary_stream(r: &mut dyn Read, window: &mut [u8]) -> Option<bool> {
     }
 }
 
-fn analyze(r: &mut dyn std::io::BufRead, deadline: Instant) -> Option<LayerResult> {
+fn analyze(
+    r: &mut dyn std::io::BufRead,
+    deadline: Instant,
+    node_budget: &mut usize,
+) -> Option<LayerResult> {
     let mut result = LayerResult::default();
     let mut window = Vec::new();
     let (mut status, mut available, mut installed) = (None, None, None);
@@ -566,10 +570,18 @@ fn analyze(r: &mut dyn std::io::BufRead, deadline: Instant) -> Option<LayerResul
             return Some(());
         }
         if let Some(name) = file.strip_prefix(".wh.") {
+            if matches!(name, "" | "." | "..") {
+                return None;
+            }
             result.whiteouts.push(format!("{dir}{name}"));
             return Some(());
         }
-        if !matches!(header.kind, b'0' | b'5') {
+        if file == "package.json"
+            && (header.kind != b'0' || header.name.split('/').any(|p| p == ".."))
+        {
+            return None;
+        }
+        if !matches!(header.kind, b'0' | b'5' | b'7') {
             return Some(());
         }
         if foreign(&path) {
@@ -579,6 +591,13 @@ fn analyze(r: &mut dyn std::io::BufRead, deadline: Instant) -> Option<LayerResul
             return Some(());
         }
         let executable = header.mode & 0o111 != 0;
+        if file == "package.json" {
+            if executable {
+                return None;
+            }
+            let pkg = super::node::manifest(data, &path, node_budget)?;
+            return result.node.insert(path, pkg).is_none().then_some(());
+        }
         let wanted = matches!(
             path.as_str(),
             "etc/debian_version"
@@ -687,6 +706,7 @@ fn analyze(r: &mut dyn std::io::BufRead, deadline: Instant) -> Option<LayerResul
 pub(super) struct Inventory {
     pub os: Os,
     pub packages: Vec<Package>,
+    pub node: BTreeMap<String, Package>,
     pub size: u64,
 }
 
@@ -703,11 +723,16 @@ pub(super) fn inventory(
     let mut layers = Vec::new();
     layers.resize_with(image.diff_ids.len(), LayerResult::default);
     let mut size = 0u64;
+    let mut node_budget = 16 << 20;
     // Small upper layers can rule out the native path before a large inflation. Keep the
     // base last for reading, but apply whiteouts and determine origins in manifest order.
     for index in image.read_order() {
-        let (digest, total, mut result) =
-            image.layer(index, EXPANDED - size, deadline, |r| analyze(r, deadline))?;
+        let (digest, total, mut result) = image.layer(index, EXPANDED - size, deadline, |r| {
+            analyze(r, deadline, &mut node_budget)
+        })?;
+        if !result.node.is_empty() && image.diff_ids[index].len() > 128 {
+            return Err("inventory");
+        }
         result.digest = digest;
         result.diff_id = image.diff_ids[index].clone();
         size += total;
@@ -720,10 +745,32 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
     let mut os = Os::default();
     let mut infos: BTreeMap<String, Vec<Package>> = BTreeMap::new();
     let mut licenses: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+    let mut node: BTreeMap<String, Package> = BTreeMap::new();
+    let mut origins = HashMap::new();
     for layer in &layers {
         for path in layer.opaque.iter().chain(&layer.whiteouts) {
             infos.retain(|k, _| !deleted(k, path));
             licenses.retain(|k, _| !deleted(k, path));
+            if !node.is_empty() {
+                node.remove(path);
+                let prefix = format!("{path}/");
+                while let Some((key, _)) = node.range(prefix.clone()..).next() {
+                    if !key.starts_with(&prefix) {
+                        break;
+                    }
+                    node.remove(&key.clone());
+                }
+            }
+        }
+        for (path, pkg) in &layer.node {
+            if let Some(pkg) = pkg {
+                // A reinstall keeps its first matching layer but takes the latest file's metadata.
+                let origin = origins.entry((path, &pkg.id)).or_insert(layer);
+                let mut installed = pkg.clone();
+                installed.layer_digest = origin.digest.clone();
+                installed.layer_diff_id = origin.diff_id.clone();
+                node.insert(path.clone(), installed);
+            }
         }
         os.merge(layer.os.clone());
         for (path, pkgs) in &layer.packages {
@@ -766,7 +813,12 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
             p.id.clone(),
         )
     });
-    Some(Inventory { os, packages, size })
+    Some(Inventory {
+        os,
+        packages,
+        node,
+        size,
+    })
 }
 
 #[cfg(test)]
@@ -795,7 +847,39 @@ mod tests {
 
     fn layer(files: &[(&str, &[u8], u64)]) -> Option<LayerResult> {
         let deadline = Instant::now() + std::time::Duration::from_secs(60);
-        analyze(&mut std::io::Cursor::new(tar(files)), deadline)
+        analyze(
+            &mut std::io::Cursor::new(tar(files)),
+            deadline,
+            &mut (16 << 20),
+        )
+    }
+
+    #[test]
+    fn installed_node_manifests_require_unambiguous_metadata_and_a_shared_budget() {
+        let path = "app/node_modules/x/package.json";
+        let manifest = br#"{"name":"x","version":"1.0.0","dependencies":{"not-installed":"^2"}}"#;
+        let file = (path, &manifest[..], 0o644);
+        let parsed = layer(&[file]).unwrap();
+        let pkg = parsed.node[path].as_ref().unwrap();
+        assert_eq!(pkg.id, "x@1.0.0");
+        assert!(pkg.depends_on.is_empty());
+        assert!(layer(&[file, file]).is_none());
+        assert!(layer(&[file, ("app/.wh..", b"", 0o644)]).is_none());
+        for data in [
+            r#"{"name":"x","name":"y","version":"1.0.0"}"#,
+            r#"{"name":"x","VERSION":"2.0.0","version":"1.0.0"}"#,
+            r#"{"name":"x","version":"1.0.0","devDependencies":{"y":1}}"#,
+            r#"{"name":"x","version":"1.0.0","license":{"type":"MIT"}}"#,
+            r#"{"name":"x","version":"latest"}"#,
+            r#"{"name":"x","version":"1.0.0"}{}"#,
+        ] {
+            assert!(layer(&[(path, data.as_bytes(), 0o644)]).is_none());
+        }
+        let mut budget = 1024 + path.len() + manifest.len();
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        let bytes = tar(&[file]);
+        assert!(analyze(&mut bytes.as_slice(), deadline, &mut budget).is_some());
+        assert!(analyze(&mut bytes.as_slice(), deadline, &mut budget).is_none());
     }
 
     #[test]

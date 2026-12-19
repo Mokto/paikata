@@ -188,7 +188,7 @@ pub(super) fn walk(
         }
         let kind = match kind {
             b'\0' if name.ends_with('/') => b'5',
-            b'\0' | b'7' => b'0',
+            b'\0' => b'0',
             k => k,
         };
         let header = Header {

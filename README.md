@@ -1582,24 +1582,44 @@ including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity
 
 With cached databases, `paikata image --archive` reads supported single-image
 Docker and OCI tar archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
-It builds the CycloneDX inventory and checks the same package records without
-running `trivy image` or `trivy sbom`. Rust reads smaller upper layers first
-and the base layer last, so a small layer can trigger fallback before a large
-one is decompressed. It applies the results in manifest order.
+For OS-only images it builds the CycloneDX inventory and checks the same
+package records without running `trivy image` or `trivy sbom`. For supported
+images with installed Node.js packages, Rust builds the whole inventory
+without `trivy image` and keeps the existing `trivy sbom` recheck. Rust reads
+smaller upper layers first and the base layer last, so a small layer can
+trigger fallback before a large one is decompressed. It applies the results
+in manifest order.
 
 The reader follows Trivy 0.77.0 for whiteouts and opaque directories,
 `/etc/debian_version`, `lsb-release`, `alpine-release` and `os-release`, the
 dpkg `status` and `available` files, `/usr/share/doc/*/copyright` licences,
 the apk installed database, the layer that first installed each package,
 image labels and sizes, and the source package, epoch and repository class
-of each package. The check reads Trivy's Debian, Ubuntu and Alpine advisory
-buckets from the prewarmed database, compares versions as go-deb-version and
+of each package. The OS-only check reads Trivy's Debian, Ubuntu and Alpine
+advisory buckets from the prewarmed database, compares versions as go-deb-version and
 go-apk-version do, drops third-party dpkg packages, applies Debian's
 package severities and Trivy's severity sources, and classifies licences
 with a port of Trivy's licence normalization, SPDX lists and categories
 ([Apache-2.0](engine/src/image/trivy.LICENSE)). The check uses the licence
 names Trivy would read back from the inventory, so a recheck of the saved
 inventory agrees with it.
+
+The [Node.js reader](engine/src/image/node.rs) reads regular, non-executable
+`package.json` files directly from layers, including outside `node_modules`.
+It accepts lowercase npm names (including scopes), plain `X.Y.Z` versions
+and optional ASCII licence strings. A file containing only `type: module`
+or `type: commonjs` adds no package. It does not execute scripts, follow
+links, install packages or infer installed dependencies from declared ranges.
+Each installation is a separate leaf under the image root, with its path,
+manifest SHA-1 (for CycloneDX compatibility only) and first matching layer
+for that path, name and version. The latest matching manifest supplies the
+hash and licence. Repeated package URLs keep distinct component references.
+
+Each manifest is limited to 1 MiB. The archive has a shared 16 MiB budget
+for manifest bytes, paths and 1 KiB per entry, including overwritten files.
+Unsupported or ambiguous metadata, duplicate manifest paths within a layer
+and limit overruns send the entire inventory to Trivy. See
+[Node.js archive checks](tests/small-jobs.md#installed-nodejs-packages-in-image-archives).
 
 For a `docker save` tar, `manifest.json` takes precedence even if the tar also
 contains an OCI index. For an OCI-only tar, Paikata follows one image through
@@ -1617,10 +1637,10 @@ Trivy layer cache unless `TRIVY_CACHE_BACKEND` is set: recompression can
 change the blob digest without changing Trivy's cache key.
 
 Registry and daemon images still use Trivy. For archives, the `image` fallback
-metric records why Rust handed the job to Trivy. Examples include duplicate
-outer file names, other distributions, a
-file another Trivy analyzer would read (language package metadata such as
-`package.json` or `.dist-info`, Java archives, SBOM files, RPM databases),
+metric records why Rust handed inventory generation to Trivy, not whether
+`trivy sbom` ran. Examples include duplicate outer file names, other
+distributions, files another analyzer would read (unsupported `package.json`,
+`.dist-info`, Java archives, SBOM files, RPM databases),
 an executable with Go or Rust build information, Ubuntu ESM status,
 distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
 licence or version, and advisory fields it doesn't know.
@@ -2490,7 +2510,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config and native Kubernetes, Dockerfile, Terraform and CloudFormation checks; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
-| image, sbom | Native CycloneDX reader and writer, [native image checks](#native-image-checks) with licence data from Trivy · Apache-2.0, Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
+| image, sbom | Native CycloneDX reader and writer, [native image checks](#native-image-checks) with licence data from Trivy · Apache-2.0, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Rust with [ureq](https://crates.io/crates/ureq) · MIT/Apache-2.0 and [rustls](https://crates.io/crates/rustls) · Apache-2.0/ISC/MIT; Trivy fallback | Workload configuration and RBAC. |
