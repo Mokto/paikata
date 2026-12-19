@@ -11,8 +11,16 @@ from pathlib import Path
 
 from sast import FIXTURES, git_repo
 
-LANGUAGES = ("csharp", "go", "javascript", "perl", "php", "python", "ruby", "rust")
-FILE_LIMITS = {"php": (4, 2), "python": (6, 8), "ruby": (16, 3)}
+FILE_LIMITS = {
+    "csharp": (9, 0),
+    "go": (10, 0),
+    "javascript": (19, 0),
+    "perl": (5, 0),
+    "php": (4, 2),
+    "python": (6, 8),
+    "ruby": (16, 3),
+    "rust": (1, 0),
+}
 
 
 def watch_opengrep():
@@ -112,15 +120,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", help="trusted reference binary for byte-for-byte comparison in each mode")
     parser.add_argument("--file-coverage", action="store_true",
-                        help="check isolated PHP, Python and Ruby files against their routing limits")
-    parser.add_argument("languages", nargs="*", help=", ".join(LANGUAGES) + " (default: all)")
+                        help="check each isolated fixture against its language's routing limits")
+    parser.add_argument("languages", nargs="*", help=", ".join(FILE_LIMITS) + " (default: all)")
     args = parser.parse_args()
-    available = FILE_LIMITS if args.file_coverage else LANGUAGES
-    if set(args.languages) - set(available):
+    if set(args.languages) - FILE_LIMITS.keys():
         parser.error("unknown fixture language for this check")
     native = True
     with watch_opengrep() as events:
-        for language in args.languages or available:
+        for language in args.languages or FILE_LIMITS:
             if args.file_coverage:
                 check_files(language, args.baseline, events)
                 continue
