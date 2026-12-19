@@ -248,14 +248,39 @@ fn manifest(c: &Value) -> Option<(&str, &'static str)> {
 
 pub(crate) struct Saved(Vec<Row>);
 
-struct Exact<'a>(&'a [u8]);
+#[derive(Default)]
+struct Exact<'a> {
+    input: &'a [u8],
+    ignore_layout: bool,
+    quoted: bool,
+    escaped: bool,
+}
 
 impl std::io::Write for Exact<'_> {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0 = self
-            .0
-            .strip_prefix(buf)
-            .ok_or(std::io::ErrorKind::InvalidData)?;
+        if !self.ignore_layout {
+            self.input = self
+                .input
+                .strip_prefix(buf)
+                .ok_or(std::io::ErrorKind::InvalidData)?;
+            return Ok(buf.len());
+        }
+        for &byte in buf {
+            if !self.quoted {
+                self.input = self.input.trim_ascii_start();
+            }
+            self.input = self
+                .input
+                .strip_prefix(&[byte])
+                .ok_or(std::io::ErrorKind::InvalidData)?;
+            if self.escaped {
+                self.escaped = false;
+            } else if byte == b'\\' {
+                self.escaped = true;
+            } else if byte == b'"' {
+                self.quoted = !self.quoted;
+            }
+        }
         Ok(buf.len())
     }
 
@@ -264,10 +289,22 @@ impl std::io::Write for Exact<'_> {
     }
 }
 
-// Value collapses duplicate JSON keys. Only accept the exact saved representation.
-pub(crate) fn exact_json(bom: &Value, bytes: &[u8]) -> bool {
-    let mut exact = Exact(bytes);
-    serde_json::to_writer_pretty(&mut exact, bom).is_ok() && exact.0.is_empty()
+// Value collapses duplicate JSON keys. Compare the parsed document with the original input.
+fn exact_json(bom: &Value, input: &[u8]) -> bool {
+    let mut exact = Exact {
+        input,
+        ..Default::default()
+    };
+    serde_json::to_writer_pretty(&mut exact, bom).is_ok() && exact.input.is_empty()
+}
+
+pub(crate) fn same_json_tokens(bom: &Value, input: &[u8]) -> bool {
+    let mut exact = Exact {
+        input,
+        ignore_layout: true,
+        ..Default::default()
+    };
+    serde_json::to_writer(&mut exact, bom).is_ok() && exact.input.trim_ascii_start().is_empty()
 }
 
 impl Saved {
@@ -613,6 +650,22 @@ impl Source {
         bom["vulnerabilities"] = json!([]);
         Some(bom)
     }
+}
+
+#[test]
+fn image_layout_preserves_json_string_bytes_and_escapes() {
+    let input = br#" { "a" : [ " \"quoted\" ", "x  y", "a\\", "z" ] } "#;
+    let bom: Value = serde_json::from_slice(input).unwrap();
+    assert!(same_json_tokens(&bom, input));
+    assert!(!same_json_tokens(
+        &bom,
+        br#"{"a":[" \"quoted\" ","x y","a\\","z"]}"#
+    ));
+    assert!(!same_json_tokens(
+        &bom,
+        br#"{"a":[" \"quoted\" ","x  y","a\\","\u007a"]}"#
+    ));
+    assert!(!exact_json(&bom, input));
 }
 
 #[test]

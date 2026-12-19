@@ -1626,12 +1626,14 @@ licence classifier, preserving the original licence spelling and ordering
 packages by name. `trivy sbom` still reads the original file for advisories.
 If that call fails, the image and licence scopes remain incomplete.
 
-The native licence check requires the exact pretty-printed JSON form written
-by Paikata, a file of at most 16 MiB, an unambiguous OS-only graph and
-unique package names. It accepts up to 16,384 licence entries and 1 MiB of
+The native image licence check accepts compact or indented JSON, including
+trailing newlines. It ignores whitespace between tokens, not inside strings.
+Duplicate keys and noncanonical string escapes keep the combined Trivy check.
+The file must be at most 16 MiB, with an unambiguous OS-only graph and unique
+package names. The check accepts up to 16,384 licence entries and 1 MiB of
 combined package and licence names. Mixed inventories, unsupported licence
-expressions, repeated choices and noncanonical files keep the combined Trivy
-check. See [saved licence checks](tests/small-jobs.md#saved-image-licence-rechecks).
+expressions and repeated choices also stay on Trivy. See
+[saved licence checks](tests/small-jobs.md#saved-image-licence-rechecks).
 
 The lifecycle check reads component names and versions directly, without
 rebuilding the graph a second time. `deployed` first indexes root metadata

@@ -4032,3 +4032,24 @@ The larger Ubuntu fixture used less CPU and memory in both modes. Small
 cases were mixed: Debian `deployed` took 1.4 ms longer and Alpine `sbom`
 used 2 ms more CPU. The index-only control took 4.7 ms longer despite
 unchanged median CPU; the licence code did not run in that control.
+
+### Compact saved image inventories
+
+Re-encode the same 52 files with `json.dumps(bom, ensure_ascii=False,
+separators=(',', ':'))`, adding a final newline to half of each group.
+Against `0baa671`, all 208 command pairs (original and compact files, each
+through `sbom` and single-digest `deployed`) produced byte-identical JSON
+and SARIF. Each build also produced the same reports for both layouts.
+
+On the compact files, all 42 OS-only inventories moved from combined Trivy
+checks to native licensing, with the same 16,666 ordered licence rows. All
+ten mixed inventories kept the combined check. The image reader ignores
+layout outside strings but still compares the serialized tokens against the
+original bytes: parsing into a JSON object alone would hide duplicate keys.
+Source inventories still require the exact saved representation.
+
+Of 210 records across 35 source snapshots, 207 matched exactly. The three
+`marked` differences (forced scan and both saved rechecks) matched the two
+variants replayed on both builds for #216, including the full JSON and SARIF
+hashes. Those variants differ in two dependency paths per report, not in
+fingerprints. The ordinary scan was identical.

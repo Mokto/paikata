@@ -248,7 +248,7 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<Vec<Value>> {
         || !meta["tools"]["components"].is_array()
         || root.as_object()?.len() != 4
         || text(root, "name").is_none()
-        || !crate::deps::exact_json(bom, bytes)
+        || !crate::deps::same_json_tokens(bom, bytes)
     {
         return None;
     }
@@ -394,7 +394,16 @@ mod tests {
             rows.iter()
                 .any(|r| r["Name"] == "MIT OR Apache-2.0" && r["Severity"] == "LOW")
         );
-        assert!(saved_licenses(&b, &serde_json::to_vec(&b).unwrap()).is_none());
+        let compact = serde_json::to_string(&b).unwrap();
+        let spaced = format!(" \n{}\t\r\n", compact.replace("\":", "\" \t: \r\n"));
+        for input in [&compact, &spaced] {
+            let parsed = serde_json::from_str(input).unwrap();
+            assert_eq!(saved_licenses(&parsed, input.as_bytes()).unwrap(), rows);
+        }
+        let duplicate = compact.replacen(r#""id":"MIT""#, r#""id":"ISC", "id":"MIT""#, 1);
+        let parsed = serde_json::from_str(&duplicate).unwrap();
+        assert_eq!(parsed, b);
+        assert!(saved_licenses(&parsed, duplicate.as_bytes()).is_none());
         let mut bad = b.clone();
         bad["metadata"]["component"]["licenses"] = json!([{"license":{"id":"MIT"}}]);
         assert!(licenses(&bad).is_none());
