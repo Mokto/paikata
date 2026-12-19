@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from sast import FIXTURES, git_repo
+from sast import FIXTURES, GIT, git_repo
 
 MIN_FILES = {
     "csharp": 9,
@@ -86,7 +86,7 @@ def execute(binary, root, revision, dest, mode):
 def check(language, baseline, events, root, source):
     repo = root / "repo"
     revision = git_repo(source, repo)
-    subprocess.run(["git", "bundle", "create", "-q", root / "job.bundle", "HEAD"], cwd=repo, check=True, timeout=30)
+    subprocess.run([GIT, "bundle", "create", "-q", root / "job.bundle", "HEAD"], cwd=repo, check=True, timeout=30)
     opened = []
     results = {}
     for mode in ("scan", "run", "worker"):

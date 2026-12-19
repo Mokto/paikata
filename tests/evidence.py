@@ -243,8 +243,10 @@ def hetzner():
 
 
 def provenance():
+    reference = shutil.which("openssl") or "/test-python/bin/openssl"
+
     def openssl(*args):
-        subprocess.run(["openssl", *args], check=True, capture_output=True)
+        subprocess.run([reference, *args], check=True, capture_output=True)
 
     def sign(body):
         statement.write_bytes(body)
@@ -276,8 +278,12 @@ def provenance():
     verify(**native)
     Path("public.pem").write_bytes(public + public)
     verify(incomplete=True, **native)
+    for form, encoding in [("-pubout", "DER"), ("-RSAPublicKey_out", "DER"), ("-RSAPublicKey_out", "PEM")]:
+        openssl("rsa", "-in", "private.pem", form, "-outform", encoding, "-out", "public.pem")
+        verify(**native)
+        verify(OPENSSL_BIN=reference)
     Path("public.pem").write_bytes(public)
-    verify(OPENSSL_BIN=shutil.which("openssl"))
+    verify(OPENSSL_BIN=reference)
     verify(incomplete=True, OPENSSL_BIN="/missing")
     verify("builder", builder="other")
     artifact.write_bytes(b"different")
@@ -285,7 +291,7 @@ def provenance():
     verify("builder", "digest", builder="other")
     statement.write_bytes(original + b" ")
     verify("signature", **native)
-    verify("signature", OPENSSL_BIN=shutil.which("openssl"))
+    verify("signature", OPENSSL_BIN=reference)
     Path("sig").write_bytes(b"")
     verify(incomplete=True, **native)
     for body in [b"{}", original.replace(b"provenance/v1", b"provenance/v0"),
@@ -297,8 +303,12 @@ def provenance():
         openssl("genpkey", "-algorithm", algorithm, "-pkeyopt", option, "-out", "private.pem")
         openssl("pkey", "-in", "private.pem", "-pubout", "-out", "public.pem")
         sign(original)
-        verify()
-        verify(incomplete=True, **native)
+        verify(**native)
+        verify(OPENSSL_BIN=reference)
+        statement.write_bytes(original + b" ")
+        verify("signature", **native)
+        verify("signature", OPENSSL_BIN=reference)
+        statement.write_bytes(original)
     artifact.unlink()
     artifact.symlink_to("statement")
     verify(incomplete=True)

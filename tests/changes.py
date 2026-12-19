@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+GIT = '/test-python/bin/git' if Path('/test-python/bin/git').is_file() else 'git'
+
 
 with tempfile.TemporaryDirectory() as work:
     root = Path(work)
@@ -18,7 +20,7 @@ with tempfile.TemporaryDirectory() as work:
         os.environ[key] = str(root / key)
 
     def git(*args, cwd=repo):
-        return subprocess.check_output(['git', *args], cwd=cwd, text=True).strip()
+        return subprocess.check_output([GIT, *args], cwd=cwd, text=True).strip()
 
     def commit():
         git('add', '.')
@@ -72,10 +74,19 @@ with tempfile.TemporaryDirectory() as work:
     def located(report):
         return [(r['scope'].split(':')[0], r.get('file')) for r in report['findings']]
 
+    docs = run('docs-native', base, '--diff-base', ancestor, PATH='/usr/local/bin')
+    assert docs['changes']['files'] == 2 and not docs['failed_scopes']
+    assert run('docs-reference', base, '--diff-base', ancestor, GIT_BIN=GIT) == docs
+    for file in ('findings.json', 'findings.sarif'):
+        assert (root / 'docs-native' / file).read_bytes() == (root / 'docs-reference' / file).read_bytes()
+
     changes = {'base': base, 'merge_base': ancestor, 'files': 1, 'full': []}
     result = run('pr', head, '--diff-base', base)
     assert result['changes'] == changes and not result['failed_scopes'], result['failed_scopes']
     assert located(result) == [('history', 'removed.txt'), ('sast', 'src/one file.rs')]
+    assert run('pr-reference', head, '--diff-base', base, GIT_BIN=GIT) == result
+    for file in ('findings.json', 'findings.sarif'):
+        assert (root / 'pr' / file).read_bytes() == (root / 'pr-reference' / file).read_bytes()
     assert not (root / 'pr/sbom.cdx.json').exists()
     sarif = json.loads((root / 'pr/findings.sarif').read_bytes())
     assert sarif['runs'][0]['properties']['changes'] == changes
@@ -128,6 +139,8 @@ with tempfile.TemporaryDirectory() as work:
         source = root / ('unmarked.bundle' if name == 'unmarked' else 'shallow.bundle')
         report = run(name, head, *args, source=source)
         assert 'changes' not in report and 'history:acme/repo' in report['failed_scopes'], name
+        if name == 'shallow-full':
+            assert ('history', 'removed.txt') in located(report), name
 
     # A repeat scan checks history only for commits added since one an earlier scan covered, including a
     # branch merged in that forked before it, and still scans the whole tree.

@@ -10,6 +10,8 @@ import tempfile
 from pathlib import Path
 from zipfile import ZipFile
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 cases = [
     ("npm", "lodash", "4.17.10", "GHSA-29mw-wpgm-hmr9"),
@@ -205,8 +207,8 @@ def check_boundaries(root):
 
 
 def commit(repo):
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
 
 
@@ -261,7 +263,7 @@ def check_recheck_gaps(root):
         for path, text in files.items():
             (repo / path).parent.mkdir(parents=True, exist_ok=True)
             (repo / path).write_text(text)
-        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+        subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
         commit(repo)
         subprocess.run(["paikata", "sbom", repo, "--offline", "--target", name, "--out", root / f"{name}-sbom"],
                        timeout=120)
@@ -295,7 +297,7 @@ def check_free_text_license(root):
     (repo / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
         "": {"dependencies": {"a": "1"}},
         "node_modules/a": {"version": "1.0.0", "license": "Business Source License 1.1"}}}))
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
     out = root / "free-license-out"
     subprocess.run(["paikata", "sbom", repo, "--offline", "--metrics", "--out", out], check=True, timeout=120)
@@ -313,7 +315,7 @@ def check_package_budget(root):
             (repo / half / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
                 "": {"dependencies": {n: "1" for n in names}},
                 **{f"node_modules/{n}": {"version": "1.0.0"} for n in names}}}))
-        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+        subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
         commit(repo)
         out = root / f"budget-{total}-out"
         subprocess.run(["paikata", "sbom", repo, "--offline", "--metrics", "--out", out], check=True, timeout=300)
@@ -335,7 +337,7 @@ def check_uppercase_npm(root):
         "node_modules/Haraka": {"version": "2.8.8", "dependencies": {"lodash": "4"}},
         "node_modules/OpenClaw": {"version": "2026.3.1"},
         "node_modules/lodash": {"version": "4.17.10"}}}, indent=2))
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
     full_osv = root / "uppercase-osv"
     full_osv.write_text('#!/bin/sh\nunset PAIKATA_OSV_OUTPUT\nexec osv-scanner "$@"\n')
@@ -381,7 +383,7 @@ def check_unpinned_requirement(root):
     repo = root / "unpinned"
     repo.mkdir()
     (repo / "requirements.txt").write_text("Flask==2.2.2\ngunicorn\nWerkzeug==2.2.2\n")
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
     shims = root / "unpinned-bin"
     shims.mkdir()
@@ -416,7 +418,7 @@ def check_unpinned_requirement(root):
 
 def check_native_source(root, probe):
     repo = root / "pins"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for file in ("requirements.txt", "go.mod", "gradle.lockfile", "package-lock.json"):
         (repo / file).write_text(manifests[file])
     (repo / "main.py").write_text("import requests\n")
@@ -886,7 +888,7 @@ exec /usr/local/bin/osv-scanner "$@"
 
 def check_native_cargo(root):
     repo = root / "workspace"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     (repo / "member").mkdir()
     (repo / "member/Cargo.toml").write_text(
         '[package]\nname = "local"\nversion = "1.0.0"\n[dev-dependencies]\nremove_dir_all = "0.5"\n')
@@ -942,7 +944,7 @@ def check_native_cargo(root):
 
 def check_cargo_supplements(root):
     repo = root / "cargo"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for name in ("a", "b"):
         folder = repo / name
         folder.mkdir()
@@ -1014,7 +1016,7 @@ with tempfile.TemporaryDirectory() as working:
     path = root / "languages.cdx.json"
     path.write_text(json.dumps(inventory(cases)))
     repo = root / "source"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for name, body in manifests.items():
         dest = repo / name
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -1117,7 +1119,7 @@ exec /usr/local/bin/trivy "$@"
     assert any(f["tool"] == "osv-scanner" for f in partial["findings"])
 
     debian = root / "debian"
-    subprocess.run(["git", "init", "-q", "--template=", debian], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", debian], check=True)
     (debian / "go.mod").write_text(manifests["go.mod"])
     embedded = debian / "image.cdx.json"
     valid = manifests["debian-10.13.cdx.json"]

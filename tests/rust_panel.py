@@ -6,6 +6,8 @@ import tempfile
 from collections import Counter, defaultdict
 from pathlib import Path
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 categories = {
     "old_calls": {"md5"}, "weak_hash": {"md5", "sha1"}, "archive_name": {"archive-path"}, "outbound_url": {"ssrf"},
@@ -31,7 +33,7 @@ def scan(sources):
             (repo / f"{i:02}.rs").write_bytes(source)
         for args in [["init", "-q", "--template="], ["add", "."],
                      ["-c", "user.name=Fixture", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture"]]:
-            subprocess.run(["git", *args], cwd=repo, check=True)
+            subprocess.run([GIT, *args], cwd=repo, check=True)
         out = Path(work) / "out"
         subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True)
         return json.loads((out / "findings.json").read_bytes())

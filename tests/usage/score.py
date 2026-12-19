@@ -11,6 +11,8 @@ from collections import Counter
 from pathlib import Path
 from urllib.request import urlopen
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 here = Path(__file__).parent
 corpus_sha = "8348e0e3825a47136d0345becd03fd4ae08b58b6b0411beeb7f922575585924e"
@@ -73,7 +75,7 @@ def scan(language, suite, files):
     cases = suite["cases"]
     with tempfile.TemporaryDirectory() as work:
         repo, out = Path(work) / "repo", Path(work) / "out"
-        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+        subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
         folders = {name: repo / f"case{i}" for i, name in enumerate(cases)}
         expected = {}
         for name, case in cases.items():
@@ -89,8 +91,8 @@ def scan(language, suite, files):
             lines = case.get("imports", []) + call_lines(case)
             assert all(1 <= line <= len(body.splitlines()) for line in lines), name
             expected[name] = (lock.relative_to(repo).as_posix(), version, source.relative_to(repo).as_posix())
-        subprocess.run(["git", "add", "."], cwd=repo, check=True)
-        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+        subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                         "-c", "commit.gpgsign=false", "commit", "-qm", "usage benchmark"], cwd=repo, check=True)
         result = subprocess.run(["paikata", "scan", repo, "--offline", "--target", "usage", "--out", out])
         if result.returncode or not (out / "findings.json").is_file():

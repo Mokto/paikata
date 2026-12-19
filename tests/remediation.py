@@ -11,6 +11,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.request import urlopen
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 pairs = {
     "library": ("mdn/express-locallibrary-tutorial", "a95e1e0d989f7bb61d2b49316a45e54d43150042",
@@ -186,9 +188,9 @@ def number(version):
 
 def observe(root, failed=()):
     repo = root / "repo"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=test@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "snapshot"], cwd=repo, check=True)
     source = scan("scan", repo, root / "source", failed)
     recheck = scan("sbom", root / "source/sbom.cdx.json", root / "check",

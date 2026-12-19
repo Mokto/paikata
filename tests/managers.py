@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 manifests = {
     'yarn/yarn.lock': '''# yarn lockfile v1
@@ -159,7 +161,7 @@ def dependencies(report):
 def commit(folder):
     for args in (["add", "."], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                                 "commit", "-qm", "dependencies"]):
-        subprocess.run(["git", *args], cwd=folder, check=True)
+        subprocess.run([GIT, *args], cwd=folder, check=True)
 
 
 def inventory(out):
@@ -170,7 +172,7 @@ def inventory(out):
 with tempfile.TemporaryDirectory() as work:
     os.chdir(work)
     repo = Path("repo")
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     write({"node/package.json": manifests["node/package.json"]})
     commit(repo)
     single = dependencies(scan("single", "scan", repo))
@@ -335,9 +337,9 @@ with tempfile.TemporaryDirectory() as work:
     for mode in ("mixed", "partial"):
         checked = scan("check-" + mode, "sbom", mode + "/sbom.cdx.json", failed=("deps",))
         assert dependencies(checked) == combined
-    rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    rev = subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=repo, text=True).strip()
     bundle = Path.cwd() / "source.bundle"
-    subprocess.run(["git", "bundle", "create", bundle, "HEAD"], cwd=repo, check=True)
+    subprocess.run([GIT, "bundle", "create", bundle, "HEAD"], cwd=repo, check=True)
     hosted = scan("hosted", "run", "acme/demo", rev, "--bundle", bundle, failed=partial)
     assert hosted["findings"] == mixed["findings"]
     request = dict(id="source", repository="acme/demo", commit=rev)
@@ -349,7 +351,7 @@ with tempfile.TemporaryDirectory() as work:
     print("Package managers: mixed partial coverage, redaction, hosted and worker equivalence")
 
     perl = Path("perl-only")
-    subprocess.run(["git", "init", "-q", "--template=", perl], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", perl], check=True)
     (perl / "cpanfile.snapshot").write_bytes((repo / "perl/cpanfile.snapshot").read_bytes())
     commit(perl)
     carton = scan("carton", "scan", perl, failed=("malware",))

@@ -3,9 +3,9 @@
 Usage: python3 tests/secret_history.py IMAGE
 
 Builds an edge-case history and randomized histories with generated values. Each is scanned
-with `paikata scan` twice: once as a single pack, then with an extra loose object, which makes the
-scanner fall back to `gitleaks git`. A Gitleaks wrapper proves which path ran. History findings
-must be identical, record for record.
+as a single pack, with an extra loose object to force the full history path, and with the
+test-only Git CLI generating the reference patch. A Gitleaks wrapper proves which path ran.
+History findings must be identical, record for record.
 """
 
 import json
@@ -29,7 +29,8 @@ class Repo:
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.invalid",
                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.invalid",
                    GIT_AUTHOR_DATE=f"{self.time} +0000", GIT_COMMITTER_DATE=f"{self.time} +0000")
-        return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=self.path, env=env,
+        return subprocess.run(["git", "-c", "commit.gpgsign=false", "-c", "gc.auto=0", "-c",
+                               "maintenance.auto=false", *args], cwd=self.path, env=env,
                               check=True, capture_output=True, text=True).stdout.strip()
 
     def commit(self, message):
@@ -276,20 +277,23 @@ SCAN = r"""
 set -e
 cp -R /in /tmp/r
 cd /tmp/r
-git gc -q --prune=now
+/test-python/bin/git gc -q --prune=now
 test -z "$(find .git/objects -path '*/objects/??/*')"
-printf '#!/bin/sh\necho "${PAIKATA_HISTORY:-0} $1" >> /tmp/calls\nexec /usr/local/bin/gitleaks "$@"\n' > /tmp/gitleaks
+printf '#!/bin/sh\necho "${PAIKATA_HISTORY:-0} ${PAIKATA_SCREENED:-0} $1" >> /tmp/calls\nexec /usr/local/bin/gitleaks "$@"\n' > /tmp/gitleaks
 chmod +x /tmp/gitleaks
 export GITLEAKS_BIN=/tmp/gitleaks
 paikata scan --offline --out /tmp/native /tmp/r > /dev/null 2>&1 || true
 echo "native: $(grep ' git$' /tmp/calls)"
-echo loose | git hash-object -w --stdin > /dev/null
+echo loose | /test-python/bin/git hash-object -w --stdin > /dev/null
 : > /tmp/calls
 paikata scan --offline --out /tmp/full /tmp/r > /dev/null 2>&1 || true
 echo "full: $(grep ' git$' /tmp/calls)"
+: > /tmp/calls
+GIT_BIN=/test-python/bin/git paikata scan --offline --out /tmp/reference /tmp/r > /dev/null 2>&1 || true
+echo "reference: $(grep ' git$' /tmp/calls)"
 /test-python/bin/python3 - <<'EOF'
 import json
-for name in ("native", "full"):
+for name in ("native", "full", "reference"):
     report = json.load(open(f"/tmp/{name}/findings.json"))
     assert not any(s.startswith("history") for s in report["failed_scopes"]), report["failed_scopes"]
     rows = sorted(json.dumps(f, sort_keys=True) for f in report["findings"] if f["scope"].startswith("history"))
@@ -313,16 +317,16 @@ def main():
             out = subprocess.run(["tests/docker-test.sh", "--network", "none", "-v", f"{path}:/in:ro",
                                   "--entrypoint", "sh", image, "-c", SCAN], capture_output=True, text=True)
             lines = out.stdout.splitlines()
-            calls = dict(line.split(": ", 1) for line in lines if line.startswith(("native: ", "full: ")))
+            calls = dict(line.split(": ", 1) for line in lines if line.startswith(("native: ", "full: ", "reference: ")))
             reports = {line.split(" ", 1)[0]: line.split(" ", 2) for line in lines
-                       if line.startswith(("native ", "full "))}
-            ok = (out.returncode == 0 and calls.get("native") == "1 git" and calls.get("full") == "0 git"
-                  and len(reports) == 2 and reports["native"][2] == reports["full"][2])
+                       if line.startswith(("native ", "full ", "reference "))}
+            ok = (out.returncode == 0 and calls == {"native": "1 1 git", "full": "1 0 git", "reference": "1 0 git"}
+                  and len(reports) == 3 and reports["native"][2] == reports["full"][2] == reports["reference"][2])
             count = reports.get("full", ["", "?"])[1]
             print(f"{name}: {count} history findings, {'identical' if ok else 'MISMATCH'}", flush=True)
             if not ok:
                 failed = True
-                print(out.stdout[-2000:], out.stderr[-2000:], sep="\n")
+                print("Exit:", out.returncode, "calls:", calls, "record counts:", {k: v[1] for k, v in reports.items()})
     sys.exit(failed)
 
 

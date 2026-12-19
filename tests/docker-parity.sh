@@ -18,7 +18,7 @@ fi
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-for tool in curl python python3; do
+for tool in curl git openssl python python3; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
 python3() { /test-python/bin/python3 "$@"; }
@@ -28,11 +28,12 @@ cp -R /fixtures/repo checkout
 cp /fixtures/malware/package-lock.json checkout/
 mkdir checkout/nested
 cp /fixtures/transitive/package-lock.json checkout/nested/
-git -C checkout init -q --template=
-git -C checkout add .
-git -C checkout -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
-commit=$(git -C checkout rev-parse HEAD)
-git -C checkout bundle create ../source.bundle HEAD
+fixture_git() { /test-python/bin/git -C checkout "$@"; }
+fixture_git init -q --template=
+fixture_git add .
+fixture_git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+commit=$(fixture_git rev-parse HEAD)
+fixture_git bundle create ../source.bundle HEAD
 
 export OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY="$PWD/download"
 paikata scan checkout --target fixture --out local
@@ -182,6 +183,8 @@ SH
 if [ "$shard" = all ] || [ "$shard" = parity ]; then
     ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
         -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" "$image" /tests/feeds.py
+    ./tests/docker-test.sh --network none --add-host git.example.org:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
+        -v "$PWD/tests:/tests:ro" "$image" /tests/fetch.py
 fi
 
 if [ "$shard" = all ] || [ "$shard" = source ]; then

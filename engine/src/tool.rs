@@ -208,23 +208,11 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
 
 const FETCH_LIMIT: u64 = 16 << 20;
 
-fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
+pub(crate) fn tls_config(bundle: Option<&std::path::Path>) -> Result<ureq::tls::TlsConfig> {
     use ureq::tls::{PemItem, TlsConfig, parse_pem};
 
-    // ureq also considers HTTP_PROXY for HTTPS, unlike curl.
-    let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
-        .iter()
-        .any(|k| env::var_os(k).is_some_and(|v| !v.is_empty()))
-        .then(|| ureq::Proxy::try_from_env().ok_or(Reason::InternalError))
-        .transpose()?;
-    let mut config = ureq::Agent::config_builder()
-        .proxy(proxy)
-        .https_only(true)
-        .max_redirects(0)
-        .timeout_global(Some(Duration::from_secs(seconds)));
-    let bundle = env::var_os("CURL_CA_BUNDLE").or_else(|| env::var_os("SSL_CERT_FILE"));
     for system in ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"] {
-        let path = std::path::Path::new(bundle.as_deref().unwrap_or(system.as_ref()));
+        let path = bundle.unwrap_or_else(|| std::path::Path::new(system));
         if bundle.is_none() && !path.try_exists()? {
             continue;
         }
@@ -237,10 +225,27 @@ fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
             roots.push(cert);
         }
         ensure!(!roots.is_empty(), Reason::ToolUnavailable);
-        config = config.tls_config(TlsConfig::builder().root_certs(roots.into()).build());
-        break;
+        return Ok(TlsConfig::builder().root_certs(roots.into()).build());
     }
-    Ok(config.build().new_agent())
+    Ok(TlsConfig::default())
+}
+
+fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
+    // ureq also considers HTTP_PROXY for HTTPS, unlike curl.
+    let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
+        .iter()
+        .any(|k| env::var_os(k).is_some_and(|v| !v.is_empty()))
+        .then(|| ureq::Proxy::try_from_env().ok_or(Reason::InternalError))
+        .transpose()?;
+    let bundle = env::var_os("CURL_CA_BUNDLE").or_else(|| env::var_os("SSL_CERT_FILE"));
+    Ok(ureq::Agent::config_builder()
+        .proxy(proxy)
+        .https_only(true)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(seconds)))
+        .tls_config(tls_config(bundle.as_deref().map(std::path::Path::new))?)
+        .build()
+        .new_agent())
 }
 
 fn http_error(error: ureq::Error) -> Reason {

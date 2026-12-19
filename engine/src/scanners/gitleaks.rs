@@ -15,8 +15,57 @@ pub struct Tree {
     pub(crate) sources: super::providers::Sources,
 }
 
-pub fn scan(ctx: &Context, mode: &str, kind: &str, base: Option<&str>) -> Result<Vec<Finding>> {
-    run(ctx, mode, kind, base, Input::Scan, ctx.cli.timeout)
+pub fn full_history(ctx: &Context, base: Option<&str>, findings: &mut Vec<Finding>) -> Result<()> {
+    #[cfg(not(packaged_gitleaks))]
+    {
+        findings.extend(run(
+            ctx,
+            "git",
+            "history",
+            base,
+            Input::Scan,
+            ctx.cli.timeout,
+        )?);
+        Ok(())
+    }
+    #[cfg(packaged_gitleaks)]
+    {
+        use std::{
+            io::Seek,
+            time::{Duration, Instant},
+        };
+        let timeout = ctx.cli.timeout;
+        let end = Instant::now()
+            .checked_add(Duration::from_secs(timeout))
+            .context("invalid timeout")?;
+        let (mut file, status) = if std::env::var_os("GIT_BIN").is_some() {
+            let mut git = crate::runner::git(std::path::Path::new(&ctx.input));
+            git.args(["log", "-p", "-U0"]);
+            if let Some(base) = base {
+                git.arg(format!("{base}..HEAD"));
+            } else {
+                git.args(["--full-history", "--all", "--diff-filter=tuxdb"]);
+            }
+            (tool::run(&mut git, timeout, &[0])?, Ok(()))
+        } else {
+            let mut file = tempfile::tempfile()?;
+            let status = crate::history::patch::full(&ctx.input, base, end, &mut file);
+            (file, status)
+        };
+        file.rewind()?;
+        let left = end
+            .checked_duration_since(Instant::now())
+            .ok_or(crate::Reason::Timeout)?;
+        findings.extend(run(
+            ctx,
+            "git",
+            "history",
+            base,
+            Input::Full(file),
+            left.as_secs().max(1),
+        )?);
+        status
+    }
 }
 
 /// Screens history natively and verifies candidates with Gitleaks, or None for a full scan.
@@ -29,6 +78,8 @@ pub fn history(_ctx: &Context, _base: Option<&str>) -> Option<Result<Vec<Finding
 
 enum Input {
     Scan,
+    #[cfg(packaged_gitleaks)]
+    Full(std::fs::File),
     /// Candidate paths for a directory scan.
     #[cfg(packaged_gitleaks)]
     Paths(std::fs::File),
@@ -49,6 +100,10 @@ fn run(
     cmd.env_remove("PAIKATA_SCREENED")
         .env_remove("PAIKATA_HISTORY");
     match input {
+        #[cfg(packaged_gitleaks)]
+        Input::Full(patch) => {
+            cmd.env("PAIKATA_HISTORY", "1").stdin(patch);
+        }
         Input::Scan => {}
         #[cfg(packaged_gitleaks)]
         Input::Paths(paths) => {
@@ -67,6 +122,10 @@ fn run(
     if let Some(base) = base {
         cmd.arg(format!("--log-opts={base}..HEAD"));
     }
+    cmd.arg(mode);
+    if mode == "git" {
+        cmd.arg("--platform=none");
+    }
     cmd.env("GIT_CONFIG_COUNT", "1")
         .env("GIT_CONFIG_KEY_0", "safe.directory")
         .env("GIT_CONFIG_VALUE_0", &ctx.input)
@@ -76,7 +135,6 @@ fn run(
             include_str!("../../../gitleaks.toml"),
         )
         .args([
-            mode,
             "--redact",
             "--no-banner",
             "--exit-code",
@@ -140,7 +198,14 @@ impl Analysis for Tree {
     }
     #[cfg(not(packaged_gitleaks))]
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        findings.extend(scan(ctx, "dir", "secrets", None)?);
+        findings.extend(run(
+            ctx,
+            "dir",
+            "secrets",
+            None,
+            Input::Scan,
+            ctx.cli.timeout,
+        )?);
         Ok(())
     }
     #[cfg(packaged_gitleaks)]
