@@ -3496,3 +3496,90 @@ also accepts `+1s`, `.5s`, `1.5ms` and flags on `NONE`, which Rust declines.
 The 27 variants and outline's Dockerfile each gave identical JSON and SARIF
 natively and with forced Trivy, as did full scans of outline, jasmine and
 brakeman, which no longer report a configuration fallback.
+
+## Native image archives
+
+`paikata image --archive` now inventories and checks Debian, Ubuntu and
+Alpine `docker save` archives in one Rust pass
+([native image checks](../README.md#native-image-checks)). Before, it ran
+`trivy image --format cyclonedx` and then `trivy sbom` on the result.
+
+**Panel.** 27 archives, outside the checkout: 21 public images pulled by
+digest on arm64 (`debian` 10, 11, 12 and 12-slim; `ubuntu` 18.04 to 24.04;
+`alpine` 3.16, 3.19, 3.21 and 3.22; `nginx` 1.27 and 1.27-alpine; `httpd` 2.4;
+`redis` 7; `node` 20-slim and 22-alpine; `python` 3.12-slim and 3.12-alpine;
+`postgres` 16-alpine) and three local builds that add compilers, git and
+OpenSSL headers to `debian:12`, `ubuntu:22.04` and `alpine:3.21`, and the
+amd64 `debian:12`, `ubuntu:24.04` and `alpine:3.21`. Each ran natively and
+with Trivy forced by `TRIVY_BIN`, in the same image.
+
+- 21 archives ran natively. All gave byte-identical `findings.json` and
+  `findings.sarif`, and CycloneDX inventories equal once serial numbers,
+  timestamps, tool metadata and random references are normalized. Up to
+  4,601 findings per image, multi-layer images included.
+- Six declined, with the same output as before: both `node` images and both
+  `python` images (language package metadata), `postgres:16-alpine` (a Go
+  binary) and `nginx:1.27` (a Java archive).
+- `trivy sbom` on three of the native inventories, with the original target,
+  reproduced the native findings in the same order.
+
+**Differentials.** Every licence the panel's `copyright` files and apk
+databases declare, plus 7,916 synthetic spellings built from Trivy's mapping
+keys, SPDX IDs and exceptions, went through Trivy's dpkg licence parser,
+`LaxSplitLicenses`, the CycloneDX marshaler, the decoder and the licence
+scanner in Go, and through the Rust port: 16,455 results, no difference,
+34 declined for text outside ASCII. 89,292 Debian and Alpine version pairs
+from the advisory buckets, the panel's packages and edge cases gave the same
+validity and order as go-deb-version and go-apk-version.
+[tests/images.py](images.py) builds five synthetic archives (whiteouts,
+updated status files, epochs, source versions, `available` digests, an
+Ubuntu `lsb-release`, apk provides and checksums, a `package.json` and a Go
+binary) and compares native and forced runs in the parity shard.
+
+**Speed.** Median of five fresh containers per image and path, run
+interleaved (Trivy forced, then native, per image and round) on an Apple
+M-series laptop under Docker with idle services from other projects
+running. Wall and CPU time are measured inside the container around one
+`paikata image --archive --offline` process; RSS is the largest process.
+The trivy.db pages were warm. "Whole" decompresses every layer in one call;
+"shipped" streams layers over 256 MiB.
+
+| Image | Largest layer | Wall: Trivy / whole / shipped | CPU: Trivy / shipped | Largest RSS: Trivy / whole / shipped |
+| --- | --- | --- | --- | --- |
+| debian:12 | 137 MiB | 0.63 / 0.16 / 0.16 s | 0.67 / 0.16 s | 119 / 190 / 190 MiB |
+| debian:12-slim | | 0.45 / 0.11 / 0.11 s | 0.50 / 0.11 s | 119 / 130 / 130 MiB |
+| ubuntu:22.04 | | 0.43 / 0.10 / 0.10 s | 0.46 / 0.10 s | 118 / 103 / 103 MiB |
+| ubuntu:24.04 | | 0.42 / 0.10 / 0.11 s | 0.46 / 0.11 s | 121 / 133 / 133 MiB |
+| alpine:3.21 | | 0.11 / 0.01 / 0.01 s | 0.13 / 0.01 s | 112 / 19 / 19 MiB |
+| httpd:2.4 | | 0.53 / 0.20 / 0.20 s | 0.89 / 0.20 s | 128 / 156 / 155 MiB |
+| redis:7 | | 0.47 / 0.17 / 0.16 s | 0.67 / 0.16 s | 158 / 132 / 132 MiB |
+| nginx:1.27-alpine | | 0.29 / 0.07 / 0.07 s | 0.41 / 0.07 s | 134 / 59 / 59 MiB |
+| Debian with build tools | 396 MiB | 1.73 / 0.67 / 0.84 s | 2.31 / 0.84 s | 182 / 542 / 193 MiB |
+| Ubuntu with build tools | 277 MiB | 1.38 / 0.48 / 0.61 s | 1.77 / 0.61 s | 228 / 385 / 105 MiB |
+| Alpine with build tools | 244 MiB | 1.04 / 0.28 / 0.28 s | 1.11 / 0.28 s | 223 / 338 / 338 MiB |
+| node:20-slim (declined) | | 0.71 / 0.66 / 0.67 s | 1.17 / 1.11 s | 306 / 303 / 304 MiB |
+| python:3.12-slim (declined) | | 0.55 / 0.57 / 0.55 s | 0.78 / 0.78 s | 130 / 134 / 134 MiB |
+| postgres:16-alpine (declined) | 279 MiB | 1.66 / 1.81 / 2.00 s | 1.93 / 2.22 s | 164 / 392 / 136 MiB |
+
+In Trivy's path the inventory took 0.08 to 1.57 s and the check 0.04 to
+0.12 s. Natively, reading and decompressing layers takes almost all the time;
+matching took 0.001 to 0.11 s. Shipped wall time is 2 to 4 times lower
+than Trivy's on the images Rust handles, about 10 times on alpine:3.21, and
+CPU time 2.7 to 13 times. On a host, libdeflate inflated debian:12's 137 MiB layer in 0.19 s and zlib-rs
+streaming in 0.33 to 0.39 s, which is why small layers are decompressed
+whole. Streaming every layer was measured too: it kept the largest RSS under
+45 MiB but roughly doubled native wall time (debian:12 0.32 s against
+Trivy's 0.76 s in that run), so it was limited to large layers. Memory still
+rises over Trivy for images whose largest layer is 100 to 256 MiB, by up to
+115 MiB. A declined image pays for the layers read before the decline:
+reading layers from the top keeps that small for `node` and `python`, but
+`postgres` streamed its 279 MiB layer before finding the Go binary and lost
+0.34 s. These are single-machine development numbers, not production
+capacity.
+
+**Multi-member gzip.** libdeflate stops after the first gzip member, and a
+second member whose length trailer matches the first passes its size check,
+so the whole-layer path would have dropped the rest of the layer. It now
+requires libdeflate to consume the entire blob and otherwise streams it;
+[archive.rs](../engine/src/image/archive.rs) tests a two-member layer with
+equal halves.

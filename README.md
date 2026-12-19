@@ -262,6 +262,7 @@ configuration helper, with fixed reason names:
 | --- | --- |
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
+| `image` | `online`, `settings`, `archive` (not a single-image `docker save` archive Rust reads), `limit` (the deadline), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
 Each check records at most one reason per job. `no_manifests` still runs
@@ -505,7 +506,9 @@ paikata web http://127.0.0.1:8081 --out web-results
   incomplete, not clean.
 - `image` inventories the image once, then checks the inventory. Prefer
   `registry/repository@sha256:…` over mutable tags. Tags are accepted as given.
-  `--archive` reads an image tar instead of contacting a registry.
+  `--archive` reads an image tar instead of contacting a registry; for Debian,
+  Ubuntu and Alpine images Rust does both steps in one pass
+  ([native image checks](#native-image-checks)).
 - `sbom` on a directory generates an inventory. On a CycloneDX JSON file it
   rechecks packages, licences and lifecycle **without source or image access**.
   Keep package URLs, component properties and dependency edges intact. Pass the
@@ -1546,6 +1549,43 @@ OSV still runs independently. See the [differential checks](tests/ecosystems.py)
 and [measurements](tests/stateless.md#native-inventory-and-range-coverage),
 including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity).
 
+### Native image checks
+
+`paikata image --archive` reads `docker save` archives of Debian, Ubuntu and
+Alpine images [in Rust](engine/src/image.rs) and checks them in the same pass,
+without `trivy image` or `trivy sbom`. It writes the CycloneDX inventory
+Trivy writes, apart from the serial number, timestamp, tool and random
+references, and findings byte for byte equal to forced Trivy's. The reader
+follows Trivy 0.77.0: layers in order with whiteouts and opaque directories,
+`/etc/debian_version`, `lsb-release`, `alpine-release` and `os-release`, the
+dpkg `status` and `available` files, `/usr/share/doc/*/copyright` licences,
+the apk installed database, the layer that first installed each package,
+image labels and sizes, and the source package, epoch and repository class
+of each package. The check reads Trivy's Debian, Ubuntu and Alpine advisory
+buckets from the prewarmed database, compares versions as go-deb-version and
+go-apk-version do, drops third-party dpkg packages, applies Debian's
+package severities and Trivy's severity sources, and classifies licences
+with a port of Trivy's licence normalization, SPDX lists and categories
+([Apache-2.0](engine/src/image/trivy.LICENSE)). The check uses the licence
+names Trivy would read back from the inventory, so a recheck of the saved
+inventory agrees with it.
+
+Anything Rust can't prove equal goes to Trivy, as the `image` fallback reason
+shows: registry and daemon images, archives that aren't a single-image
+`docker save` with a `manifest.json`, zstd layers, other distributions, a
+file another Trivy analyzer would read (language package metadata such as
+`package.json` or `.dist-info`, Java archives, SBOM files, RPM databases),
+an executable with Go or Rust build information, Ubuntu ESM status,
+distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
+licence or version, and advisory fields it doesn't know. A gzip layer of at
+most 256 MiB, compressed and uncompressed, is decompressed in one call with
+libdeflate; larger or multi-member layers stream through
+[flate2](https://github.com/rust-lang/flate2-rs) and
+[zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (MIT or
+Apache-2.0, and Zlib), about half as fast, so memory stays near 256 MiB plus
+one compressed layer. Rechecks of saved image inventories and `deployed`
+still use `trivy sbom`. See [the checks and measurements](tests/small-jobs.md#native-image-archives).
+
 ### Dependency ecosystem coverage
 
 Paikata checks package vulnerabilities with Trivy and OSV-Scanner. An OSV
@@ -1844,7 +1884,8 @@ It reads at most 32 MiB, 1 MiB per declaration or installed metadata file, or 8 
 Carton snapshot or vcpkg status file, and accepts at most 16,384 package
 entries. These limits are separate from Trivy and OSV-Scanner's readers.
 
-Trivy still checks OS packages in images and standalone image SBOMs.
+Trivy still checks OS packages in registry images, image archives Rust
+declines and standalone image SBOMs.
 For Debian coordinates extracted from SBOMs **inside a source tree**, warm
 the OSV `Debian` database too (`python3 tests/ecosystems.py --warm` includes
 it), then rebuild the snapshot. Paikata maps numeric point releases to
@@ -2342,7 +2383,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
 | iac | Trivy config and native Kubernetes, Dockerfile, Terraform and CloudFormation checks; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
-| image, sbom | Native CycloneDX reader and writer, Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
+| image, sbom | Native CycloneDX reader and writer, [native image checks](#native-image-checks) with licence data from Trivy · Apache-2.0, Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Rust with [ureq](https://crates.io/crates/ureq) · MIT/Apache-2.0 and [rustls](https://crates.io/crates/rustls) · Apache-2.0/ISC/MIT; Trivy fallback | Workload configuration and RBAC. |
