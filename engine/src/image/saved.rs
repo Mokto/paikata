@@ -357,6 +357,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             name: text(os, "version")?.into(),
         },
         packages: Vec::new(),
+        node: BTreeMap::new(),
     };
     let root_ref = text(root, "bom-ref")?;
     let os_ref = text(os, "bom-ref")?;
@@ -634,6 +635,7 @@ mod tests {
                 name: "24.04".into(),
             },
             size: 1024,
+            node: BTreeMap::new(),
             packages: vec![Package {
                 id: "libfoo@1:2.0-3".into(),
                 name: "libfoo".into(),

@@ -105,6 +105,22 @@ CASES = {
     "node": ([DEBIAN, {
         "usr/lib/node_modules/@scope/x/package.json": '{"name":"@scope/x","version":"1.0.0","license":"MIT"}',
         "usr/lib/node_modules/y/package.json": '{"name":"y","version":"2.0.0"}',
+    }], True),
+    "node-layers": ([ALPINE, {
+        "app/package.json": '{"name":"app","version":"1.0.0","license":"ISC"}',
+        "app/lib/package.json": '{"name":"removed","version":"2.0.0"}',
+        "app/old/package.json": '{"name":"old","version":"3.0.0"}',
+        "opt/package.json": '{"name":"other","version":"1.0.0"}',
+    }, {
+        "app/package.json": '{"name":"app","version":"1.0.0","license":"MIT","dependencies":{"missing":"^1"}}',
+        "app/lib/.wh..wh..opq": "",
+        "app/.wh.old": "",
+        "app/dist/package.json": '{"type":"module"}',
+        "opt/package.json": '{"name":"other","version":"2.0.0","license":"MIT OR ISC"}',
+        "opt/dup/package.json": '{"name":"app","version":"1.0.0","license":"Apache-2.0"}',
+    }], True),
+    "node-ambiguous": ([DEBIAN, {
+        "app/package.json": '{"name":"app","version":"1.0.0","Version":"2.0.0"}',
     }], False),
     "gobinary": ([DEBIAN, {"usr/bin/app": (b"\x7fELF\xff Go buildinf:", 0o755)}], False),
 }
@@ -112,7 +128,13 @@ CASES = {
 
 def bom(path):
     b = json.loads(Path(path).read_text())
-    key = {c["bom-ref"]: c.get("purl") or f"{c['type']}:{c['name']}" for c in b["components"]}
+    key = {}
+    for c in b['components']:
+        ident = c.get('purl') or f"{c['type']}:{c['name']}"
+        if ident.startswith('pkg:npm/'):
+            ident += ':' + next(p['value'] for p in c['properties'] if p['name'] == 'aquasecurity:trivy:FilePath')
+        key[c['bom-ref']] = ident
+    assert len(key) == len(b['components'])
     key[b["metadata"]["component"]["bom-ref"]] = "root"
     comps = sorted(({**c, "bom-ref": key[c["bom-ref"]],
                      "properties": sorted((p["name"], p["value"]) for p in c.get("properties", []))}
@@ -249,6 +271,10 @@ def main():
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
+            if name == 'node-layers':
+                components = bom(a / 'sbom.cdx.json')[0]
+                assert sorted((c['name'], c['version']) for c in components if c.get('purl', '').startswith('pkg:npm/')) == [
+                    ('app', '1.0.0'), ('app', '1.0.0'), ('other', '2.0.0')]
             if name in ('debian', 'alpine', 'node'):
                 licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True)
                 compact = b / 'compact.json'

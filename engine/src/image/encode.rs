@@ -132,7 +132,16 @@ pub(super) fn graph(
         .packages
         .iter()
         .map(|p| purl(inventory, p))
+        .chain(
+            inventory
+                .node
+                .values()
+                .map(|pkg| format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version)),
+        )
         .collect();
+    if purls.len() != licenses.len() {
+        return None;
+    }
     let mut counts = BTreeMap::new();
     for p in &purls {
         *counts.entry(p.as_str()).or_insert(0) += 1;
@@ -140,24 +149,27 @@ pub(super) fn graph(
     let mut components = Vec::new();
     let mut by_id: BTreeMap<&str, String> = BTreeMap::new();
     let mut refs = Vec::new();
-    for ((pkg, url), choices) in inventory.packages.iter().zip(&purls).zip(licenses) {
+    let mut edges = Vec::new();
+    let mut direct = vec![os_ref.to_owned()];
+    let packages = inventory
+        .packages
+        .iter()
+        .map(|p| (p, None))
+        .chain(inventory.node.iter().map(|(path, p)| (p, Some(path))));
+    for (((pkg, path), url), choices) in packages.zip(&purls).zip(licenses) {
         let id = if counts[url.as_str()] == 1 {
             url.clone()
         } else {
             uuid(random)?
         };
-        let version = if pkg.epoch != 0 {
-            format!(
-                "{}:{}",
-                pkg.epoch,
-                format_version(0, &pkg.version, &pkg.release)
-            )
+        let kind = if path.is_some() {
+            "node-pkg"
         } else {
-            format_version(0, &pkg.version, &pkg.release)
+            &inventory.os.family
         };
         let mut props = vec![
             ("PkgID".to_string(), pkg.id.clone()),
-            ("PkgType".into(), inventory.os.family.clone()),
+            ("PkgType".into(), kind.to_owned()),
             ("SrcName".into(), pkg.src_name.clone()),
             ("SrcVersion".into(), pkg.src_version.clone()),
             ("SrcRelease".into(), pkg.src_release.clone()),
@@ -173,8 +185,14 @@ pub(super) fn graph(
                 if third { "third-party" } else { "official" }.into(),
             ));
         }
-        let mut c =
-            json!({"type":"library","bom-ref":id,"name":pkg.name,"version":version,"purl":url});
+        let mut c = json!({"type":"library","bom-ref":id,"name":pkg.name,"version":pkg.full_version(),"purl":url});
+        if let Some(path) = path {
+            props.push(("FilePath".into(), path.clone()));
+            if let Some((group, name)) = pkg.name.split_once('/') {
+                c["group"] = json!(group);
+                c["name"] = json!(name);
+            }
+        }
         if let Some((alg, value, source)) = &pkg.digest {
             let prefix = match *alg {
                 "SHA-256" => "sha256",
@@ -192,15 +210,19 @@ pub(super) fn graph(
         }
         c["properties"] = properties(props);
         components.push(c);
-        by_id.insert(&pkg.id, id.clone());
-        refs.push(id);
+        if path.is_some() {
+            edges.push(json!({"ref":id,"dependsOn":[]}));
+            direct.push(id);
+        } else {
+            by_id.insert(&pkg.id, id.clone());
+            refs.push(id);
+        }
     }
     let children: BTreeSet<&str> = inventory
         .packages
         .iter()
         .flat_map(|p| p.depends_on.iter().map(String::as_str))
         .collect();
-    let mut edges = Vec::new();
     let mut top = Vec::new();
     for (pkg, id) in inventory.packages.iter().zip(&refs) {
         if !children.contains(pkg.id.as_str()) {
@@ -219,7 +241,8 @@ pub(super) fn graph(
     }
     top.sort();
     edges.push(json!({"ref":os_ref,"dependsOn":top}));
-    edges.push(json!({"ref":root,"dependsOn":[os_ref]}));
+    direct.sort();
+    edges.push(json!({"ref":root,"dependsOn":direct}));
     components.push(
         json!({"type":"operating-system","bom-ref":os_ref,"name":inventory.os.family,
         "version":inventory.os.name,"properties":properties(vec![
@@ -236,7 +259,7 @@ type Licences = (Vec<Vec<Value>>, Vec<Vec<String>>);
 pub(super) fn licenses(inventory: &Inventory) -> Option<Licences> {
     let mut choices = Vec::new();
     let mut names = Vec::new();
-    for pkg in &inventory.packages {
+    for pkg in inventory.packages.iter().chain(inventory.node.values()) {
         let c = licensing::cyclonedx(&pkg.licenses)?;
         names.push(licensing::decoded(&c));
         choices.push(c);

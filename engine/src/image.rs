@@ -1,10 +1,11 @@
 //! Native inventory and check of Docker and OCI archives of Debian, Ubuntu and Alpine images,
-//! in one pass and without Trivy. Anything else declines and keeps the Trivy path.
+//! with an external SBOM recheck when installed Node.js packages are present.
 mod archive;
 mod detect;
 mod encode;
 mod licence_data;
 mod licensing;
+mod node;
 mod os;
 mod saved;
 mod versions;
@@ -22,7 +23,7 @@ pub(crate) fn oci_layout(ctx: &Context) -> Option<tempfile::TempDir> {
 pub(crate) struct Native {
     pub bom: Value,
     /// Rows in the `RECHECK` template's shape.
-    pub rows: Value,
+    pub rows: Option<Value>,
 }
 
 pub(crate) fn check(ctx: &Context, sbom: &std::path::Path) -> Result<Native, &'static str> {
@@ -53,13 +54,21 @@ pub(crate) fn check(ctx: &Context, sbom: &std::path::Path) -> Result<Native, &'s
         return Err("limit");
     }
     let (choices, names) = encode::licenses(&inventory).ok_or("license")?;
-    let target = sbom.to_str().ok_or("inventory")?;
-    let rows = ctx
-        .cli
-        .timed("image_match", || {
-            detect::rows(&inventory, &names, target, ctx.cli.ignore_unfixed, deadline)
-        })
-        .ok_or("advisories")?;
+    let rows = if inventory.node.is_empty() {
+        let target = sbom.to_str().ok_or("inventory")?;
+        let rows = ctx
+            .cli
+            .timed("image_match", || {
+                detect::rows(&inventory, &names, target, ctx.cli.ignore_unfixed, deadline)
+            })
+            .ok_or("advisories")?;
+        Some(rows)
+    } else {
+        None
+    };
     let bom = encode::bom(&image, &inventory, &choices, &ctx.input).ok_or("inventory")?;
+    if Instant::now() >= deadline {
+        return Err("limit");
+    }
     Ok(Native { bom, rows })
 }

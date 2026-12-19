@@ -4360,3 +4360,73 @@ Python slim saved 7.6 ms of wall time and 11.0 ms of CPU in `sbom`, with
 cgroup peak fell on all three mixed images. The OS-only Alpine control
 used more CPU in both commands. These small samples show no consistent
 latency improvement and do not measure complete scans.
+
+## Installed Node.js packages in image archives
+
+The saved-inventory checks above start with CycloneDX. This comparison
+starts with layers. On the pinned development archives, `node:20-slim`
+contains 230 `package.json` files and `node:22-alpine` contains 234. Of
+those, 26 and 36 respectively declare only the module type. Trivy 0.77.0
+skips them. The other 204 and 198 files produce 193 and 187 distinct npm
+package URLs. Counting only distinct URLs would lose 22 installations.
+
+For each Node.js image, compare Docker and OCI with both gzip and zstd.
+Normalize the random references using **both** the package URL and the
+manifest path, including in the dependency graph. Sorting copies by their
+random UUID instead can pair the wrong paths. Check every installation's
+package ID and SHA-1 against the actual manifest bytes from the original
+tar. Compare all component properties, licences and graph edges, not just
+package counts. Record `trivy` calls to distinguish native extraction with
+an external SBOM recheck from an image fallback.
+
+The [image tests](images.py) include a same-version replacement with a new
+licence, a changed version, two installations of one package, a whiteout,
+an opaque directory and a type-only manifest. The same-version replacement
+keeps the first matching layer and the latest manifest digest. A declared
+range does not create an edge to an uninstalled package. A conflicting
+`Version` key forces fallback because Go matches JSON fields without regard
+to case.
+
+Against main `67adb2e` and forced Trivy, all 109 archives matched on exit
+status, incomplete scopes and byte-for-byte JSON and SARIF. All 105 available
+inventories matched after normalization. Rust handled 85 OS-only archives
+and built the inventory for all eight Node.js archives. The latter ran
+`trivy sbom` but not `trivy image`. Twelve others kept the external inventory
+path. Four variants of `nginx:1.27` still lacked a Java database offline and
+produced no inventory. No duplicate-path exception was needed. In a separate
+24-case synthetic comparison, all 12 supported inputs and 12 fallbacks
+matched, including reinstalls, workspace declarations, licence expressions,
+malformed dependency maps, duplicate keys and an oversized manifest.
+
+Separately, 207 of 210 records in the 35-snapshot source audit matched
+exactly. Only `marked` varied, in its forced source scan and both rechecks
+of that saved inventory. Each build reproduced both original JSON and SARIF
+variants. Only dependency paths and remediation varied in the JSON; the
+fingerprint multisets matched. All 32 ordinary source replays were identical.
+This source variation does not apply to the archive comparisons.
+
+Five alternating-order pairs per archive on the same local offline snapshot,
+main → native extraction. Medians for `paikata image --archive` with
+`--offline --metrics`, fresh container per run, excluding container startup.
+The Python measurement harness was mounted only for tests. CPU includes
+child processes. RSS is the largest process peak, not their sum. The cgroup
+peak includes the harness and charged file cache. All 60 runs had incomplete
+`eol` coverage. These are development measurements, not complete-scan or
+warm-worker speedups.
+
+| Archive | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Node 20 slim, Docker gzip | 691.3 → 307.3 | 1119.6 → 333.8 | 304.8 → 165.4 | 238.9 → 162.9 |
+| Node 22 Alpine, Docker gzip | 772.3 → 307.5 | 888.1 → 319.5 | 130.3 → 113.3 | 182.6 → 54.4 |
+| Node 20 slim, OCI zstd | 304.2 → 252.5 | 452.9 → 268.7 | 306.5 → 120.6 | 295.3 → 57.0 |
+| Node 22 Alpine, OCI zstd | 320.1 → 210.8 | 371.3 → 229.5 | 149.4 → 112.8 | 252.6 → 48.8 |
+| Alpine 3.21, OS-only control | 19.6 → 16.6 | 15.3 → 15.4 | 21.1 → 21.4 | 20.4 → 20.1 |
+| Python 3.12 slim, fallback control | 543.5 → 530.9 | 756.3 → 742.8 | 131.8 → 133.5 | 63.6 → 63.9 |
+
+Median wall time fell by 384.0 and 464.8 ms on the two Docker archives and
+51.7 and 109.3 ms on OCI. All 20 Node.js pairs took less wall time. The
+`image_packages` stage alone took longer: on Node 20 slim Docker it went
+from 5.3 ms to 235.5 ms because the baseline stopped at fallback, before
+Trivy did the extraction. Both controls had slower individual runs. Alpine
+used 0.1 ms more median CPU and 0.3 MiB more RSS. Python used 1.7 MiB more
+RSS and 0.3 MiB more at cgroup peak. No runtime dependency was removed.
