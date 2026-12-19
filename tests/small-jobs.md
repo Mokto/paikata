@@ -35,6 +35,41 @@ upstream. Interleaving the two builds in ten-job blocks (200 jobs each)
 reproduced the difference again: 185 ms upstream vs 215 ms native. The exact
 wall-time gap is sensitive to host load.
 
+## Starting the worker helper on demand
+
+Compared with `c4d91b9`, including its one-time idle memory reclamation.
+Linux arm64, two CPUs, 2 GiB, no network, identical read-only Trivy and
+indexed npm snapshots, `--metrics` on. Each case used fresh containers,
+one warm-up pair and seven measured pairs in alternating order. Times
+exclude container launch. The idle case waited two seconds after readiness.
+The other cases submitted three consecutive requests with distinct IDs:
+either the same full one-commit bundle of `fixtures/repo` or its saved
+CycloneDX inventory. All jobs completed and the JSON and SARIF digests
+matched across repetitions and builds for each input.
+
+Wall time starts at worker launch for readiness and launch-to-first-result,
+or at submission for individual jobs. CPU is cgroup usage through worker
+retirement, including the Python driver during that interval. Cgroup memory
+includes the driver, tmpfs and charged file cache. Helper RSS includes
+shared mappings and is not additive with cgroup memory. Medians before / after:
+
+| Metric | Idle | Three SBOMs | Three bundles |
+| --- | ---: | ---: | ---: |
+| Ready (ms) | 302.56 / 1.73 | 299.72 / 1.59 | 306.53 / 1.70 |
+| Launch to first result (ms) | — | 313.06 / 15.26 | 381.31 / 405.35 |
+| First request (ms) | — | 13.23 / 13.59 | 75.44 / 403.42 |
+| Second request (ms) | — | 12.37 / 12.95 | 74.18 / 75.41 |
+| Third request (ms) | — | 12.29 / 13.04 | 77.89 / 81.72 |
+| Total CPU (ms) | 399.35 / 2.42 | 404.26 / 44.75 | 675.07 / 707.21 |
+| Cgroup peak (MiB) | 113.32 / 9.77 | 125.65 / 25.33 | 173.92 / 172.40 |
+| Helper RSS before retirement (MiB) | 149.51 / 0 | 172.48 / 0 | 170.05 / 180.60 |
+
+Idle cgroup usage fell from 91.84 to 7.91 MiB. SBOM-only workers avoid
+helper startup, not the recheck itself. Bundle workers move compilation
+from readiness to the first request. Launch to first bundle result rose
+24.04 ms comparing medians (2.68 ms median within-pair increase). These
+small samples don't establish a throughput gain for repository jobs.
+
 ## JSON and SARIF output
 
 These benchmarks only write synthetic reports to a temporary directory.

@@ -55,6 +55,11 @@ pub struct Completion {
 struct Trivy {
     child: Child,
     socket: UnixStream,
+    _scratch: tempfile::TempDir,
+}
+
+struct Engine {
+    helper: Option<Trivy>,
     work: tempfile::TempDir,
     caches: [PathBuf; 2],
 }
@@ -103,17 +108,11 @@ fn prepare(cmd: &mut Command, work: &Path, read: &[&Path], write: &[&Path]) -> R
     }
 }
 
-impl Trivy {
-    fn start(timeout: u64, bundles: &Path, out: &Path) -> Result<Self> {
+impl Engine {
+    fn new(bundles: &Path, out: &Path) -> Result<Self> {
         let work = tempfile::tempdir()?;
-        let scratch = work.path().join("engine");
         let jobs = work.path().join("jobs");
-        fs::create_dir(&scratch)?;
         fs::create_dir(&jobs)?;
-        let (socket, peer) = UnixStream::pair()?;
-        socket.set_read_timeout(Some(Duration::from_secs(timeout)))?;
-        socket.set_write_timeout(Some(Duration::from_secs(timeout)))?;
-        let mut cmd = Command::new("/usr/local/bin/paikata-trivy");
         let cache = |key| -> Result<PathBuf> {
             let path =
                 PathBuf::from(env::var_os(key).context("worker needs prewarmed scanner caches")?)
@@ -128,25 +127,54 @@ impl Trivy {
             Ok(path)
         };
         let caches = [cache(TRIVY_CACHE)?, cache(OSV_CACHE)?];
-        prepare(&mut cmd, &scratch, &[&jobs, &caches[0]], &[&scratch])?;
-        cmd.env(TRIVY_CACHE, &caches[0]);
+        // Landlock is enforced in pre_exec, not when constructing the ruleset.
+        let mut probe = Command::new(env::current_exe()?);
+        probe
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
+        prepare(&mut probe, work.path(), &[&caches[0], &caches[1]], &[&jobs])?;
+        ensure!(probe.status()?.success(), "worker sandbox unavailable");
+        Ok(Self {
+            helper: None,
+            work,
+            caches,
+        })
+    }
+}
+
+impl Trivy {
+    fn start(timeout: u64, engine: &Engine) -> Result<Self> {
+        let scratch = tempfile::tempdir_in(engine.work.path())?;
+        let jobs = engine.work.path().join("jobs");
+        let (socket, peer) = UnixStream::pair()?;
+        socket.set_read_timeout(Some(Duration::from_secs(timeout)))?;
+        socket.set_write_timeout(Some(Duration::from_secs(timeout)))?;
+        let mut cmd = Command::new("/usr/local/bin/paikata-trivy");
+        prepare(
+            &mut cmd,
+            scratch.path(),
+            &[&jobs, &engine.caches[0]],
+            &[scratch.path()],
+        )?;
+        cmd.env(TRIVY_CACHE, &engine.caches[0]);
         crate::deps::tune_go(&mut cmd);
         let child = cmd
             .stdin(OwnedFd::from(peer.try_clone()?))
             .stderr(Stdio::null())
             .stdout(OwnedFd::from(peer))
             .spawn()?;
-        let engine = Self {
+        drop(cmd);
+        let helper = Self {
             child,
             socket,
-            work,
-            caches,
+            _scratch: scratch,
         };
         ensure!(
-            line(&mut BufReader::new(&engine.socket), 64)? == br#""ready""#,
+            line(&mut BufReader::new(&helper.socket), 64)? == br#""ready""#,
             "Trivy initialization failed"
         );
-        Ok(engine)
+        Ok(helper)
     }
 }
 
@@ -162,7 +190,7 @@ impl Worker {
     fn run(
         &self,
         cli: &Cli,
-        engine: &Trivy,
+        engine: &mut Engine,
         req: &Request,
         inputs: &Path,
         dest: &Path,
@@ -172,17 +200,16 @@ impl Worker {
         let input = match (&req.commit, &req.sbom_sha256) {
             (Some(commit), None) if runner::valid_commit(commit) => {
                 let bundle = inputs.join(format!("{}.bundle", req.id));
-                cmd.stdin(OwnedFd::from(engine.socket.try_clone()?))
-                    .args([
-                        "run",
-                        &req.repository,
-                        commit,
-                        "--github-host",
-                        &self.github_host,
-                        "--warm-config",
-                        "--bundle",
-                    ])
-                    .arg(&bundle);
+                cmd.args([
+                    "run",
+                    &req.repository,
+                    commit,
+                    "--github-host",
+                    &self.github_host,
+                    "--warm-config",
+                    "--bundle",
+                ])
+                .arg(&bundle);
                 if let Some(base) = &req.diff_base {
                     if !runner::valid_commit(base) {
                         return Ok(("failed", false));
@@ -248,6 +275,19 @@ impl Worker {
             cmd.arg("--metrics");
         }
         let monitor = cli.metrics.then(metrics::Monitor::start).flatten();
+        if req.commit.is_some() {
+            let helper = match &engine.helper {
+                Some(helper) => helper,
+                None => {
+                    let Ok(helper) = Trivy::start(cli.timeout, engine) else {
+                        fs::remove_dir(dest)?;
+                        return Ok(("failed", false));
+                    };
+                    engine.helper.insert(helper)
+                }
+            };
+            cmd.stdin(OwnedFd::from(helper.socket.try_clone()?));
+        }
         let result = cmd.output().context("worker subprocess failed")?;
         let memory = monitor.map(metrics::Monitor::stop);
         work.close()?;
@@ -298,8 +338,7 @@ impl Worker {
                 && !env::temp_dir().canonicalize()?.starts_with("/usr"),
             "keep worker data outside /usr"
         );
-        let start = || Trivy::start(cli.timeout, &bundles, &out);
-        let mut engine = start()?;
+        let mut engine = Engine::new(&bundles, &out)?;
         let mut totals = metrics::Worker::default();
         if cli.metrics {
             totals.publish(&out)?;
@@ -308,7 +347,7 @@ impl Worker {
         let mut output = io::stdout().lock();
         writeln!(output, "{{\"ready\":true}}")?;
         output.flush()?;
-        for i in 0..self.max_jobs {
+        for _ in 0..self.max_jobs {
             if input.fill_buf()?.is_empty() {
                 break;
             }
@@ -321,10 +360,20 @@ impl Worker {
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
             });
             let (status, restart) = if let Some(req) = &request {
-                self.run(cli, &engine, req, &bundles, &out.join(&req.id), &mut totals)?
+                self.run(
+                    cli,
+                    &mut engine,
+                    req,
+                    &bundles,
+                    &out.join(&req.id),
+                    &mut totals,
+                )?
             } else {
                 ("failed", false)
             };
+            if restart {
+                engine.helper = None;
+            }
             if cli.metrics {
                 totals.observe(status, start_job.elapsed());
                 if totals.publish(&out).is_err() {
@@ -337,10 +386,6 @@ impl Worker {
                 json!({"id":request.map(|r|r.id),"status":status})
             )?;
             output.flush()?;
-            if restart && i + 1 < self.max_jobs {
-                drop(engine);
-                engine = start()?;
-            }
         }
         Ok(ExitCode::SUCCESS)
     }
