@@ -1501,6 +1501,7 @@ name = "paikata-engine"
 version = "0.20.0"
 dependencies = [
  "anyhow",
+ "aws-lc-rs",
  "base64 0.22.1",
  "clap",
  "flate2",

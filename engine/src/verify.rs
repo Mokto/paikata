@@ -1,5 +1,11 @@
 use crate::{Analysis, Context, Finding, Severity, evidence, regular_file, tool};
 use anyhow::{Result, ensure};
+use aws_lc_rs::{
+    encoding::AsDer,
+    rsa::{PublicKey, RsaParameters},
+    signature::{RSA_PKCS1_2048_8192_SHA256, VerificationAlgorithm},
+};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -63,6 +69,58 @@ struct BuildDefinition {
     build_type: String,
 }
 
+fn rsa_key(pem: &[u8]) -> Option<PublicKey> {
+    let mut lines = std::str::from_utf8(pem).ok()?.lines();
+    if lines.next()? != "-----BEGIN PUBLIC KEY-----"
+        || lines.next_back()? != "-----END PUBLIC KEY-----"
+    {
+        return None;
+    }
+    let der = STANDARD.decode(lines.collect::<String>()).ok()?;
+    let key = PublicKey::from_der(&der).ok()?;
+    // Only take over canonical RSA SPKI, never reinterpret a restricted RSA-PSS key.
+    if key.as_der().ok()?.as_ref() != der {
+        return None;
+    }
+    let bits = RsaParameters::public_modulus_len(key.as_ref()).ok()?;
+    (2048..=8192).contains(&bits).then_some(key)
+}
+
+fn verify_signature(data: &[u8], pem: &[u8], signature: &[u8], timeout: u64) -> Result<bool> {
+    if std::env::var_os("OPENSSL_BIN").is_none()
+        && let Some(key) = rsa_key(pem)
+    {
+        ensure!(!signature.is_empty(), "verification unavailable");
+        return Ok(RSA_PKCS1_2048_8192_SHA256
+            .verify_sig(key.as_ref(), data, signature)
+            .is_ok());
+    }
+    let mut key = tempfile::NamedTempFile::new()?;
+    key.write_all(pem)?;
+    let mut sig = tempfile::NamedTempFile::new()?;
+    sig.write_all(signature)?;
+    let mut input = tempfile::tempfile()?;
+    input.write_all(data)?;
+    io::Seek::rewind(&mut input)?;
+    let (output, code) = tool::run_status(
+        tool::binary("openssl")
+            .args(["dgst", "-sha256", "-verify"])
+            .arg(key.path())
+            .arg("-signature")
+            .arg(sig.path())
+            .stdin(Stdio::from(input)),
+        timeout,
+        &[0, 1],
+    )?;
+    let mut message = String::new();
+    output.take(128).read_to_string(&mut message)?;
+    match (code, message.trim()) {
+        (0, "Verified OK") => Ok(true),
+        (1, msg) if msg.eq_ignore_ascii_case("Verification failure") => Ok(false),
+        _ => anyhow::bail!("verification unavailable"),
+    }
+}
+
 impl Analysis for Verify {
     fn name(&self) -> &'static str {
         "signed provenance"
@@ -86,40 +144,15 @@ impl Analysis for Verify {
             );
         };
         let data = evidence(&self.statement, 4 * 1024 * 1024)?;
-        let mut key = tempfile::NamedTempFile::new()?;
-        key.write_all(&evidence(&self.key, 64 * 1024)?)?;
-        let mut sig = tempfile::NamedTempFile::new()?;
-        sig.write_all(&evidence(&self.signature, 64 * 1024)?)?;
-        let mut input = tempfile::tempfile()?;
-        input.write_all(&data)?;
-        io::Seek::rewind(&mut input)?;
-        let (output, code) = tool::run_status(
-            tool::binary("openssl")
-                .args(["dgst", "-sha256", "-verify"])
-                .arg(key.path())
-                .arg("-signature")
-                .arg(sig.path())
-                .stdin(Stdio::from(input)),
-            ctx.cli.timeout,
-            &[0, 1],
-        )?;
-        let mut message = String::new();
-        output.take(128).read_to_string(&mut message)?;
-        if code != 0 {
-            ensure!(
-                message.trim().eq_ignore_ascii_case("Verification failure"),
-                "verification unavailable"
-            );
+        let key = evidence(&self.key, 64 * 1024)?;
+        let sig = evidence(&self.signature, 64 * 1024)?;
+        if !verify_signature(&data, &key, &sig, ctx.cli.timeout)? {
             reject(
                 "provenance-signature",
                 "Reject this statement and obtain a fresh signature from the trusted publisher.",
             );
             return Ok(());
         }
-        ensure!(
-            message.trim() == "Verified OK",
-            "unexpected verification response"
-        );
         let s: Statement = serde_json::from_slice(&data)?;
         ensure!(
             s.kind == "https://in-toto.io/Statement/v1"

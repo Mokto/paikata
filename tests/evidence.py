@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 from pathlib import Path
@@ -267,19 +268,37 @@ def provenance():
                           "buildDefinition": {"buildType": "https://example.invalid/build"}}}
     original = json.dumps(data).encode()
     sign(original)
-    verify()
+    Path("paikata").symlink_to(Path(shutil.which("paikata")).resolve())
+    native = {"PATH": str(Path.cwd())}
+    verify(**native)
+    public = Path("public.pem").read_bytes()
+    Path("public.pem").write_bytes(public.replace(b"\n", b"\r\n"))
+    verify(**native)
+    Path("public.pem").write_bytes(public + public)
+    verify(incomplete=True, **native)
+    Path("public.pem").write_bytes(public)
+    verify(OPENSSL_BIN=shutil.which("openssl"))
+    verify(incomplete=True, OPENSSL_BIN="/missing")
     verify("builder", builder="other")
     artifact.write_bytes(b"different")
     verify("digest")
     verify("builder", "digest", builder="other")
     statement.write_bytes(original + b" ")
-    verify("signature")
+    verify("signature", **native)
+    verify("signature", OPENSSL_BIN=shutil.which("openssl"))
+    Path("sig").write_bytes(b"")
+    verify(incomplete=True, **native)
     for body in [b"{}", original.replace(b"provenance/v1", b"provenance/v0"),
                  original.replace(b'"id":', b'"id":"OTHER","id":')]:
         sign(body)
         verify(incomplete=True)
-    sign(original)
-    verify(incomplete=True, OPENSSL_BIN="/missing")
+    artifact.write_bytes(b"SENTINEL")
+    for algorithm, option in [("RSA-PSS", "rsa_keygen_bits:2048"), ("EC", "ec_paramgen_curve:P-256")]:
+        openssl("genpkey", "-algorithm", algorithm, "-pkeyopt", option, "-out", "private.pem")
+        openssl("pkey", "-in", "private.pem", "-pubout", "-out", "public.pem")
+        sign(original)
+        verify()
+        verify(incomplete=True, **native)
     artifact.unlink()
     artifact.symlink_to("statement")
     verify(incomplete=True)

@@ -10,6 +10,7 @@ name = "engine"
 
 [dependencies]
 anyhow = "1"
+aws-lc-rs = { version = "1.20", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.22"
 clap = { version = "4", features = ["derive", "env"] }
 granit-parser = { version = "3.1", default-features = false }
