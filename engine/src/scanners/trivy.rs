@@ -144,6 +144,7 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
     let mut terraform_inputs = 0;
     let mut mixed = false;
     let mut docker_mixed = false;
+    let mut full_trivy = false;
     let mut manifests = 0;
     let mut candidates = 0;
     let mut ansible_inputs = false;
@@ -206,18 +207,29 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             let lower = name.to_ascii_lowercase();
             let ext = lower.rsplit_once('.').map_or("", |(_, ext)| ext);
             sast.observe(&entry, &lower, ext);
+            if full_trivy {
+                continue;
+            }
             // Match manifests.go even for JSON files excluded from native discovery.
             let manifest = matches!(ext, "yaml" | "yml" | "json" | "tf" | "tofu" | "tfvars");
             candidates += usize::from(manifest);
             manifests += usize::from(manifest);
-            if (matches!(
+            if matches!(
                 name,
                 "package-lock.json" | "package.json" | "npm-shrinkwrap.json"
-            ) || (matches!(name, "composer.json" | "packages.lock.json") && candidates <= 512))
-                && let Some(review) = package_metadata(&entry.path(), name)?
+            ) || (matches!(name, "composer.json" | "packages.lock.json") && candidates <= 512)
             {
-                manifests -= usize::from(!review);
-                continue;
+                match package_metadata(&entry.path(), name) {
+                    Ok(Some(review)) => {
+                        manifests -= usize::from(!review);
+                        continue;
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        full_trivy = true;
+                        continue;
+                    }
+                }
             }
             if matches!(lower.as_str(), "chart.yaml" | "ansible.cfg" | "inventory") {
                 projects.insert(dir.strip_prefix(root)?.to_owned());
@@ -284,6 +296,9 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
                 mixed = true;
             }
         }
+    }
+    if full_trivy {
+        return Ok((Plan::Trivy, sast));
     }
     if paths.len() + json.len() <= 8192 {
         paths.append(&mut json);
@@ -490,7 +505,7 @@ fn discovery_never_treats_ambiguous_configs_as_empty() {
         matches!(plan(root.path()).unwrap(), Plan::Native { paths, mixed: true, .. } if paths == ["*.yaml"])
     );
     fs::write(&lock, "{").unwrap();
-    assert!(plan(root.path()).is_err());
+    assert!(matches!(plan(root.path()).unwrap(), Plan::Trivy));
 }
 
 #[derive(serde::Deserialize, serde::Serialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

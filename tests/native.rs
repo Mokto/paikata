@@ -676,6 +676,57 @@ fn csharp_only_gaps_do_not_look_partially_complete() {
 }
 
 #[test]
+fn broad_language_selection_does_not_invalidate_csharp_discovery() {
+    for (name, body) in [("report", "#!/usr/bin/env perl\n"), ("composer.json", "{")] {
+        let run = scan(
+            &[("Good.cs", "class Good {}"), (name, body)],
+            |root| {
+                if name == "report" {
+                    fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+                vec![]
+            },
+            |_| vec![],
+        );
+        let [(config, _)] = run.calls.as_slice() else {
+            panic!("expected one external run for the non-C# file")
+        };
+        assert!(!config.contains("languages: [csharp]"));
+        assert!(
+            !run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .contains(&"sast:test".into())
+        );
+    }
+}
+
+#[test]
+fn unknown_ignore_rules_still_leave_csharp_incomplete() {
+    let run = scan(
+        &[("Good.cs", "class Good {}")],
+        |root| {
+            std::os::unix::fs::symlink("missing", root.join(".semgrepignore")).unwrap();
+            vec![]
+        },
+        |_| vec![],
+    );
+    assert!(
+        run.report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["scope"] == "sast:test" && d["code"] == "unsupported_input")
+    );
+    assert!(
+        run.calls
+            .iter()
+            .all(|(config, _)| !config.contains("languages: [csharp]"))
+    );
+}
+
+#[test]
 fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
     for extra in [
         ("broken.py", "def unfinished("),

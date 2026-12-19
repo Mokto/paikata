@@ -68,7 +68,8 @@ pub struct Sast {
     targets: usize,
     weighted_bytes: u64,
     custom_ignore: bool,
-    csharp_possible: bool,
+    discovery_failed: bool,
+    csharp_present: bool,
     javascript_targets_unknown: bool,
     python_dependencies: bool,
     cargo_lock: bool,
@@ -78,7 +79,7 @@ pub struct Sast {
 impl Sast {
     pub fn all() -> Self {
         let mut sast = Self {
-            csharp_possible: true,
+            discovery_failed: true,
             javascript_targets_unknown: true,
             ..Self::default()
         };
@@ -109,7 +110,7 @@ impl Sast {
                 | "setup.cfg"
                 | "pyproject.toml"
         );
-        self.csharp_possible |= matches!(ext, "cs" | "ashx" | "asmx");
+        self.csharp_present |= matches!(ext, "cs" | "ashx" | "asmx");
         self.custom_ignore |= matches!(name, ".semgrepignore" | ".opengrepignore");
         // Extensionless executables (including dotfiles) may select a language by shebang.
         let mut ext = ext;
@@ -293,7 +294,7 @@ impl Sast {
         let mut native_paths = Vec::new();
         providers.retain(|&provider| {
             if provider.policies() == csharp::RULES {
-                return self.languages.len() < GROUPS.len();
+                return self.csharp_present;
             }
             if provider.policies() != rust::RULES
                 && provider.policies() != php::RULES
@@ -318,7 +319,7 @@ impl Sast {
             .collect();
         let native_python = providers.iter().any(|p| p.policies() == python::RULES);
         let csharp = providers.iter().position(|p| p.policies() == csharp::RULES);
-        let csharp_unknown = self.csharp_possible && csharp.is_none();
+        let csharp_unknown = self.discovery_failed || (self.csharp_present && csharp.is_none());
         let mut config = if native.is_empty() && !all.contains("\n    languages: [csharp]\n") {
             all.to_owned()
         } else {
