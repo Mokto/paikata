@@ -60,6 +60,8 @@ struct Cli {
     stats: std::sync::Mutex<metrics::Stats>,
     #[arg(skip)]
     feeds: std::sync::OnceLock<Result<ureq::Agent, Reason>>,
+    #[arg(skip)]
+    staged: Option<tempfile::NamedTempFile>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,
 }
@@ -499,7 +501,7 @@ fn fixture() -> Context<'static> {
 }
 
 pub fn main() -> Result<ExitCode> {
-    let cli = Cli::parse();
+    let mut cli = Cli::parse();
     let started = std::time::Instant::now();
     let memory = (cli.metrics
         && !matches!(
@@ -522,7 +524,6 @@ pub fn main() -> Result<ExitCode> {
     }
     let mut report = Report::new();
     let mut checkout = None;
-    let mut staged = None;
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
         Mode::ScalaSyntax { path } => return parsers::scala::run(path, cli.timeout),
@@ -568,7 +569,7 @@ pub fn main() -> Result<ExitCode> {
                 .to_str()
                 .context("expected UTF-8 path")?
                 .to_owned();
-            staged = Some(file);
+            cli.staged = Some(file);
             (input, String::new())
         }
         Mode::Scan { path }
@@ -704,7 +705,7 @@ pub fn main() -> Result<ExitCode> {
         cli.stats.lock().unwrap().memory = Some(monitor.stop());
     }
     let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
-    if staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
+    if cli.staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
         let done = worker::Completion {
             partial: !report.failed_scopes.is_empty(),
             changes: report.changes.is_some(),
