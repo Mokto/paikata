@@ -528,8 +528,7 @@ fn copyright(data: &[u8]) -> Option<Vec<String>> {
 }
 
 /// Searches an executable for Go or Rust build information without holding it in memory.
-fn binary_stream(r: &mut dyn Read) -> Option<bool> {
-    let mut window = vec![0u8; 1 << 18];
+fn binary_stream(r: &mut dyn Read, window: &mut [u8]) -> Option<bool> {
     let mut kept = 0;
     loop {
         let n = r.read(&mut window[kept..]).ok()?;
@@ -547,6 +546,7 @@ fn binary_stream(r: &mut dyn Read) -> Option<bool> {
 
 fn analyze(r: &mut dyn Read, deadline: Instant) -> Option<LayerResult> {
     let mut result = LayerResult::default();
+    let mut window = Vec::new();
     let (mut status, mut available, mut installed) = (None, None, None);
     archive::walk(r, |header, data| {
         if Instant::now() >= deadline {
@@ -593,7 +593,13 @@ fn analyze(r: &mut dyn Read, deadline: Instant) -> Option<LayerResult> {
         ) || (dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums"))
             || (path.starts_with("usr/share/doc/") && file == "copyright");
         if !wanted {
-            return (!executable || !binary_stream(data)?).then_some(());
+            if executable {
+                window.resize(1 << 18, 0);
+                if binary_stream(data, &mut window)? {
+                    return None;
+                }
+            }
+            return Some(());
         }
         let mut bytes = Vec::new();
         data.take(FILE + 1).read_to_end(&mut bytes).ok()?;
@@ -637,7 +643,7 @@ fn analyze(r: &mut dyn Read, deadline: Instant) -> Option<LayerResult> {
                     result.os.merge(os);
                 }
             }
-            "var/lib/dpkg/status" => status = Some(data.to_vec()),
+            "var/lib/dpkg/status" => status = Some(bytes),
             _ if dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums") => {
                 // Trivy's dpkg analyzer fails the whole scan on a line without the two-space separator.
                 let body = data.strip_suffix(b"\n").unwrap_or(data);
@@ -649,13 +655,13 @@ fn analyze(r: &mut dyn Read, deadline: Instant) -> Option<LayerResult> {
                     return None;
                 }
             }
-            "var/lib/dpkg/available" => available = Some(data.to_vec()),
-            "lib/apk/db/installed" | "usr/lib/apk/db/installed" => {
-                installed = Some((path.clone(), data.to_vec()))
-            }
+            "var/lib/dpkg/available" => available = Some(bytes),
+            "lib/apk/db/installed" | "usr/lib/apk/db/installed" => installed = Some((path, bytes)),
             p if p.starts_with("usr/share/doc/") && file == "copyright" => {
-                let name = &p["usr/share/doc/".len()..p.len() - "/copyright".len()];
-                if !name.is_empty() && !name.contains('/') {
+                if let Some(name) = p["usr/share/doc/".len()..].strip_suffix("/copyright")
+                    && !name.is_empty()
+                    && !name.contains('/')
+                {
                     let found = copyright(data)?;
                     if !found.is_empty() {
                         result.licenses.push((p.into(), name.into(), found));
@@ -693,11 +699,13 @@ pub(super) fn inventory(
     image: &mut archive::Image,
     deadline: Instant,
 ) -> Result<Inventory, &'static str> {
+    const EXPANDED: u64 = 2 << 30;
     let mut layers = Vec::new();
     let mut size = 0u64;
     // Language runtimes usually sit in upper layers, so a declined image stops sooner.
     for index in (0..image.diff_ids.len()).rev() {
-        let (digest, total, mut result) = image.layer(index, |r| analyze(r, deadline))?;
+        let (digest, total, mut result) =
+            image.layer(index, EXPANDED - size, deadline, |r| analyze(r, deadline))?;
         result.digest = digest;
         result.diff_id = image.diff_ids[index].clone();
         size += total;
@@ -790,6 +798,26 @@ mod tests {
     }
 
     #[test]
+    fn outer_archive_requires_unique_complete_entries() {
+        let manifest = br#"[{"Config":"config","Layers":["layer"]}]"#;
+        let config = br#"{"rootfs":{"diff_ids":["sha256:0"]}}"#;
+        let mut files = vec![
+            ("manifest.json", &manifest[..], 0o644),
+            ("config", &config[..], 0o644),
+            ("layer", &[0u8; 1024][..], 0o644),
+        ];
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let valid = tar(&files);
+        std::fs::write(file.path(), &valid).unwrap();
+        assert!(archive::open(file.path()).is_some());
+        std::fs::write(file.path(), &valid[..valid.len() - 1536]).unwrap();
+        assert!(archive::open(file.path()).is_none());
+        files.push(("./layer", b"extra", 0o644));
+        std::fs::write(file.path(), tar(&files)).unwrap();
+        assert!(archive::open(file.path()).is_none());
+    }
+
+    #[test]
     fn layers_follow_trivy_analyzers_and_decline_other_readers() {
         let status = b"Package: apt\nStatus: install ok installed\nVersion: 1:2.6.1-1\nSource: apt (2.6.0)\nDepends: libc6 (>= 2), gpgv | x\nMaintainer: A <a@example.invalid>\n\nPackage: libc6\nStatus: deinstall ok config-files\nVersion: 2.36\n\nPackage: gpgv\nStatus: install ok installed\nVersion: 2.2\nMaintainer: support@docker.com\n";
         let copyright = b"License: GPL-2+\n\nLicense: BSD-3-clause or MIT\n";
@@ -797,6 +825,7 @@ mod tests {
             ("./etc/debian_version", b"12.4\n", 0o644),
             ("var/lib/dpkg/status", status, 0o644),
             ("usr/share/doc/apt/copyright", copyright, 0o644),
+            ("usr/share/doc/copyright", copyright, 0o644),
             ("usr/share/doc/libc6/.wh.copyright", b"", 0o644),
             ("usr/bin/tool", b"\x7fELF", 0o755),
         ])

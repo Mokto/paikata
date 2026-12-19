@@ -262,7 +262,7 @@ configuration helper, with fixed reason names:
 | --- | --- |
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
-| `image` | `online`, `settings`, `archive` (not a single-image `docker save` archive Rust reads), `limit` (the deadline), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
+| `image` | `online`, `settings`, `archive` (not a single-image `docker save` archive Rust reads), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
 Each check records at most one reason per job. `no_manifests` still runs
@@ -506,8 +506,8 @@ paikata web http://127.0.0.1:8081 --out web-results
   incomplete, not clean.
 - `image` inventories the image once, then checks the inventory. Prefer
   `registry/repository@sha256:…` over mutable tags. Tags are accepted as given.
-  `--archive` reads an image tar instead of contacting a registry; for Debian,
-  Ubuntu and Alpine images Rust does both steps in one pass
+  `--archive` reads an image tar instead of contacting a registry. With cached
+  databases, Rust handles supported Debian, Ubuntu and Alpine archives in one pass
   ([native image checks](#native-image-checks)).
 - `sbom` on a directory generates an inventory. On a CycloneDX JSON file it
   rechecks packages, licences and lifecycle **without source or image access**.
@@ -1551,11 +1551,10 @@ including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity
 
 ### Native image checks
 
-`paikata image --archive` reads `docker save` archives of Debian, Ubuntu and
-Alpine images [in Rust](engine/src/image.rs) and checks them in the same pass,
-without `trivy image` or `trivy sbom`. It writes the CycloneDX inventory
-Trivy writes, apart from the serial number, timestamp, tool and random
-references, and findings byte for byte equal to forced Trivy's. The reader
+With cached databases, `paikata image --archive` reads supported single-image
+`docker save` archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
+It builds the CycloneDX inventory and checks the same package records without
+running `trivy image` or `trivy sbom`. The reader
 follows Trivy 0.77.0: layers in order with whiteouts and opaque directories,
 `/etc/debian_version`, `lsb-release`, `alpine-release` and `os-release`, the
 dpkg `status` and `available` files, `/usr/share/doc/*/copyright` licences,
@@ -1570,20 +1569,23 @@ with a port of Trivy's licence normalization, SPDX lists and categories
 names Trivy would read back from the inventory, so a recheck of the saved
 inventory agrees with it.
 
-Anything Rust can't prove equal goes to Trivy, as the `image` fallback reason
-shows: registry and daemon images, archives that aren't a single-image
-`docker save` with a `manifest.json`, zstd layers, other distributions, a
+Registry and daemon images still use Trivy. For archives, the `image` fallback
+metric records why Rust handed the job to Trivy. Examples include a missing
+`manifest.json`, duplicate outer file names, zstd layers, other distributions, a
 file another Trivy analyzer would read (language package metadata such as
 `package.json` or `.dist-info`, Java archives, SBOM files, RPM databases),
 an executable with Go or Rust build information, Ubuntu ESM status,
 distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
-licence or version, and advisory fields it doesn't know. A gzip layer of at
-most 256 MiB, compressed and uncompressed, is decompressed in one call with
-libdeflate; larger or multi-member layers stream through
-[flate2](https://github.com/rust-lang/flate2-rs) and
-[zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (MIT or
-Apache-2.0, and Zlib), about half as fast, so memory stays near 256 MiB plus
-one compressed layer. Rechecks of saved image inventories and `deployed`
+licence or version, and advisory fields it doesn't know.
+
+The reader allows 4,096 outer tar headers, 8 MiB of PAX and GNU long-name
+records, 256 layers and 2 GiB of expanded layer data per archive. It uses
+libdeflate for single-member gzip layers whose compressed and expanded buffers
+**together** fit in 192 MiB. This is a buffer budget, not a process memory
+limit. Larger and multi-member gzip layers stream through
+[flate2](https://github.com/rust-lang/flate2-rs) (MIT or Apache-2.0) and
+[zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (Zlib). Uncompressed
+layers stream directly. Rechecks of saved image inventories and `deployed`
 still use `trivy sbom`. See [the checks and measurements](tests/small-jobs.md#native-image-archives).
 
 ### Dependency ecosystem coverage

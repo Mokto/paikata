@@ -3517,9 +3517,12 @@ with Trivy forced by `TRIVY_BIN`, in the same image.
   `findings.sarif`, and CycloneDX inventories equal once serial numbers,
   timestamps, tool metadata and random references are normalized. Up to
   4,601 findings per image, multi-layer images included.
-- Six declined, with the same output as before: both `node` images and both
-  `python` images (language package metadata), `postgres:16-alpine` (a Go
-  binary) and `nginx:1.27` (a Java archive).
+- Six fell back to Trivy. Their JSON and SARIF matched. Both Python images
+  and `postgres:16-alpine` also matched on normalized inventories. On both
+  Node images, Trivy can select a different `FilePath` for identical npm
+  packages installed in multiple directories. Forced runs reproduced this
+  variation on `node:22-alpine`. Neither path produced an inventory for
+  `nginx:1.27` without the Java database; the scopes stayed incomplete.
 - `trivy sbom` on three of the native inventories, with the original target,
   reproduced the native findings in the same order.
 
@@ -3536,15 +3539,16 @@ updated status files, epochs, source versions, `available` digests, an
 Ubuntu `lsb-release`, apk provides and checksums, a `package.json` and a Go
 binary) and compares native and forced runs in the parity shard.
 
-**Speed.** Median of five fresh containers per image and path, run
-interleaved (Trivy forced, then native, per image and round) on an Apple
-M-series laptop under Docker with idle services from other projects
-running. Wall and CPU time are measured inside the container around one
-`paikata image --archive --offline` process; RSS is the largest process.
-The trivy.db pages were warm. "Whole" decompresses every layer in one call;
-"shipped" streams layers over 256 MiB.
+**Initial experiment.** Medians of five fresh containers per image and path,
+interleaved (forced Trivy, whole, hybrid) on an Apple M-series laptop under
+Docker with other services running. Times cover one instrumented
+`paikata image --archive --offline --metrics` process inside the container,
+not Docker startup. RSS is the largest process. The trivy.db pages were warm.
+The offline lifecycle scope was incomplete, so these are observations of the
+archive workload, not complete-scan speedups. “Whole” inflated each tested
+layer in one call. The initial hybrid streamed layers over 256 MiB.
 
-| Image | Largest layer | Wall: Trivy / whole / shipped | CPU: Trivy / shipped | Largest RSS: Trivy / whole / shipped |
+| Image | Largest layer | Wall: Trivy / whole / hybrid | CPU: Trivy / hybrid | Largest RSS: Trivy / whole / hybrid |
 | --- | --- | --- | --- | --- |
 | debian:12 | 137 MiB | 0.63 / 0.16 / 0.16 s | 0.67 / 0.16 s | 119 / 190 / 190 MiB |
 | debian:12-slim | | 0.45 / 0.11 / 0.11 s | 0.50 / 0.11 s | 119 / 130 / 130 MiB |
@@ -3561,21 +3565,48 @@ The trivy.db pages were warm. "Whole" decompresses every layer in one call;
 | python:3.12-slim (declined) | | 0.55 / 0.57 / 0.55 s | 0.78 / 0.78 s | 130 / 134 / 134 MiB |
 | postgres:16-alpine (declined) | 279 MiB | 1.66 / 1.81 / 2.00 s | 1.93 / 2.22 s | 164 / 392 / 136 MiB |
 
-In Trivy's path the inventory took 0.08 to 1.57 s and the check 0.04 to
-0.12 s. Natively, reading and decompressing layers takes almost all the time;
-matching took 0.001 to 0.11 s. Shipped wall time is 2 to 4 times lower
-than Trivy's on the images Rust handles, about 10 times on alpine:3.21, and
-CPU time 2.7 to 13 times. On a host, libdeflate inflated debian:12's 137 MiB layer in 0.19 s and zlib-rs
-streaming in 0.33 to 0.39 s, which is why small layers are decompressed
-whole. Streaming every layer was measured too: it kept the largest RSS under
-45 MiB but roughly doubled native wall time (debian:12 0.32 s against
-Trivy's 0.76 s in that run), so it was limited to large layers. Memory still
-rises over Trivy for images whose largest layer is 100 to 256 MiB, by up to
-115 MiB. A declined image pays for the layers read before the decline:
-reading layers from the top keeps that small for `node` and `python`, but
-`postgres` streamed its 279 MiB layer before finding the Go binary and lost
-0.34 s. These are single-machine development numbers, not production
-capacity.
+Reading and decompressing layers dominated the native timings. In a separate
+host microbenchmark, libdeflate inflated Debian 12's 137 MiB layer in 0.19 s
+and zlib-rs streamed it in 0.33 to 0.39 s. Streaming every layer kept peak
+process RSS under 45 MiB on the native cases but cost time on small images.
+The initial hybrid still used 338 MiB RSS on Alpine with build tools.
+Fallback also costs time: PostgreSQL read much of a 279 MiB layer before
+handing the archive to Trivy. These development runs do not estimate
+production capacity.
+
+**Bounded reader.** The current reader budgets 192 MiB for the compressed
+and expanded buffers together, rather than 256 MiB each. This keeps the
+137 MiB Debian base layer on libdeflate but streams the 244 MiB Alpine build
+layer. The 2 GiB expanded-image budget includes the bytes drained after the
+tar end marker. Stream reads check the deadline even between tar headers.
+
+The 27 archives were compared again with the initial hybrid and forced Trivy.
+All JSON and SARIF files matched both references byte for byte. The same 21
+archives ran natively with equal normalized inventories. The fallback
+exceptions above were unchanged.
+
+Medians of five paired runs per archive, alternating which build ran first
+(70 fresh containers, same offline command, warm database and host as above).
+Arrows compare **initial hybrid → bounded reader**, not Trivy → Rust. Wall
+and CPU cover the CLI and its children. RSS is the largest process, not the
+sum; cgroup peak includes charged file cache. All 70 runs lacked offline
+lifecycle data. These timings describe the resource trade-off for this
+workload, not a speedup for complete scans.
+
+| Image | Wall (ms) | CPU (ms) | Max RSS (MiB) | Cgroup peak (MiB) |
+| --- | --- | --- | --- | --- |
+| alpine:3.21 | 15 → 16 | 14 → 14 | 19 → 21 | 20 → 20 |
+| debian:12 | 180 → 152 | 176 → 148 | 190 → 193 | 191 → 192 |
+| ubuntu:24.04 | 108 → 111 | 107 → 107 | 133 → 136 | 134 → 135 |
+| Debian with build tools | 831 → 781 | 828 → 781 | 193 → 194 | 191 → 192 |
+| Ubuntu with build tools | 605 → 571 | 601 → 570 | 106 → 106 | 104 → 104 |
+| Alpine with build tools | 291 → 380 | 288 → 376 | 338 → 22 | 338 → 20 |
+| postgres:16-alpine (declined) | 1,804 → 1,780 | 1,991 → 1,995 | 137 → 136 | 214 → 213 |
+
+Streaming the Alpine build layer saved 316 MiB of peak process RSS at a cost
+of 89 ms wall time. The 192 MiB budget excludes package records and other
+allocations. The PostgreSQL fallback still spent 444 ms in the native layer
+reader before invoking Trivy, versus 459 ms before the change.
 
 **Multi-member gzip.** libdeflate stops after the first gzip member, and a
 second member whose length trailer matches the first passes its size check,

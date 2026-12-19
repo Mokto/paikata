@@ -4,10 +4,13 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Read, Seek, SeekFrom},
+    io::{self, BufReader, Read, Seek, SeekFrom},
+    time::Instant,
 };
 
 const BLOCK: usize = 512;
+const WHOLE: u64 = 192 << 20;
+const BUFFER: usize = 256 << 10;
 
 pub(super) struct Header {
     pub name: String,
@@ -136,7 +139,7 @@ pub(super) fn walk(
         }
         let header_only = matches!(kind, b'1' | b'2' | b'3' | b'4' | b'5' | b'6');
         let len = if header_only { 0 } else { size };
-        let padding = len.div_ceil(BLOCK as u64) * BLOCK as u64 - len;
+        let padding = len.checked_next_multiple_of(BLOCK as u64)? - len;
         match kind {
             b'x' | b'L' => {
                 if len > 1 << 20 {
@@ -225,15 +228,17 @@ struct Outer {
 
 impl Outer {
     fn open(path: &std::path::Path) -> Option<Self> {
-        let mut file = File::open(path).ok()?;
-        let total = file.metadata().ok()?.len();
+        let (mut file, total) = crate::file_size(path).ok()?;
         let mut entries = HashMap::new();
         let mut at = 0u64;
         let mut long: Option<String> = None;
         let mut pax_name = None;
         let mut pax_size = None;
         let mut block = [0u8; BLOCK];
-        while at + BLOCK as u64 <= total && entries.len() < 4096 {
+        let mut headers = 4096usize;
+        let mut metadata = 8usize << 20;
+        while at < total {
+            headers = headers.checked_sub(1)?;
             file.seek(SeekFrom::Start(at)).ok()?;
             file.read_exact(&mut block).ok()?;
             if block.iter().all(|&b| b == 0) {
@@ -248,11 +253,15 @@ impl Outer {
             let data_at = at + BLOCK as u64;
             let header_only = matches!(kind, b'1' | b'2' | b'3' | b'4' | b'5' | b'6');
             let len = if header_only { 0 } else { size };
-            at = data_at.checked_add(len.div_ceil(BLOCK as u64) * BLOCK as u64)?;
-            let small = |file: &mut File| -> Option<Vec<u8>> {
+            at = data_at.checked_add(len.checked_next_multiple_of(BLOCK as u64)?)?;
+            if at > total {
+                return None;
+            }
+            let mut small = |file: &mut File| -> Option<Vec<u8>> {
                 if len > 1 << 20 {
                     return None;
                 }
+                metadata = metadata.checked_sub(len as usize)?;
                 let mut data = vec![0; len as usize];
                 file.read_exact(&mut data).ok()?;
                 Some(data)
@@ -279,7 +288,9 @@ impl Outer {
             if let Some(n) = long.take().or(pax_name.take()) {
                 name = n;
             }
-            entries.insert(clean(&name), (data_at, size));
+            if entries.insert(clean(&name), (data_at, size)).is_some() {
+                return None;
+            }
         }
         Some(Self { file, entries })
     }
@@ -356,11 +367,11 @@ pub(super) fn open(path: &std::path::Path) -> Option<Image> {
 }
 
 impl Image {
-    /// Streams one layer through `visit` and returns its compressed digest, as Trivy records
-    /// it, and its uncompressed size.
     pub(super) fn layer<R>(
         &mut self,
         index: usize,
+        remaining: u64,
+        deadline: Instant,
         visit: impl FnOnce(&mut dyn Read) -> Option<R>,
     ) -> Result<(String, u64, R), &'static str> {
         let &(at, size) = self
@@ -368,66 +379,73 @@ impl Image {
             .entries
             .get(&clean(self.blobs.get(index).ok_or("archive")?))
             .ok_or("archive")?;
-        let mut file = self.outer.file.try_clone().map_err(|_| "archive")?;
-        if let Some((digest, data)) = self.whole(at, size) {
-            let result = visit(&mut data.as_slice()).ok_or("inventory")?;
-            return Ok((digest, data.len() as u64, result));
+        if Instant::now() >= deadline {
+            return Err("limit");
         }
+        let file = &mut self.outer.file;
         file.seek(SeekFrom::Start(at)).map_err(|_| "archive")?;
-        let mut hashed = Hashed(
-            std::io::BufReader::with_capacity(1 << 18, file.take(size)),
-            Sha256::new(),
-        );
         let mut magic = [0u8; 4];
-        hashed.read_exact(&mut magic).map_err(|_| "archive")?;
-        let gzip = magic[..2] == [0x1f, 0x8b];
+        file.take(size)
+            .read_exact(&mut magic)
+            .map_err(|_| "archive")?;
         if magic == [0x28, 0xb5, 0x2f, 0xfd] {
             return Err("archive");
         }
-        let mut chained = std::io::Cursor::new(magic).chain(&mut hashed);
-        let mut decoded: Box<dyn Read + '_> = if gzip {
-            Box::new(flate2::read::MultiGzDecoder::new(&mut chained))
-        } else {
-            Box::new(&mut chained)
-        };
-        let mut counted = Counted(&mut decoded, 0);
-        let result = visit(&mut counted).ok_or("inventory")?;
-        std::io::copy(&mut counted, &mut std::io::sink()).map_err(|_| "archive")?;
-        let total = counted.1;
-        drop(decoded);
-        std::io::copy(&mut chained, &mut std::io::sink()).map_err(|_| "archive")?;
-        let digest = if gzip {
-            format!("sha256:{:x}", hashed.1.finalize())
-        } else {
-            String::new()
-        };
-        Ok((digest, total, result))
+        let gzip = magic[..2] == [0x1f, 0x8b];
+        if gzip && let Some((blob, tar)) = Self::whole(file, at, size, remaining) {
+            let result = visit(&mut tar.as_slice()).ok_or("inventory")?;
+            return Ok((sha256(&blob), tar.len() as u64, result));
+        }
+        file.seek(SeekFrom::Start(at)).map_err(|_| "archive")?;
+        let mut source = file.take(size);
+        let input = Timed(&mut source, deadline);
+        if !gzip {
+            if size > remaining {
+                return Err("limit");
+            }
+            let mut input = BufReader::with_capacity(BUFFER, input);
+            let result = visit(&mut input).ok_or("inventory")?;
+            io::copy(&mut input, &mut io::sink()).map_err(|_| "archive")?;
+            return (source.limit() == 0)
+                .then_some((String::new(), size, result))
+                .ok_or("archive");
+        }
+        let mut hashed = Hashed(input, Sha256::new());
+        let decoder =
+            flate2::bufread::MultiGzDecoder::new(BufReader::with_capacity(BUFFER, &mut hashed));
+        let mut bounded = Timed(decoder, deadline).take(remaining + 1);
+        let mut tar = BufReader::with_capacity(BUFFER, &mut bounded);
+        let result = visit(&mut tar);
+        if result.is_some() {
+            io::copy(&mut tar, &mut io::sink()).map_err(|_| "archive")?;
+        }
+        if bounded.limit() == 0 {
+            return Err("limit");
+        }
+        let result = result.ok_or("inventory")?;
+        let total = remaining + 1 - bounded.limit();
+        let digest = format!("sha256:{:x}", hashed.1.finalize());
+        (source.limit() == 0)
+            .then_some((digest, total, result))
+            .ok_or("archive")
     }
-}
 
-impl Image {
-    /// Decompresses a gzip layer in one call when it fits in `WHOLE`: libdeflate is about twice
-    /// as fast as streaming inflate, which bigger and multi-member layers use instead.
-    fn whole(&mut self, at: u64, size: u64) -> Option<(String, Vec<u8>)> {
+    fn whole(file: &mut File, at: u64, size: u64, remaining: u64) -> Option<(Vec<u8>, Vec<u8>)> {
         if !(20..=WHOLE).contains(&size) {
             return None;
         }
-        let file = &mut self.outer.file;
-        let mut head = [0u8; 2];
-        file.seek(SeekFrom::Start(at)).ok()?;
-        file.read_exact(&mut head).ok()?;
         let mut tail = [0u8; 4];
         file.seek(SeekFrom::Start(at + size - 4)).ok()?;
         file.read_exact(&mut tail).ok()?;
         let unpacked = u32::from_le_bytes(tail) as usize;
-        if head != [0x1f, 0x8b] || unpacked as u64 > WHOLE {
+        if unpacked as u64 > remaining.min(WHOLE - size) {
             return None;
         }
         let mut blob = vec![0; size as usize];
         file.seek(SeekFrom::Start(at)).ok()?;
         file.read_exact(&mut blob).ok()?;
         let data = gunzip_one(&blob, unpacked)?;
-        Some((sha256(&blob), data))
+        Some((blob, data))
     }
 }
 
@@ -459,10 +477,6 @@ fn gunzip_one(blob: &[u8], size: usize) -> Option<Vec<u8>> {
     (ok && read == blob.len() && written == size).then_some(out)
 }
 
-// ponytail: peak memory is about one compressed plus one decompressed layer of this size. Lower it
-// if workers run many jobs in little memory; streaming covers the rest at about half the speed.
-const WHOLE: u64 = 256 << 20;
-
 struct Hashed<R>(R, Sha256);
 
 impl<R: Read> Read for Hashed<R> {
@@ -473,13 +487,14 @@ impl<R: Read> Read for Hashed<R> {
     }
 }
 
-struct Counted<R>(R, u64);
+struct Timed<R>(R, Instant);
 
-impl<R: Read> Read for Counted<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.0.read(buf)?;
-        self.1 += n as u64;
-        Ok(n)
+impl<R: Read> Read for Timed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if Instant::now() >= self.1 {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        self.0.read(buf)
     }
 }
 
@@ -492,6 +507,12 @@ mod tests {
         let mut e = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         e.write_all(data).unwrap();
         e.finish().unwrap()
+    }
+
+    #[test]
+    fn expired_stream_stops_even_when_draining_padding() {
+        let mut reader = Timed(io::repeat(0), Instant::now());
+        assert!(skip(&mut reader, 512).is_none());
     }
 
     #[test]
@@ -519,12 +540,11 @@ mod tests {
             blobs: vec!["0".into(), "1".into(), "2".into()],
             outer: Outer { file, entries },
         };
-        assert!(image.whole(0, single.len() as u64).is_some());
-        assert!(
-            image
-                .whole(single.len() as u64, multi.len() as u64)
-                .is_none()
-        );
+        let deadline = Instant::now() + std::time::Duration::from_secs(30);
+        let budget = tar.len() as u64;
+        let file = &mut image.outer.file;
+        assert!(Image::whole(file, 0, single.len() as u64, budget).is_some());
+        assert!(Image::whole(file, single.len() as u64, multi.len() as u64, budget).is_none());
         let read = |r: &mut dyn Read| {
             let mut head = vec![0; 1000];
             r.read_exact(&mut head).ok()?;
@@ -535,8 +555,16 @@ mod tests {
             .into_iter()
             .enumerate()
         {
-            let (d, total, head) = image.layer(i, read).unwrap();
+            let (d, total, head) = image.layer(i, budget, deadline, read).unwrap();
             assert_eq!((d, (total, head)), (digest, want.clone()), "layer {i}");
+            assert_eq!(
+                image.layer(i, budget - 1, deadline, read).unwrap_err(),
+                "limit"
+            );
+            assert_eq!(
+                image.layer(i, budget, Instant::now(), read).unwrap_err(),
+                "limit"
+            );
         }
     }
 }
