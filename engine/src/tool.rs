@@ -206,19 +206,140 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
     Ok((value, code))
 }
 
+const FETCH_LIMIT: u64 = 16 << 20;
+
+fn https_agent() -> Result<ureq::Agent> {
+    use ureq::tls::{PemItem, TlsConfig, parse_pem};
+    let mut config = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .proxy(None);
+    for path in ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"] {
+        let path = std::path::Path::new(path);
+        if !path.try_exists()? {
+            continue;
+        }
+        let pem = crate::evidence(path, 4 << 20)?;
+        let mut roots = Vec::new();
+        for item in parse_pem(&pem) {
+            if let PemItem::Certificate(cert) = item? {
+                roots.push(cert);
+            }
+        }
+        ensure!(!roots.is_empty(), Reason::ToolUnavailable);
+        config = config.tls_config(TlsConfig::builder().root_certs(roots.into()).build());
+        break;
+    }
+    Ok(config.build().new_agent())
+}
+
+fn http_error(error: ureq::Error) -> Reason {
+    match error {
+        ureq::Error::Timeout(_) => Reason::Timeout,
+        ureq::Error::BodyExceedsLimit(_) => Reason::ResourceLimit,
+        _ => Reason::InternalError,
+    }
+}
+
+fn response_json(mut response: ureq::http::Response<ureq::Body>) -> Result<Value> {
+    ensure!(response.status() == 200, Reason::InternalError);
+    let reader = response
+        .body_mut()
+        .with_config()
+        .limit(FETCH_LIMIT)
+        .reader();
+    serde_json::from_reader(BufReader::new(reader)).map_err(|error| {
+        if error.is_io() {
+            http_error(std::io::Error::from(error).into()).into()
+        } else {
+            Reason::ExtractionFailed.into()
+        }
+    })
+}
+
 pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
-    json(
-        binary("curl").args([
-            "-qfsS",
-            "--proto",
-            "=https",
-            "--max-filesize",
-            "16777216",
-            url,
-        ]),
-        seconds.min(45),
-        &[0],
-    )
+    static AGENT: std::sync::LazyLock<Result<ureq::Agent>> = std::sync::LazyLock::new(https_agent);
+    ensure!(seconds > 0, Reason::Timeout);
+    ensure!(url.starts_with("https://"), Reason::UnsupportedInput);
+    let seconds = seconds.min(45);
+    // curl and ureq differ on proxy precedence, bypass lists and custom CA paths.
+    if [
+        "CURL_BIN",
+        "CURL_CA_BUNDLE",
+        "SSL_CERT_FILE",
+        "SSL_CERT_DIR",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ]
+    .iter()
+    .any(|key| env::var_os(key).is_some())
+    {
+        let dir = tempfile::tempdir()?;
+        let output = run(
+            binary("curl")
+                .args([
+                    "-qfsS",
+                    "--proto",
+                    "=https",
+                    "--max-filesize",
+                    &FETCH_LIMIT.to_string(),
+                    url,
+                ])
+                .current_dir(dir.path()),
+            seconds,
+            &[0],
+        )?;
+        ensure!(
+            output.metadata()?.len() <= FETCH_LIMIT,
+            Reason::ResourceLimit
+        );
+        return Ok(serde_json::from_reader(BufReader::new(output))?);
+    }
+    let agent = AGENT.as_ref().map_err(|_| Reason::ToolUnavailable)?;
+    let response = agent
+        .get(url)
+        .config()
+        .timeout_global(Some(Duration::from_secs(seconds)))
+        .build()
+        .call()
+        .map_err(http_error)?;
+    response_json(response)
+}
+
+#[test]
+fn fetch_rejects_plaintext_and_zero_timeout() {
+    let agent = https_agent().unwrap();
+    assert!(agent.config().https_only());
+    assert_eq!(agent.config().max_redirects(), 0);
+    assert!(agent.config().proxy().is_none());
+    for (url, seconds, reason) in [
+        ("http://example.invalid", 1, Reason::UnsupportedInput),
+        ("https://example.invalid", 0, Reason::Timeout),
+    ] {
+        assert_eq!(Reason::classify(&fetch(url, seconds).unwrap_err()), reason);
+    }
+}
+
+#[test]
+fn json_responses_are_bounded_and_require_success() {
+    use ureq::{Body, http::Response};
+    let read = |status, body| response_json(Response::builder().status(status).body(body).unwrap());
+    for status in [206, 302, 404] {
+        assert!(read(status, Body::builder().data(b"{}")).is_err());
+    }
+    let invalid = read(200, Body::builder().data(b"not-json")).unwrap_err();
+    assert_eq!(Reason::classify(&invalid), Reason::ExtractionFailed);
+    let padded = |size: u64| {
+        Body::builder().reader(b"{}".as_slice().chain(std::io::repeat(b' ').take(size - 2)))
+    };
+    assert_eq!(
+        read(200, padded(FETCH_LIMIT)).unwrap(),
+        serde_json::json!({})
+    );
+    let error = read(200, padded(FETCH_LIMIT + 1)).unwrap_err();
+    assert_eq!(Reason::classify(&error), Reason::ResourceLimit);
 }
 
 #[test]
