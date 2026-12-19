@@ -604,6 +604,53 @@ fn go_uses_native_policies_and_limits_fallback_to_unresolved_files() {
 }
 
 #[test]
+fn csharp_uses_native_policies_and_limits_fallback_to_unresolved_files() {
+    let source = "class C { void M() { var md5 = MD5.Create(); } }\n";
+    let run = scan(
+        &[("Hash.cs", source), ("tests/Ignored.cs", source)],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [("csharp-weak-hash".into(), "Hash.cs".into(), 1)]
+    );
+    let handler = "<%@ WebHandler Language=\"C#\" Class=\"H\" %>\nclass H { void M() { var md5 = MD5.Create(); } }\n";
+    let run = scan(
+        &[
+            ("Hash.cs", source),
+            ("Broken.cs", "class C { void M( }\n"),
+            ("Handler.ashx", handler),
+        ],
+        |_| vec![],
+        |root| {
+            vec![row(
+                &root.join("Handler.ashx"),
+                "csharp-weak-hash",
+                2,
+                74,
+                86,
+            )]
+        },
+    );
+    let [(config, paths)] = run.calls.as_slice() else {
+        panic!("expected a single fallback")
+    };
+    assert_eq!(paths, &["/Broken.cs", "/Handler.ashx"]);
+    assert_eq!(ids(config).len(), 33);
+    let mut rows = sast(&run.report);
+    rows.sort();
+    assert_eq!(
+        rows,
+        [
+            ("csharp-weak-hash".into(), "Handler.ashx".into(), 2),
+            ("csharp-weak-hash".into(), "Hash.cs".into(), 1)
+        ]
+    );
+}
+
+#[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
         &[("app.js", ROUTE), ("main-error.java", "class Main {}\n")],

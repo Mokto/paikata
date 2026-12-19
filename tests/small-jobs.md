@@ -1646,6 +1646,68 @@ CPU 232 / 158 / 158 ms. Cgroup peaks were 200–206 / 183–207 / 177–192 MiB.
 Sampled anonymous peaks were 175–191 / 160–170 / 153–177 MiB: the highest
 sample increased by 7 MiB versus `a277d94`.
 
+## Native C# policies
+
+The reference is Opengrep 2.1.0 with the 33 C# rules from `rules.yaml`, run
+with the scanner's flags (`--no-git-ignore --disable-nosem
+--max-target-bytes=1000000`). No new policies. [The Rust test](../engine/tests/csharp.rs)
+compares all 85 matches on the [annotated files](sast/csharp/) by rule and byte
+range and rejects fallback; every policy matches at least once.
+
+`engine/examples/parity` compared each tree with the Opengrep report, file by
+file and by rule and byte range. Files with Opengrep errors are excluded.
+"Left" files went back to Opengrep; they include `.ashx` and `.asmx` handlers,
+syntax errors and unresolved flows. Every compared file matched exactly: no
+native-only and no Opengrep-only findings. The first ten rows were used
+during development; the last nine were cloned afterwards and first checked
+before the fixes they prompted (primary-constructor bases,
+collection `Add`, call resolution, ternary values, lambda sinks, named
+tuples and interpolated focus ends), then again.
+
+| Tree | Revision | Compared | Left | Matches |
+| --- | --- | ---: | ---: | ---: |
+| [fixtures](sast/csharp/) | | 9 | 0 | 85 |
+| OWASP/WebGoat.NET | `e9603b9d5f` | 149 | 2 | 38 |
+| dotnet/eShop | `f75cb1d7f5` | 497 | 0 | 6 |
+| jbogard/ContosoUniversityDotNetCore-Pages | `abb4c08bd4` | 70 | 0 | 0 |
+| jellyfin/jellyfin | `4ed6ac128a` | 1,941 | 21 | 13 |
+| nopSolutions/nopCommerce | `ecfce2a680` | 3,668 | 17 | 21 |
+| bitwarden/server | `416c90ae0a` | 4,917 | 24 | 2 |
+| dnnsoftware/Dnn.Platform | `3c87236fc5` | 3,912 | 65 | 79 |
+| OrchardCMS/OrchardCore | `892fe5b552` | 6,074 | 18 | 56 |
+| NIST Juliet C# 1.3 | | 46,191 | 406 | 4,794 |
+| appsecco/dvcsharp-api | `76c1de3c9d` | 23 | 1 | 5 |
+| ardalis/CleanArchitecture | `8956739b6f` | 298 | 4 | 0 |
+| btcpayserver/btcpayserver | `d77917cc4d` | 1,313 | 14 | 23 |
+| ShareX/ShareX | `9a806cad31` | 1,412 | 66 | 9 |
+| Squidex/squidex | `fc37ffd2ba` | 2,332 | 20 | 13 |
+| smartstore/Smartstore | `19997477b0` | 3,205 | 30 | 36 |
+| umbraco/Umbraco-CMS | `5e7ff547ce` | 6,259 | 34 | 35 |
+| dotnet/aspnetcore | `22a1ca58d9` | 6,523 | 190 | 72 |
+| abpframework/abp | `a01d51aab2` | 6,367 | 20 | 17 |
+
+Overall 932 of 96,092 selected files (1.0%) went back to Opengrep. The
+largest groups are files Tree-sitter does not parse cleanly, unresolved
+constants (mostly Juliet's hard-coded credential cases), generic calls with
+named tuple arguments in positions not modelled, and sink calls the provider
+cannot classify.
+
+Timing is indicative only: one run each on an Apple M5 Max (18 cores, 64 GiB)
+under macOS. Opengrep ran in Docker (OrbStack, 18 CPUs, `--jobs 8`) over the
+whole tree with only the C# rules; the native figure is the parity probe's
+analysis of all native providers over the same tree with 18 threads, which
+excludes report assembly and the Opengrep fallback for the left files.
+
+| Tree | Opengrep s | Native s |
+| --- | ---: | ---: |
+| btcpayserver | 18 | 0.18 |
+| ShareX | 26 | 0.26 |
+| squidex | 30 | 1.98 |
+| Smartstore | 25 | 0.64 |
+| Umbraco-CMS | 25 | 0.61 |
+| aspnetcore | 33 | 0.48 |
+| abp | 23 | 0.46 |
+
 ## Native PHP policies
 
 The native provider uses Mago 1.66.3 for all 20 PHP policies. A parser-only

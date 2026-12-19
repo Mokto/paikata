@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod csharp;
 pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
@@ -288,6 +289,7 @@ impl Sast {
         let mut native_paths = Vec::new();
         providers.retain(|&provider| {
             if provider.policies() != rust::RULES
+                && provider.policies() != csharp::RULES
                 && provider.policies() != php::RULES
                 && provider.policies() != go::RULES
                 && provider.policies() != ruby::RULES
@@ -1824,6 +1826,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(ruby, ruby::RULES.iter().copied().collect());
+    let csharp: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [csharp]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(csharp, csharp::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1836,7 +1844,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "713453799410eb85050ba7c2faabba5e00bb0285f2e6db38b9c2c53bb333782b",
+        digest, "2334bb487c7493fed1b40f6c14fdfb22f02b566953e59dc93b03f15bbd97b878",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1851,6 +1859,7 @@ fn native_policies_come_from_the_embedded_rules() {
                         | "    languages: [php]"
                         | "    languages: [go]"
                         | "    languages: [ruby]"
+                        | "    languages: [csharp]"
                 ))
     );
     for &id in &ids {

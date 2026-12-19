@@ -317,6 +317,21 @@ leaves SAST incomplete without discarding results from other files.
 The [range tests](../engine/tests/ruby.rs) check both sides of each policy
 without fallback. See [repository comparisons](../tests/small-jobs.md#native-ruby-policies).
 
+The [C# provider](../engine/src/scanners/opengrep/csharp.rs) checks 20
+structural and 13 taint policies with Opengrep's semantics, including its
+gaps. It resolves calls to the file's own methods by name, as Opengrep does:
+in the caller's type for unqualified, `this` and `base` calls, and in the only
+type declaring that name for any other receiver. A resolved call ignores the
+receiver's taint, and an expression-bodied method returns clean data. Calls to
+`Add`, `TryAdd`, `Push` and `Enqueue` taint the receiver but return nothing.
+A string variable holding one of several literals still matches `"..."`.
+Opengrep's parser loses an expression such as `M<(string A, int B)>(x)` outside
+the head of a statement, so the provider ignores the same span. Captured
+variables in local functions, unresolved constants and other ambiguous flows
+defer the whole file to Opengrep. The [range test](../engine/tests/csharp.rs)
+checks all 85 fixture matches without fallback. See
+[repository comparisons](../tests/small-jobs.md#native-c-policies).
+
 The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two
 Opengrep TLS policies in the annotated matrix below. Another 33 native policies
 use [paired cases](../tests/coverage.py) through scan, run and worker, not

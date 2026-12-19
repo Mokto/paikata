@@ -2378,6 +2378,16 @@ Unresolved files keep the original rules; custom ignores and uncertain
 discovery keep Opengrep's targeting. Both paths report `tool: opengrep`.
 See [Go parity and timings](tests/small-jobs.md#native-go-policies).
 
+The [C# provider](engine/src/scanners/opengrep/csharp.rs) evaluates all 33
+C# policies in Rust on a Tree-sitter syntax tree, without the .NET toolchain.
+It mirrors Opengrep's intrafile taint analysis: flow-sensitive state per
+function, summaries for the file's own methods resolved by name, field and
+literal-key paths, and each policy's sanitizers and allowlist guards. A
+C#-only tree needs no Opengrep process when every file finishes natively.
+Syntax errors, unresolved flows or constants, exhausted budgets, files over
+512 KiB, and `.ashx` and `.asmx` handlers go to Opengrep with all 33 rules.
+See [C# parity and timings](tests/small-jobs.md#native-c-policies).
+
 #### Native analysis engine
 
 All analysis lives in the `paikata-engine` library under
