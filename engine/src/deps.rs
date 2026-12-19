@@ -110,7 +110,9 @@ pub fn recheck(
     let mut findings = take_findings(ctx, &mut rows, kind, true)?;
     if let Some(licenses) = licenses {
         append_licenses(ctx, "OS Packages", &licenses.os, &mut findings)?;
-        append_licenses(ctx, "Node.js", &licenses.node, &mut findings)?;
+        for (target, rows) in &licenses.applications {
+            append_licenses(ctx, target, rows, &mut findings)?;
+        }
     }
     Ok(findings)
 }

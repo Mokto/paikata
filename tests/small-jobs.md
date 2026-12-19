@@ -4106,8 +4106,8 @@ Four of the ten mixed files above came from `node:20-slim` and
 `node:22-alpine` (two inventories per image). For these files, extend the
 `PAIKATA_IMAGE_LICENSES` object with the same ordered rows prefixed by
 `Results[].Target`: `[Target, PkgName, Name, Category, Severity]`. Include
-both targets. The six remaining mixed files (Python and Go) have no entry
-and retain the combined Trivy check.
+both targets. At this stage the six other mixed files (Python and Go) still
+used the combined Trivy check. The next comparison includes them.
 
 Rust matched all 2,028 rows in the four files, including 800 `Node.js` rows,
 for both original and compact JSON. This counts repeated installations, not
@@ -4153,3 +4153,80 @@ Wall time fell on both Node.js fixtures, but Node 22 `deployed` used 2.5 ms
 more CPU and `sbom` charged 3.1 MiB more at cgroup peak. The OS-only Alpine
 control used more CPU in both modes. The Python fallback control took about
 3 ms longer in both modes.
+
+### Python and Go image licence rechecks
+
+Extend the mixed inventory oracle above with the same five-field tuples for
+`python:3.12-alpine`, `python:3.12-slim` and `postgres:16-alpine`, two files
+per image. The first attempt declined both Alpine images: their unlicensed
+virtual `noarch` packages had neither `SrcName` nor `SrcVersion`. Preserve
+both as absent for dot-prefixed Alpine virtual packages rather than inventing
+a source identity. Partial source data still declines.
+
+The four Python files contain 1,346 OS rows and four `Python` rows, all for
+`pip`. The two PostgreSQL files contain 120 OS rows and a Go binary with
+four modules but **no declared Go licences**. They exercise graph ownership,
+not positive Go classification. The [image tests](images.py) use separate
+synthetic declarations to verify the binary target, plus a cyclic control
+that must fall back. The Python control changes the distribution version in
+the metadata path without changing the saved package.
+
+The first Go implementation emitted licence rows in dependency traversal
+order. A licence-only Trivy run with `--list-all-pkgs=false` did the same,
+but the actual combined check sorts each application's packages before
+collecting licences. The synthetic binary exposed the difference. Compare
+against the combined invocation for modules with declarations: rows sort
+by name and lexical version within the binary, not by graph depth.
+
+Of 24 synthetic variations, seven took the native path and 17 kept the
+combined Trivy check. The seven (including repeated Python installations,
+nested Go modules and two binaries) and 14 stable fallback cases matched
+forced Trivy byte for byte in JSON and SARIF. The other three always fell
+back but Trivy itself returned two different reports per input:
+
+- Identical Python install paths with conflicting licence declarations
+  swapped the order of those rows.
+- Two binaries sharing a module reference could each receive that module.
+- Two binaries with the same path retained one or the other module tree.
+
+For each ambiguous input, 24 ordinary and 24 forced runs on each build
+produced the same two pairs of full report hashes in all four groups.
+These are fallback checks, not deterministic parity cases.
+
+Against `main` (`a19e1d4`), Rust matched all 20,164 ordered
+licence rows across the 52 development inventories in each layout. All 208
+command pairs matched byte for byte in JSON and SARIF: 52 inventories × two
+layouts × `sbom` and single-digest `deployed`. The first Trivy call still
+checked advisories in every case. Only the six additional inventories moved
+licence classification to Rust. This does not measure archive extraction.
+
+The 35-snapshot audit against `a19e1d4` matched 207 of 210 records exactly.
+Only the forced `marked` scan and its two saved rechecks differed. Both builds
+reproduced both original sets of JSON and SARIF hashes in all three modes.
+Each produced six forced-scan variants, differing only in dependency paths
+and remediation text in JSON, with identical finding fingerprints. Ordinary
+scans matched throughout (16 baseline and 22 candidate replays).
+
+**Resource observations.** Five alternating pairs per row (80 fresh
+containers), original layout, `--offline --metrics`, `a19e1d4` → added
+Python and Go support. Medians exclude container startup. CPU includes
+children, RSS is the largest process peak and cgroup peak includes charged
+file cache. All 80 runs lacked lifecycle coverage.
+
+| Command and input | Wall (ms) | CPU (ms) | Max RSS (MiB) | Cgroup peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| sbom, Python 3.12 Alpine | 40.3 → 42.8 | 48.9 → 49.2 | 110.3 → 107.5 | 42.3 → 40.3 |
+| deployed, Python 3.12 Alpine | 42.5 → 40.0 | 47.4 → 49.6 | 109.3 → 108.4 | 41.7 → 41.4 |
+| sbom, Python 3.12 slim | 57.4 → 49.8 | 71.2 → 60.2 | 114.9 → 111.0 | 48.2 → 44.0 |
+| deployed, Python 3.12 slim | 54.1 → 49.2 | 70.8 → 57.7 | 113.2 → 109.1 | 45.8 → 41.9 |
+| sbom, PostgreSQL 16 Alpine | 131.3 → 136.0 | 196.2 → 198.8 | 112.5 → 110.6 | 66.6 → 65.6 |
+| deployed, PostgreSQL 16 Alpine | 135.6 → 128.1 | 202.8 → 190.2 | 112.8 → 109.6 | 66.3 → 64.9 |
+| sbom, Alpine 3.21 | 38.7 → 38.6 | 42.5 → 43.3 | 106.5 → 107.3 | 37.8 → 38.8 |
+| deployed, Alpine 3.21 | 39.6 → 35.8 | 44.3 → 45.5 | 107.0 → 106.8 | 38.9 → 38.5 |
+
+Python slim saved 7.6 ms of wall time and 11.0 ms of CPU in `sbom`, with
+4.2 MiB less at cgroup peak. Python Alpine and PostgreSQL took longer in
+`sbom` (2.5 ms and 4.7 ms) but less time in `deployed`. Median RSS and
+cgroup peak fell on all three mixed images. The OS-only Alpine control
+used more CPU in both commands. These small samples show no consistent
+latency improvement and do not measure complete scans.

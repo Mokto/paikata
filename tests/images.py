@@ -165,6 +165,48 @@ exec /usr/local/bin/trivy "$@"
     return licenses
 
 
+def saved_python_and_go(tmp, inventory):
+    def props(**fields):
+        return [{'name': f'aquasecurity:trivy:{k}', 'value': v} for k, v in fields.items()]
+
+    def check(components, edges, native):
+        data = json.loads(inventory.read_bytes())
+        root = data['metadata']['component']['bom-ref']
+        next(d for d in data['dependencies'] if d['ref'] == root)['dependsOn'].append(components[0]['bom-ref'])
+        data['components'].extend(components)
+        data['dependencies'].extend({'ref': k, 'dependsOn': v} for k, v in edges.items())
+        path = inventory.parent / 'mixed.json'
+        path.write_text(json.dumps(data))
+        return saved_licenses(tmp, path, native)
+
+    digest = 'ab' * 20
+    purl = 'pkg:pypi/example-lib@1.2'
+    python = {'type': 'library', 'bom-ref': purl, 'name': 'Example_Lib', 'version': '1.2', 'purl': purl,
+              'hashes': [{'alg': 'SHA-1', 'content': digest}], 'licenses': [{'expression': 'MIT OR ISC'}],
+              'properties': props(PkgType='python-pkg', LayerDiffID='layer', SourcedDigest=f'file-content:sha1:{digest}',
+                                  FilePath='lib/site-packages/example_lib-1.2.dist-info/METADATA')}
+    rows = check([python], {purl: []}, True)
+    assert [(r['package'], r['rule_id']) for r in rows if r['file'] == 'Python'] == [('Example_Lib', 'license/MIT OR ISC')]
+    python['properties'][-1]['value'] = 'lib/site-packages/example_lib-1.3.dist-info/METADATA'
+    check([python], {purl: []}, False)
+
+    app = '11111111-2222-4333-8444-555555555555'
+    go = [{'type': 'application', 'bom-ref': app, 'name': 'bin/tool',
+           'properties': props(Class='lang-pkgs', Type='gobinary')}]
+    for name in ('example.org/tool', 'example.org/dependency'):
+        pkg = f'{name}@v1.0.0'
+        url = f'pkg:golang/{pkg}'
+        go.append({'type': 'library', 'bom-ref': url, 'name': name, 'version': 'v1.0.0', 'purl': url,
+                   'properties': props(PkgType='gobinary', PkgID=pkg, LayerDiffID='layer'),
+                   'licenses': [{'license': {'id': 'MIT'}}]})
+    main, dep = (c['bom-ref'] for c in go[1:])
+    edges = {app: [main], main: [dep], dep: []}
+    rows = check(go, edges, True)
+    assert [r['package'] for r in rows if r['file'] == 'bin/tool'] == ['example.org/dependency', 'example.org/tool']
+    edges[dep].append(main)
+    check(go, edges, False)
+
+
 def reject_invalid_oci(tmp):
     path = tmp / 'invalid.tar'
     blobs = archive(path, [ALPINE], oci=True, zstd=True)
@@ -213,6 +255,8 @@ def main():
                 data = json.loads((b / 'sbom.cdx.json').read_bytes())
                 compact.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
                 saved_licenses(tmp, compact, True)
+                if name == 'debian':
+                    saved_python_and_go(tmp, a / 'sbom.cdx.json')
                 if name == 'node':
                     packages = [(f['package'], f['rule_id']) for f in licenses if f['file'] == 'Node.js']
                     assert packages == [('@scope/x', 'license/MIT')]
