@@ -204,6 +204,10 @@ def main():
             report = json.loads((a / "findings.json").read_text())
             if name in ('debian', 'alpine', 'node'):
                 saved_licenses(tmp, a / 'sbom.cdx.json', native)
+                compact = b / 'compact.json'
+                compact.write_text(json.dumps(json.loads((b / 'sbom.cdx.json').read_bytes()),
+                                              ensure_ascii=False, separators=(',', ':')) + '\n')
+                saved_licenses(tmp, compact, native)
             checks = {
                 "native path": ran == native,
                 "json": (a / "findings.json").read_bytes() == (b / "findings.json").read_bytes(),
