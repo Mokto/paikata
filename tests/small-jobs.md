@@ -89,6 +89,52 @@ SARIF bytes across builds.
 Median write time rose about 1% on the one-row and deployment-only inputs.
 Compare within each table: the baseline also varied between runs.
 
+### Batched indentation and concurrent report writes
+
+Compared with `63ea0c2` using all four release benchmarks above on macOS
+arm64 (Apple M5 Max). One warm-up, then 11 fresh processes per build and
+input, alternating order. `PAIKATA_WORKER_CPUS=2` selects the worker's
+two-CPU path; it is not an OS CPU limit. JSON and SARIF SHA-256 digests
+matched on every pair. Wall time covers the write loop per report pair.
+CPU covers the process including the timing wrapper, fixtures and final
+hashes. Peak RSS is for the test process. Medians before / after:
+
+| Synthetic input | Pairs per process | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| One finding | 1,000 | 0.510 / 0.513 | 501.2 / 508.5 | 8.20 / 8.27 |
+| 10,000 findings, escaped paths | 5 | 17.54 / 9.57 | 104.2 / 88.3 | 15.91 / 16.11 |
+| 10,000 findings, plain paths | 5 | 17.89 / 9.86 | 107.5 / 90.5 | 17.45 / 17.67 |
+| 10,000 deployments, no findings | 5 | 1.79 / 1.07 | 19.2 / 18.6 | 12.72 / 12.86 |
+
+With `PAIKATA_WORKER_CPUS=1` the writers stay serial. In five alternating
+pairs of processes the same escaped and plain path fixtures took 18.69 /
+13.58 and 17.37 / 13.17 ms per report pair. This measures report output
+only, not job latency. The two-file rename order is unchanged; publishing
+the two files is not a single atomic operation.
+
+### Detailed SARIF rows
+
+`report::report_write_details` writes 10,000 synthetic findings with two
+sources each, a dependency path, usage metadata and an upgrade. Compare
+`87b8c73` with just `detailed_row` and `report_write_details` added against
+direct serialization of the source, dependency and upgrade fields in SARIF
+key order. Both versions already batch indentation and can write concurrently.
+Same machine and units as above. One warm-up, then nine alternating process
+pairs with `PAIKATA_WORKER_CPUS=2` and five with `PAIKATA_WORKER_CPUS=1`.
+Each process writes five report pairs. All five fixtures produced identical
+JSON and SARIF digests across builds.
+
+| Worker CPU setting | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| 2 | 25.29 / 15.30 | 185.5 / 147.2 | 22.02 / 21.86 |
+| 1 | 29.81 / 20.46 | 173.1 / 126.0 | 21.86 / 21.69 |
+
+The median of the paired wall-time savings was 9.03 ms and 9.71 ms,
+respectively. The other fixtures lack these fields. The one-finding case
+went from 0.377 to 0.356 ms with two CPUs selected and 0.329 to 0.333 ms
+with one. The two-CPU escaped-path and deployment medians rose slightly
+(6.81 to 6.90 ms and 0.831 to 0.856 ms). Compare only within this run.
+
 ## Where the time goes
 
 Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,

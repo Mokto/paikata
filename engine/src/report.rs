@@ -1,5 +1,8 @@
 use anyhow::{Result, ensure};
-use serde::{Serialize, Serializer, ser::SerializeSeq};
+use serde::{
+    Serialize, Serializer,
+    ser::{SerializeMap, SerializeSeq},
+};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -364,10 +367,9 @@ impl Finding {
     }
 
     fn sarif_properties<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
         let mut map = serializer.serialize_map(None)?;
         if let Some(dep) = &self.dependency {
-            map.serialize_entry("dependency", &Sorted(dep))?;
+            map.serialize_entry("dependency", &SarifDetail(dep))?;
         }
         map.serialize_entry("epss", &self.epss)?;
         if !self.ids.is_empty() {
@@ -382,10 +384,10 @@ impl Finding {
         map.serialize_entry("scope", &self.scope)?;
         map.serialize_entry("severity", &self.severity)?;
         if !self.sources.is_empty() {
-            map.serialize_entry("sources", &SortedRows(&self.sources))?;
+            map.serialize_entry("sources", &SarifDetail(self.sources.as_slice()))?;
         }
         if let Some(upgrade) = &self.upgrade {
-            map.serialize_entry("upgrade", &Sorted(upgrade))?;
+            map.serialize_entry("upgrade", &SarifDetail(upgrade))?;
         }
         map.end()
     }
@@ -458,6 +460,77 @@ fn artifact_uri(path: &str) -> Cow<'_, str> {
 #[serde(rename_all = "camelCase")]
 struct Region {
     start_line: u64,
+}
+
+struct SarifDetail<T>(T);
+
+impl Serialize for SarifDetail<&crate::dependency::Dependency> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let crate::dependency::Dependency {
+            declared,
+            kind,
+            path,
+        } = self.0;
+        let mut map = serializer.serialize_map(None)?;
+        if *declared {
+            map.serialize_entry("declared", declared)?;
+        }
+        map.serialize_entry("kind", kind)?;
+        if !path.is_empty() {
+            map.serialize_entry("path", path)?;
+        }
+        map.end()
+    }
+}
+
+impl Serialize for SarifDetail<&[Source]> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(SarifDetail))
+    }
+}
+
+impl Serialize for SarifDetail<&Source> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let Source {
+            fingerprint,
+            fixed_version,
+            rule_id,
+            severity,
+            tool,
+        } = self.0;
+        let mut map = serializer.serialize_map(None)?;
+        if let Some(value) = fingerprint {
+            map.serialize_entry("fingerprint", value)?;
+        }
+        if let Some(value) = fixed_version {
+            map.serialize_entry("fixed_version", value)?;
+        }
+        map.serialize_entry("rule_id", rule_id)?;
+        map.serialize_entry("severity", severity)?;
+        map.serialize_entry("tool", tool)?;
+        map.end()
+    }
+}
+
+impl Serialize for SarifDetail<&crate::upgrade::Upgrade> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let crate::upgrade::Upgrade {
+            advisories,
+            blocking_parents,
+            manifest_compatibility,
+            version,
+        } = self.0;
+        let mut map = serializer.serialize_map(None)?;
+        map.serialize_entry("advisories", advisories)?;
+        if let Some(value) = blocking_parents {
+            map.serialize_entry("blocking_parents", value)?;
+        }
+        if let Some(value) = manifest_compatibility {
+            map.serialize_entry("manifest_compatibility", value)?;
+        }
+        map.serialize_entry("version", version)?;
+        map.end()
+    }
 }
 
 struct Sorted<T>(T);
@@ -595,7 +668,6 @@ impl Report {
     }
 
     fn sarif_properties<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeMap;
         let mut map = serializer.serialize_map(None)?;
         if let Some(changes) = &self.changes {
             map.serialize_entry("changes", &Sorted(changes))?;
@@ -636,19 +708,110 @@ impl Report {
                 results: &self.findings,
             }],
         };
-        write_json(&out.join("findings.sarif"), &sarif)?;
-        write_json(&out.join("findings.json"), self)
+        let (sarif, json) = std::thread::scope(|scope| -> Result<_> {
+            let json = || stage_json(out, self);
+            let pending = if self.findings.len() + self.deployments.len() >= 1024
+                && crate::tool::parallelism() > 1
+            {
+                std::thread::Builder::new().spawn_scoped(scope, json).ok()
+            } else {
+                None
+            };
+            let sarif = stage_json(out, &sarif)?;
+            let json = match pending {
+                Some(handle) => handle.join().unwrap()?,
+                None => json()?,
+            };
+            Ok((sarif, json))
+        })?;
+        sarif.persist(out.join("findings.sarif"))?;
+        json.persist(out.join("findings.json"))?;
+        Ok(())
     }
 }
 
-pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+// Batch the optional comma, newline and two spaces per level into one write.
+struct ReportFormat {
+    prefix: Vec<u8>,
+    empty: bool,
+}
+
+impl ReportFormat {
+    fn open(&mut self, w: &mut (impl Write + ?Sized), token: u8) -> std::io::Result<()> {
+        self.prefix.extend_from_slice(b"  ");
+        self.empty = true;
+        w.write_all(&[token])
+    }
+
+    fn close(&mut self, w: &mut (impl Write + ?Sized), token: u8) -> std::io::Result<()> {
+        self.prefix.truncate(self.prefix.len() - 2);
+        if !self.empty {
+            w.write_all(&self.prefix[1..])?;
+        }
+        // Even an empty child makes its parent nonempty.
+        self.empty = false;
+        w.write_all(&[token])
+    }
+}
+
+impl serde_json::ser::Formatter for ReportFormat {
+    fn begin_object<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.open(w, b'{')
+    }
+
+    fn end_object<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.close(w, b'}')
+    }
+
+    fn begin_array<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.open(w, b'[')
+    }
+
+    fn end_array<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.close(w, b']')
+    }
+
+    fn begin_array_value<W: Write + ?Sized>(
+        &mut self,
+        w: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        self.empty = false;
+        w.write_all(&self.prefix[usize::from(first)..])
+    }
+
+    fn begin_object_key<W: Write + ?Sized>(
+        &mut self,
+        w: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        self.begin_array_value(w, first)
+    }
+
+    fn begin_object_value<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        w.write_all(b": ")
+    }
+}
+
+fn stage_json(dir: &Path, value: &impl Serialize) -> Result<tempfile::NamedTempFile> {
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     {
         let mut writer = BufWriter::with_capacity(64 * 1024, &mut tmp);
-        serde_json::to_writer_pretty(&mut writer, value)?;
+        let format = ReportFormat {
+            prefix: b",\n".to_vec(),
+            empty: true,
+        };
+        value.serialize(&mut serde_json::Serializer::with_formatter(
+            &mut writer,
+            format,
+        ))?;
         writer.flush()?;
     }
-    tmp.persist(path)?;
+    Ok(tmp)
+}
+
+pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    stage_json(path.parent().unwrap(), value)?.persist(path)?;
     Ok(())
 }
 
@@ -690,6 +853,43 @@ fn benchmark_writes(report: Report, repeats: usize) -> Result<()> {
         std::io::copy(&mut std::fs::File::open(out.path().join(name))?, &mut hash)?;
         println!("{name} {:x}", hash.finalize());
     }
+    Ok(())
+}
+
+#[test]
+fn report_format_matches_serde_pretty_printing() -> Result<()> {
+    let out = tempfile::tempdir()?;
+    let path = out.path().join("output.json");
+    let mut nested = json!({"empty": [], "other": [null, true, -2.5, {}, ["é\n\"", []]]});
+    for _ in 0..32 {
+        nested = json!([{}, {"nested": nested}, []]);
+    }
+    for value in [json!({}), json!([]), json!(false), nested] {
+        write_json(&path, &value)?;
+        assert_eq!(std::fs::read(&path)?, serde_json::to_vec_pretty(&value)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn large_report_stages_both_files_before_publishing_json() -> Result<()> {
+    let out = tempfile::tempdir()?;
+    let mut report = Report::new();
+    report.findings = vec![sample_row(); 1024];
+    let json = out.path().join("findings.json");
+    let sarif = out.path().join("findings.sarif");
+    std::fs::create_dir(&sarif)?;
+    assert!(report.write(out.path()).is_err());
+    assert_eq!(std::fs::read_dir(out.path())?.count(), 1);
+    assert!(!json.exists());
+    std::fs::remove_dir(&sarif)?;
+    report.write(out.path())?;
+    assert_eq!(std::fs::read(json)?, serde_json::to_vec_pretty(&report)?);
+    let results: Value = serde_json::from_slice(&std::fs::read(sarif)?)?;
+    assert_eq!(
+        results["runs"][0]["results"].as_array().unwrap().len(),
+        1024
+    );
     Ok(())
 }
 
@@ -740,19 +940,8 @@ fn report_write_metadata() -> Result<()> {
     benchmark_writes(report, 5)
 }
 
-#[test]
-fn sarif_preserves_sorted_properties_and_locations() {
-    let mut report = Report::new();
-    report.skip("example:repo".into(), Reason::UnsupportedInput);
-    report
-        .configuration_issues
-        .push(crate::scanners::trivy::ConfigurationIssue::dependency(
-            "example",
-            Reason::UnsupportedInput,
-        ));
-    report
-        .deployments
-        .insert("image".into(), BTreeSet::from(["b".into(), "a".into()]));
+#[cfg(test)]
+fn detailed_row() -> Finding {
     let mut row = sample_row();
     row.sources.push(Source {
         fingerprint: Some("example".into()),
@@ -760,6 +949,13 @@ fn sarif_preserves_sorted_properties_and_locations() {
         rule_id: "format".into(),
         severity: Severity::Low,
         fixed_version: Some("2".into()),
+    });
+    row.sources.push(Source {
+        fingerprint: None,
+        tool: "other".into(),
+        rule_id: "format-2".into(),
+        severity: Severity::Medium,
+        fixed_version: None,
     });
     row.ids.push("id".into());
     row.dependency = Some(crate::dependency::Dependency {
@@ -774,7 +970,49 @@ fn sarif_preserves_sorted_properties_and_locations() {
         manifest_compatibility: None,
         blocking_parents: Some(vec!["parent".into()]),
     });
-    report.findings = vec![row, Finding::default()];
+    row
+}
+
+#[test]
+#[ignore = "report I/O benchmark; run in release mode"]
+fn report_write_details() -> Result<()> {
+    let mut report = Report::new();
+    report.findings = vec![detailed_row(); 10_000];
+    benchmark_writes(report, 5)
+}
+
+#[test]
+fn sarif_details_match_sorted_json_with_optional_fields() {
+    let mut upgrade = detailed_row().upgrade.unwrap();
+    upgrade.manifest_compatibility = Some(crate::upgrade::Compatibility::InRange);
+    for parents in [None, Some(vec![])] {
+        upgrade.blocking_parents = parents;
+        assert_eq!(
+            serde_json::to_vec(&SarifDetail(&upgrade)).unwrap(),
+            serde_json::to_vec(&Sorted(&upgrade)).unwrap()
+        );
+    }
+    let dep = crate::dependency::Dependency::default();
+    assert_eq!(
+        serde_json::to_vec(&SarifDetail(&dep)).unwrap(),
+        serde_json::to_vec(&Sorted(&dep)).unwrap()
+    );
+}
+
+#[test]
+fn sarif_preserves_sorted_properties_and_locations() {
+    let mut report = Report::new();
+    report.skip("example:repo".into(), Reason::UnsupportedInput);
+    report
+        .configuration_issues
+        .push(crate::scanners::trivy::ConfigurationIssue::dependency(
+            "example",
+            Reason::UnsupportedInput,
+        ));
+    report
+        .deployments
+        .insert("image".into(), BTreeSet::from(["b".into(), "a".into()]));
+    report.findings = vec![detailed_row(), Finding::default()];
     let out = tempfile::tempdir().unwrap();
     report.write(out.path()).unwrap();
     let read = |name| {
