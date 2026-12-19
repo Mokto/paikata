@@ -264,6 +264,12 @@ impl std::io::Write for Exact<'_> {
     }
 }
 
+// Value collapses duplicate JSON keys. Only accept the exact saved representation.
+pub(crate) fn exact_json(bom: &Value, bytes: &[u8]) -> bool {
+    let mut exact = Exact(bytes);
+    serde_json::to_writer_pretty(&mut exact, bom).is_ok() && exact.0.is_empty()
+}
+
 impl Saved {
     pub(crate) fn decode(bom: &Value, bytes: &[u8]) -> Option<Self> {
         if bom["specVersion"] != "1.7"
@@ -479,10 +485,7 @@ impl Saved {
                 }
             }
         }
-        // Value collapses duplicate JSON keys. Only accept the exact saved representation.
-        let mut exact = Exact(bytes);
-        serde_json::to_writer_pretty(&mut exact, bom).ok()?;
-        if !remaining.is_empty() || !exact.0.is_empty() {
+        if !remaining.is_empty() || !exact_json(bom, bytes) {
             return None;
         }
         Some(Self(rows.into_values().collect()))

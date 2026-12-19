@@ -1586,6 +1586,7 @@ fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
         ctx,
         input.path().to_str().context(Reason::UnsupportedInput)?,
         "deps",
+        None,
     )
 }
 

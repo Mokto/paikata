@@ -8,7 +8,7 @@ use std::{
 };
 
 mod cyclonedx;
-pub(crate) use cyclonedx::{Saved, property, uuid};
+pub(crate) use cyclonedx::{Saved, exact_json, property, uuid};
 mod bundler;
 mod cargo;
 mod composer;
@@ -85,8 +85,18 @@ pub(crate) fn rows(ctx: &Context, rows: Value, kind: &str) -> Result<Vec<Finding
     take_findings(ctx, &mut rows, kind, true)
 }
 
-pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
-    let mut cmd = scan(ctx, "sbom", "vuln,license");
+pub fn recheck(
+    ctx: &Context,
+    path: &str,
+    kind: &str,
+    licenses: Option<&[Value]>,
+) -> Result<Vec<Finding>> {
+    let scanners = if licenses.is_some() {
+        "vuln"
+    } else {
+        "vuln,license"
+    };
+    let mut cmd = scan(ctx, "sbom", scanners);
     cmd.args([
         "--list-all-pkgs=false",
         "--format",
@@ -96,7 +106,11 @@ pub fn recheck(ctx: &Context, path: &str, kind: &str) -> Result<Vec<Finding>> {
         path,
     ]);
     let mut rows: Vec<Row> = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
-    take_findings(ctx, &mut rows, kind, true)
+    let mut findings = take_findings(ctx, &mut rows, kind, true)?;
+    if let Some(licenses) = licenses {
+        append_licenses(ctx, "OS Packages", licenses, &mut findings)?;
+    }
+    Ok(findings)
 }
 
 /// Paths that cannot change dependency, license, lifecycle or remediation results. Unknown names can.
@@ -724,31 +738,44 @@ fn take_findings(
                 .identify(&version),
             );
         }
-        for lic in &row.licenses.take().unwrap_or_default() {
-            let name = required(lic, "Name")?;
-            let pkg = lic["PkgName"].as_str().unwrap_or(target);
-            findings.push(
-                Finding {
-                    scope: ctx.scope("license"),
-                    dependency: Some(Default::default()),
-                    tool: "trivy".into(),
-                    rule_id: format!("license/{name}"),
-                    title: format!("{pkg}: {name}"),
-                    severity: Severity::parse(&lic["Severity"]),
-                    detail: format!(
-                        "License category: {}",
-                        lic["Category"].as_str().unwrap_or("unclassified")
-                    ),
-                    package: Some(pkg.into()),
-                    license_file_only: lic["PkgName"].as_str().is_none(),
-                    file: file.clone(),
-                    ..Default::default()
-                }
-                .identify(""),
-            );
+        if let Some(licenses) = row.licenses.take() {
+            append_licenses(ctx, target, &licenses, &mut findings)?;
         }
     }
     Ok(findings)
+}
+
+fn append_licenses(
+    ctx: &Context,
+    target: &str,
+    licenses: &[Value],
+    findings: &mut Vec<Finding>,
+) -> Result<()> {
+    let file = ctx.file(target);
+    for lic in licenses {
+        let name = required(lic, "Name")?;
+        let pkg = lic["PkgName"].as_str().unwrap_or(target);
+        findings.push(
+            Finding {
+                scope: ctx.scope("license"),
+                dependency: Some(Default::default()),
+                tool: "trivy".into(),
+                rule_id: format!("license/{name}"),
+                title: format!("{pkg}: {name}"),
+                severity: Severity::parse(&lic["Severity"]),
+                detail: format!(
+                    "License category: {}",
+                    lic["Category"].as_str().unwrap_or("unclassified")
+                ),
+                package: Some(pkg.into()),
+                license_file_only: lic["PkgName"].as_str().is_none(),
+                file: file.clone(),
+                ..Default::default()
+            }
+            .identify(""),
+        );
+    }
+    Ok(())
 }
 
 #[test]

@@ -613,6 +613,11 @@ pub(super) fn scan(name: &str) -> Option<(&'static str, &'static str)> {
     Some((category, label))
 }
 
+pub(super) fn result(package: &str, name: &str) -> Option<serde_json::Value> {
+    let (category, label) = scan(name)?;
+    Some(serde_json::json!({"Name":name,"PkgName":package,"Severity":label,"Category":category}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

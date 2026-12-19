@@ -3820,7 +3820,9 @@ CycloneDX document, not a layer archive. The OS-only path accepts a single
 OS component, unambiguous package IDs and purls, and a complete graph with
 at most 50,000 packages and 100,000 edges. It rebuilds package relationships
 by reference, not component position. Unsupported input keeps the generic
-CycloneDX path. Advisory and licence checks still use the original file.
+CycloneDX path. These decoder measurements predate the
+[saved image licence rechecks](#saved-image-licence-rechecks); both checks
+still used the original file in the runs below.
 
 **Round trips.** Of the 27 archives above, 26 had inventories. The Java
 database was unavailable for `nginx:1.27`; neither writer produced a file.
@@ -3980,3 +3982,53 @@ difference was Trivy's choice of duplicate npm paths. All 87 differing
 selections were verified against names and versions in the original layers.
 The four nginx 1.27 inputs still had no inventory on either build because
 the Java database was unavailable.
+
+## Saved image licence rechecks
+
+The 42 OS-only inventories from [saved image inventories](#saved-image-inventories)
+contained 16,666 licence entries. Rust matched Trivy 0.77.0 on package, licence
+spelling, category and severity for each one. An initial comparison as multisets
+missed an ordering difference: CycloneDX component order placed
+`alpine-baselayout-data` before `alpine-baselayout`. Trivy orders packages by
+name and retains licence order within each package. The first implementation
+changed JSON and SARIF in 84 command pairs. The retained implementation checks
+ordered rows, rejects repeated package names and preserves the spelling of
+licence names, identifiers and expressions.
+
+To repeat the ordered comparison, set `PAIKATA_IMAGE_LICENSES` in the panel
+command above to a JSON object keyed by inventory filename. Each value is the
+array of `[PkgName, Name, Category, Severity]` tuples from `Results[].Licenses[]`
+in `trivy sbom --offline-scan --skip-db-update --skip-java-db-update --scanners
+license --list-all-pkgs=false --format json`, in output order. The ordinary
+[image tests](images.py) also compare saved Debian and Alpine reports with
+forced Trivy and check that mixed Node.js inventories keep Trivy licensing.
+
+Against `dbccad0`, all 104 pairs (42 OS-only and ten mixed inventories,
+each through `sbom` and single-digest `deployed`) produced byte-identical
+JSON and SARIF. The Rust licence path does not remove a process: Trivy still
+reads the original inventory for advisories. Lifecycle now reads the original
+component names and versions, which the decoder checks against the package
+records, rather than rebuilding the package graph a second time.
+
+**Resource observations.** Medians of five pairs per row (70 fresh containers),
+alternating which build ran first. Same local host and read-only database
+snapshot, `--offline --metrics`, main → native licences. Wall time excludes
+container startup; CPU includes children. RSS is the largest process peak;
+cgroup peak includes charged file cache. The 60 actual rechecks lacked
+lifecycle coverage. The index-only control used an empty PodList and all 26
+inventories and ran no rechecks. These are not complete-scan speedups.
+
+| Command and input | Wall (ms) | CPU (ms) | Max RSS (MiB) | Cgroup peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| deployed, index only | 4.8 → 9.5 | 4.7 → 4.7 | 14.1 → 14.1 | 9.0 → 8.8 |
+| sbom, Alpine 3.21 | 38.4 → 34.9 | 43.0 → 45.0 | 108.1 → 107.1 | 39.5 → 38.5 |
+| deployed, Alpine 3.21 | 36.3 → 36.2 | 46.0 → 41.7 | 104.9 → 107.0 | 35.9 → 39.5 |
+| sbom, Debian 12 | 55.4 → 52.9 | 67.3 → 56.5 | 111.4 → 111.6 | 44.2 → 44.0 |
+| deployed, Debian 12 | 49.2 → 50.6 | 65.2 → 56.5 | 114.0 → 108.4 | 46.3 → 42.4 |
+| sbom, Ubuntu build tools | 143.0 → 133.4 | 172.5 → 163.8 | 166.3 → 157.2 | 77.1 → 68.9 |
+| deployed, Ubuntu build tools | 142.1 → 129.1 | 174.5 → 163.0 | 166.4 → 158.7 | 79.1 → 72.0 |
+
+The larger Ubuntu fixture used less CPU and memory in both modes. Small
+cases were mixed: Debian `deployed` took 1.4 ms longer and Alpine `sbom`
+used 2 ms more CPU. The index-only control took 4.7 ms longer despite
+unchanged median CPU; the licence code did not run in that control.
