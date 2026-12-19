@@ -127,6 +127,44 @@ At 128 MiB the median paired wall saving was 27.21 ms. The two smallest
 inputs had higher median latency; the 10 MiB case ranged from 124 to 260 ms
 across both builds. These samples do not establish a general speedup.
 
+## Parsing verified worker inventories
+
+Compared with `67adb2e` (streamed staging) on Linux arm64 with two CPUs,
+2 GiB, no network and the same read-only Trivy and npm snapshots. One
+warm-up pair and five alternating measured pairs per input. The first
+four inputs reuse the whitespace-padded inventories above. The other two
+are compact CycloneDX 1.5 documents with distinct `@fixture/module-{i}`
+libraries at `1.0.0`, matching npm package URLs, unique `bom-ref` values
+and descriptions of 640 bytes (25,000 libraries) or 6,000 bytes (9,000).
+
+A buffered `serde_json::from_reader` prototype avoided the second input
+allocation but increased median worker latency on the long descriptions
+from 424 to 679 ms with no peak memory saving. The worker instead uses
+`from_slice` on the verified private file's read-only mapping when it
+doesn't need to retain bytes. Standalone inputs are not mapped.
+
+Each fresh container handled one job after readiness. Wall and cgroup
+CPU cover submission to reply; cgroup peak includes startup, driver,
+tmpfs and charged file cache. The last column is a separate run of the
+worker child command measured with `wait4`, not container memory. All
+jobs completed with byte-identical JSON and SARIF. Medians before / after:
+
+| Inventory | Wall ms | CPU ms | Cgroup peak MiB | Child run peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB | 71.94 / 66.86 | 86.74 / 75.06 | 43.29 / 43.27 | 102.75 / 102.78 |
+| 10 MiB | 95.62 / 98.47 | 111.84 / 108.78 | 51.60 / 51.48 | 102.73 / 103.56 |
+| 50 MiB | 193.45 / 180.64 | 201.01 / 200.97 | 110.25 / 85.61 | 103.16 / 103.35 |
+| 128 MiB | 324.96 / 290.89 | 341.62 / 304.67 | 266.05 / 169.91 | 135.15 / 135.05 |
+| 25,000 libraries (18.9 MiB) | 1694.31 / 1711.74 | 1873.73 / 1883.01 | 311.79 / 293.82 | 279.47 / 266.76 |
+| 9,000 libraries (52.8 MiB) | 666.47 / 666.58 | 757.47 / 760.76 | 384.06 / 383.43 | 329.60 / 324.43 |
+
+At 128 MiB the median cgroup peak fell by 96.14 MiB even though mapped
+pages still counted towards process RSS. Long descriptions still occupy
+the owned JSON tree and showed little peak saving. Timings varied: median
+within-pair latency improved by 9.59 ms at 128 MiB but regressed by
+114.05 ms for 25,000 libraries. These runs don't establish a general
+speedup or a fixed memory saving per input byte.
+
 ## JSON and SARIF output
 
 These benchmarks only write synthetic reports to a temporary directory.

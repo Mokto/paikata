@@ -128,13 +128,15 @@ def recheck(inventory):
     inputs = root / "inventories"
     inputs.mkdir()
     raw = inventory.read_bytes()
-    req = dict(repository="acme/first", sbom_sha256=hashlib.sha256(raw).hexdigest())
     for name in ("before", "after", "missing", "wrong", "mixed", "owner"):
         (inputs / f"{name}.cdx.json").write_bytes(raw)
+    (inputs / "large.cdx.json").write_bytes(raw + b" " * (16 << 20))
     (inputs / "link.cdx.json").symlink_to(inputs / "before.cdx.json")
     (inputs / "invalid.cdx.json").write_bytes(b"{}")
     advisory = "GHSA-2222-3333-4444"
-    for name in ("before", "missing", "after"):
+    for name in ("before", "missing", "after", "large"):
+        source = inputs / f"{name}.cdx.json"
+        req = dict(repository="acme/first", sbom_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
         cache = root / ("cache-" + name)
         npm = cache / "osv-scalibr/npm"
         npm.mkdir(parents=True)
@@ -149,7 +151,7 @@ def recheck(inventory):
         env = {**os.environ, "OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY": str(cache), "TMPDIR": str(scratch)}
         out = root / ("result-" + name)
         target = "git.example.org/acme/first"
-        subprocess.run(["paikata", "sbom", inventory, "--offline", "--target", target, "--metrics",
+        subprocess.run(["paikata", "sbom", source, "--offline", "--target", target, "--metrics",
                         "--out", root / "standalone"], env=env, check=True, stderr=subprocess.DEVNULL)
         with subprocess.Popen(["paikata", "worker", "acme", "--github-host", "git.example.org",
                                "--bundles", inputs, "--metrics", "--out", out], env=env,

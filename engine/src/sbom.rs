@@ -49,6 +49,39 @@ fn parse(bytes: &[u8]) -> Result<Value> {
     Ok(v)
 }
 
+fn read_staged(file: &tempfile::NamedTempFile) -> Result<Value> {
+    use std::{
+        io::{BufReader, Seek},
+        os::fd::AsRawFd,
+    };
+    let mut file = file.as_file();
+    let len = usize::try_from(file.metadata()?.len())?;
+    // SAFETY: this is the worker's private, verified file, never the supplied path.
+    // No writers or child processes run until the owned Value is parsed and unmapped.
+    unsafe {
+        let data = libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ,
+            libc::MAP_PRIVATE,
+            file.as_raw_fd(),
+            0,
+        );
+        if data != libc::MAP_FAILED {
+            let result =
+                (!data.is_null()).then(|| parse(std::slice::from_raw_parts(data.cast(), len)));
+            libc::munmap(data, len);
+            if let Some(result) = result {
+                return result;
+            }
+        }
+    }
+    file.rewind()?;
+    let bom = serde_json::from_reader(BufReader::new(file))?;
+    validate(&bom)?;
+    Ok(bom)
+}
+
 fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     let path = path(ctx);
     let deployed = matches!(ctx.cli.command, Mode::Deployed { .. });
@@ -58,6 +91,8 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     {
         let bytes = crate::evidence(&path, 16 << 20)?;
         (parse(&bytes)?, Some(bytes))
+    } else if let Some(file) = &ctx.cli.staged {
+        (read_staged(file)?, None)
     } else {
         (read_file(&path)?, None)
     };
@@ -326,6 +361,19 @@ impl Analysis for Recheck {
         )?);
         Ok(())
     }
+}
+
+#[test]
+fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
+    use std::io::{Read, Write};
+    let mut file = tempfile::NamedTempFile::new()?;
+    let bytes = include_bytes!("../../fixtures/json/image.cdx.json");
+    file.write_all(bytes)?;
+    std::io::copy(&mut std::io::repeat(b' ').take(16 << 20), &mut file)?;
+    assert_eq!(read_staged(&file)?, parse(bytes)?);
+    file.write_all(b"{}")?;
+    assert!(read_staged(&file).is_err());
+    Ok(())
 }
 
 #[test]

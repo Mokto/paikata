@@ -193,12 +193,15 @@ printf '{"id":"job-43","repository":"acme/demo","sbom_sha256":"%s"}\n' "$digest"
 
 The sandboxed child hashes the inventory as it streams it into a private
 copy with a 256 KiB buffer. Only a regular file of at most 128 MiB with
-the expected length and digest reaches offline `sbom` analysis. The
-buffer size bounds staging, not subsequent JSON parsing. A mismatch or
-invalid inventory fails the job. The digest identifies bytes, not their
-origin. Keep the authorized repository, revision, inventory digest and
-snapshot version together in the platform. The platform triggers these
-jobs; workers never poll feeds or retain inventories between requests.
+the expected length and digest reaches offline `sbom` analysis. For
+inventories larger than 16 MiB the child parses a read-only mapping of
+that verified copy, falling back to buffered reads if mapping fails.
+It never maps the submitted file. The parsed JSON still occupies memory.
+A mismatch or invalid inventory fails the job. The digest identifies
+bytes, not their origin. Keep the authorized repository, revision,
+inventory digest and snapshot version together in the platform. The
+platform triggers these jobs; workers never poll feeds or retain
+inventories between requests.
 
 This is inventory coverage only. The scope target includes the configured
 Enterprise host just as it does for `run`. No `source`, reachability, manifest
