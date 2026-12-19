@@ -542,9 +542,13 @@ paikata verify app.tar --statement statement.json --signature statement.sig \
 This offline gate accepts an [in-toto Statement v1](https://github.com/in-toto/attestation/blob/main/spec/v1/statement.md)
 with a [SLSA provenance v1](https://slsa.dev/provenance/v1) predicate.
 Supply the trusted public key and expected builder ID independently of
-the repository and artifact. OpenSSL checks a detached binary
-`dgst -sha256` signature over the **exact JSON bytes**. The scanner then
-checks the builder ID, requires a build type and streams the artifact
+the repository and artifact. Paikata verifies a detached binary
+`openssl dgst -sha256` signature over the **exact JSON bytes**. For standard
+2048–8192-bit RSA public keys in a single PEM `PUBLIC KEY` block, Rust
+uses `aws-lc-rs` in process to check PKCS#1 v1.5 signatures. Other key
+formats and algorithms still use OpenSSL. Setting `OPENSSL_BIN` explicitly
+selects that verifier. A signature mismatch never triggers a retry.
+Paikata then checks the builder ID, requires a build type and streams the artifact
 through SHA-256. At least one signed subject must match its bytes.
 Use immutable input files; don't substitute a different artifact after verification.
 
@@ -2432,7 +2436,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | deps, license | [Native package checks](#native-package-checks), [roxmltree 0.20](https://crates.io/crates/roxmltree/0.20.0) · MIT or Apache-2.0, and [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
-| provenance | Paikata and OpenSSL 3 · Apache-2.0 for OpenSSL | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
+| provenance | Paikata, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), and OpenSSL 3 · Apache-2.0 | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
