@@ -127,7 +127,8 @@ assert missing["failed_scopes"] == ["k8s:demo"] and missing["findings"] == rows
 
 def certificate():
     cert, key = root / "cert.pem", root / "key.pem"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+    subprocess.run([shutil.which("openssl") or "/test-python/bin/openssl", "req", "-x509",
+                    "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-days", "1", "-subj", "/CN=fixture", "-addext", "subjectAltName=IP:127.0.0.1",
                     "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", key, "-out", cert],
                    check=True, capture_output=True)

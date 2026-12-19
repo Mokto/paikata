@@ -87,13 +87,24 @@ fn rsa_key(pem: &[u8]) -> Option<PublicKey> {
 }
 
 fn verify_signature(data: &[u8], pem: &[u8], signature: &[u8], timeout: u64) -> Result<bool> {
-    if std::env::var_os("OPENSSL_BIN").is_none()
-        && let Some(key) = rsa_key(pem)
-    {
+    if std::env::var_os("OPENSSL_BIN").is_none() {
+        use openssl::{hash::MessageDigest, pkey::PKey, sign::Verifier};
+
         ensure!(!signature.is_empty(), "verification unavailable");
-        return Ok(RSA_PKCS1_2048_8192_SHA256
-            .verify_sig(key.as_ref(), data, signature)
-            .is_ok());
+        if let Some(key) = rsa_key(pem) {
+            return Ok(RSA_PKCS1_2048_8192_SHA256
+                .verify_sig(key.as_ref(), data, signature)
+                .is_ok());
+        }
+        let key = match memchr::memmem::find_iter(pem, b"-----BEGIN ").count() {
+            0 => PKey::public_key_from_der(pem)
+                .or_else(|_| PKey::from_rsa(openssl::rsa::Rsa::public_key_from_der_pkcs1(pem)?))?,
+            1 => PKey::public_key_from_pem_callback(pem, |_| Ok(0))?,
+            _ => anyhow::bail!("expected one public key"),
+        };
+        let mut verifier = Verifier::new(MessageDigest::sha256(), &key)?;
+        verifier.update(data)?;
+        return Ok(verifier.verify(signature)?);
     }
     let mut key = tempfile::NamedTempFile::new()?;
     key.write_all(pem)?;

@@ -14,6 +14,8 @@ from collections import Counter
 from pathlib import Path
 from urllib.request import urlopen
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 revision = "bab77822f0922be81b6a7eb80601c5638b75a3aa"
 checksum = "ce7bb2a99d2f67f4976cd982fc4519cbbd1b46c91fe2776f915496121b53c34b"
@@ -150,10 +152,10 @@ def score(counts):
 with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     repo = root / "source"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     cases, usage = fixtures(repo)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "external fixtures"], cwd=repo, check=True)
     start = time.monotonic()
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", root / "out"], check=True)

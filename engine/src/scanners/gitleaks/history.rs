@@ -14,7 +14,6 @@ use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     io::{Read, Seek, Write},
     path::Path,
-    process::Command,
     sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::Relaxed},
     time::{Duration, Instant},
 };
@@ -650,36 +649,7 @@ impl<'a> Walk<'a> {
     }
 }
 
-/// Git's C-style quoting of `prefix + path` in a `diff --git` header, with core.quotePath set.
-fn quote(prefix: &str, p: &[u8]) -> Vec<u8> {
-    let mut o = Vec::new();
-    if !p
-        .iter()
-        .any(|&b| !(0x20..0x7f).contains(&b) || b == b'"' || b == b'\\')
-    {
-        o.extend_from_slice(prefix.as_bytes());
-        o.extend_from_slice(p);
-        return o;
-    }
-    o.push(b'"');
-    o.extend_from_slice(prefix.as_bytes());
-    for &b in p {
-        match b {
-            7 => o.extend_from_slice(b"\\a"),
-            8 => o.extend_from_slice(b"\\b"),
-            b'\t' => o.extend_from_slice(b"\\t"),
-            b'\n' => o.extend_from_slice(b"\\n"),
-            11 => o.extend_from_slice(b"\\v"),
-            12 => o.extend_from_slice(b"\\f"),
-            b'\r' => o.extend_from_slice(b"\\r"),
-            b'"' | b'\\' => o.extend_from_slice(&[b'\\', b]),
-            b if !(0x20..0x7f).contains(&b) => o.extend_from_slice(format!("\\{b:03o}").as_bytes()),
-            b => o.push(b),
-        }
-    }
-    o.push(b'"');
-    o
-}
+use crate::history::patch::{self, quote};
 
 /// A history scan on one pack with no other object source, or None to use the full Gitleaks scan.
 pub(super) fn scan(ctx: &Context, base: Option<&str>) -> Option<Result<Vec<Finding>>> {
@@ -724,41 +694,12 @@ pub(super) fn scan(ctx: &Context, base: Option<&str>) -> Option<Result<Vec<Findi
     run(ctx, base, &p, shallow, end).transpose()
 }
 
-fn git(ctx: &Context) -> Command {
-    let mut cmd = tool::binary("git");
-    cmd.current_dir(&ctx.input)
-        .env("GIT_CONFIG_COUNT", "1")
-        .env("GIT_CONFIG_KEY_0", "safe.directory")
-        .env("GIT_CONFIG_VALUE_0", &ctx.input);
-    cmd
-}
-
 fn remaining(end: Instant) -> Result<u64> {
     let left = end.saturating_duration_since(Instant::now()).as_secs();
     if left == 0 {
         bail!(Reason::Timeout)
     }
     Ok(left)
-}
-
-fn output(
-    ctx: &Context,
-    end: Instant,
-    args: &[&str],
-    input: Option<&[u8]>,
-    codes: &[i32],
-) -> Result<Vec<u8>> {
-    let mut cmd = git(ctx);
-    cmd.args(args);
-    if let Some(input) = input {
-        let mut f = tempfile::tempfile()?;
-        f.write_all(input)?;
-        f.rewind()?;
-        cmd.stdin(f);
-    }
-    let mut out = Vec::new();
-    tool::run(&mut cmd, remaining(end)?, codes)?.read_to_end(&mut out)?;
-    Ok(out)
 }
 
 /// Ok(None): fall back to the full scan, which also reports missing objects.
@@ -770,41 +711,44 @@ fn run(
     end: Instant,
 ) -> Result<Option<Vec<Finding>>> {
     let (git, matcher, data) = std::thread::scope(|s| {
-        let git = s.spawn(|| -> Result<_> {
-            let config = &["config", "--get-regexp", r"^(diff|log|color)\."];
-            let refs = &["for-each-ref", "--format=%(objectname) %(refname)"];
-            let head = &["rev-parse", "--verify", "--quiet", "HEAD"];
-            Ok((
-                output(ctx, end, config, None, &[0, 1])?,
-                output(ctx, end, refs, None, &[0])?,
-                output(ctx, end, head, None, &[0, 1])?,
-            ))
+        let git = s.spawn(|| -> Result<Option<Vec<Oid>>> {
+            if let crate::Mode::Run(job) = &ctx.cli.command
+                && job.native_checkout()
+            {
+                return Ok(hex(job.source.commit.as_bytes()).map(|id| vec![id]));
+            }
+            let repo = crate::history::open(&ctx.input)?;
+            let config = repo.config_snapshot();
+            if ["diff", "log", "color"]
+                .iter()
+                .any(|key| config.plumbing().sections_by_name(key).is_some())
+            {
+                return Ok(None);
+            }
+            let mut tips = Vec::new();
+            if let Some(head) = repo.head()?.id() {
+                tips.push(head.as_bytes().try_into()?);
+            }
+            for reference in repo.references()?.all()? {
+                let mut reference = reference?;
+                if reference.name().as_bstr().starts_with(b"refs/replace/") {
+                    return Ok(None);
+                }
+                if base.is_none() {
+                    tips.push(reference.peel_to_id()?.as_bytes().try_into()?);
+                }
+            }
+            Ok(Some(tips))
         });
         let matcher = s.spawn(Matcher::load);
         let data = objects(p);
         (git.join().unwrap(), matcher.join().unwrap(), data)
     });
-    let (config, refs, head) = git?;
-    // Rename pairing, prefixes and section headers below assume Git's default diff output.
-    if !config.is_empty() {
+    let Some(tips) = git? else {
         return Ok(None);
-    }
-    let head: Vec<Oid> = head.split(|&b| b == b'\n').filter_map(hex).collect();
-    let mut tips = head.clone();
-    for line in refs.split(|&b| b == b'\n').filter(|l| !l.is_empty()) {
-        if line
-            .get(41..)
-            .is_none_or(|r| r.starts_with(b"refs/replace/"))
-        {
-            return Ok(None);
-        }
-        tips.push(hex(&line[..40]).ok_or_else(|| anyhow::anyhow!("unexpected ref"))?);
-    }
-    let hide: Vec<Oid> = match base {
-        Some(b) => {
-            tips = head;
-            vec![hex(b.as_bytes()).ok_or_else(|| anyhow::anyhow!("unexpected base"))?]
-        }
+    };
+    let hide = match base {
+        Some(b) => vec![hex(b.as_bytes()).ok_or_else(|| anyhow::anyhow!("unexpected base"))?],
         None => Vec::new(),
     };
     let (Some(matcher), Some(data)) = (matcher, data) else {
@@ -982,28 +926,13 @@ fn run(
         }
         // Git skips binary blobs unless an attribute forces a text diff.
         if !binary.is_empty() {
-            let input: Vec<u8> = binary
-                .iter()
-                .flat_map(|c| c.path.iter().copied().chain([0]))
-                .collect();
-            let out = output(
-                ctx,
-                end,
-                &["check-attr", "--stdin", "-z", "diff"],
-                Some(&input),
-                &[0],
-            )?;
-            let values: Vec<&[u8]> = out.split(|&b| b == 0).skip(2).step_by(3).collect();
-            if values.len() < binary.len() {
-                bail!("unexpected attributes");
+            let repo = crate::history::open(&ctx.input)?;
+            let mut attrs = patch::attributes(&repo)?;
+            for c in binary {
+                if patch::diff_attribute(&mut attrs, &c.path)? == Some(true) {
+                    candidates.push(c);
+                }
             }
-            candidates.extend(
-                binary
-                    .iter()
-                    .zip(values)
-                    .filter(|(_, v)| !matches!(*v, b"unspecified" | b"unset"))
-                    .map(|(c, _)| *c),
-            );
         }
         candidates.retain(|c| !renames.exact(c));
         let gitleaks = match started {
@@ -1165,6 +1094,15 @@ fn log(
     paths: BTreeSet<&[u8]>,
 ) -> Result<Vec<u8>> {
     let mut input = Vec::new();
+    if std::env::var_os("GIT_BIN").is_none() {
+        let repo = crate::history::open(&ctx.input)?;
+        let mut log = patch::Log::new(&repo, end, base.is_some())?;
+        for k in list {
+            let id = gix::ObjectId::from_bytes_or_panic(&commits[k as usize].0);
+            log.commit(id, Some(&paths), &mut input)?;
+        }
+        return Ok(input);
+    }
     for k in list {
         input.extend_from_slice(to_hex(&commits[k as usize].0).as_bytes());
         input.push(b'\n');
@@ -1190,7 +1128,14 @@ fn log(
     if base.is_none() {
         args.push("--diff-filter=tuxdb");
     }
-    output(ctx, end, &args, Some(&input), &[0])
+    let mut file = tempfile::tempfile()?;
+    file.write_all(&input)?;
+    file.rewind()?;
+    let mut cmd = crate::runner::git(Path::new(&ctx.input));
+    cmd.args(args).stdin(file);
+    let mut out = Vec::new();
+    tool::run(&mut cmd, remaining(end)?, &[0])?.read_to_end(&mut out)?;
+    Ok(out)
 }
 
 /// Runs Gitleaks on the `git log -p` sections of the candidate files only. Rename detection
@@ -1394,6 +1339,13 @@ fn unread_tree_tails_are_still_checked() {
     assert!(scan(&ctx, None).is_none());
 }
 
+#[cfg(test)]
+fn full(ctx: &Context, base: Option<&str>) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    super::full_history(ctx, base, &mut findings).unwrap();
+    findings
+}
+
 /// Compares the native path with the full Gitleaks scan on one repository, record by record:
 /// `PAIKATA_HISTORY_PARITY=<checkout>[:<base>] cargo test --release history_parity -- --ignored`.
 #[test]
@@ -1419,7 +1371,7 @@ fn history_parity() {
     let native = scan(&ctx, base).expect("native path available").unwrap();
     let native_time = t.elapsed();
     let t = Instant::now();
-    let full = super::scan(&ctx, "git", "history", base).unwrap();
+    let full = full(&ctx, base);
     let full_time = t.elapsed();
     eprintln!(
         "history parity: {} findings; native {native_time:?}, full Gitleaks {full_time:?}",
@@ -1479,14 +1431,11 @@ fn unusual_layouts_use_the_full_scan() {
     git(&["prune-packed"]);
     let found = records(scan(&ctx, None).unwrap().unwrap());
     assert_eq!(found.len(), 4);
-    assert_eq!(
-        found,
-        records(super::scan(&ctx, "git", "history", None).unwrap())
-    );
+    assert_eq!(found, records(full(&ctx, None)));
     let first = git(&["rev-list", "--max-parents=0", "HEAD"]);
     assert_eq!(
         records(scan(&ctx, Some(&first)).unwrap().unwrap()),
-        records(super::scan(&ctx, "git", "history", Some(&first)).unwrap())
+        records(full(&ctx, Some(&first)))
     );
     // An exhausted budget is a timeout, never a clean result.
     use clap::Parser;

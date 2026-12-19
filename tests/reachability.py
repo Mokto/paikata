@@ -6,6 +6,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 def recovered(data):
     return sorted(r["line"] for r in data["findings"]
@@ -21,7 +23,7 @@ def scan(out, *args, **env):
 with tempfile.TemporaryDirectory() as work:
     root = Path(work)
     repo = root / "repo"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for project in ("app", "unused", "other"):
         base = repo / project
         base.mkdir()
@@ -182,8 +184,8 @@ const s = 'require("lodash").template()';
             (tree / "package.json").write_text('{"name":"child"}')
             (tree / "pyproject.toml").write_text('[project]\nname = "child"\n')
             (tree / "child.py").write_text("import numpy\nnumpy.load(data)\n")
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "static imports"], cwd=repo, check=True)
     out = root / "source"
     probe = root / "probe"
@@ -316,8 +318,8 @@ exec opengrep "$@"
     assert cases["mixed/requirements.txt", "GHSA-rprw-h62v-c2w7"] == dict(
         level="package_call", file="mixed/main.py", line=5)
 
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
-    subprocess.run(["git", "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)
+    sha = subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+    subprocess.run([GIT, "bundle", "create", root / "demo.bundle", "HEAD"], cwd=repo, check=True)
     subprocess.run(["paikata", "run", "acme/demo", sha, "--bundle", root / "demo.bundle",
                     "--offline", "--out", root / "hosted"], check=True)
     request = dict(id="demo", repository="acme/demo", commit=sha)

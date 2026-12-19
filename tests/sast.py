@@ -22,6 +22,8 @@ from pathlib import Path
 
 import yaml
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 HERE = Path(__file__).resolve().parent
 FIXTURES = HERE / "sast"
 RULES = Path("/rules.yaml") if Path("/rules.yaml").exists() else HERE.parent / "rules.yaml"
@@ -98,11 +100,11 @@ def check_inventory(policies, marks):
 
 def git_repo(source, dest):
     shutil.copytree(source, dest, ignore=lambda d, names: ["malformed"] if Path(d) == FIXTURES else [])
-    subprocess.run(["git", "init", "-q", "--template=", dest], check=True)
-    subprocess.run(["git", "add", "."], cwd=dest, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
+    subprocess.run([GIT, "init", "-q", "--template=", dest], check=True)
+    subprocess.run([GIT, "add", "."], cwd=dest, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
                     "commit", "-qm", "fixtures"], cwd=dest, check=True)
-    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=dest, text=True).strip()
+    return subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=dest, text=True).strip()
 
 
 def report(out):
@@ -174,7 +176,7 @@ def main():
 
     if not local:
         bundle = root / "sast.bundle"
-        subprocess.run(["git", "bundle", "create", "-q", bundle, "HEAD"], cwd=repo, check=True)
+        subprocess.run([GIT, "bundle", "create", "-q", bundle, "HEAD"], cwd=repo, check=True)
         hosted, failed = scan(["run", "sast/fixtures", revision, "--bundle", bundle], root / "hosted", local)
         assert not failed and sast_rows(hosted) == sast_rows(data), "scan and run disagree"
         if "--worker" in sys.argv:

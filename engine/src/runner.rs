@@ -1,3 +1,6 @@
+mod bundle;
+mod fetch;
+
 use crate::{Cli, tool};
 use anyhow::{Context as _, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -9,6 +12,7 @@ use std::{
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 
@@ -49,7 +53,7 @@ pub struct Job {
     pub warm_config: bool,
 }
 
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut cmd = tool::binary("git");
     cmd.current_dir(dir)
         .env_clear()
@@ -172,31 +176,45 @@ pub struct Diff {
 /// Resolves the unique merge base. In a shallow checkout no boundary may lie above it, so every commit
 /// that either side added since the merge base is present and the result matches the full history.
 pub fn merge_base(root: &Path, base: &str, timeout: u64) -> Result<String> {
-    let mut revision = String::new();
-    tool::run(
-        git(root).args(["merge-base", "--all", base, "HEAD"]),
-        timeout,
-        &[0],
-    )?
-    .take(82)
-    .read_to_string(&mut revision)?;
-    let merge_base = revision.trim();
-    ensure!(valid_commit(merge_base), "ambiguous merge base");
-    if let Ok(shallow) = fs::read_to_string(root.join(".git/shallow")) {
-        let boundary: std::collections::HashSet<_> = shallow.lines().collect();
-        let mut added = String::new();
-        tool::run(
-            git(root).args(["rev-list", base, "HEAD", "--not", merge_base]),
-            timeout,
-            &[0],
-        )?
-        .read_to_string(&mut added)?;
+    let start = Instant::now();
+    let repo = gix::open_opts(root, gix::open::Options::isolated())?;
+    let head = repo.head_id()?.detach();
+    let base = gix::ObjectId::from_hex(base.as_bytes())?;
+    let boundary = repo.shallow_commits()?;
+    let timeout = Duration::from_secs(timeout);
+    // Children precede parents: the first intersection on each path is a merge base.
+    const HEAD: u8 = 1;
+    const BASE: u8 = 2;
+    const BELOW_MERGE: u8 = 4;
+    let mut sides = std::collections::HashMap::from([(head, HEAD)]);
+    *sides.entry(base).or_default() |= BASE;
+    let mut common = None;
+    for info in repo
+        .rev_walk([head, base])
+        .sorting(gix::revision::walk::Sorting::TopoOrder)
+        .selected(|_| start.elapsed() < timeout)?
+    {
+        ensure!(start.elapsed() < timeout, crate::Reason::Timeout);
+        let info = info?;
+        let mut flags = sides.remove(&info.id).context("invalid history")?;
+        if flags == HEAD | BASE {
+            ensure!(common.replace(info.id).is_none(), "ambiguous merge base");
+            flags = BELOW_MERGE;
+        }
         ensure!(
-            !added.lines().any(|c| boundary.contains(c)),
+            flags & BELOW_MERGE != 0
+                || boundary
+                    .as_ref()
+                    .is_none_or(|b| b.binary_search(&info.id).is_err()),
             "shallow history"
         );
+        for parent in info.parent_ids {
+            *sides.entry(parent).or_default() |= flags;
+        }
     }
-    Ok(merge_base.to_owned())
+    ensure!(start.elapsed() < timeout, crate::Reason::Timeout);
+    ensure!(sides.is_empty(), "missing history");
+    Ok(common.context("missing merge base")?.to_string())
 }
 
 /// The base itself when every commit reachable from HEAD but not from it is present, so history since it
@@ -211,86 +229,97 @@ pub fn history_base(root: &Path, base: &str, timeout: u64) -> Result<String> {
 }
 
 pub fn changes(root: &Path, base: &str, merge_base: &str, timeout: u64) -> Result<Diff> {
-    let diff = tool::run(
-        git(root).args([
-            "diff",
-            "--raw",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            "-z",
-            merge_base,
-            "HEAD",
-            "--",
-        ]),
-        timeout,
-        &[0],
-    )?;
-    let mut data = String::new();
-    diff.take(1024 * 1024 + 1).read_to_string(&mut data)?;
-    ensure!(
-        data.len() <= 1024 * 1024 && (data.is_empty() || data.ends_with('\0')),
-        "invalid diff"
-    );
+    use gix::object::tree::diff::Change;
+    use std::ops::ControlFlow;
+
+    let start = Instant::now();
+    let repo = gix::open_opts(root, gix::open::Options::isolated())?;
+    let old = repo
+        .find_commit(gix::ObjectId::from_hex(merge_base.as_bytes())?)?
+        .tree()?;
+    let head = repo.head_tree()?;
+    let mut rows = Vec::new();
+    let timeout = Duration::from_secs(timeout);
+    let mut bytes = 0;
+    let mut complete = true;
+    old.changes()?
+        .options(|o| {
+            o.track_path().track_rewrites(None);
+        })
+        .for_each_to_obtain_tree(&head, |change| {
+            if start.elapsed() >= timeout {
+                return Ok(ControlFlow::Break(()));
+            }
+            let mode = change.entry_mode();
+            let previous = match change {
+                Change::Modification {
+                    previous_entry_mode,
+                    ..
+                } => previous_entry_mode,
+                _ => mode,
+            };
+            let name = change.location();
+            if mode.is_tree() && previous.is_tree() {
+                return Ok(ControlFlow::Continue(()));
+            }
+            // Preserve git diff --raw -z's 1 MiB budget, including disambiguated object IDs.
+            let old_len = match change {
+                Change::Modification { previous_id, .. } => previous_id.shorten()?.hex_len(),
+                _ => 7,
+            };
+            bytes += name.len() + 20 + old_len + change.id().shorten()?.hex_len();
+            if !mode.is_blob() || !previous.is_blob() || bytes > 1 << 20 {
+                complete = false;
+                return Ok(ControlFlow::Break(()));
+            }
+            rows.push((
+                name.to_vec(),
+                mode.is_executable() || previous.is_executable(),
+                matches!(change, Change::Deletion { .. }),
+            ));
+            Ok(ControlFlow::Continue(()))
+        })?;
+    ensure!(start.elapsed() < timeout, crate::Reason::Timeout);
+    ensure!(complete, "unsupported diff");
+    rows.sort_unstable();
     let tree = tempfile::tempdir()?;
     let removed = tempfile::tempdir()?;
-    let mut rows = data.split_terminator('\0');
     let mut paths = Vec::new();
     let mut files = 0;
-    while let Some(header) = rows.next() {
-        let name = rows.next().context("missing path")?;
-        let path = Path::new(name);
+    for (name, executable, deleted) in rows {
+        ensure!(start.elapsed() < timeout, crate::Reason::Timeout);
+        let name = String::from_utf8(name)?;
+        let path = Path::new(&name);
         ensure!(
             path.components()
                 .all(|c| matches!(c, std::path::Component::Normal(_))),
             "invalid path"
         );
-        let fields: Vec<_> = header.split(' ').collect();
-        let (old, new) = match fields.as_slice() {
-            [
-                old @ (":100644" | ":100755"),
-                new @ ("100644" | "100755"),
-                _,
-                _,
-                "M",
-            ]
-            | [old @ ":000000", new @ ("100644" | "100755"), _, _, "A"]
-            | [old @ (":100644" | ":100755"), new @ "000000", _, _, "D"] => (*old, *new),
-            // Links, submodules and type changes take the full scan.
-            _ => anyhow::bail!("not a regular file change"),
-        };
-        paths.push((name.to_owned(), old == ":100755" || new == "100755"));
-        if new == "000000" {
-            let dest = removed.path().join(path);
-            fs::create_dir_all(dest.parent().unwrap())?;
-            fs::File::create(dest)?;
-            continue;
-        }
-        files += 1;
-        ensure!(files <= 1024, "large diff");
-        let dest = tree.path().join(path);
+        let dest = if deleted { removed.path() } else { tree.path() }.join(path);
         fs::create_dir_all(dest.parent().unwrap())?;
-        fs::hard_link(root.join(path), dest)?;
+        if deleted {
+            fs::File::create(dest)?;
+        } else {
+            files += 1;
+            ensure!(files <= 1024, "large diff");
+            fs::hard_link(root.join(path), dest)?;
+        }
+        paths.push((name, executable));
     }
-    let mut ignores = Vec::new();
-    tool::run(
-        git(root).args([
-            "ls-files",
-            "-z",
-            "--",
-            ":(glob)**/.semgrepignore",
-            ":(glob)**/.opengrepignore",
-        ]),
-        timeout,
-        &[0],
-    )?
-    .take(1)
-    .read_to_end(&mut ignores)?;
+    let index = repo.open_index()?;
+    let custom_ignore = index.entries().iter().any(|entry| {
+        let path: &[u8] = entry.path(&index);
+        matches!(
+            path.rsplit(|&b| b == b'/').next(),
+            Some(b".semgrepignore" | b".opengrepignore")
+        )
+    });
+    ensure!(start.elapsed() < timeout, crate::Reason::Timeout);
     Ok(Diff {
         tree,
         removed,
         paths,
-        custom_ignore: !ignores.is_empty(),
+        custom_ignore,
         changes: Changes {
             base: base.to_owned(),
             merge_base: merge_base.to_owned(),
@@ -301,6 +330,10 @@ pub fn changes(root: &Path, base: &str, merge_base: &str, timeout: u64) -> Resul
 }
 
 impl Job {
+    pub(crate) fn native_checkout(&self) -> bool {
+        env::var_os("GIT_BIN").is_none()
+    }
+
     pub fn checkout(&self, cli: &Cli) -> Result<TempDir> {
         let Source {
             host,
@@ -328,6 +361,33 @@ impl Job {
             .permissions(fs::Permissions::from_mode(0o700))
             .tempdir()?;
         let dir = work.path();
+        let mut line = String::new();
+        if self.bundle.is_none() {
+            ensure!(
+                self.token_stdin && !cli.offline,
+                "expected bundle or GitHub token"
+            );
+            io::stdin().lock().take(4097).read_line(&mut line)?;
+            let token = line.trim_end();
+            ensure!(
+                line.len() <= 4096
+                    && !token.is_empty()
+                    && token.bytes().all(|b| b.is_ascii_graphic()),
+                "invalid GitHub token"
+            );
+        }
+        let token = line.trim_end();
+        if self.native_checkout() {
+            let input = match &self.bundle {
+                Some(path) => bundle::Input::Bundle(path),
+                None => bundle::Input::Fetch(
+                    fetch::pack(self, token, cli.timeout)?,
+                    self.diff_base.as_deref().or(self.history_base.as_deref()),
+                ),
+            };
+            bundle::checkout(dir, input, commit, cli.timeout)?;
+            return Ok(work);
+        }
         tool::run(
             git(dir).args(["init", "--quiet", "--template="]),
             cli.timeout,
@@ -356,24 +416,11 @@ impl Job {
                 fs::write(dir.join(".git/shallow"), shallow)?;
             }
         } else {
-            ensure!(
-                self.token_stdin && !cli.offline,
-                "expected bundle or GitHub token"
-            );
             let mut fetch = git(dir);
             if let Some(cert) = &self.github_ca_cert {
                 ensure!(cert.is_file(), "expected a GitHub CA file");
                 fetch.env("GIT_SSL_CAINFO", cert.canonicalize()?);
             }
-            let mut line = String::new();
-            io::stdin().lock().take(4097).read_line(&mut line)?;
-            let token = line.trim_end();
-            ensure!(
-                line.len() <= 4096
-                    && !token.is_empty()
-                    && token.bytes().all(|b| b.is_ascii_graphic()),
-                "invalid GitHub token"
-            );
             let auth = STANDARD.encode(format!("x-access-token:{token}"));
             fetch
                 .env("PAIKATA_AUTH", format!("Authorization: Basic {auth}"))
@@ -487,4 +534,32 @@ fn shallow_boundary_inside_the_pull_request_is_rejected() {
         "shallow history"
     );
     assert_eq!(fetch("--deepen=2").unwrap(), ancestor);
+    let merge = |a: &str, b: &str| {
+        run(
+            &src,
+            &[
+                "commit-tree",
+                "HEAD^{tree}",
+                "-p",
+                a,
+                "-p",
+                b,
+                "-m",
+                "merge",
+            ],
+        )
+    };
+    let left = merge("pr", "main");
+    let right = merge("main", "pr");
+    run(&src, &["checkout", "-q", "--detach", &left]);
+    assert_eq!(
+        run(&src, &["merge-base", "--all", &right, "HEAD"])
+            .lines()
+            .count(),
+        2
+    );
+    assert_eq!(
+        merge_base(&src, &right, 30).unwrap_err().to_string(),
+        "ambiguous merge base"
+    );
 }

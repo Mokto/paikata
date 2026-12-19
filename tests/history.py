@@ -7,15 +7,17 @@ import sys
 import tempfile
 from pathlib import Path
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 def generate(out):
     lock = Path("/fixtures/transitive/package-lock.json").read_bytes()
     with tempfile.TemporaryDirectory() as repo:
         def git(*args):
-            return subprocess.check_output(["git", "-C", repo, *args], text=True).strip()
+            return subprocess.check_output([GIT, "-C", repo, *args], text=True).strip()
 
         git("init", "-q", "--template=", "-b", "main")
-        with subprocess.Popen(["git", "-C", repo, "fast-import", "--quiet"], stdin=subprocess.PIPE) as importer:
+        with subprocess.Popen([GIT, "-C", repo, "fast-import", "--quiet"], stdin=subprocess.PIPE) as importer:
             write = importer.stdin.write
 
             def put(name, data):

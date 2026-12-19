@@ -74,6 +74,7 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
     cmd.env_clear()
         .env("PAIKATA_WORKER_CPUS", "2")
+        .env("GIT_BIN", root.join("git"))
         .env("CURL_BIN", root.join("curl"))
         .env("PATH", root)
         // Without embedded rule metadata, only the reference decoder stub reads manifests.

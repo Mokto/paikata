@@ -10,6 +10,8 @@ import tempfile
 import time
 from pathlib import Path
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--baseline")
@@ -62,9 +64,9 @@ with tempfile.TemporaryDirectory() as work:
         (folder / "package-lock.json").write_bytes(lock)
     if args.iac:
         (repo / "Dockerfile").write_bytes((fixture.parents[1] / "repo/Dockerfile").read_bytes())
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"], cwd=repo, check=True)
     inventory = measure("scan", repo) / "sbom.cdx.json"
     measure("sbom", inventory)

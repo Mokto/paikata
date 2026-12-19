@@ -15,6 +15,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 from urllib.request import urlopen
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 revision = "9af89d8dc6de67777f9d58b78106c8add835ea2b"
 checksum = "7dc458cfadfe71196a4d2fcbf2d8461a7e24a9bc2f4735f4f2a6cc892f357bc7"
@@ -64,7 +66,7 @@ assert json.loads(snapshot.read_bytes()) == bounds_by_id, "Review RustSec functi
 
 
 def check_usage(repo):
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     expected = {}
     ranges = [("rand", v, "RUSTSEC-2026-0097", "rand", symbol)
               for v, symbol in (("0.8.5", "thread_rng"), ("0.10.0", "rng"))]
@@ -88,8 +90,8 @@ def check_usage(repo):
             if match:
                 evidence.update(level="affected_call", symbol=symbol)
             expected[f"{folder.name}/Cargo.lock", advisory] = evidence
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "-c", "commit.gpgsign=false", "commit", "-qm", "RustSec fixtures"], cwd=repo, check=True)
     out = repo.parent / "calls"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True)

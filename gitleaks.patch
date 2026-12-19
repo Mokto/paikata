@@ -298,14 +298,23 @@
 +	"os"
  	"os/exec"
  	"path/filepath"
-@@ -64,5 +65,9 @@
+@@ -66,5 +67,12 @@
  	sourceClean := filepath.Clean(source)
- 	var cmd *exec.Cmd
--	if logOpts != "" {
 +	if os.Getenv("PAIKATA_HISTORY") == "1" {
-+		// The scanner streams the selected git log -p sections.
-+		cmd = exec.Command("cat")
-+		cmd.Stdin = os.Stdin
-+	} else if logOpts != "" {
++		files, err := gitdiff.Parse(os.Stdin)
++		if err != nil {
++			return nil, err
++		}
++		return &GitCmd{diffFilesCh: files, repoPath: sourceClean}, nil
++	}
+ 	var cmd *exec.Cmd
+ 	if logOpts != "" {
  		args := []string{"-C", sourceClean, "log", "-p", "-U0"}
  
+@@ -175,3 +183,6 @@
+ func (c *GitCmd) Wait() error {
++	if c.cmd == nil {
++		return nil
++	}
+ 	return c.cmd.Wait()
+ }

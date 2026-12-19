@@ -12,6 +12,8 @@ from pathlib import Path
 
 import yaml
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 def sample(rule, path, flagged, control):
     for group, body in (("flagged", flagged), ("control", control)):
@@ -653,9 +655,9 @@ for filename, config in agent_configs.items():
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(config))
 
-subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
-subprocess.run(["git", "add", "."], cwd=tree, check=True)
-subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+subprocess.run([GIT, "init", "-q", "--template=", tree], check=True)
+subprocess.run([GIT, "add", "."], cwd=tree, check=True)
+subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                 "commit", "-qm", "policy samples"], cwd=tree, check=True)
 
 def scan(name, *args):
@@ -706,9 +708,9 @@ assert {(Path(r["file"]).stem, r["line"]): r["rule_id"] for r in local
 print(f"{len(rules)} original rules: {sast_count} pairs + {len(contexts)} context controls; "
       f"Trivy: {len(expected) - sast_count} targeted pairs")
 
-revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
+revision = subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=tree, text=True).strip()
 bundle = root / "source.bundle"
-subprocess.run(["git", "bundle", "create", bundle, "HEAD"], cwd=tree, check=True)
+subprocess.run([GIT, "bundle", "create", bundle, "HEAD"], cwd=tree, check=True)
 hosted = scan("hosted", "run", "acme/policy", revision, "--bundle", bundle)
 assert local == hosted, "static policy findings differ between scan and run"
 
@@ -838,9 +840,9 @@ def fixture_repo(name):
     tiny = root / name / "tiny"
     tiny.mkdir(parents=True)
     (tiny / "README.md").write_text("Example\n")
-    subprocess.run(["git", "init", "-q", "--template=", tiny], check=True)
-    subprocess.run(["git", "add", "."], cwd=tiny, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", tiny], check=True)
+    subprocess.run([GIT, "add", "."], cwd=tiny, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "tiny"], cwd=tiny, check=True)
     return tiny
 

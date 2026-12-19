@@ -17,6 +17,8 @@ import zipfile
 from collections import Counter
 from pathlib import Path
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 def check_config_reads():
     with tempfile.TemporaryDirectory() as work:
@@ -65,13 +67,13 @@ def bundle(name, source):
             'resource "aws_iam_policy" "access" {\n'
             '  policy = jsonencode({ Statement = [{ Effect = "Allow", Action = ["s3:Get*", "s3:Put*"], Resource = "*" }] })\n'
             '}\n')
-    subprocess.run(["git", "init", "-q", "--template=", tree], check=True)
-    commit = ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", tree], check=True)
+    commit = [GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
               "-c", "commit.gpgsign=false", "commit", "-qm", "fixture"]
     if not source:
         previous = tree / "previous.yaml"
         previous.write_text(f"password: {deleted}\nkey: {access}\n")
-        subprocess.run(["git", "add", previous.name], cwd=tree, check=True)
+        subprocess.run([GIT, "add", previous.name], cwd=tree, check=True)
         subprocess.run(commit, cwd=tree, check=True)
         previous.unlink()
         (tree / "value.txt").write_text(f'KEY = "{dummy}"\n')
@@ -79,10 +81,10 @@ def bundle(name, source):
         (tree / "current.yaml").write_text(
             "# café" + "." * 99_974 + f"\nclient_secret: {dummy}\npassword: {dummy}\n\nkey: {access}\n"
         )
-    subprocess.run(["git", "add", "."], cwd=tree, check=True)
+    subprocess.run([GIT, "add", "."], cwd=tree, check=True)
     subprocess.run(commit, cwd=tree, check=True)
-    sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tree, text=True).strip()
-    subprocess.run(["git", "bundle", "create", bundles / f"{name}.bundle", "HEAD"], cwd=tree, check=True)
+    sha = subprocess.check_output([GIT, "rev-parse", "HEAD"], cwd=tree, text=True).strip()
+    subprocess.run([GIT, "bundle", "create", bundles / f"{name}.bundle", "HEAD"], cwd=tree, check=True)
     if not source:
         subprocess.run(["paikata", "scan", tree, "--target", f"acme/{name}", "--offline", "--out", root / "local"], check=True)
     shutil.rmtree(tree)

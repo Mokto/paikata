@@ -45,6 +45,17 @@ A private Enterprise Server requires network access from the worker. Otherwise,
 transfer a self-contained bundle with the requested commit and its ancestors.
 For bundles, host and repository are labels, not verified origins.
 
+The image has no Git executable. Rust uses [gitoxide](https://github.com/GitoxideLabs/gitoxide)
+([MIT](engine/src/runner/gitoxide.LICENSE)) for pack indexing, detached checkout,
+merge bases, changed files and history. It accepts self-contained v2 and v3
+SHA-1 bundles. Token mode uses Git smart HTTP over verified TLS to request the
+exact commit and optional base. It checks the received pack and walks the
+objects reachable from both requested commits before checkout. It never installs
+advertised refs or uses host Git configuration, credential helpers or proxies.
+The loader limits bundle headers and HTTP ref advertisements to 16 MiB, input
+and checked-out file data to 8 GiB each, decoded object buffers to 256 MiB and
+expanded tree data to 32 MiB.
+
 The worker verifies the detached checkout, runs the same code, history,
 infrastructure-as-code and inventory checks as `scan`, and removes the private
 temporary checkout. It disables Git hooks and global Git configuration during
@@ -491,11 +502,15 @@ Use a fresh output directory per run. Prefer a separate mount outside the
 checkout to avoid scanning old reports. Only mount the checkout and required
 inputs. Do not mount the Docker socket. For a local image, use an archive.
 
-For a native install on macOS or Linux, install a C compiler and Rust 1.100 or newer,
-then `cargo install --locked --path .`. This installs **only the CLI**. Install
-the external tools below and Git for the checks you use. Absolute paths
+For a native install on macOS or Linux, install a C compiler, Rust 1.100 or newer,
+`pkg-config` and OpenSSL development files (`libssl-dev` on Debian), then
+`cargo install --locked --path .`. This installs **only the CLI**. Install
+the external tools below for the checks you use. An unpatched upstream
+Gitleaks requires Git for history on a native install. The Docker image instead
+uses the paired Gitleaks build that accepts patches on stdin. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
+(the ZAP `zap.sh` launcher), `GIT_BIN` (external checkout and history reference),
+`OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
 `PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
 one-shot commands. Use the Docker image for `worker`; its child processes
 use the image tools. `psa` and source non-root checks run in Rust and need
@@ -570,9 +585,13 @@ Supply the trusted public key and expected builder ID independently of
 the repository and artifact. Paikata verifies a detached binary
 `openssl dgst -sha256` signature over the **exact JSON bytes**. For standard
 2048–8192-bit RSA public keys in a single PEM `PUBLIC KEY` block, Rust
-uses `aws-lc-rs` in process to check PKCS#1 v1.5 signatures. Other key
-formats and algorithms still use OpenSSL. Setting `OPENSSL_BIN` explicitly
-selects that verifier. A signature mismatch never triggers a retry.
+uses `aws-lc-rs` in process to check PKCS#1 v1.5 signatures. Other public keys,
+including RSA-PSS and EC, use OpenSSL's EVP verifier in process through
+[rust-openssl](https://github.com/rust-openssl/rust-openssl)
+([Apache-2.0](engine/src/openssl.LICENSE)). Supply a single key. The image
+retains the OpenSSL libraries but not the `openssl` executable. Setting
+`OPENSSL_BIN` explicitly selects a caller-supplied executable instead.
+A signature mismatch never triggers a retry.
 Paikata then checks the builder ID, requires a build type and streams the artifact
 through SHA-256. At least one signed subject must match its bytes.
 Use immutable input files; don't substitute a different artifact after verification.
@@ -2445,16 +2464,15 @@ changed, with four non-separator lines of context: no windowed rule's
 match spans more than three. A delta edited every few lines is screened
 whole. Rules whose match need not contain a keyword, or can span unlimited
 lines, recheck the whole blob once a keyword appears. Gitleaks then
-verifies the `git log -p` sections of candidate files in their commits,
-read from standard input, so commits, lines, fingerprints and rename
-handling are unchanged. A possible rename target keeps every added, deleted
-and type-changed path of its commit; such a commit's `git log` starts as
-soon as the screen finds one, and the costliest are screened first. A file
-Git pairs as an exact rename adds no lines and is skipped. Loose objects, several packs,
-alternates, grafts, replacement refs, linked worktrees, `diff`, `log` or
-`color` Git configuration, a missing object or a full scan of a shallow
-history take the full Gitleaks Git scan instead. A screen that runs out of
-time reports history as incomplete.
+verifies zero-context patches for the candidate files on standard input.
+Rust generates these patches from Git objects, without passing commit messages
+or invoking configured diff drivers. A possible rename target keeps every
+added, deleted and type-changed path of its commit. An exact rename adds no
+lines. Loose objects, several packs, alternates, grafts, replacement refs,
+linked worktrees, `diff`, `log` or `color` Git configuration and full shallow
+scans take the full history path instead. That path streams patches for all
+commits in scope to the same verifier and checks object availability separately.
+Missing objects, incomplete history and timeouts are not clean results.
 
 The image compiles the pinned defaults and a literal database at build time
 with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or
@@ -3062,7 +3080,9 @@ each recorded finding. Review changes to this file individually: a fingerprint
 change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
 
-The runtime image contains no Python interpreter. For in-image test commands
+The runtime image contains no Python interpreter, Git CLI or OpenSSL CLI.
+The test mount supplies all three outside the scanner's `PATH` for fixture
+generation and reference comparisons. For in-image test commands
 shown as `python3 /tests/...`, use [the test wrapper](tests/docker-test.sh)
 from the repository root instead of `docker run --rm --entrypoint python3`.
 It exports the Dockerfile's `test-python` stage and mounts it read-only at

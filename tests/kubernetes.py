@@ -16,6 +16,8 @@ from pathlib import Path
 from textwrap import indent
 from urllib.request import urlopen
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 revision = "19952357ab51452af2381095446cfe15ad47d742"
 url = f"https://codeload.github.com/kubernetes/pod-security-admission/tar.gz/{revision}"
@@ -273,9 +275,9 @@ with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
     shutil.copytree(Path(__file__).resolve().parents[1] / "fixtures/terraform", repo)
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "policy controls"], cwd=repo, check=True)
     native, _ = compare_iac(root, repo)
     assert len({r["rule_id"] for r in native["findings"]
@@ -400,9 +402,9 @@ with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
     shutil.copytree(Path(__file__).resolve().parents[1] / "fixtures/terraform-registry", repo)
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "registry controls"], cwd=repo, check=True)
     native, _ = compare_iac(root, repo)
     rows = [r for r in native["findings"] if r["scope"] == "iac:pods"]
@@ -506,9 +508,9 @@ with tempfile.TemporaryDirectory() as working:
     (repo / "infra/main.parameters.json").write_text(json.dumps({
         "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentParameters.json#",
         "contentVersion": "1.0.0.0", "parameters": {"location": {"value": "${AZURE_LOCATION}"}}}))
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "inert inputs"], cwd=repo, check=True)
     compare_iac(root, repo)
     assert not (root / "calls").exists()
@@ -535,9 +537,9 @@ for group in ("fail", "pass"):
         root = Path(working)
         repo = root / "pods"
         shutil.copytree(Path(__file__).resolve().parents[1] / "fixtures/iac" / group, repo)
-        subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
-        subprocess.run(["git", "add", "."], cwd=repo, check=True)
-        subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+        subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+        subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+        subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                         "commit", "-qm", "policy controls"], cwd=repo, check=True)
         report, _ = compare_iac(root, repo)
         rows = [r for r in report["findings"] if r["scope"] == "iac:pods"]
@@ -608,13 +610,13 @@ for group in ("fail", "pass"):
 with tempfile.TemporaryDirectory() as working:
     root = Path(working)
     repo = root / "pods"
-    subprocess.run(["git", "init", "-q", "--template=", repo], check=True)
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for (_, _, body), path in cases.items():
         dest = repo / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(body)
-    subprocess.run(["git", "add", "."], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+    subprocess.run([GIT, "add", "."], cwd=repo, check=True)
+    subprocess.run([GIT, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                     "commit", "-qm", "policy corpus"], cwd=repo, check=True)
     for tool in ("paikata-decode", "paikata-psa"):
         wrapper = root / tool

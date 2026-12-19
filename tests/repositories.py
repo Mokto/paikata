@@ -15,6 +15,8 @@ from pathlib import Path
 from urllib.parse import unquote
 from urllib.request import urlopen
 
+GIT = "/test-python/bin/git" if Path("/test-python/bin/git").is_file() else "git"
+
 
 snapshots = {
     "express": ("npm", 552, "Azure-Samples/js-e2e-express-server",
@@ -163,7 +165,7 @@ def measure(key, cache, root):
     for args in (["init", "-q", "--template="], ["add", "-f", "."],
                  ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                   "commit", "-qm", "snapshot"]):
-        subprocess.run(["git", *args], cwd=repo, check=True, timeout=15, stderr=subprocess.DEVNULL, env=env)
+        subprocess.run([GIT, *args], cwd=repo, check=True, timeout=15, stderr=subprocess.DEVNULL, env=env)
     source = scan("scan", repo, root / "source")
     path = root / "source/sbom.cdx.json"
     bom = json.loads(path.read_bytes())

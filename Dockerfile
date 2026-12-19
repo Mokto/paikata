@@ -43,6 +43,8 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     cp LICENSE /gitleaks.LICENSE
 
 FROM rust AS deps
+RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config && \
+    rm -rf /var/lib/apt/lists/*
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY engine/Cargo.toml ./engine/
@@ -127,17 +129,25 @@ RUN mkdir -p /tmp/zap/plugin && \
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS debian-base
 
 FROM debian-base AS python
-RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml && \
-    rm /usr/lib/python3.11/sitecustomize.py
+RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml openssl git && \
+    rm /usr/lib/python3.11/sitecustomize.py && \
+    mkdir -p /test-python/bin /test-python/lib/git-core && \
+    cp /usr/bin/git /test-python/lib/git-core/ && \
+    ln -s git /test-python/lib/git-core/git-upload-pack && \
+    printf '%s\n' '#!/bin/sh' 'exec /test-python/lib/git-core/git --exec-path=/test-python/lib/git-core "$@"' > /test-python/bin/git && \
+    chmod +x /test-python/bin/git
 
 FROM scratch AS test-python
+COPY --from=python /test-python/ /
 COPY --from=python /usr/bin/python3.11 /bin/python3
+COPY --from=python /usr/bin/openssl /bin/openssl
 COPY --from=python /usr/lib/python3.11 /lib/python3.11
 COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
 
 FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates git openssl openjdk-17-jre-headless && \
+        ca-certificates openjdk-17-jre-headless && \
+    rm /usr/bin/openssl && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
 ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"
@@ -166,5 +176,7 @@ COPY engine/src/parsers/php.LICENSE /usr/share/doc/mago/copyright
 COPY engine/src/parsers/scala.LICENSE /usr/share/doc/tree-sitter-scala/copyright
 COPY engine/src/scanners/gitleaks/libdeflate.LICENSE /usr/share/doc/libdeflate/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
+COPY engine/src/runner/gitoxide.LICENSE /usr/share/doc/paikata-gitoxide/copyright
+COPY engine/src/openssl.LICENSE /usr/share/doc/paikata-rust-openssl/copyright
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/paikata"]

@@ -33,7 +33,8 @@ with tempfile.TemporaryDirectory() as work, ThreadingHTTPServer(("127.0.0.1", 44
         shutil.copyfile("/tests/replay.sh", path)
         path.chmod(0o700)
     env.update(TRIVY_BIN=str(root / "trivy"), OSV_SCANNER_BIN=str(root / "osv-scanner"))
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
+    subprocess.run([shutil.which("openssl") or "/test-python/bin/openssl", "req", "-x509",
+                    "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:P-256",
                     "-nodes", "-days", "1", "-subj", "/CN=fixture", "-addext", "subjectAltName=DNS:endoflife.date",
                     "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", "key", "-out", "cert"],
                    cwd=root, capture_output=True, check=True, timeout=10)
