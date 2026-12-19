@@ -124,8 +124,11 @@ Use `worker` when you have repeated jobs for **one tenant and GitHub owner**
 and can supply offline bundles or saved CycloneDX inventories. Keep the
 process running between jobs. It starts a private `paikata-trivy`
 subprocess, compiles Trivy 0.77.0's Rego
-policies once and waits for work on stdin. Each request gets a fresh Rust
-child, scratch space, home, report directory and Trivy artifact cache.
+policies once and waits for work on stdin. If the helper is still waiting
+for its first request one second after readiness, it asks Go to return
+unused startup memory to the OS once. This can lower idle memory, not the
+startup peak. Each request gets a fresh Rust child, scratch space, home,
+report directory and Trivy artifact cache.
 Only a bundle job gets a checkout. [Native package checks](#native-package-checks)
 keep advisory records in that child only. Trivy handles unsupported trees
 and inventories. There is no scanner server port or shared verdict cache.
