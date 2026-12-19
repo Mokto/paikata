@@ -159,6 +159,7 @@ python3 /tests/coverage.py --worker
 python3 /tests/rust_panel.py
 python3 /tests/rust_history.py
 python3 /tests/sast.py --worker
+python3 /tests/native_execution.py csharp go javascript perl rust
 python3 /tests/worker.py
 python3 /tests/evidence.py
 python3 /tests/reachability.py

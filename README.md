@@ -2684,13 +2684,33 @@ ones, and a file with tool errors is left out of the expectations.
 [tests/native.rs](tests/native.rs) checks how `scan` splits policies
 between providers and Opengrep, with a stub Opengrep.
 
+In the offline Linux scanner image, [the execution check](tests/native_execution.py)
+runs each language's fixtures separately through `scan`, bundle `run` and
+`worker`. It requires complete, matching reports and watches the real
+Opengrep executable with inotify. To compare a candidate on `PATH` with
+a trusted same-version reference, mount the reference binary read-only:
+
+```sh
+python3 /tests/native_execution.py --baseline /usr/local/bin/paikata-before
+```
+
+This checks JSON and SARIF byte for byte against the reference in each
+mode. Any candidate Opengrep open fails the check. The full command still
+fails for PHP, Python and Ruby, which need fallback. The source CI job
+enforces zero opens on the C#, Go, JS/TS, Perl and Rust fixtures alongside
+the mixed-language checks. Passing a fixture does not establish that all
+inputs in that language run natively.
+
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Extensionless executables with a shell shebang add
-the `bash` group, and ones without a shebang add nothing; any other shebang,
-unreadable files, links, uncertain discovery and unrecognized rule layouts
-keep the full rule set. Non-ASCII file names don't: the languages are still
-known. Neither sends the whole tree to Trivy config. Trivy and the manifest
+the `bash` group. Files without a shebang add nothing. Plain `#!/usr/bin/perl`,
+`#!/usr/local/bin/perl` and `#!/usr/bin/env perl` scripts with no suffix
+are handled by the independent Perl pass and request no external rules.
+Other shebangs, unreadable files, links, uncertain discovery and
+unrecognized rule layouts keep the full rule set. Non-ASCII file names
+don't: the languages are still known. Neither sends the whole tree to
+Trivy config. Trivy and the manifest
 review read regular files only and never follow a link, so links and
 anything behind them are invisible to configuration checks. A file whose
 path Trivy's skip list can't name is rescanned by Trivy when it runs, and
