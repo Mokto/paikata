@@ -1554,8 +1554,11 @@ including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity
 With cached databases, `paikata image --archive` reads supported single-image
 Docker and OCI tar archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
 It builds the CycloneDX inventory and checks the same package records without
-running `trivy image` or `trivy sbom`. The reader
-follows Trivy 0.77.0: layers in order with whiteouts and opaque directories,
+running `trivy image` or `trivy sbom`. Rust reads smaller upper layers first
+and the base layer last, so a small layer can trigger fallback before a large
+one is decompressed. It applies the results in manifest order.
+
+The reader follows Trivy 0.77.0 for whiteouts and opaque directories,
 `/etc/debian_version`, `lsb-release`, `alpine-release` and `os-release`, the
 dpkg `status` and `available` files, `/usr/share/doc/*/copyright` licences,
 the apk installed database, the layer that first installed each package,
@@ -1604,7 +1607,8 @@ layers stream directly. Zstandard layers stream through [zstd-rs](https://github
 and [Zstandard](https://github.com/facebook/zstd) ([BSD-3-Clause](engine/src/image/zstd.LICENSE))
 with a maximum 64 MiB decoder window. OCI layer blobs are also limited to
 2 GiB in total before expansion. See [archive measurements](tests/small-jobs.md#native-image-archives)
-and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives).
+and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives), including
+[streaming and fallback timings](tests/small-jobs.md#streaming-and-fallback).
 
 ### Saved image inventories
 

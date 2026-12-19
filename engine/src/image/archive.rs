@@ -434,6 +434,18 @@ pub(super) fn open(path: &std::path::Path) -> Option<Image> {
 }
 
 impl Image {
+    pub(super) fn read_order(&self) -> Vec<usize> {
+        let mut order: Vec<_> = (1..self.blobs.len()).rev().collect();
+        order.sort_by_key(|&i| {
+            self.outer
+                .entries
+                .get(&self.blobs[i].name)
+                .map(|&(_, size)| size)
+        });
+        order.push(0);
+        order
+    }
+
     pub(super) fn layer<R>(
         &mut self,
         index: usize,
