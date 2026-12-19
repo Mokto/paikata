@@ -395,7 +395,7 @@ fn normalize_name(name: &str) -> String {
     normalize_expression(simple(name, false)).render()
 }
 
-const TEXT: &str = "text://";
+pub(super) const TEXT: &str = "text://";
 
 /// `licensing.SplitLicenses` followed by the dpkg analyzer's own trimming.
 pub(super) fn dpkg_line(value: &str) -> Option<Vec<String>> {

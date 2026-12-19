@@ -34,8 +34,25 @@ fn digest(value: &str) -> Option<&str> {
 }
 
 fn identities(path: &Path) -> Result<BTreeSet<String>> {
-    let bom = sbom::read_file(path)?;
-    let root = &bom["metadata"]["component"];
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Header {
+        bom_format: String,
+        #[serde(rename = "specVersion")]
+        _spec_version: String,
+        metadata: Value,
+        #[serde(rename = "components")]
+        _components: Vec<serde::de::IgnoredAny>,
+    }
+    let metadata = if path.metadata()?.len() <= 16 << 20 {
+        let bytes = crate::evidence(path, 16 << 20)?;
+        let header: Header = serde_json::from_slice(&bytes)?;
+        ensure!(header.bom_format == "CycloneDX", "invalid inventory");
+        header.metadata
+    } else {
+        sbom::read_file(path)?["metadata"].take()
+    };
+    let root = &metadata["component"];
     ensure!(root["type"] == "container", "expected container SBOM");
     let ids: BTreeSet<_> = root["properties"]
         .as_array()
@@ -202,6 +219,12 @@ fn only_image_ids_and_pinned_references_identify_a_container() {
         identities(file.path()).unwrap(),
         BTreeSet::from([id.clone()])
     );
+    let mut invalid = doc;
+    for value in [serde_json::json!({}), Value::Null] {
+        invalid["components"] = value;
+        fs::write(file.path(), invalid.to_string()).unwrap();
+        assert!(identities(file.path()).is_err());
+    }
     for invalid in [
         "@sha256:bad",
         "example:latest",
