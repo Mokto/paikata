@@ -112,6 +112,29 @@ pairs of processes the same escaped and plain path fixtures took 18.69 /
 only, not job latency. The two-file rename order is unchanged; publishing
 the two files is not a single atomic operation.
 
+### Detailed SARIF rows
+
+`report::report_write_details` writes 10,000 synthetic findings with two
+sources each, a dependency path, usage metadata and an upgrade. Compare
+`87b8c73` with just `detailed_row` and `report_write_details` added against
+direct serialization of the source, dependency and upgrade fields in SARIF
+key order. Both versions already batch indentation and can write concurrently.
+Same machine and units as above. One warm-up, then nine alternating process
+pairs with `PAIKATA_WORKER_CPUS=2` and five with `PAIKATA_WORKER_CPUS=1`.
+Each process writes five report pairs. All five fixtures produced identical
+JSON and SARIF digests across builds.
+
+| Worker CPU setting | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| 2 | 25.29 / 15.30 | 185.5 / 147.2 | 22.02 / 21.86 |
+| 1 | 29.81 / 20.46 | 173.1 / 126.0 | 21.86 / 21.69 |
+
+The median of the paired wall-time savings was 9.03 ms and 9.71 ms,
+respectively. The other fixtures lack these fields. The one-finding case
+went from 0.377 to 0.356 ms with two CPUs selected and 0.329 to 0.333 ms
+with one. The two-CPU escaped-path and deployment medians rose slightly
+(6.81 to 6.90 ms and 0.831 to 0.856 ms). Compare only within this run.
+
 ## Where the time goes
 
 Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,
