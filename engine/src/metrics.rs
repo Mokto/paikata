@@ -165,7 +165,7 @@ impl Cli {
             Mode::Web { .. } => "web",
             Mode::Deployed { .. } => "deployed",
             Mode::Psa { .. } => "psa",
-            Mode::Worker(_) | Mode::MavenMirror { .. } => unreachable!(),
+            Mode::Worker(_) | Mode::MavenMirror { .. } | Mode::ScalaSyntax { .. } => unreachable!(),
         };
         let mut stats = self.stats.lock().unwrap();
         for f in &report.findings {

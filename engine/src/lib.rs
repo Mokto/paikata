@@ -76,6 +76,8 @@ enum Mode {
     Worker(worker::Worker),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
+    /// Check Scala syntax in a file, a directory of .scala files, or stdin (-). No security scan.
+    ScalaSyntax { path: PathBuf },
     /// Inventory a container reference or local image archive and check its SBOM.
     Image {
         reference: String,
@@ -485,7 +487,10 @@ pub fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
     let started = std::time::Instant::now();
     let memory = (cli.metrics
-        && !matches!(cli.command, Mode::Worker(_) | Mode::MavenMirror { .. }))
+        && !matches!(
+            cli.command,
+            Mode::Worker(_) | Mode::MavenMirror { .. } | Mode::ScalaSyntax { .. }
+        ))
     .then(metrics::Monitor::start)
     .flatten();
     if let Some(name) = &cli.target {
@@ -502,6 +507,7 @@ pub fn main() -> Result<ExitCode> {
     let mut staged = None;
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
+        Mode::ScalaSyntax { path } => return parsers::scala::run(path, cli.timeout),
         Mode::MavenMirror { dest, previous } => {
             scanners::osv::pom::mirror(dest, previous.as_deref())?;
             return Ok(ExitCode::SUCCESS);
@@ -634,7 +640,7 @@ pub fn main() -> Result<ExitCode> {
         }
     }
     match cli.command {
-        Mode::Worker(_) | Mode::MavenMirror { .. } => unreachable!(),
+        Mode::Worker(_) | Mode::MavenMirror { .. } | Mode::ScalaSyntax { .. } => unreachable!(),
         Mode::Run(_) | Mode::Scan { .. } => {
             let bom = check_source(&ctx, &mut report)?;
             if let Some(dir) = checkout {

@@ -2895,6 +2895,54 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+### Scala syntax check
+
+```sh
+paikata scala-syntax Example.scala
+paikata scala-syntax src --timeout 60
+paikata scala-syntax - < Example.scala
+```
+
+The Rust [syntax checker](engine/src/parsers/scala.rs) uses the combined
+Scala 2 and 3 grammar from [tree-sitter-scala 0.26.15](https://github.com/tree-sitter/tree-sitter-scala)
+([MIT licence](engine/src/parsers/scala.LICENSE)). It checks grammar acceptance,
+not compiler compatibility or security. It never runs Scala, sbt or external
+scanners. It writes one JSON object to stdout, not a findings report.
+
+For directories it reads `.scala` files recursively, skipping `.git` directories
+and never following symlinks. `accepted` and `rejected` count grammar results;
+`unchecked` counts input or traversal errors, not syntax errors. `diagnostics`
+contains the first 100 affected paths in lexical order. A syntax error includes
+the one-based line and byte column of the first invalid region, not source text.
+Exit 0 means every input was accepted, 1 means syntax errors only, and 2 means
+no inputs or incomplete coverage, even if other files parsed successfully.
+
+Files must be UTF-8 without NUL bytes and at most 512 KiB each. The walk is
+limited to 100,000 entries and 64 levels. Each file gets up to two seconds
+within the overall `--timeout` (default 600 seconds). Cancellation is cooperative
+and cannot interrupt a blocking stdin read.
+
+#### Scala grammar compatibility
+
+[The compatibility test](tests/scala.py) downloads four SHA-256-pinned source
+JARs from Maven Central, checks every `.scala` file without building the
+projects, and compares the rejected paths and positions with the baseline.
+
+```sh
+cargo build --locked --release --bin paikata
+python3 tests/scala.py target/release/paikata
+```
+
+| Published sources | Library accepted | Compiler accepted | Unchecked |
+| --- | ---: | ---: | ---: |
+| Scala 2.13.16 | 543/543 | 438/439 | 0 |
+| Scala 3.3.6 | 96/96 | 555/555 | 0 |
+
+The grammar rejects `CommentFactoryBase.scala` at line 498, byte column 29.
+Scala 2 uses `inline` as a method name there; the combined grammar interprets
+it as a keyword. The test measures unmodified sources. These results are not
+an estimate of compatibility across all Scala projects.
+
 ### Finding regression tests
 
 `cargo test --test parity` runs the CLI against recorded scanner responses.

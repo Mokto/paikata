@@ -7,6 +7,7 @@ pub(crate) mod perl;
 pub(crate) mod php;
 pub(crate) mod py;
 pub(crate) mod rust;
+pub(crate) mod scala;
 mod syntax;
 pub(crate) mod ts;
 

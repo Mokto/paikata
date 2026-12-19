@@ -2,6 +2,49 @@ use serde_json::Value;
 use std::{fs, os::unix::fs::PermissionsExt, process::Command};
 
 #[test]
+fn scala_syntax_keeps_rejections_separate_from_unchecked_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let run = |path: &str, timeout: &str, code| {
+        let output = Command::new(env!("CARGO_BIN_EXE_paikata"))
+            .env_clear()
+            .current_dir(root)
+            .args(["scala-syntax", path, "--offline", "--timeout", timeout])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(code));
+        assert!(output.stderr.is_empty());
+        assert!(!root.join("paikata-results").exists());
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    fs::create_dir(root.join("src")).unwrap();
+    fs::create_dir(root.join(".git")).unwrap();
+    fs::write(root.join(".git/ignored.scala"), "object {").unwrap();
+    fs::write(root.join("build.sbt"), "not Scala {").unwrap();
+    assert_eq!(run(".", "10", 2)["accepted"], 0);
+    fs::write(root.join("src/App.scala"), "object App {}").unwrap();
+    assert_eq!(run("src/App.scala", "10", 0)["accepted"], 1);
+    fs::write(root.join("Bad.scala"), "object SecretSentinel {\n").unwrap();
+    assert_eq!(
+        run(".", "10", 1),
+        serde_json::json!({
+            "accepted": 1, "rejected": 1, "unchecked": 0,
+            "diagnostics": {"Bad.scala": {"reason":"syntax", "line":2, "byte_column":1}}
+        })
+    );
+    std::os::unix::fs::symlink("src/App.scala", root.join("link.scala")).unwrap();
+    let mixed = run(".", "10", 2);
+    assert_eq!(mixed["accepted"], 1);
+    assert_eq!(mixed["rejected"], 1);
+    assert_eq!(mixed["unchecked"], 1);
+    assert_eq!(mixed["diagnostics"]["link.scala"]["reason"], "unsafe_path");
+    assert_eq!(run("link.scala", "10", 2)["unchecked"], 1);
+    std::os::unix::fs::symlink("src", root.join("linked-dir")).unwrap();
+    assert_eq!(run("linked-dir/", "10", 2)["unchecked"], 1);
+    assert_eq!(run(".", "0", 2)["diagnostics"]["."]["reason"], "timeout");
+}
+
+#[test]
 fn no_lockfiles_is_not_a_scanner_failure() {
     let dir = tempfile::tempdir().unwrap();
     let stub = dir.path().join("osv-scanner");
