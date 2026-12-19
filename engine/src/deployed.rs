@@ -176,7 +176,7 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
             input: input.into(),
         };
         let start = report.findings.len();
-        sbom::analyze(&image, report, start)?;
+        sbom::analyze(&image, report, start, None)?;
     }
     if !complete {
         report.fail(ctx.scope("deployed"), crate::Reason::ExtractionFailed);

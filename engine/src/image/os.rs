@@ -1,0 +1,880 @@
+//! Trivy's OS analyzers for Debian, Ubuntu and Alpine layers, and `applier.ApplyLayers`.
+//! Any file another enabled analyzer could read declines the image, so Trivy keeps it.
+use super::{archive, licensing, versions};
+use regex::Regex;
+use std::{
+    collections::{BTreeMap, HashMap},
+    io::Read,
+    sync::LazyLock,
+    time::Instant,
+};
+
+/// Bytes read from one package database, release or copyright file.
+const FILE: u64 = 64 << 20;
+
+#[derive(Clone, Default, PartialEq)]
+pub(super) struct Os {
+    pub family: String,
+    pub name: String,
+}
+
+impl Os {
+    /// `types.OS.Merge` for the families handled here.
+    fn merge(&mut self, new: Os) {
+        if new.family.is_empty() && new.name.is_empty() {
+            return;
+        }
+        if self.family == "debian" && !new.family.is_empty() {
+            *self = new;
+            return;
+        }
+        if self.family.is_empty() {
+            self.family = new.family.clone();
+        }
+        if self.name.is_empty()
+            || (self.family == new.family && new.name.starts_with(&format!("{}.", self.name)))
+        {
+            self.name = new.name;
+        }
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Package {
+    pub id: String,
+    pub name: String,
+    pub version: String,
+    pub epoch: u64,
+    pub release: String,
+    pub src_name: String,
+    pub src_version: String,
+    pub src_epoch: u64,
+    pub src_release: String,
+    pub arch: String,
+    pub maintainer: String,
+    pub licenses: Vec<String>,
+    pub depends_on: Vec<String>,
+    /// CycloneDX algorithm, hex value and Trivy's digest source.
+    pub digest: Option<(&'static str, String, &'static str)>,
+    pub third_party: Option<bool>,
+    pub layer_digest: String,
+    pub layer_diff_id: String,
+}
+
+impl Package {
+    pub fn full_version(&self) -> String {
+        format_version(self.epoch, &self.version, &self.release)
+    }
+    pub fn full_src_version(&self) -> String {
+        format_version(self.src_epoch, &self.src_version, &self.src_release)
+    }
+}
+
+pub(super) fn format_version(epoch: u64, version: &str, release: &str) -> String {
+    let mut v = version.to_string();
+    if !release.is_empty() {
+        v = format!("{v}-{release}");
+    }
+    if epoch != 0 {
+        v = format!("{epoch}:{v}");
+    }
+    v
+}
+
+#[derive(Default)]
+struct LayerResult {
+    digest: String,
+    diff_id: String,
+    opaque: Vec<String>,
+    whiteouts: Vec<String>,
+    os: Os,
+    /// File path and packages, as `PackageInfo`.
+    packages: Vec<(String, Vec<Package>)>,
+    /// Copyright file path, package directory name and licences.
+    licenses: Vec<(String, String, Vec<String>)>,
+}
+
+fn first_line(data: &[u8]) -> Option<Option<String>> {
+    if data.is_empty() {
+        return Some(None);
+    }
+    let line = data.split(|&b| b == b'\n').next()?;
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    if line.len() > 65536 {
+        return None;
+    }
+    Some(Some(String::from_utf8(line.to_vec()).ok()?))
+}
+
+fn lines(data: &[u8]) -> Option<Vec<&str>> {
+    let text = std::str::from_utf8(data).ok()?;
+    let mut out: Vec<&str> = text.split('\n').collect();
+    if out.last() == Some(&"") {
+        out.pop();
+    }
+    for line in &mut out {
+        *line = line.strip_suffix('\r').unwrap_or(line);
+        if line.len() > 65536 {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+fn os_release(data: &[u8]) -> Option<Option<Os>> {
+    let (mut id, mut version) = ("", "");
+    for line in lines(data)? {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_matches(['"', '\'']);
+        match key.trim() {
+            "ID" => id = value,
+            "VERSION_ID" => version = value,
+            _ => {}
+        }
+    }
+    let family = match id {
+        "alpine" | "ubuntu" => id,
+        "activestate"
+        | "rhel"
+        | "centos"
+        | "rocky"
+        | "almalinux"
+        | "ol"
+        | "fedora"
+        | "bottlerocket"
+        | "opensuse-tumbleweed"
+        | "opensuse-leap"
+        | "opensuse"
+        | "sles"
+        | "sle-micro"
+        | "sl-micro"
+        | "sle-micro-rancher"
+        | "photon"
+        | "wolfi"
+        | "chainguard"
+        | "azurelinux"
+        | "mariner"
+        | "echo"
+        | "minimos"
+        | "coreos" => return None,
+        _ => return Some(None),
+    };
+    if version.is_empty() {
+        return Some(None);
+    }
+    Some(Some(Os {
+        family: family.into(),
+        name: version.into(),
+    }))
+}
+
+/// A path another enabled Trivy analyzer requires, or another OS's release file.
+fn foreign(path: &str) -> bool {
+    let base = path.rsplit('/').next().unwrap_or(path);
+    let lower = path.to_ascii_lowercase();
+    let ext = base.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    matches!(
+        base,
+        "package.json"
+            | "installed.json"
+            | "Cargo.lock"
+            | "Cargo.toml"
+            | "packages.config"
+            | "packages.lock.json"
+            | "Manifest.toml"
+            | "JuliaManifest.toml"
+            | "Project.toml"
+            | "JuliaProject.toml"
+    ) || path.contains(".dist-info")
+        || path.contains("egg-info")
+        || path.contains("EGG-INFO")
+        || path.ends_with(".egg")
+        || path.contains("conda-meta/")
+        || path.ends_with(".gemspec")
+        || path.ends_with(".deps.json")
+        || lower.ends_with("packages.props")
+        || matches!(ext.as_deref(), Some("jar" | "war" | "ear" | "par" | "exe"))
+        || [".spdx", ".spdx.json", ".cdx", ".cdx.json"]
+            .iter()
+            .any(|s| path.ends_with(s))
+        || path.starts_with("root/buildinfo/")
+        || path.starts_with("usr/share/buildinfo/")
+        || path.contains("rapidfort")
+        || path.contains("bottlerocket")
+        || path.starts_with("var/lib/rpm")
+        || path.starts_with("usr/lib/sysimage/rpm")
+        || path.starts_with("usr/share/rpm")
+        || path == "var/lib/ubuntu-advantage/status.json"
+        || path.starts_with("var/lib/dpkg/status.d")
+        || matches!(
+            path,
+            "etc/redhat-release"
+                | "etc/centos-release"
+                | "etc/almalinux-release"
+                | "etc/rocky-release"
+                | "etc/oracle-release"
+                | "etc/fedora-release"
+                | "usr/lib/fedora-release"
+                | "etc/system-release"
+                | "usr/lib/system-release"
+        )
+}
+
+/// Go and Rust binaries that Trivy's binary analyzers would read.
+fn binary_with_packages(data: &[u8]) -> bool {
+    memchr::memmem::find(data, b"\xff Go buildinf:").is_some()
+        || memchr::memmem::find(data, b".dep-v0").is_some()
+}
+
+/// `textproto.Reader.ReadMIMEHeader` for one dpkg paragraph. `None` declines; `Some(None)` is
+/// a paragraph Go rejects and skips.
+fn mime(paragraph: &str) -> Option<Option<HashMap<String, String>>> {
+    let mut fields = HashMap::new();
+    if paragraph.starts_with([' ', '\t']) {
+        return Some(None);
+    }
+    let mut lines = paragraph.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        if line.is_empty() {
+            break;
+        }
+        let Some((key, value)) = line.split_once(':') else {
+            return Some(None);
+        };
+        if key.is_empty()
+            || !key
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        {
+            return Some(None);
+        }
+        let mut value = value.trim_matches([' ', '\t']).to_string();
+        while let Some(next) = lines.peek() {
+            let rest = next.trim_start_matches([' ', '\t']);
+            if rest.len() == next.len() {
+                break;
+            }
+            value.push(' ');
+            value.push_str(rest.trim_matches([' ', '\t']));
+            lines.next();
+        }
+        if value.bytes().any(|b| (b < 0x20 && b != b'\t') || b == 0x7f) {
+            return Some(None);
+        }
+        fields.entry(key.to_ascii_lowercase()).or_insert(value);
+    }
+    Some(Some(fields))
+}
+
+fn paragraphs(text: &str) -> Option<Vec<&str>> {
+    let mut out = Vec::new();
+    for p in text.split("\n\n") {
+        if p.len() + 2 > 128 * 1024 {
+            return None;
+        }
+        out.push(p);
+    }
+    if out.last() == Some(&"") {
+        out.pop();
+    }
+    Some(out)
+}
+
+const THIRD_PARTY: &[&str] = &[
+    "support@docker.com",
+    "@nvidia.com",
+    "Google Cloud CLI Authors",
+    "sapmachine@sap.com",
+    "@hashicorp.com",
+    "@microsoft.com",
+    "@mongodb.com",
+    "developers@lists.mariadb.org",
+    "dev@couchdb.apache.org",
+    "info@elastic.co",
+    "nginx-packaging@f5.com",
+    "@konghq.com",
+    "@cloudflare.com",
+    "support@influxdb.com",
+    "support@gitlab.com",
+    "contact@grafana.com",
+    "@datadoghq.com",
+    "@nodesource.com",
+    "info@tailscale.com",
+    "@openrobotics.org",
+    "@osrfoundation.org",
+];
+
+static SOURCE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^([^\t\n\x0c\r ]*)( \((.*)\))?").unwrap());
+
+fn dpkg(status: &[u8], available: Option<&[u8]>) -> Option<Vec<Package>> {
+    let status = std::str::from_utf8(status).ok()?;
+    if status.contains('\r') {
+        return None;
+    }
+    let mut digests = HashMap::new();
+    if let Some(available) = available {
+        let text = std::str::from_utf8(available).ok()?;
+        if text.contains('\r') {
+            return None;
+        }
+        for p in paragraphs(text)? {
+            let Some(h) = mime(p)? else { continue };
+            let get = |k: &str| h.get(k).map_or("", String::as_str);
+            let (name, version, sum) = (get("package"), get("version"), get("sha256"));
+            if !name.is_empty() && !sum.is_empty() {
+                digests.insert(format!("{name}@{version}"), sum.to_string());
+            }
+        }
+    }
+    let mut pkgs: BTreeMap<String, Package> = BTreeMap::new();
+    let mut ids: HashMap<String, String> = HashMap::new();
+    for p in paragraphs(status)? {
+        let Some(h) = mime(p)? else { continue };
+        let get = |k: &str| h.get(k).cloned().unwrap_or_default();
+        if get("status")
+            .split_ascii_whitespace()
+            .any(|s| s == "deinstall" || s == "purge")
+        {
+            continue;
+        }
+        let (name, raw) = (get("package"), get("version"));
+        if name.is_empty() || raw.is_empty() {
+            continue;
+        }
+        let mut depends: Vec<String> = Vec::new();
+        for dep in get("depends").split(',') {
+            for d in dep.split('|') {
+                let d = d.split('(').next().unwrap_or_default().trim().to_string();
+                if !depends.contains(&d) {
+                    depends.push(d);
+                }
+            }
+        }
+        let (mut src_name, mut src_version) = (String::new(), String::new());
+        let source = get("source");
+        if !source.is_empty() {
+            let c = SOURCE.captures(&source)?;
+            src_name = c.get(1).map_or("", |m| m.as_str()).trim().into();
+            src_version = c.get(3).map_or("", |m| m.as_str()).trim().into();
+        }
+        if src_name.is_empty() {
+            src_name = name.clone();
+        }
+        if src_version.is_empty() {
+            src_version = raw.clone();
+        }
+        let Some(v) = versions::Deb::parse(&raw)? else {
+            continue;
+        };
+        let Some(s) = versions::Deb::parse(&src_version)? else {
+            continue;
+        };
+        let id = format!("{name}@{raw}");
+        let maintainer = get("maintainer");
+        let third = THIRD_PARTY.iter().any(|p| maintainer.contains(p))
+            || matches!(maintainer.as_str(), "GitHub" | "HashiCorp");
+        let pkg = Package {
+            digest: digests
+                .get(&id)
+                .map(|d| ("SHA-256", d.clone(), "dpkg-available-sha256")),
+            id: id.clone(),
+            name: name.clone(),
+            version: v.upstream,
+            epoch: v.epoch,
+            release: v.revision,
+            src_name,
+            src_version: s.upstream,
+            src_epoch: s.epoch,
+            src_release: s.revision,
+            arch: get("architecture"),
+            maintainer,
+            depends_on: depends,
+            third_party: Some(third),
+            ..Default::default()
+        };
+        ids.insert(name, id.clone());
+        pkgs.insert(id, pkg);
+    }
+    let mut out: Vec<Package> = pkgs.into_values().collect();
+    for pkg in &mut out {
+        let mut deps: Vec<String> = pkg
+            .depends_on
+            .iter()
+            .filter_map(|d| ids.get(d).cloned())
+            .collect();
+        deps.sort();
+        pkg.depends_on = deps;
+    }
+    Some(out)
+}
+
+fn apk(data: &[u8]) -> Option<Vec<Package>> {
+    use base64::Engine;
+    let mut pkgs: Vec<Package> = Vec::new();
+    let mut pkg = Package::default();
+    let mut version = String::new();
+    let mut provides: HashMap<String, String> = HashMap::new();
+    let trim = |s: &str| -> String {
+        match s.find(['<', '>', '=', '~']) {
+            Some(i) => s[..i].into(),
+            None => s.into(),
+        }
+    };
+    let flush = |pkg: &mut Package, pkgs: &mut Vec<Package>| {
+        if !pkg.name.is_empty() && !pkg.version.is_empty() {
+            pkgs.push(std::mem::take(pkg));
+        } else {
+            *pkg = Package::default();
+        }
+    };
+    for line in lines(data)? {
+        if line.len() < 2 {
+            flush(&mut pkg, &mut pkgs);
+            continue;
+        }
+        let value = line.get(2..)?;
+        match line.get(..2)? {
+            "P:" => pkg.name = value.into(),
+            "V:" => {
+                version = value.into();
+                if !versions::apk_valid(value)? {
+                    return None;
+                }
+                pkg.version = value.into();
+            }
+            "o:" => {
+                pkg.src_name = value.into();
+                pkg.src_version = version.clone();
+            }
+            "L:" => pkg.licenses = licensing::lax_split(value)?,
+            "p:" => {
+                for p in value.split_ascii_whitespace() {
+                    provides.insert(trim(p), pkg.id.clone());
+                }
+            }
+            "D:" => {
+                pkg.depends_on = value
+                    .split_ascii_whitespace()
+                    .filter(|d| !d.starts_with('!'))
+                    .map(trim)
+                    .collect()
+            }
+            "A:" => pkg.arch = value.into(),
+            "m:" => pkg.maintainer = value.into(),
+            "C:" if pkg.digest.is_none() => {
+                let (alg, encoded) = match value.strip_prefix("Q1") {
+                    Some(rest) => ("SHA-1", rest),
+                    None => ("MD5", value),
+                };
+                if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(encoded) {
+                    let hex: String = raw.iter().map(|b| format!("{b:02x}")).collect();
+                    pkg.digest = Some((alg, hex, "apk-installed-db"));
+                }
+            }
+            _ => {}
+        }
+        if !pkg.name.is_empty() && !pkg.version.is_empty() {
+            pkg.id = format!("{}@{}", pkg.name, pkg.version);
+            provides.insert(pkg.name.clone(), pkg.id.clone());
+        }
+    }
+    flush(&mut pkg, &mut pkgs);
+    let mut seen = std::collections::HashSet::new();
+    pkgs.retain(|p| seen.insert(p.name.clone()));
+    for p in &mut pkgs {
+        let mut deps: Vec<String> = p
+            .depends_on
+            .iter()
+            .filter_map(|d| provides.get(d).cloned())
+            .collect();
+        deps.sort();
+        deps.dedup();
+        p.depends_on = deps;
+    }
+    Some(pkgs)
+}
+
+static COMMON: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"/?usr/share/common-licenses/([0-9A-Za-z_.+-]+[0-9A-Za-z+])").unwrap()
+});
+
+fn copyright(data: &[u8]) -> Option<Vec<String>> {
+    let mut found = Vec::new();
+    let mut rest = data;
+    while !rest.is_empty() {
+        let end = memchr::memchr(b'\n', rest).unwrap_or(rest.len());
+        let line = &rest[..end];
+        rest = rest.get(end + 1..).unwrap_or_default();
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.len() > 65536 {
+            return None;
+        }
+        if let Some(value) = line.strip_prefix(b"License:") {
+            found.extend(licensing::dpkg_line(std::str::from_utf8(value).ok()?)?);
+        } else if memchr::memmem::find(line, b"/usr/share/common-licenses/").is_some() {
+            let line = std::str::from_utf8(line).ok()?;
+            if let Some(c) = COMMON.captures(line) {
+                found.push(c[1].to_string());
+            }
+        }
+    }
+    if found.iter().any(|l| !l.is_ascii()) {
+        return None;
+    }
+    Some(licensing::normalize_all(&found))
+}
+
+/// Searches an executable for Go or Rust build information without holding it in memory.
+fn binary_stream(r: &mut dyn Read, window: &mut [u8]) -> Option<bool> {
+    let mut kept = 0;
+    loop {
+        let n = r.read(&mut window[kept..]).ok()?;
+        if n == 0 {
+            return Some(false);
+        }
+        let end = kept + n;
+        if binary_with_packages(&window[..end]) {
+            return Some(true);
+        }
+        kept = end.min(16);
+        window.copy_within(end - kept..end, 0);
+    }
+}
+
+fn analyze(r: &mut dyn Read, deadline: Instant) -> Option<LayerResult> {
+    let mut result = LayerResult::default();
+    let mut window = Vec::new();
+    let (mut status, mut available, mut installed) = (None, None, None);
+    archive::walk(r, |header, data| {
+        if Instant::now() >= deadline {
+            return None;
+        }
+        let path = archive::clean(&header.name);
+        let (dir, file) = match path.rfind('/') {
+            Some(i) => (&path[..=i], &path[i + 1..]),
+            None => ("", path.as_str()),
+        };
+        if file == ".wh..wh..opq" {
+            let dir = dir.trim_end_matches('/');
+            if dir.is_empty() {
+                return None;
+            }
+            result.opaque.push(dir.into());
+            return Some(());
+        }
+        if let Some(name) = file.strip_prefix(".wh.") {
+            result.whiteouts.push(format!("{dir}{name}"));
+            return Some(());
+        }
+        if !matches!(header.kind, b'0' | b'5') {
+            return Some(());
+        }
+        if foreign(&path) {
+            return None;
+        }
+        if header.kind == b'5' {
+            return Some(());
+        }
+        let executable = header.mode & 0o111 != 0;
+        let wanted = matches!(
+            path.as_str(),
+            "etc/debian_version"
+                | "etc/alpine-release"
+                | "etc/lsb-release"
+                | "etc/os-release"
+                | "usr/lib/os-release"
+                | "var/lib/dpkg/status"
+                | "var/lib/dpkg/available"
+                | "lib/apk/db/installed"
+                | "usr/lib/apk/db/installed"
+        ) || (dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums"))
+            || (path.starts_with("usr/share/doc/") && file == "copyright");
+        if !wanted {
+            if executable {
+                window.resize(1 << 18, 0);
+                if binary_stream(data, &mut window)? {
+                    return None;
+                }
+            }
+            return Some(());
+        }
+        let mut bytes = Vec::new();
+        data.take(FILE + 1).read_to_end(&mut bytes).ok()?;
+        if bytes.len() as u64 > FILE || (executable && binary_with_packages(&bytes)) {
+            return None;
+        }
+        let data = bytes.as_slice();
+        match path.as_str() {
+            "etc/debian_version" => {
+                if let Some(name) = first_line(data)? {
+                    result.os.merge(Os {
+                        family: "debian".into(),
+                        name,
+                    });
+                }
+            }
+            "etc/alpine-release" => {
+                if let Some(name) = first_line(data)? {
+                    result.os.merge(Os {
+                        family: "alpine".into(),
+                        name,
+                    });
+                }
+            }
+            "etc/lsb-release" => {
+                let mut ubuntu = false;
+                for line in lines(data)? {
+                    if line == "DISTRIB_ID=Ubuntu" {
+                        ubuntu = true;
+                    } else if ubuntu && let Some(v) = line.strip_prefix("DISTRIB_RELEASE=") {
+                        result.os.merge(Os {
+                            family: "ubuntu".into(),
+                            name: v.trim().into(),
+                        });
+                        break;
+                    }
+                }
+            }
+            "etc/os-release" | "usr/lib/os-release" => {
+                if let Some(os) = os_release(data)? {
+                    result.os.merge(os);
+                }
+            }
+            "var/lib/dpkg/status" => status = Some(bytes),
+            _ if dir == "var/lib/dpkg/info/" && file.ends_with(".md5sums") => {
+                // Trivy's dpkg analyzer fails the whole scan on a line without the two-space separator.
+                let body = data.strip_suffix(b"\n").unwrap_or(data);
+                if !data.is_empty()
+                    && body.split(|&b| b == b'\n').any(|line| {
+                        line.len() > 65536 || memchr::memmem::find(line, b"  ").is_none()
+                    })
+                {
+                    return None;
+                }
+            }
+            "var/lib/dpkg/available" => available = Some(bytes),
+            "lib/apk/db/installed" | "usr/lib/apk/db/installed" => installed = Some((path, bytes)),
+            p if p.starts_with("usr/share/doc/") && file == "copyright" => {
+                if let Some(name) = p["usr/share/doc/".len()..].strip_suffix("/copyright")
+                    && !name.is_empty()
+                    && !name.contains('/')
+                {
+                    let found = copyright(data)?;
+                    if !found.is_empty() {
+                        result.licenses.push((p.into(), name.into(), found));
+                    }
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    })?;
+    if let Some(status) = status {
+        result.packages.push((
+            "var/lib/dpkg/status".into(),
+            dpkg(&status, available.as_deref())?,
+        ));
+    }
+    if let Some((path, data)) = installed {
+        result.packages.push((path, apk(&data)?));
+    }
+    Some(result)
+}
+
+pub(super) struct Inventory {
+    pub os: Os,
+    pub packages: Vec<Package>,
+    pub size: u64,
+}
+
+fn deleted(key: &str, path: &str) -> bool {
+    key == path || key.starts_with(&format!("{path}/"))
+}
+
+/// Reads every layer and merges them like `applier.ApplyLayers`.
+pub(super) fn inventory(
+    image: &mut archive::Image,
+    deadline: Instant,
+) -> Result<Inventory, &'static str> {
+    const EXPANDED: u64 = 2 << 30;
+    let mut layers = Vec::new();
+    let mut size = 0u64;
+    // Language runtimes usually sit in upper layers, so a declined image stops sooner.
+    for index in (0..image.diff_ids.len()).rev() {
+        let (digest, total, mut result) =
+            image.layer(index, EXPANDED - size, deadline, |r| analyze(r, deadline))?;
+        result.digest = digest;
+        result.diff_id = image.diff_ids[index].clone();
+        size += total;
+        layers.push(result);
+    }
+    layers.reverse();
+    merge(layers, size).ok_or("inventory")
+}
+
+fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
+    let mut os = Os::default();
+    let mut infos: BTreeMap<String, Vec<Package>> = BTreeMap::new();
+    let mut licenses: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
+    for layer in &layers {
+        for path in layer.opaque.iter().chain(&layer.whiteouts) {
+            infos.retain(|k, _| !deleted(k, path));
+            licenses.retain(|k, _| !deleted(k, path));
+        }
+        os.merge(layer.os.clone());
+        for (path, pkgs) in &layer.packages {
+            infos.insert(path.clone(), pkgs.clone());
+        }
+        for (path, name, found) in &layer.licenses {
+            licenses.insert(path.clone(), (name.clone(), found.clone()));
+        }
+    }
+    if infos.len() > 1 || !matches!(os.family.as_str(), "debian" | "ubuntu" | "alpine") {
+        return None;
+    }
+    let expected = if os.family == "alpine" { "apk" } else { "dpkg" };
+    if infos.is_empty() || infos.keys().any(|k| !k.contains(expected)) {
+        return None;
+    }
+    let by_name: HashMap<&String, &Vec<String>> = licenses.values().map(|(n, l)| (n, l)).collect();
+    let mut packages: Vec<Package> = infos.into_values().flatten().collect();
+    for pkg in &mut packages {
+        let origin = layers.iter().find(|l| {
+            l.packages.iter().any(|(_, ps)| {
+                ps.iter().any(|p| {
+                    p.name == pkg.name && p.version == pkg.version && p.release == pkg.release
+                })
+            })
+        })?;
+        pkg.layer_digest = origin.digest.clone();
+        pkg.layer_diff_id = origin.diff_id.clone();
+        if let Some(found) = by_name.get(&pkg.name) {
+            pkg.licenses = (*found).clone();
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    packages.retain(|p| seen.insert(p.id.clone()));
+    // The order `trivy sbom` gives packages it decodes: name, then the purl version.
+    packages.sort_by_cached_key(|p| {
+        (
+            p.name.clone(),
+            format_version(0, &p.version, &p.release),
+            p.id.clone(),
+        )
+    });
+    Some(Inventory { os, packages, size })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tar(files: &[(&str, &[u8], u64)]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (name, data, mode) in files {
+            let mut h = [0u8; 512];
+            h[..name.len()].copy_from_slice(name.as_bytes());
+            h[100..107].copy_from_slice(format!("{mode:07o}").as_bytes());
+            h[124..135].copy_from_slice(format!("{:011o}", data.len()).as_bytes());
+            h[156] = b'0';
+            h[257..263].copy_from_slice(b"ustar\0");
+            h[148..156].copy_from_slice(b"        ");
+            let sum: u32 = h.iter().map(|&b| b as u32).sum();
+            h[148..155].copy_from_slice(format!("{sum:06o}\0").as_bytes());
+            out.extend_from_slice(&h);
+            out.extend_from_slice(data);
+            out.resize(out.len().div_ceil(512) * 512, 0);
+        }
+        out.resize(out.len() + 1024, 0);
+        out
+    }
+
+    fn layer(files: &[(&str, &[u8], u64)]) -> Option<LayerResult> {
+        let deadline = Instant::now() + std::time::Duration::from_secs(60);
+        analyze(&mut std::io::Cursor::new(tar(files)), deadline)
+    }
+
+    #[test]
+    fn outer_archive_requires_unique_complete_entries() {
+        let manifest = br#"[{"Config":"config","Layers":["layer"]}]"#;
+        let config = br#"{"rootfs":{"diff_ids":["sha256:0"]}}"#;
+        let mut files = vec![
+            ("manifest.json", &manifest[..], 0o644),
+            ("config", &config[..], 0o644),
+            ("layer", &[0u8; 1024][..], 0o644),
+        ];
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let valid = tar(&files);
+        std::fs::write(file.path(), &valid).unwrap();
+        assert!(archive::open(file.path()).is_some());
+        std::fs::write(file.path(), &valid[..valid.len() - 1536]).unwrap();
+        assert!(archive::open(file.path()).is_none());
+        files.push(("./layer", b"extra", 0o644));
+        std::fs::write(file.path(), tar(&files)).unwrap();
+        assert!(archive::open(file.path()).is_none());
+    }
+
+    #[test]
+    fn layers_follow_trivy_analyzers_and_decline_other_readers() {
+        let status = b"Package: apt\nStatus: install ok installed\nVersion: 1:2.6.1-1\nSource: apt (2.6.0)\nDepends: libc6 (>= 2), gpgv | x\nMaintainer: A <a@example.invalid>\n\nPackage: libc6\nStatus: deinstall ok config-files\nVersion: 2.36\n\nPackage: gpgv\nStatus: install ok installed\nVersion: 2.2\nMaintainer: support@docker.com\n";
+        let copyright = b"License: GPL-2+\n\nLicense: BSD-3-clause or MIT\n";
+        let result = layer(&[
+            ("./etc/debian_version", b"12.4\n", 0o644),
+            ("var/lib/dpkg/status", status, 0o644),
+            ("usr/share/doc/apt/copyright", copyright, 0o644),
+            ("usr/share/doc/copyright", copyright, 0o644),
+            ("usr/share/doc/libc6/.wh.copyright", b"", 0o644),
+            ("usr/bin/tool", b"\x7fELF", 0o755),
+        ])
+        .unwrap();
+        assert!(
+            result.os
+                == Os {
+                    family: "debian".into(),
+                    name: "12.4".into()
+                }
+        );
+        assert_eq!(result.whiteouts, ["usr/share/doc/libc6/copyright"]);
+        let pkgs = &result.packages[0].1;
+        let apt = pkgs.iter().find(|p| p.name == "apt").unwrap();
+        assert_eq!(
+            (
+                apt.id.as_str(),
+                apt.epoch,
+                apt.version.as_str(),
+                apt.release.as_str()
+            ),
+            ("apt@1:2.6.1-1", 1, "2.6.1", "1")
+        );
+        assert_eq!(
+            (apt.src_version.as_str(), apt.depends_on.as_slice()),
+            ("2.6.0", ["gpgv@2.2".to_string()].as_slice())
+        );
+        assert_eq!(pkgs.len(), 2);
+        assert_eq!(
+            pkgs.iter().find(|p| p.name == "gpgv").unwrap().third_party,
+            Some(true)
+        );
+        assert_eq!(
+            result.licenses[0].2,
+            ["GPL-2.0-or-later", "BSD-3-Clause", "MIT"]
+        );
+        for foreign in [
+            ("app/node_modules/x/package.json", &b"{}"[..], 0o644),
+            ("usr/bin/app", b"\xff Go buildinf:", 0o755),
+            (
+                "usr/lib/python3/dist-packages/x.dist-info/METADATA",
+                b"",
+                0o644,
+            ),
+            ("var/lib/dpkg/info/apt.md5sums", b"no separator\n", 0o644),
+            ("etc/os-release", b"ID=wolfi\nVERSION_ID=1\n", 0o644),
+        ] {
+            assert!(layer(&[foreign]).is_none(), "{}", foreign.0);
+        }
+        assert!(layer(&[("usr/bin/app", b"\xff Go buildinf:", 0o644)]).is_some());
+    }
+}

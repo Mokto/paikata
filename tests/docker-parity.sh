@@ -131,6 +131,7 @@ fi
 if want parity; then
 FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
 python3 /tests/managers.py
+python3 /tests/images.py
 fi
 if want source; then
 python3 /tests/source_accuracy.py > source.json || { cat source.json; exit 1; }
