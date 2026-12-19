@@ -1702,6 +1702,10 @@ sample increased by 7 MiB versus `a277d94`.
 
 ## Native C# policies
 
+See [step 2: no C# fallback](#step-2-no-c-fallback) for end-to-end timings.
+
+### Before step 2: file comparison and isolated timings
+
 The reference is Opengrep 2.1.0 with the 33 C# rules from `rules.yaml`, run
 with the scanner's flags (`--no-git-ignore --disable-nosem
 --max-target-bytes=1000000`). No new policies. [The Rust test](../engine/tests/csharp.rs)
@@ -1764,6 +1768,81 @@ excludes report assembly and the former Opengrep fallback.
 | Umbraco-CMS | 25 | 0.61 |
 | aspnetcore | 33 | 0.48 |
 | abp | 23 | 0.46 |
+
+### Step 2: no C# fallback
+
+Compared `b2197fc` (fallback enabled) with `40ed832` (native only) using
+the same synthetic inputs. These are new measurements, not a rerun of the
+19 trees above. The old table times the analysis stage alone and is not
+a baseline for these jobs.
+
+Build each revision's release binary from the Dockerfile's `build` stage
+and run both in the same offline Linux arm64 scanner container. Apple M5
+Max, OrbStack, two CPUs, 2 GiB with no swap, network disabled, Opengrep
+2.1.0, same read-only Trivy and OSV snapshot (18 December 2026).
+Each tree is a complete one-commit Git repository with files `C0.cs`
+through `C{n-1}.cs`. Each file contains one line:
+`namespace Sample; public sealed class C0 { public int Value { get; set; } }`
+with the class number matching the file. No packages or findings.
+
+Run `scan` on the working tree, `run --bundle` on a local full-history
+bundle and `worker` with that same bundle. Enable metrics. Alternate build
+order, discarding one warm-up per mode, input and build. Values are medians
+of seven jobs **before / step 2**. Wall time includes report writes and
+runs from process launch to exit or from sending the worker request to
+receiving its reply. SAST time is part of wall time. Neither includes
+image startup, fixture preparation or bundle creation.
+
+CPU is the change in cgroup v2 `cpu.stat` usage, including helpers and the
+driver. RSS is the largest individual process reported by Linux `wait4`,
+not the sum of concurrent processes. Cgroup memory is the sampled job peak
+including file cache (50 ms interval, so short spikes can be missed).
+Both workers were resident in the same cgroup during the worker trials,
+one idle. They were stopped before measuring the one-shot commands.
+Worker startup to ready was 283 / 294 ms (one observation each), excluded
+from job time. No per-request process RSS was measured for workers.
+
+#### Complete on both builds
+
+| Mode | Files | Wall ms | SAST ms | CPU ms | RSS MiB | Cgroup MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `scan` | 1 | 81.9 / 71.5 | 5.4 / 5.6 | 155.8 / 156.9 | 103.2 / 103.1 | 71.3 / 69.9 |
+| `scan` | 100 | 83.2 / 82.4 | 6.8 / 6.8 | 166.1 / 167.1 | 103.2 / 103.3 | 97.5 / 78.3 |
+| `scan` | 1,000 | 113.1 / 104.6 | 34.8 / 20.2 | 220.3 / 223.4 | 105.9 / 106.3 | 120.1 / 117.3 |
+| `run` | 1 | 77.0 / 72.2 | 5.8 / 5.7 | 127.8 / 123.1 | 102.9 / 103.1 | 95.4 / 95.3 |
+| `run` | 100 | 84.3 / 79.7 | 6.8 / 6.6 | 130.6 / 132.6 | 104.7 / 104.4 | 96.5 / 97.4 |
+| `run` | 1,000 | 108.7 / 110.0 | 15.2 / 14.4 | 184.1 / 182.5 | 106.1 / 106.9 | 113.0 / 113.3 |
+| `worker` | 1 | 69.0 / 65.2 | 5.2 / 5.2 | 111.0 / 110.2 | — | 252.4 / 252.4 |
+| `worker` | 100 | 74.5 / 74.5 | 5.8 / 6.0 | 117.8 / 117.1 | — | 252.4 / 253.1 |
+| `worker` | 1,000 | 102.4 / 99.0 | 13.6 / 13.0 | 164.1 / 163.0 | — | 275.8 / 277.1 |
+
+All 63 paired jobs in this table completed with byte-identical JSON and
+SARIF across builds. Neither build opened Opengrep on these inputs. There
+was no consistent wall-time or CPU improvement. On 1,000 files, `scan`
+was faster in four of seven pairs and the warm worker in five, but
+`run` was slower in five. Even the one-file `scan` varied from 67 to 89 ms
+before and 65 to 90 ms after. These small classes do not represent the
+cost of analysing a production repository.
+
+#### Coverage controls, not speed comparisons
+
+Each control adds one file to the 100-file tree. The table shows median
+wall time in ms for diagnosis only. **At least one build was incomplete**
+on every pair below.
+
+| Extra file | Coverage before / step 2 | `scan` | `run` | `worker` |
+| --- | --- | ---: | ---: | ---: |
+| `Extra.ashx` | Incomplete / incomplete | 239.7 / 68.4 | 243.4 / 73.3 | 215.7 / 74.2 |
+| `Extra.cs` (550,015 bytes) | Complete / incomplete | 3064.3 / 72.1 | 3393.8 / 81.6 | 3041.0 / 79.2 |
+
+The handler contained `class Extra {}` plus a newline. Both builds reported
+`unparsed_source_file`. The large file added 50,000 lines of `// padding`
+to that class. It exceeds the native 512 KiB limit but not the old
+1,000,000-byte external limit. Step 2 reported `source_analysis_limit_reached`
+instead of completing the file. Across the 105 measured jobs per build,
+an inotify watch on the Opengrep executable recorded opens in all 42
+control jobs before and none after. The number of complete jobs fell
+from 84 to 63 on this deliberately mixed panel.
 
 ## Native PHP policies
 
