@@ -51,17 +51,20 @@ def resident(pid):
     return int(rss.split()[1]) * 1024, len(list((proc / "fd").iterdir()))
 
 
-def idle(worker, scratch):
+def idle(worker, scratch, expect_helper):
     children = Path(f"/proc/{worker.pid}/task/{worker.pid}/children").read_text().split()
-    if len(children) != 1 or (Path("/proc") / children[0] / "comm").read_text().strip() != "paikata-trivy":
+    if len(children) != int(expect_helper):
         raise RuntimeError("unexpected worker children")
+    if children and (Path("/proc") / children[0] / "comm").read_text().strip() != "paikata-trivy":
+        raise RuntimeError("unexpected worker helper")
     if any(p.is_file() or p.is_symlink() or p.parent.name == "jobs" for p in scratch.rglob("*")):
         raise RuntimeError("worker retained scratch data")
     rss, fds = resident(worker.pid)
-    helper_rss, helper_fds = resident(children[0])
+    pid = children[0] if children else None
+    helper_rss, helper_fds = resident(pid) if pid else (0, 0)
     memory = counters("memory.stat")
-    return children[0], dict(worker_rss=rss, helper_rss=helper_rss, worker_fds=fds, helper_fds=helper_fds,
-                             cgroup_anon=memory["anon"], cgroup_file=memory["file"])
+    return pid, dict(worker_rss=rss, helper_rss=helper_rss, worker_fds=fds, helper_fds=helper_fds,
+                     cgroup_anon=memory["anon"], cgroup_file=memory["file"])
 
 
 def measure(mode, root, requests):
@@ -90,7 +93,7 @@ def measure(mode, root, requests):
             if json.loads(worker.stdout.readline()) != {"ready": True}:
                 raise RuntimeError("worker unavailable")
             startup = time.monotonic() - begin
-            helper, _ = idle(worker, scratch)
+            helper, _ = idle(worker, scratch, False)
         for i, req in enumerate(requests, 1):
             folder = output / req["id"]
             before = counters("cpu.stat")["usage_usec"]
@@ -135,9 +138,10 @@ def measure(mode, root, requests):
                     failures[line.split('"')[1]] += int(line.split()[-1])
             shutil.rmtree(folder)
             if worker and i < len(requests):
-                pid, snapshot = idle(worker, scratch)
-                if pid != helper:
+                pid, snapshot = idle(worker, scratch, not args.sbom)
+                if helper is not None and pid != helper:
                     raise RuntimeError(f"helper replaced after job {i}")
+                helper = pid
                 samples.append(snapshot)
             if not worker and any(scratch.iterdir()):
                 raise RuntimeError("one-shot retained scratch data")

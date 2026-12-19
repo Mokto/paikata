@@ -106,10 +106,13 @@ def samples(path):
     return values
 
 
+def children(worker):
+    return Path(f"/proc/{worker.pid}/task/{worker.pid}/children").read_text().split()
+
+
 def helper():
-    children = Path(f"/proc/{proc.pid}/task/{proc.pid}/children").read_text().split()
-    assert len(children) == 1, children
-    pid = int(children[0])
+    child, = children(proc)
+    pid = int(child)
     assert Path(f"/proc/{pid}/comm").read_text().strip() == "paikata-trivy"
     return pid
 
@@ -150,6 +153,7 @@ def recheck(inventory):
                                "--bundles", inputs, "--metrics", "--out", out], env=env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
             assert json.loads(worker.stdout.readline()) == {"ready": True}
+            assert not children(worker)
             if name == "after":
                 for case in (dict(req, id="wrong", sbom_sha256="0" * 64),
                              dict(req, id="mixed", commit=first["commit"]),
@@ -160,6 +164,7 @@ def recheck(inventory):
                     assert not (out / case["id"]).exists()
             status = "partial" if name == "missing" else "complete"
             submit(dict(req, id=name), status, process=worker)
+            assert not children(worker)
             worker.stdin.close()
             assert worker.wait(timeout=10) == 0
         compare(root / "standalone", out / name)
@@ -223,8 +228,14 @@ with tempfile.TemporaryDirectory() as work:
         assert json.loads(proc.stdout.readline()) == {"ready": True}
         startup = time.monotonic() - start
         assert samples(reports / "worker.prom")["paikata_worker_job_duration_seconds_count"] == 0
-        pid = helper()
+        assert not children(proc)
+        (bundles / "link.bundle").symlink_to(bundles / "first.bundle")
+        submit(dict(first, id="link"), "failed")
+        assert not children(proc)
+        start = time.monotonic()
         submit(first, "complete")
+        first_job = time.monotonic() - start
+        pid = helper()
         compare(root / "first", reports / "first")
         order = ["secrets", "history", "sast", "iac"]
         complete = json.loads((reports / "first/findings.json").read_bytes())["findings"]
@@ -276,8 +287,6 @@ with tempfile.TemporaryDirectory() as work:
         os.link(bundles / "first.bundle", bundles / "other.bundle")
         submit(dict(first, id="other", repository="other/first"), "failed")
         assert not (reports / "other").exists()
-        (bundles / "link.bundle").symlink_to(bundles / "first.bundle")
-        submit(dict(first, id="link"), "failed")
         warm = []
         for i in range(args.repeat):
             name = f"repeat-{i}"
@@ -288,11 +297,12 @@ with tempfile.TemporaryDirectory() as work:
             compare(root / "first", reports / name)
             assert helper() == pid
             assert not any(p.is_file() for p in scratch.rglob("*")), "worker retained job files"
-        print(f"Worker: {startup:.3f}s startup, {statistics.median(cold):.3f}s one-shot, "
+        print(f"Worker: {startup:.3f}s startup, {first_job:.3f}s first job, {statistics.median(cold):.3f}s one-shot, "
               f"{statistics.median(warm):.3f}s warm ({args.repeat} runs)", flush=True)
         (bundles / "invalid.bundle").write_bytes(b"not a git bundle")
         submit(dict(first, id="invalid"), "failed")
         assert not (reports / "invalid").exists()
+        assert not children(proc)
         os.link(bundles / "second.bundle", bundles / "after.bundle")
         submit(dict(second, id="after"), "complete")
         compare(root / "second", reports / "after")
@@ -300,6 +310,7 @@ with tempfile.TemporaryDirectory() as work:
         for name in ("stalled", "recovered"):
             os.link(bundles / "first.bundle", bundles / (name + ".bundle"))
         submit(dict(first, id="stalled"), "partial")
+        assert not children(proc)
         partial = json.loads((reports / "stalled/findings.json").read_bytes())
         assert partial["failed_scopes"] == ["iac:acme/first"]
         assert any(r["rule_id"] == "AWS-0320" and r["file"] == "bucket.tf" for r in complete)

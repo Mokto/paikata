@@ -122,12 +122,17 @@ reports and deleting job storage.
 
 Use `worker` when you have repeated jobs for **one tenant and GitHub owner**
 and can supply offline bundles or saved CycloneDX inventories. Keep the
-process running between jobs. It starts a private `paikata-trivy`
-subprocess, compiles Trivy 0.77.0's Rego
-policies once and waits for work on stdin. If the helper is still waiting
-for its first request one second after readiness, it asks Go to return
-unused startup memory to the OS once. This can lower idle memory, not the
-startup peak. Each request gets a fresh Rust child, scratch space, home,
+process running between jobs. Before reporting readiness, the worker
+validates the cache directories and runs a sandboxed process to check
+Landlock. It does not start the private `paikata-trivy` configuration
+helper until a bundle request passes input validation. The first such job
+pays for compiling Trivy 0.77.0's Rego policies. Later bundle jobs reuse
+the helper. SBOM-only workers never start it. An SBOM job on a mixed worker
+leaves any existing helper running but does not inherit its socket.
+
+If the helper is still waiting for its first configuration request one
+second after **helper** readiness, it asks Go to return unused startup
+memory to the OS once. Each job gets a fresh Rust child, scratch space, home,
 report directory and Trivy artifact cache.
 Only a bundle job gets a checkout. [Native package checks](#native-package-checks)
 keep advisory records in that child only. Trivy handles unsupported trees
@@ -193,8 +198,12 @@ Wait for `{"id":"job-42","status":"complete"}` before collecting
 `changes` means the changed-file checks succeeded, not a complete scan.
 `partial` preserves successful results alongside `failed_scopes` in either mode. A stalled
 or broken Trivy helper, or a compact helper response over 64 MiB, leaves
-IaC incomplete. The worker replaces the helper before the next job. `failed` means no new report; never reuse an old one. Invalid messages
-can return a null ID. A lost response is unknown. Use `--timeout` for scanner
+IaC incomplete. The worker discards the broken helper and starts a fresh
+one on the next accepted bundle request. If helper initialization fails,
+that request returns `failed` and the worker can still process SBOMs or
+retry initialization on another bundle. `failed` means no new report;
+never reuse an old one. Invalid messages can return a null ID. A lost
+response is unknown. Use `--timeout` for scanner
 timeouts and enforce an outer job deadline and memory, CPU and scratch
 limits. Closing stdin or reaching `--max-jobs` (default 100, counting failed
 requests) retires the worker. Replace workers when refreshing snapshots.
@@ -270,7 +279,9 @@ configuration helper, with fixed reason names:
 
 Each check records at most one reason per job. `no_manifests` still runs
 `trivy fs`.
-Worker duration excludes queue time and initial policy compilation.
+Worker request duration excludes queue time and worker startup but includes
+helper initialization when needed. The child job duration starts after
+helper initialization.
 
 ```promql
 sum by (status) (rate(paikata_worker_jobs_total[5m]))
@@ -3238,8 +3249,8 @@ individual process, not concurrent memory usage. Timings exclude cache
 preparation, worker startup and cloning.
 
 Use `python3 /tests/worker.py --repeat 5` with the same mounts to compare
-one-shot and warm bundle scans. This test times worker initialization
-separately, checks helper reuse across different repositories, tests failed
+one-shot and warm bundle scans. This test times readiness and the first
+bundle separately, checks helper reuse across repositories, tests failed
 requests and stops the helper mid-session to verify timeout recovery.
 
 ### Real repository benchmarks
@@ -3275,8 +3286,9 @@ in both modes.
 For a 1,000-job endurance run, use the two `--repo` arguments above with
 `--mode warm --repeat 500`. Only the benchmark raises `--max-jobs` to the
 request count; the normal worker still retires after 100 requests. The driver
-checks that the same Trivy helper stays alive between jobs and that scratch
-is cleaned up. The final JSON includes windows of up to 100 jobs, including
+checks for a single persistent helper between bundle jobs, no helper in
+SBOM-only runs, and clean scratch space. The final JSON includes windows
+of up to 100 jobs, including
 short runs. Runs of at least 100 jobs also emit these windows to stderr.
 Idle RSS (bytes) and file descriptor counts are sampled between requests,
 not after retirement.
@@ -3285,8 +3297,9 @@ cache alone doesn't establish a leak.
 
 Latency, throughput, CPU and stage statistics cover complete jobs only.
 `seconds`, `job_cpu_seconds` and `stage_seconds` report medians and nearest-rank
-p95/p99. Job time includes local checkout and report writes. Worker startup is
-separate. Wall time includes startup, all attempts, validation and retirement.
+p95/p99. Job time includes local checkout, report writes and, for the first
+bundle, helper startup. Worker readiness is separate. Wall time includes
+startup, all attempts, validation and retirement.
 Neither measure includes remote fetch, scheduling or database preparation.
 Stages overlap, so don't add their medians. For a clean run, divide
 `cpu_seconds` by `jobs` and then by 3.6 for CPU hours per 1,000 similar scans.
