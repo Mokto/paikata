@@ -1616,9 +1616,10 @@ and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives), including
 
 ### Saved image inventories
 
-`sbom` and `deployed` can read OS-only CycloneDX 1.7 inventories written by
-Paikata and Trivy for Debian, Ubuntu and Alpine. The [Rust decoder](engine/src/image/saved.rs)
-rebuilds the same package records as the archive reader, including source
+`sbom` and `deployed` can read CycloneDX 1.7 inventories written by Paikata
+and Trivy for Debian, Ubuntu and Alpine, including installed Node.js packages
+alongside OS packages. The [Rust decoder](engine/src/image/saved.rs)
+rebuilds the same OS package records as the archive reader, including source
 versions, epochs, layer attribution, licences and dependency edges. It checks
 package IDs against component names and versions, regenerates each package
 URL and resolves graph references independently of component order. It does
@@ -1633,10 +1634,18 @@ If that call fails, the image and licence scopes remain incomplete.
 The native image licence check accepts compact or indented JSON, including
 trailing newlines. It ignores whitespace between tokens, not inside strings.
 Duplicate keys and noncanonical string escapes keep the combined Trivy check.
-The file must be at most 16 MiB, with an unambiguous OS-only graph and unique
-package names. The check accepts up to 16,384 licence entries and 1 MiB of
-combined package and licence names. Mixed inventories, unsupported licence
-expressions and repeated choices also stay on Trivy. See
+The file must be at most 16 MiB, with an unambiguous graph and unique OS
+package names. The limits of 16,384 licence entries and 1 MiB of combined
+package and licence names apply across both groups.
+
+Installed `node-pkg` libraries must be direct children of the image root,
+with no outgoing edges. Each needs a matching npm package URL, package ID,
+plain `X.Y.Z` version, package manifest hash and distinct `package.json`
+path. The licence report keeps each installation, including repeated versions
+and scoped names. `Node.js` rows follow `OS Packages` and sort by name,
+version string and install path. No manifest is opened. Other application
+ecosystems, unsupported licence expressions and repeated licence choices
+within a package keep the whole licence check on Trivy. See
 [saved licence checks](tests/small-jobs.md#saved-image-licence-rechecks).
 
 The lifecycle check reads component names and versions directly, without

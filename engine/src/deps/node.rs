@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn valid_name(name: &str) -> bool {
+pub(crate) fn valid_name(name: &str) -> bool {
     name.len() <= 214
         && !name.bytes().any(|b| b.is_ascii_uppercase())
         && (plain(name)

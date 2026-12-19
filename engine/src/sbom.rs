@@ -15,7 +15,7 @@ pub struct Inventory<'a>(
 );
 enum Recheck {
     Source,
-    Image(Option<Vec<Value>>),
+    Image(Option<crate::image::SavedLicenses>),
 }
 impl Recheck {
     fn from_bom(bom: &Value) -> Self {
@@ -320,7 +320,7 @@ impl Analysis for Recheck {
             path.to_str().context("invalid path")?,
             self.prefixes()[0],
             match self {
-                Self::Image(licenses) => licenses.as_deref(),
+                Self::Image(licenses) => licenses.as_ref(),
                 Self::Source => None,
             },
         )?);

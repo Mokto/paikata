@@ -20,6 +20,7 @@ mod node;
 mod nuget;
 mod python;
 pub(crate) use native::prepare;
+pub(crate) use node::valid_name as valid_node_name;
 
 pub type Relationships = BTreeMap<String, Vec<(String, String)>>;
 
@@ -89,7 +90,7 @@ pub fn recheck(
     ctx: &Context,
     path: &str,
     kind: &str,
-    licenses: Option<&[Value]>,
+    licenses: Option<&crate::image::SavedLicenses>,
 ) -> Result<Vec<Finding>> {
     let scanners = if licenses.is_some() {
         "vuln"
@@ -108,7 +109,8 @@ pub fn recheck(
     let mut rows: Vec<Row> = tool::advisory_json(&mut cmd, ctx.cli.timeout)?;
     let mut findings = take_findings(ctx, &mut rows, kind, true)?;
     if let Some(licenses) = licenses {
-        append_licenses(ctx, "OS Packages", licenses, &mut findings)?;
+        append_licenses(ctx, "OS Packages", &licenses.os, &mut findings)?;
+        append_licenses(ctx, "Node.js", &licenses.node, &mut findings)?;
     }
     Ok(findings)
 }
