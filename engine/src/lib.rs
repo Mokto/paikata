@@ -143,6 +143,17 @@ fn file_size(path: &Path) -> Result<(fs::File, u64)> {
     Ok((f, meta.len()))
 }
 
+struct Hashed<R>(R, sha2::Sha256);
+
+impl<R: std::io::Read> std::io::Read for Hashed<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        use sha2::Digest;
+        let n = self.0.read(buf)?;
+        self.1.update(&buf[..n]);
+        Ok(n)
+    }
+}
+
 fn evidence(path: &Path, limit: u64) -> Result<Vec<u8>> {
     use std::io::Read;
     let mut bytes = Vec::new();
@@ -551,14 +562,7 @@ pub fn main() -> Result<ExitCode> {
             path,
             worker_sha256: Some(digest),
         } => {
-            use sha2::{Digest, Sha256};
-            let bytes = evidence(path, 128 * 1024 * 1024)?;
-            ensure!(
-                format!("{:x}", Sha256::digest(&bytes)) == *digest,
-                "inventory digest mismatch"
-            );
-            let mut file = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
-            std::io::Write::write_all(&mut file, &bytes)?;
+            let file = worker::stage_inventory(path, digest)?;
             let input = file
                 .path()
                 .to_str()

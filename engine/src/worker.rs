@@ -52,6 +52,51 @@ pub struct Completion {
     pub metrics_error: bool,
 }
 
+pub fn stage_inventory(path: &Path, digest: &str) -> Result<tempfile::NamedTempFile> {
+    use sha2::{Digest, Sha256};
+    let (source, size) = crate::file_size(path)?;
+    ensure!(size > 0, crate::Reason::ExtractionFailed);
+    ensure!(size <= 128 << 20, crate::Reason::ResourceLimit);
+    let mut input = crate::Hashed(source.take(size + 1), Sha256::new());
+    let mut file = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
+    let copied = io::copy(
+        &mut BufReader::with_capacity(256 << 10, &mut input),
+        &mut file,
+    )?;
+    ensure!(
+        copied == size && format!("{:x}", input.1.finalize()) == digest,
+        "inventory digest mismatch"
+    );
+    Ok(file)
+}
+
+#[test]
+fn inventory_staging_verifies_the_private_copy() -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("inventory");
+    let bytes = vec![b' '; (256 << 10) + 1];
+    let digest = format!("{:x}", Sha256::digest(&bytes));
+    fs::write(&path, &bytes)?;
+    let copy = stage_inventory(&path, &digest)?;
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&path, &link)?;
+    assert!(stage_inventory(&link, &digest).is_err());
+    fs::write(&path, b"{}")?;
+    assert_eq!(fs::read(copy.path())?, bytes);
+    assert!(stage_inventory(&path, &digest).is_err());
+    let file = fs::File::create(&path)?;
+    for (size, reason) in [
+        (0, crate::Reason::ExtractionFailed),
+        ((128 << 20) + 1, crate::Reason::ResourceLimit),
+    ] {
+        file.set_len(size)?;
+        let error = stage_inventory(&path, &digest).unwrap_err();
+        assert_eq!(crate::Reason::classify(&error), reason);
+    }
+    Ok(())
+}
+
 struct Trivy {
     child: Child,
     socket: UnixStream,

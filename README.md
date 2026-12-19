@@ -180,8 +180,10 @@ digest=$(sha256sum bundles/job-43.cdx.json | cut -d' ' -f1)
 printf '{"id":"job-43","repository":"acme/demo","sbom_sha256":"%s"}\n' "$digest"
 ```
 
-The sandboxed child checks the digest and runs the normal offline `sbom`
-analysis on a private copy (regular file, at most 128 MiB). A mismatch or
+The sandboxed child hashes the inventory as it streams it into a private
+copy with a 256 KiB buffer. Only a regular file of at most 128 MiB with
+the expected length and digest reaches offline `sbom` analysis. The
+buffer size bounds staging, not subsequent JSON parsing. A mismatch or
 invalid inventory fails the job. The digest identifies bytes, not their
 origin. Keep the authorized repository, revision, inventory digest and
 snapshot version together in the platform. The platform triggers these
@@ -1625,9 +1627,11 @@ licence or version, and advisory fields it doesn't know.
 
 The reader allows 4,096 outer tar headers, 8 MiB of PAX and GNU long-name
 records, 256 layers and 2 GiB of expanded layer data per archive. It uses
-libdeflate for single-member gzip layers whose compressed and expanded buffers
-**together** fit in 192 MiB. This is a buffer budget, not a process memory
-limit. Larger and multi-member gzip layers stream through
+libdeflate for small or compressible single-member gzip layers whose
+compressed and expanded buffers **together** fit in 192 MiB. This is a
+buffer budget, not a process memory limit. A gzip blob of at least 16 MiB
+streams instead if its compressed size is at least 75% of the size in its
+trailer. These layers, larger layers and multi-member gzip streams use
 [flate2](https://github.com/rust-lang/flate2-rs) (MIT or Apache-2.0) and
 [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (Zlib). Uncompressed
 layers stream directly. Zstandard layers stream through [zstd-rs](https://github.com/gyscos/zstd-rs)

@@ -544,7 +544,7 @@ fn binary_stream(r: &mut dyn Read, window: &mut [u8]) -> Option<bool> {
     }
 }
 
-fn analyze(r: &mut dyn Read, deadline: Instant) -> Option<LayerResult> {
+fn analyze(r: &mut dyn std::io::BufRead, deadline: Instant) -> Option<LayerResult> {
     let mut result = LayerResult::default();
     let mut window = Vec::new();
     let (mut status, mut available, mut installed) = (None, None, None);

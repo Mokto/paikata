@@ -70,6 +70,63 @@ from readiness to the first request. Launch to first bundle result rose
 24.04 ms comparing medians (2.68 ms median within-pair increase). These
 small samples don't establish a throughput gain for repository jobs.
 
+## Streaming worker inventories and archive layers
+
+Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
+One warm-up pair, then seven alternating pairs per input. The first table
+isolates I/O in a release harness: stage a verified inventory on tmpfs, or
+open a synthetic single-layer Docker archive, walk the tar headers and skip
+payloads. Wall time covers the operation; CPU and peak RSS (`wait4`) cover
+the fresh harness process. The layer digest, expanded length and header
+count matched. Medians before / after:
+
+| Input | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| Stage 1 MiB | 0.80 / 0.68 | 1.20 / 1.10 | 2.87 / 2.19 |
+| Stage 10 MiB | 6.72 / 5.60 | 7.49 / 6.25 | 11.88 / 2.19 |
+| Stage 50 MiB | 33.64 / 26.23 | 35.48 / 28.14 | 51.96 / 2.20 |
+| Stage 128 MiB | 83.81 / 64.62 | 88.97 / 68.90 | 129.88 / 2.19 |
+| Gzip, 1 MiB random | 0.85 / 0.83 | 1.26 / 1.17 | 4.03 / 4.04 |
+| Gzip, 16 MiB random | 11.76 / 10.26 | 12.16 / 10.69 | 33.99 / 2.48 |
+| Gzip, 64 MiB random | 42.24 / 39.02 | 42.71 / 39.56 | 130.04 / 2.48 |
+| Gzip, 52 MiB random + 12 MiB zeros | 33.96 / 32.00 | 34.36 / 32.07 | 118.09 / 2.48 |
+| Gzip, 64 MiB zeros | 8.88 / 7.58 | 9.14 / 7.87 | 66.32 / 66.32 |
+| Two gzip members, 64 MiB random | 48.35 / 35.76 | 48.61 / 36.10 | 97.97 / 2.48 |
+| Zstd, 64 MiB random | 34.57 / 32.86 | 34.89 / 33.23 | 3.33 / 3.33 |
+| Plain tar, 64 MiB random | 5.93 / 4.29 | 6.31 / 4.73 | 2.20 / 2.20 |
+
+Layer payloads used Python `Random(437).randbytes`, gzip or zstd level 1,
+and four tar entries. Streaming avoids keeping both buffers for large,
+poorly compressed blobs. The zeros case still uses libdeflate. Separate
+CLI checks matched JSON and SARIF byte for byte on all eight archives;
+offline lifecycle coverage was incomplete, so no image job timing is claimed.
+
+For SBOMs, the same saved `fixtures/repo` inventory was padded with trailing
+JSON whitespace to isolate byte volume, not component count. With identical
+read-only Trivy and npm snapshots, the worker child command (including
+SHA-256 verification, parsing and output) took 45.48 / 46.14 ms at 1 MiB
+and 172.75 / 160.38 ms at 128 MiB. Largest process RSS at 128 MiB was
+134.94 / 135.16 MiB: later parsing still reads the private copy into memory.
+The staging improvement is not a 128 MiB saving for the full job.
+
+In a separate run, each fresh container handled one `worker --metrics`
+request after readiness. Wall and cgroup CPU cover submission to reply.
+Cgroup peak includes startup, driver, tmpfs and charged file cache. All
+requests completed with byte-identical JSON and SARIF across builds.
+A Docker timeout interrupted an earlier run; the table uses only the full
+repeat with seven measured pairs per size.
+
+| SBOM | Wall ms | CPU ms | Cgroup peak MiB |
+| --- | ---: | ---: | ---: |
+| 1 MiB | 132.35 / 141.20 | 120.21 / 124.64 | 37.86 / 38.18 |
+| 10 MiB | 143.00 / 158.78 | 134.62 / 139.18 | 54.41 / 51.16 |
+| 50 MiB | 236.14 / 233.36 | 218.49 / 215.41 | 110.15 / 109.61 |
+| 128 MiB | 415.78 / 380.98 | 383.48 / 353.36 | 265.94 / 265.90 |
+
+At 128 MiB the median paired wall saving was 27.21 ms. The two smallest
+inputs had higher median latency; the 10 MiB case ranged from 124 to 260 ms
+across both builds. These samples do not establish a general speedup.
+
 ## JSON and SARIF output
 
 These benchmarks only write synthetic reports to a temporary directory.

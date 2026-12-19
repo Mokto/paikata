@@ -2,12 +2,13 @@
 //! go-containerregistry, and layer tars as Trivy's `walker.LayerTar` walks them.
 mod oci;
 
+use crate::Hashed;
 pub(crate) use oci::layout;
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{self, BufReader, Read, Seek, SeekFrom},
+    io::{self, BufRead, BufReader, Read, Seek, SeekFrom},
     time::Instant,
 };
 
@@ -110,14 +111,25 @@ fn block(r: &mut dyn Read, buf: &mut [u8; BLOCK]) -> Option<bool> {
     Some(true)
 }
 
-fn skip(r: &mut dyn Read, n: u64) -> Option<()> {
-    (std::io::copy(&mut r.take(n), &mut std::io::sink()).ok()? == n).then_some(())
+fn skip(r: &mut dyn BufRead, mut n: u64) -> Option<()> {
+    while n > 0 {
+        let available = match r.fill_buf() {
+            Ok([]) => return None,
+            Ok(buf) => buf.len(),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        let consumed = n.min(available as u64);
+        r.consume(consumed as usize);
+        n -= consumed;
+    }
+    Some(())
 }
 
 /// Visits headers and contents of a tar stream like Go's `archive/tar`: PAX and GNU long names
 /// apply to the next entry, and header-only types carry no data.
 pub(super) fn walk(
-    r: &mut dyn Read,
+    r: &mut dyn BufRead,
     mut visit: impl FnMut(&Header, &mut dyn Read) -> Option<()>,
 ) -> Option<()> {
     let mut buf = [0u8; BLOCK];
@@ -451,7 +463,7 @@ impl Image {
         index: usize,
         remaining: u64,
         deadline: Instant,
-        visit: impl FnOnce(&mut dyn Read) -> Option<R>,
+        visit: impl FnOnce(&mut dyn BufRead) -> Option<R>,
     ) -> Result<(String, u64, R), &'static str> {
         let layer = self.blobs.get(index).ok_or("archive")?;
         let &(at, size) = self.outer.entries.get(&layer.name).ok_or("archive")?;
@@ -532,14 +544,15 @@ impl Image {
         let mut tail = [0u8; 4];
         file.seek(SeekFrom::Start(at + size - 4)).ok()?;
         file.read_exact(&mut tail).ok()?;
-        let unpacked = u32::from_le_bytes(tail) as usize;
-        if unpacked as u64 > remaining.min(WHOLE - size) {
+        let unpacked = u64::from(u32::from_le_bytes(tail));
+        if unpacked > remaining.min(WHOLE - size) || (size >= 16 << 20 && size * 4 >= unpacked * 3)
+        {
             return None;
         }
         let mut blob = vec![0; size as usize];
         file.seek(SeekFrom::Start(at)).ok()?;
         file.read_exact(&mut blob).ok()?;
-        let data = gunzip_one(&blob, unpacked)?;
+        let data = gunzip_one(&blob, unpacked as usize)?;
         Some((blob, data))
     }
 }
@@ -572,16 +585,6 @@ fn gunzip_one(blob: &[u8], size: usize) -> Option<Vec<u8>> {
     (ok && read == blob.len() && written == size).then_some(out)
 }
 
-struct Hashed<R>(R, Sha256);
-
-impl<R: Read> Read for Hashed<R> {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let n = self.0.read(buf)?;
-        self.1.update(&buf[..n]);
-        Ok(n)
-    }
-}
-
 struct Timed<R>(R, Instant);
 
 impl<R: Read> Read for Timed<R> {
@@ -606,8 +609,26 @@ mod tests {
 
     #[test]
     fn expired_stream_stops_even_when_draining_padding() {
-        let mut reader = Timed(io::repeat(0), Instant::now());
+        let mut reader = BufReader::new(Timed(io::repeat(0), Instant::now()));
         assert!(skip(&mut reader, 512).is_none());
+    }
+
+    #[test]
+    fn skips_only_available_bytes_across_buffers() {
+        let mut reader = BufReader::with_capacity(3, &b"0123456789"[..]);
+        skip(&mut reader, 7).unwrap();
+        assert_eq!(reader.fill_buf().unwrap()[0], b'7');
+        assert!(skip(&mut reader, 4).is_none());
+    }
+
+    #[test]
+    fn large_stored_gzip_bypasses_whole_layer_buffers() {
+        let size = 16 << 20;
+        let mut file = tempfile::tempfile().unwrap();
+        let mut gzip = flate2::write::GzEncoder::new(&mut file, flate2::Compression::none());
+        io::copy(&mut io::repeat(0).take(size), &mut gzip).unwrap();
+        let compressed = gzip.finish().unwrap().stream_position().unwrap();
+        assert!(Image::whole(&mut file, 0, compressed, size).is_none());
     }
 
     #[test]
@@ -651,7 +672,7 @@ mod tests {
         let file = &mut image.outer.file;
         assert!(Image::whole(file, 0, single.len() as u64, budget).is_some());
         assert!(Image::whole(file, single.len() as u64, multi.len() as u64, budget).is_none());
-        let read = |r: &mut dyn Read| {
+        let read = |r: &mut dyn BufRead| {
             let mut head = vec![0; 1000];
             r.read_exact(&mut head).ok()?;
             Some(head)
