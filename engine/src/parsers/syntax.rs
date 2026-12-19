@@ -585,7 +585,6 @@ fn typed_tags(node: Node) -> bool {
 }
 
 pub(super) fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter::Tree> {
-    let mut parser = Parser::new();
     let language = match ext {
         "go" => go::language(),
         "py" => py::language(),
@@ -594,6 +593,15 @@ pub(super) fn raw(src: &str, ext: &str, deadline: Instant) -> Result<tree_sitter
         "ts" | "tsx" | "cts" | "mts" => ts::language(ext),
         _ => js::language(),
     };
+    parse_language(src, language, deadline)
+}
+
+pub(super) fn parse_language(
+    src: &str,
+    language: tree_sitter::Language,
+    deadline: Instant,
+) -> Result<tree_sitter::Tree> {
+    let mut parser = Parser::new();
     parser.set_language(&language)?;
     let mut cancel = |_: &tree_sitter::ParseState| {
         if Instant::now() >= deadline {

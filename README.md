@@ -2817,6 +2817,24 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+### Scala syntax check
+
+```sh
+cargo run --locked -p paikata-engine --example scala-syntax < Example.scala
+```
+
+The Rust [syntax checker](engine/src/parsers/scala.rs) reads one UTF-8 source
+from stdin. It uses [tree-sitter-scala 0.26.15](https://github.com/tree-sitter/tree-sitter-scala)
+([MIT licence](engine/src/parsers/scala.LICENSE)), a combined Scala 2 and 3
+native grammar. It never runs Scala or sbt. Success is silent. A syntax error
+reports the start of the first invalid region as a one-based line and byte
+column, without printing source. Invalid UTF-8, NUL bytes, more than 512 KiB
+or a missed two-second deadline also give a nonzero exit. Cancellation is
+cooperative and cannot interrupt a blocking stdin read.
+
+This checks grammar acceptance, not compiler or version compatibility. It
+runs separately from scans and does not add Scala source policies.
+
 ### Finding regression tests
 
 `cargo test --test parity` runs the CLI against recorded scanner responses.

@@ -22,6 +22,8 @@ mod verify;
 mod web;
 mod worker;
 
+pub use parsers::scala::check_scala_syntax;
+
 use anyhow::{Context as _, Result, ensure};
 use clap::{Parser, Subcommand};
 use report::{Finding, Reason, Report, Severity};
