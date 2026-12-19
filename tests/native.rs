@@ -677,7 +677,10 @@ fn csharp_only_gaps_do_not_look_partially_complete() {
 
 #[test]
 fn broad_language_selection_does_not_invalidate_csharp_discovery() {
-    for (name, body) in [("report", "#!/usr/bin/env perl\n"), ("composer.json", "{")] {
+    for (name, body) in [
+        ("report", "#!/usr/bin/env python3\n"),
+        ("composer.json", "{"),
+    ] {
         let run = scan(
             &[("Good.cs", "class Good {}"), (name, body)],
             |root| {
@@ -700,6 +703,31 @@ fn broad_language_selection_does_not_invalidate_csharp_discovery() {
                 .contains(&"sast:test".into())
         );
     }
+}
+
+#[test]
+fn plain_perl_scripts_do_not_request_external_languages() {
+    let run = scan(
+        &[
+            ("report", "#!/usr/bin/env perl\n"),
+            ("other", "#!/usr/bin/perl\n"),
+            ("main.js", "const value = 1;\n"),
+        ],
+        |root| {
+            for name in ["report", "other"] {
+                fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            vec![]
+        },
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    assert!(
+        !run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .contains(&"sast:test".into())
+    );
 }
 
 #[test]

@@ -120,13 +120,15 @@ impl Sast {
                 .metadata()
                 .is_ok_and(|m| m.permissions().mode() & 0o111 == 0)
         {
-            self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
             match shebang(&entry.path()) {
-                Some(Shebang::Shell) => ext = "sh",
-                // Opengrep selects no language for a file without a shebang.
+                Some(Shebang::Shell) => {
+                    self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
+                    ext = "sh";
+                }
+                Some(Shebang::Perl) if ext.is_empty() => return,
                 Some(Shebang::None) => return,
-                // Native policies only find files by extension, so they must not run alone.
-                Some(Shebang::Other) | None => {
+                _ => {
+                    self.javascript_targets_unknown = true;
                     self.require_all();
                     return;
                 }
@@ -1024,6 +1026,7 @@ fn extensionless(path: &str) -> bool {
 
 enum Shebang {
     Shell,
+    Perl,
     Other,
     None,
 }
@@ -1039,6 +1042,11 @@ fn shebang(path: &Path) -> Option<Shebang> {
     let line = prefix.split(|b| *b == b'\n').next().unwrap_or_default();
     Some(if !line.starts_with(b"#!") {
         Shebang::None
+    } else if matches!(
+        line,
+        b"#!/usr/bin/perl" | b"#!/usr/local/bin/perl" | b"#!/usr/bin/env perl"
+    ) {
+        Shebang::Perl
     } else if shebang_shell(&String::from_utf8_lossy(line)) {
         Shebang::Shell
     } else {
