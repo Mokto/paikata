@@ -701,17 +701,18 @@ pub(super) fn inventory(
 ) -> Result<Inventory, &'static str> {
     const EXPANDED: u64 = 2 << 30;
     let mut layers = Vec::new();
+    layers.resize_with(image.diff_ids.len(), LayerResult::default);
     let mut size = 0u64;
-    // Language runtimes usually sit in upper layers, so a declined image stops sooner.
-    for index in (0..image.diff_ids.len()).rev() {
+    // Small upper layers can rule out the native path before a large inflation. Keep the
+    // base last for reading, but apply whiteouts and determine origins in manifest order.
+    for index in image.read_order() {
         let (digest, total, mut result) =
             image.layer(index, EXPANDED - size, deadline, |r| analyze(r, deadline))?;
         result.digest = digest;
         result.diff_id = image.diff_ids[index].clone();
         size += total;
-        layers.push(result);
+        layers[index] = result;
     }
-    layers.reverse();
     merge(layers, size).ok_or("inventory")
 }
 
@@ -815,6 +816,48 @@ mod tests {
         files.push(("./layer", b"extra", 0o644));
         std::fs::write(file.path(), tar(&files)).unwrap();
         assert!(archive::open(file.path()).is_none());
+    }
+
+    #[test]
+    fn reading_small_upper_layers_first_preserves_manifest_order() {
+        let manifest = br#"[{"Config":"config","Layers":["base","small","large"]}]"#;
+        let config = br#"{"rootfs":{"diff_ids":["base","small","large"]}}"#;
+        let base = tar(&[("etc/debian_version", b"12.4\n", 0o644)]);
+        let status = "var/lib/dpkg/status";
+        let small = tar(&[(
+            status,
+            b"Package: apt\nStatus: install ok installed\nVersion: 1\n\n",
+            0o644,
+        )]);
+        let large = tar(&[
+            (
+                status,
+                b"Package: apt\nStatus: install ok installed\nVersion: 2\n\n",
+                0o644,
+            ),
+            ("padding", &[0; 4096], 0o644),
+        ]);
+        let file = tempfile::NamedTempFile::new().unwrap();
+        std::fs::write(
+            file.path(),
+            tar(&[
+                ("manifest.json", manifest, 0o644),
+                ("config", config, 0o644),
+                ("base", &base, 0o644),
+                ("small", &small, 0o644),
+                ("large", &large, 0o644),
+            ]),
+        )
+        .unwrap();
+        let mut image = archive::open(file.path()).unwrap();
+        assert_eq!(image.read_order(), [1, 2, 0]);
+        let result = inventory(
+            &mut image,
+            Instant::now() + std::time::Duration::from_secs(30),
+        )
+        .unwrap();
+        assert_eq!(result.packages[0].version, "2");
+        assert_eq!(result.packages[0].layer_diff_id, "large");
     }
 
     #[test]

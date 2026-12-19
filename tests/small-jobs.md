@@ -3718,3 +3718,67 @@ and SARIF reports matched forced Trivy byte for byte. Of these:
 - Three `nginx:1.27` runs still lacked the Java database and produced no
   inventory. The other 79 runs had an incomplete offline lifecycle scope.
   This is a format comparison, not a complete-scan performance result.
+
+## Streaming and fallback
+
+The PostgreSQL 16 Alpine fixture has a 0.81 MiB compressed layer that makes
+Rust hand off to Trivy. Reading from the top down reached that layer only
+**after** expanding another layer to 279 MiB. The reader now visits smaller
+upper blobs first, breaking size ties from the top down and leaving the base
+until last. It stores each result at its original index. Only after every
+layer succeeds does it apply whiteouts, resolve package origins and merge
+files, in manifest order. A three-layer regression checks that visiting
+layers 1, 2, 0 still leaves the package version and origin from layer 2.
+
+Skipping unused tar bytes directly in the reader's buffer instead of copying
+them to a sink did not address the late fallback on its own. In a separate
+five-pair trial the PostgreSQL native stage stayed at 444 ms. Sorting all
+layers by size brought it down to 2 ms, but would read the 27 MiB nginx
+base before a 39 MiB upper layer that requires Trivy. Keeping the base last
+avoids that work. In another trial, combining this order with buffer-based
+skips and buffered OCI staging produced mixed results: the median Debian 12
+wall time rose from 185 to 206 ms and the Alpine build image fell from 438 to
+421 ms. The host timings varied widely, including for the unchanged build.
+Neither buffer change was retained.
+
+**Layer order alone.** Five pairs per archive on the local development
+panel, alternating the order of the two builds each round (130 fresh
+processes). Both ran `image --archive --offline --metrics` with the same
+read-only database snapshot and fresh writable scratch. Values are medians,
+top-down → smaller upper layers first. Wall time excludes container startup.
+CPU includes child processes. RSS is the largest process peak, not their sum;
+the container's cgroup peak includes charged file cache. The last column is
+`image_packages`, not the cost of the subsequent reference scan.
+
+| Image | Wall (ms) | CPU (ms) | Max RSS (MiB) | Cgroup (MiB) | Native stage (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Alpine 3.21 | 19 → 18 | 14 → 14 | 22 → 21 | 21 → 20 | 11 → 11 |
+| Debian 12 | 155 → 155 | 150 → 150 | 194 → 193 | 192 → 193 | 140 → 139 |
+| Debian build tools | 777 → 782 | 772 → 778 | 195 → 194 | 193 → 192 | 697 → 703 |
+| Ubuntu build tools | 567 → 568 | 563 → 564 | 107 → 106 | 105 → 105 | 499 → 501 |
+| Alpine build tools | 375 → 377 | 372 → 373 | 22 → 22 | 20 → 20 | 367 → 368 |
+| Alpine build tools, OCI zstd | 205 → 204 | 200 → 199 | 17 → 16 | 12 → 12 | 195 → 194 |
+| PostgreSQL 16 Alpine | 1744 → 1308 | 1935 → 1480 | 135 → 135 | 215 → 215 | 437 → 2 |
+| PostgreSQL 16 Alpine, OCI zstd | 744 → 516 | 828 → 597 | 158 → 152 | 362 → 351 | 234 → 2 |
+| nginx 1.27 | 617 → 614 | 961 → 964 | 146 → 145 | 144 → 144 | 101 → 101 |
+| Python 3.12 Alpine | 269 → 265 | 332 → 332 | 133 → 132 | 65 → 65 | 36 → 38 |
+| Python 3.12 slim | 485 → 489 | 660 → 669 | 134 → 133 | 66 → 64 | 31 → 35 |
+| Node 22 Alpine | 685 → 668 | 780 → 761 | 129 → 130 | 181 → 181 | 4 → 4 |
+| Node 20 slim | 582 → 587 | 957 → 945 | 305 → 305 | 237 → 236 | 5 → 5 |
+
+Only PostgreSQL consistently avoided a large inflation. The heuristic can
+also do extra work: on Python slim it visited a smaller layer before reaching
+the one that forced fallback, adding 4 ms to the median native stage. There
+was no consistent gain on native-only archives. JSON and SARIF hashes were
+stable across runs and builds for each input. All runs lacked offline lifecycle
+coverage; the ten nginx runs also lacked SBOM, image and licence coverage.
+These are not complete-scan timings.
+
+**Archive parity.** Across the 27 original Docker archives and 82 format
+variants, layer ordering preserved the reader choice and byte-identical JSON
+and SARIF in all 109 pairs. Normalized inventories matched on all 85 native
+inputs and 12 fallback inputs. For eight Node.js fallback pairs the only
+difference was Trivy's choice of duplicate npm paths. All 87 differing
+selections were verified against names and versions in the original layers.
+The four nginx 1.27 inputs still had no inventory on either build because
+the Java database was unavailable.
