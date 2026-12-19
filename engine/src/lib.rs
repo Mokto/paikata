@@ -58,6 +58,8 @@ struct Cli {
     metrics: bool,
     #[arg(skip)]
     stats: std::sync::Mutex<metrics::Stats>,
+    #[arg(skip)]
+    feeds: std::sync::OnceLock<Result<ureq::Agent, Reason>>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,
 }
@@ -76,6 +78,8 @@ enum Mode {
     Worker(worker::Worker),
     /// Check a source checkout and generate a CycloneDX SBOM.
     Scan { path: PathBuf },
+    /// Repack an idle OSV cache into a new indexed snapshot for offline workers.
+    PrepareOsvCache { source: PathBuf, dest: PathBuf },
     /// Check Scala syntax in a file, a directory of .scala files, or stdin (-). No security scan.
     ScalaSyntax { path: PathBuf },
     /// Inventory a container reference or local image archive and check its SBOM.
@@ -489,7 +493,10 @@ pub fn main() -> Result<ExitCode> {
     let memory = (cli.metrics
         && !matches!(
             cli.command,
-            Mode::Worker(_) | Mode::MavenMirror { .. } | Mode::ScalaSyntax { .. }
+            Mode::Worker(_)
+                | Mode::PrepareOsvCache { .. }
+                | Mode::MavenMirror { .. }
+                | Mode::ScalaSyntax { .. }
         ))
     .then(metrics::Monitor::start)
     .flatten();
@@ -508,6 +515,10 @@ pub fn main() -> Result<ExitCode> {
     let (input, target) = match &cli.command {
         Mode::Worker(worker) => return worker.serve(&cli),
         Mode::ScalaSyntax { path } => return parsers::scala::run(path, cli.timeout),
+        Mode::PrepareOsvCache { source, dest } => {
+            scanners::osv::prepare(source, dest)?;
+            return Ok(ExitCode::SUCCESS);
+        }
         Mode::MavenMirror { dest, previous } => {
             scanners::osv::pom::mirror(dest, previous.as_deref())?;
             return Ok(ExitCode::SUCCESS);
@@ -640,7 +651,10 @@ pub fn main() -> Result<ExitCode> {
         }
     }
     match cli.command {
-        Mode::Worker(_) | Mode::MavenMirror { .. } | Mode::ScalaSyntax { .. } => unreachable!(),
+        Mode::Worker(_)
+        | Mode::PrepareOsvCache { .. }
+        | Mode::MavenMirror { .. }
+        | Mode::ScalaSyntax { .. } => unreachable!(),
         Mode::Run(_) | Mode::Scan { .. } => {
             let bom = check_source(&ctx, &mut report)?;
             if let Some(dir) = checkout {

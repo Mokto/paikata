@@ -314,10 +314,12 @@ Trivy cache. Use a new destination each time.
 
 ```sh
 docker build -t paikata:local .
-mkdir -p "$PWD/reports"
-python3 scripts/prepare-osv-cache.py "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY" "$PWD/osv-snapshot"
+mkdir -p "$PWD/reports" "$PWD/snapshots"
+docker run --rm --network none --user "$(id -u):$(id -g)" \
+  -v "$OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY:/cache:ro" -v "$PWD/snapshots:/out" \
+  paikata:local prepare-osv-cache /cache /out/osv
 docker run --rm --network none --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/osv-snapshot:/osv:ro" \
+  -e OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY=/osv -v "$PWD/snapshots/osv:/osv:ro" \
   -e TRIVY_CACHE_DIR=/trivy -v "$TRIVY_CACHE_DIR:/trivy:ro" \
   -v "$PWD/source.bundle:/source.bundle:ro" -v "$PWD/reports:/reports" \
   paikata:local run owner/repo "$COMMIT" --bundle /source.bundle --offline --out /reports/job-43
@@ -328,7 +330,7 @@ add a POM mirror to the OSV snapshot before publishing it. This is the only
 step that needs network access, to Maven Central:
 
 ```sh
-paikata maven-mirror "$PWD/osv-snapshot/maven" --previous "$PREVIOUS/maven"
+paikata maven-mirror "$PWD/snapshots/osv/maven" --previous "$PREVIOUS/maven"
 ```
 
 It mirrors the 100 newest releases of [common parents and BOMs](engine/src/scanners/osv/pom.rs),
@@ -337,10 +339,11 @@ with every parent and BOM they need: about 21,000 POMs and 190 MB. The first
 run downloads them in about 20 minutes. `--previous` hard-links POMs from an
 earlier mirror, so a nightly rebuild downloads only the version lists and new releases.
 
-The Python helper retains every ZIP entry without compression and writes
-a package-name index beside each archive. It publishes the snapshot only
-after all ecosystems are ready. **Rebuild older snapshots once to enable
-indexed lookups.** No new flags are required.
+`paikata prepare-osv-cache SOURCE DEST` replaces `scripts/prepare-osv-cache.py`.
+It reads stored or deflated ZIPs, retains every entry uncompressed and writes
+the same package-name index beside each archive. It publishes a new destination
+only after all ecosystems are ready. Existing `paikata-v1` snapshots remain
+usable. Rebuild older snapshots once to enable indexed lookups.
 
 In hosted jobs and `--offline` scans, the [Rust OSV matcher](engine/src/scanners/osv/native.rs)
 reads indexed advisories directly for stable npm, Cargo, Go, PyPI, Maven,
@@ -477,12 +480,10 @@ inputs. Do not mount the Docker socket. For a local image, use an archive.
 
 For a native install on macOS or Linux, install a C compiler and Rust 1.100 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
-the external tools below and Git for the checks you use. Direct HTTPS
-lookups run in Rust; [proxy and custom CA settings](#network-and-attribution) can
-require curl. Absolute paths
+the external tools below and Git for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
-`PAIKATA_TRIVY_BIN`, `PAIKATA_TYPESCRIPT_BIN` and `CURL_BIN` override PATH for
+`PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
 one-shot commands. Use the Docker image for `worker`; its child processes
 use the image tools. `psa` and source non-root checks run in Rust and need
 no helper. The [Go reference](psa/main.go) is a test oracle only; set
@@ -2930,17 +2931,18 @@ sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
 
-Lifecycle and enrichment requests share a Rust `ureq` client within one
-process. Direct requests require HTTPS and a 200 response, do not follow
-redirects, and stream at most 16 MiB of JSON per response. Each request
-uses the shorter of `--timeout` and 45 seconds. The client uses the first
-available PEM bundle at `/etc/ssl/certs/ca-certificates.crt` or
-`/etc/ssl/cert.pem`, or bundled WebPKI roots if neither exists.
+Lifecycle and enrichment feeds share a Rust `ureq` client within each job.
+Requests require HTTPS and HTTP 200, do not follow redirects, and stream
+at most 16 MiB of JSON. Each request uses the shorter of `--timeout` and
+45 seconds. The client uses the first available system PEM bundle at
+`/etc/ssl/certs/ca-certificates.crt` or `/etc/ssl/cert.pem`, or bundled
+WebPKI roots if neither exists. Set `CURL_CA_BUNDLE` or `SSL_CERT_FILE`
+to a trusted PEM bundle (up to 4 MiB) to replace those roots.
 
-Setting `CURL_BIN`, `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
-`https_proxy` or `all_proxy` (including uppercase proxy names) selects curl
-before the request to preserve its proxy and trust settings. The image
-retains curl for these cases. Failed Rust requests never retry through curl.
+The Rust client supports `https_proxy` and `all_proxy` (including uppercase
+names). The image does not include the curl executable. For curl-specific
+settings such as `SSL_CERT_DIR`, set `CURL_BIN` to a caller-supplied
+curl-compatible executable. Failed Rust requests never retry through curl.
 
 `--offline` disables database refresh and external feed lookups and conflicts
 with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
@@ -3031,6 +3033,18 @@ marks its scope incomplete without dropping unrelated results.
 each recorded finding. Review changes to this file individually: a fingerprint
 change can break continuity with earlier reports. Do not regenerate the baseline
 just to make a failing test pass.
+
+The runtime image contains no Python interpreter. For in-image test commands
+shown as `python3 /tests/...`, use [the test wrapper](tests/docker-test.sh)
+from the repository root instead of `docker run --rm --entrypoint python3`.
+It exports the Dockerfile's `test-python` stage and mounts it read-only at
+`/test-python`, outside the scanner's `PATH`. For example:
+
+```sh
+./tests/docker-test.sh --network none --cap-drop ALL \
+  -v "$PWD/tests:/tests:ro" -v "$PWD/fixtures:/fixtures:ro" \
+  --add-host endoflife.date:127.0.0.1 paikata:local /tests/feeds.py
+```
 
 Run `./tests/docker-parity.sh` after changing scanners, flags or the Dockerfile.
 CI runs it as four parallel shards per architecture; pass `parity`, `source`,

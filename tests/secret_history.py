@@ -287,7 +287,7 @@ echo loose | git hash-object -w --stdin > /dev/null
 : > /tmp/calls
 paikata scan --offline --out /tmp/full /tmp/r > /dev/null 2>&1 || true
 echo "full: $(grep ' git$' /tmp/calls)"
-python3 - <<'EOF'
+/test-python/bin/python3 - <<'EOF'
 import json
 for name in ("native", "full"):
     report = json.load(open(f"/tmp/{name}/findings.json"))
@@ -310,7 +310,7 @@ def main():
         for name, build in cases:
             path = Path(tmp) / name
             build(path)
-            out = subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{path}:/in:ro",
+            out = subprocess.run(["tests/docker-test.sh", "--network", "none", "-v", f"{path}:/in:ro",
                                   "--entrypoint", "sh", image, "-c", SCAN], capture_output=True, text=True)
             lines = out.stdout.splitlines()
             calls = dict(line.split(": ", 1) for line in lines if line.startswith(("native: ", "full: ")))

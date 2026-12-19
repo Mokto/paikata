@@ -124,9 +124,20 @@ RUN mkdir -p /tmp/zap/plugin && \
     cp -R CHANGELOG.md README db lang lib license xml zap.sh zap-*.jar /tmp/zap/ && \
     cd plugin && printf '%s\n' *.zap | sort -Vr | awk -F- '!seen[$1]++' | xargs cp -t /tmp/zap/plugin/
 
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS fast
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS debian-base
+
+FROM debian-base AS python
+RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml && \
+    rm /usr/lib/python3.11/sitecustomize.py
+
+FROM scratch AS test-python
+COPY --from=python /usr/bin/python3.11 /bin/python3
+COPY --from=python /usr/lib/python3.11 /lib/python3.11
+COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
+
+FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git openssl openjdk-17-jre-headless python3-yaml && \
+        ca-certificates git openssl openjdk-17-jre-headless && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
 ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"

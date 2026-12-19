@@ -208,23 +208,33 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
 
 const FETCH_LIMIT: u64 = 16 << 20;
 
-fn https_agent() -> Result<ureq::Agent> {
+fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
     use ureq::tls::{PemItem, TlsConfig, parse_pem};
+
+    // ureq also considers HTTP_PROXY for HTTPS, unlike curl.
+    let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
+        .iter()
+        .any(|k| env::var_os(k).is_some_and(|v| !v.is_empty()))
+        .then(|| ureq::Proxy::try_from_env().ok_or(Reason::InternalError))
+        .transpose()?;
     let mut config = ureq::Agent::config_builder()
+        .proxy(proxy)
         .https_only(true)
         .max_redirects(0)
-        .proxy(None);
-    for path in ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"] {
-        let path = std::path::Path::new(path);
-        if !path.try_exists()? {
+        .timeout_global(Some(Duration::from_secs(seconds)));
+    let bundle = env::var_os("CURL_CA_BUNDLE").or_else(|| env::var_os("SSL_CERT_FILE"));
+    for system in ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"] {
+        let path = std::path::Path::new(bundle.as_deref().unwrap_or(system.as_ref()));
+        if bundle.is_none() && !path.try_exists()? {
             continue;
         }
         let pem = crate::evidence(path, 4 << 20)?;
         let mut roots = Vec::new();
         for item in parse_pem(&pem) {
-            if let PemItem::Certificate(cert) = item? {
-                roots.push(cert);
-            }
+            let PemItem::Certificate(cert) = item? else {
+                bail!("invalid CA bundle")
+            };
+            roots.push(cert);
         }
         ensure!(!roots.is_empty(), Reason::ToolUnavailable);
         config = config.tls_config(TlsConfig::builder().root_certs(roots.into()).build());
@@ -257,25 +267,11 @@ fn response_json(mut response: ureq::http::Response<ureq::Body>) -> Result<Value
     })
 }
 
-pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
-    static AGENT: std::sync::LazyLock<Result<ureq::Agent>> = std::sync::LazyLock::new(https_agent);
-    ensure!(seconds > 0, Reason::Timeout);
+pub fn fetch(url: &str, cli: &crate::Cli) -> Result<Value> {
+    ensure!(cli.timeout > 0, Reason::Timeout);
     ensure!(url.starts_with("https://"), Reason::UnsupportedInput);
-    let seconds = seconds.min(45);
-    // curl and ureq differ on proxy precedence, bypass lists and custom CA paths.
-    if [
-        "CURL_BIN",
-        "CURL_CA_BUNDLE",
-        "SSL_CERT_FILE",
-        "SSL_CERT_DIR",
-        "https_proxy",
-        "HTTPS_PROXY",
-        "all_proxy",
-        "ALL_PROXY",
-    ]
-    .iter()
-    .any(|key| env::var_os(key).is_some())
-    {
+    let seconds = cli.timeout.min(45);
+    if env::var_os("CURL_BIN").is_some() {
         let dir = tempfile::tempdir()?;
         let output = run(
             binary("curl")
@@ -297,28 +293,27 @@ pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
         );
         return Ok(serde_json::from_reader(BufReader::new(output))?);
     }
-    let agent = AGENT.as_ref().map_err(|_| Reason::ToolUnavailable)?;
-    let response = agent
-        .get(url)
-        .config()
-        .timeout_global(Some(Duration::from_secs(seconds)))
-        .build()
-        .call()
-        .map_err(http_error)?;
-    response_json(response)
+    let agent = cli
+        .feeds
+        .get_or_init(|| feed_agent(seconds).map_err(|e| Reason::classify(&e)))
+        .as_ref()
+        .map_err(|e| *e)?;
+    response_json(agent.get(url).call().map_err(http_error)?)
 }
 
 #[test]
 fn fetch_rejects_plaintext_and_zero_timeout() {
-    let agent = https_agent().unwrap();
+    use clap::Parser;
+    let agent = feed_agent(1).unwrap();
     assert!(agent.config().https_only());
     assert_eq!(agent.config().max_redirects(), 0);
-    assert!(agent.config().proxy().is_none());
+    let mut cli = crate::Cli::parse_from(["paikata", "scan", "."]);
     for (url, seconds, reason) in [
         ("http://example.invalid", 1, Reason::UnsupportedInput),
         ("https://example.invalid", 0, Reason::Timeout),
     ] {
-        assert_eq!(Reason::classify(&fetch(url, seconds).unwrap_err()), reason);
+        cli.timeout = seconds;
+        assert_eq!(Reason::classify(&fetch(url, &cli).unwrap_err()), reason);
     }
 }
 

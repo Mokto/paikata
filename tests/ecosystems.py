@@ -147,7 +147,7 @@ def check_osv_upgrades(root):
         advisory("OSV-8", {"Fixture.Library": interval("1.0.0-Preview.1", "1.0.1")}, "NuGet")
         advisory("OSV-9", {"Fixturé.Library": interval("0", "1.0.2")}, "NuGet")
     cache = root / "indexed"
-    subprocess.run(["python3", "/prepare.py", root / "raw", cache], check=True)
+    subprocess.run(["paikata", "prepare-osv-cache", root / "raw", cache], check=True)
     probe = root / "osv-scanner"
     probe.write_text('#!/bin/sh\necho checked >> "$CALLS"\nexec /usr/local/bin/osv-scanner "$@"\n')
     probe.chmod(0o700)

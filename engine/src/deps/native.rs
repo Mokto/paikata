@@ -295,8 +295,15 @@ fn isolated(file: &str) -> Option<bool> {
                 return None;
             }
             let path = env::var_os("PATH")?;
-            let bin = env::split_paths(&path).find(|p| p.join("python3").exists())?;
-            if bin != Path::new("/usr/bin") || !absent(Path::new("/lib/site-packages"))? {
+            for bin in env::split_paths(&path) {
+                if !absent(&bin.join("python3"))? {
+                    if bin != Path::new("/usr/bin") {
+                        return None;
+                    }
+                    break;
+                }
+            }
+            if !absent(Path::new("/lib/site-packages"))? {
                 return None;
             }
             for (i, entry) in fs::read_dir("/usr/lib").ok()?.enumerate() {
