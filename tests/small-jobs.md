@@ -70,6 +70,25 @@ The writer now serializes common SARIF fields directly in key order and
 borrows the deployment map instead of copying it into a second JSON tree.
 It uses a 64 KiB output buffer. These figures don't measure scan latency.
 
+### SARIF strings
+
+A separate run compared `ef3175d` with streaming the message and rule ID
+and borrowing paths that need no escaping. Same machine and protocol as
+above. Also run `report::report_write_plain_paths` on both builds, adding
+that test to the baseline. Its 10,000 rows use distinct ASCII paths and
+quoted, multiline messages. All four inputs produced identical JSON and
+SARIF bytes across builds.
+
+| Synthetic input | Pairs per process | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| One finding | 1,000 | 0.320 / 0.323 | 320.0 / 319.1 | 8.17 / 8.02 |
+| 10,000 findings, escaped paths | 5 | 15.10 / 13.65 | 78.7 / 70.7 | 15.89 / 15.66 |
+| 10,000 findings, plain paths | 5 | 14.49 / 12.96 | 78.6 / 71.7 | 17.39 / 17.19 |
+| 10,000 deployments, no findings | 5 | 1.232 / 1.245 | 11.3 / 11.2 | 12.66 / 12.56 |
+
+Median write time rose about 1% on the one-row and deployment-only inputs.
+Compare within each table: the baseline also varied between runs.
+
 ## Where the time goes
 
 Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,

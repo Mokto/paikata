@@ -1,9 +1,11 @@
 use anyhow::{Result, ensure};
-use serde::{Serialize, Serializer};
+use serde::{Serialize, Serializer, ser::SerializeSeq};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    fmt::Arguments,
     io::{BufWriter, Write},
     path::Path,
 };
@@ -326,46 +328,39 @@ impl Finding {
         };
     }
 
-    fn sarif(&self) -> SarifResult<'_> {
+    fn write_sarif_result<S: SerializeSeq>(&self, results: &mut S) -> Result<(), S::Error> {
         let level = match self.severity {
             Severity::Unknown | Severity::Low => "note",
             Severity::Medium => "warning",
             _ => "error",
         };
-        let message = if self.remediation != self.detail && !self.remediation.is_empty() {
-            format!("{}: {} {}", self.title, self.detail, self.remediation)
+        let text = if self.remediation != self.detail && !self.remediation.is_empty() {
+            format_args!("{}: {} {}", self.title, self.detail, self.remediation)
         } else {
-            format!("{}: {}", self.title, self.detail)
+            format_args!("{}: {}", self.title, self.detail)
         };
-        let locations = self.file.as_ref().map(|path| {
-            use std::fmt::Write;
-            let mut uri = String::with_capacity(path.len());
-            for b in path.bytes() {
-                if b.is_ascii_alphanumeric() || b"-._/~".contains(&b) {
-                    uri.push(char::from(b));
-                } else {
-                    write!(uri, "%{b:02X}").unwrap();
-                }
-            }
+        let locations = self.file.as_deref().map(|path| {
             [Location {
                 physical_location: PhysicalLocation {
-                    artifact_location: ArtifactLocation { uri },
+                    artifact_location: ArtifactLocation {
+                        uri: artifact_uri(path),
+                    },
                     region: Region {
                         start_line: self.line.unwrap_or(1).max(1),
                     },
                 },
             }]
         });
-        SarifResult {
+        results.serialize_element(&SarifResult {
             level,
             locations,
-            message: Message { text: message },
+            message: Message { text },
             partial_fingerprints: Fingerprints {
                 fingerprint: &self.fingerprint,
             },
             properties: self,
-            rule_id: format!("{}/{}", self.tool, self.rule_id),
-        }
+            rule_id: format_args!("{}/{}", self.tool, self.rule_id),
+        })
     }
 
     fn sarif_properties<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -402,17 +397,17 @@ impl Finding {
 struct SarifResult<'a> {
     level: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    locations: Option<[Location; 1]>,
-    message: Message,
+    locations: Option<[Location<'a>; 1]>,
+    message: Message<'a>,
     partial_fingerprints: Fingerprints<'a>,
     #[serde(serialize_with = "Finding::sarif_properties")]
     properties: &'a Finding,
-    rule_id: String,
+    rule_id: Arguments<'a>,
 }
 
 #[derive(Serialize)]
-struct Message {
-    text: String,
+struct Message<'a> {
+    text: Arguments<'a>,
 }
 
 #[derive(Serialize)]
@@ -423,20 +418,40 @@ struct Fingerprints<'a> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Location {
-    physical_location: PhysicalLocation,
+struct Location<'a> {
+    physical_location: PhysicalLocation<'a>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PhysicalLocation {
-    artifact_location: ArtifactLocation,
+struct PhysicalLocation<'a> {
+    artifact_location: ArtifactLocation<'a>,
     region: Region,
 }
 
 #[derive(Serialize)]
-struct ArtifactLocation {
-    uri: String,
+struct ArtifactLocation<'a> {
+    uri: Cow<'a, str>,
+}
+
+fn artifact_uri(path: &str) -> Cow<'_, str> {
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"-._/~".contains(&b);
+    let Some(start) = path.bytes().position(|b| !safe(b)) else {
+        return Cow::Borrowed(path);
+    };
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut uri = String::with_capacity(path.len() + 8);
+    uri.push_str(&path[..start]);
+    for b in path[start..].bytes() {
+        if safe(b) {
+            uri.push(char::from(b));
+        } else {
+            uri.push('%');
+            uri.push(char::from(HEX[usize::from(b >> 4)]));
+            uri.push(char::from(HEX[usize::from(b & 15)]));
+        }
+    }
+    Cow::Owned(uri)
 }
 
 #[derive(Serialize)]
@@ -511,7 +526,11 @@ struct Run<'a> {
 }
 
 fn sarif_results<S: Serializer>(rows: &[Finding], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_seq(rows.iter().map(Finding::sarif))
+    let mut results = serializer.serialize_seq(Some(rows.len()))?;
+    for row in rows {
+        row.write_sarif_result(&mut results)?;
+    }
+    results.end()
 }
 
 impl Report {
@@ -695,6 +714,19 @@ fn report_write_large() -> Result<()> {
 
 #[test]
 #[ignore = "report I/O benchmark; run in release mode"]
+fn report_write_plain_paths() -> Result<()> {
+    let mut report = Report::new();
+    report.findings = vec![sample_row(); 10_000];
+    for (i, row) in report.findings.iter_mut().enumerate() {
+        row.file = Some(format!("src/components/{i}/example-file_v2.rs"));
+        row.detail = "Check \"formatting\".\nUse UTF-8.".into();
+        row.remediation.clone_from(&row.detail);
+    }
+    benchmark_writes(report, 5)
+}
+
+#[test]
+#[ignore = "report I/O benchmark; run in release mode"]
 fn report_write_metadata() -> Result<()> {
     let mut report = Report::new();
     report.deployments = (0..10_000)
@@ -786,6 +818,37 @@ fn sarif_preserves_sorted_properties_and_locations() {
     let empty = &run["results"][1];
     assert!(empty.get("locations").is_none());
     assert_eq!(empty["properties"].as_object().unwrap().len(), 6);
+}
+
+#[test]
+fn sarif_escapes_strings_once_and_omits_duplicate_advice() {
+    assert!(matches!(artifact_uri("src/a-_.~/50.rs"), Cow::Borrowed(_)));
+    let mut report = Report::new();
+    for advice in ["", "line\n\"two\"", "try \\ again"] {
+        let mut row = sample_row();
+        row.file = Some("src/a-_.~/50%+🦀".into());
+        row.tool = "t\"ool".into();
+        row.rule_id = "a\\b".into();
+        row.detail = "line\n\"two\"".into();
+        row.remediation = advice.into();
+        report.findings.push(row);
+    }
+    let out = tempfile::tempdir().unwrap();
+    report.write(out.path()).unwrap();
+    let bytes = std::fs::read(out.path().join("findings.sarif")).unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let rows = &doc["runs"][0]["results"];
+    assert_eq!(rows[0]["ruleId"], "t\"ool/a\\b");
+    assert_eq!(
+        rows[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "src/a-_.~/50%25%2B%F0%9F%A6%80"
+    );
+    assert_eq!(rows[0]["message"]["text"], "Formatting: line\n\"two\"");
+    assert_eq!(rows[1]["message"], rows[0]["message"]);
+    assert_eq!(
+        rows[2]["message"]["text"],
+        "Formatting: line\n\"two\" try \\ again"
+    );
 }
 
 #[test]
