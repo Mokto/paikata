@@ -4,7 +4,7 @@ use super::{
     versions,
 };
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
     v.get(key)?
@@ -50,6 +50,19 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
     {
         return None;
     }
+    let (src_name, src_version) = match (props.remove("SrcName"), props.remove("SrcVersion")) {
+        (Some(n), Some(v)) => (n, v),
+        (None, None)
+            if inventory.os.family == "alpine"
+                && name.starts_with('.')
+                && c.get("licenses").is_none()
+                && !props.contains_key("SrcRelease")
+                && !props.contains_key("SrcEpoch") =>
+        {
+            ("", "")
+        }
+        _ => return None,
+    };
     let mut pkg = Package {
         id: id.into(),
         name: name.into(),
@@ -60,8 +73,8 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
             .find_map(|s| s.strip_prefix("arch="))
             .unwrap_or_default()
             .into(),
-        src_name: props.remove("SrcName")?.into(),
-        src_version: props.remove("SrcVersion")?.into(),
+        src_name: src_name.into(),
+        src_version: src_version.into(),
         src_release: props.remove("SrcRelease").unwrap_or_default().into(),
         src_epoch: props.remove("SrcEpoch").unwrap_or("0").parse().ok()?,
         layer_digest: props.remove("LayerDigest").unwrap_or_default().into(),
@@ -81,7 +94,10 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
             _ => return None,
         });
     }
-    if pkg.full_version() != version || encode::purl(inventory, &pkg) != url {
+    if (pkg.src_name.is_empty() && pkg.arch != "noarch")
+        || pkg.full_version() != version
+        || encode::purl(inventory, &pkg) != url
+    {
         return None;
     }
     if let Some(supplier) = c.get("supplier") {
@@ -139,56 +155,160 @@ fn choices(c: &Value) -> Option<Vec<String>> {
     Some(names)
 }
 
-struct Node<'a> {
+type Applications<'a> = BTreeMap<&'a str, Vec<Library<'a>>>;
+
+struct Library<'a> {
     name: &'a str,
     version: &'a str,
     path: &'a str,
     licenses: Vec<String>,
 }
 
-fn node(c: &Value) -> Option<Node<'_>> {
-    let props = properties(c)?;
-    let (name, version) = props.get("PkgID")?.rsplit_once('@')?;
-    let path = *props.get("FilePath")?;
-    let url = text(c, "purl")?;
-    let id = text(c, "bom-ref")?;
+fn relative(path: &str) -> bool {
+    !path.contains('\\')
+        && !path.chars().any(char::is_control)
+        && !path.split('/').any(|p| matches!(p, "" | "." | ".."))
+}
+
+fn library_hash(c: &Value, source: &str, alg: &str, prefix: &str, len: usize) -> Option<()> {
     let [hash] = c["hashes"].as_array()?.as_slice() else {
         return None;
     };
     let digest = text(hash, "content")?;
-    let (group, base) = name
-        .split_once('/')
-        .map_or((None, name), |(g, n)| (Some(g), n));
+    (hash.as_object()?.len() == 2
+        && hash["alg"] == alg
+        && digest.len() == len
+        && digest.bytes().all(|b| b.is_ascii_hexdigit())
+        && source == format!("{prefix}:{digest}"))
+    .then_some(())
+}
+
+fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
+    let mut props = properties(c)?;
+    let path = props.remove("FilePath")?;
+    let url = text(c, "purl")?;
+    let id = text(c, "bom-ref")?;
+    let base = text(c, "name")?;
+    let version = text(c, "version")?;
     if c["type"] != "library"
-        || c.as_object()?.len()
-            != 7 + usize::from(group.is_some()) + usize::from(c.get("licenses").is_some())
-        || !crate::deps::valid_node_name(name)
-        || c.get("group").and_then(Value::as_str) != group
-        || text(c, "name")? != base
-        || text(c, "version")? != version
-        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
-        || semver::Version::parse(version).is_err()
-        || url != format!("pkg:npm/{}@{version}", name.replace('@', "%40"))
         || (id != url && !uuid_ref(id))
-        || props.len() != 5 + usize::from(props.contains_key("LayerDigest"))
-        || props.get("PkgType")? != &"node-pkg"
-        || !props.contains_key("LayerDiffID")
-        || !path.ends_with("/package.json")
-        || path.contains('\\')
-        || path.chars().any(char::is_control)
-        || path.split('/').any(|p| matches!(p, "" | "." | ".."))
-        || hash.as_object()?.len() != 2
-        || hash["alg"] != "SHA-1"
-        || digest.len() != 40
-        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
-        || *props.get("SourcedDigest")? != format!("file-content:sha1:{digest}")
+        || !relative(path)
+        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
     {
         return None;
     }
-    Some(Node {
+    let (target, name, group) = match props.remove("PkgType")? {
+        "node-pkg" => {
+            let (name, v) = props.remove("PkgID")?.rsplit_once('@')?;
+            let (group, pkg) = name
+                .split_once('/')
+                .map_or((None, name), |(g, n)| (Some(g), n));
+            if !crate::deps::valid_node_name(name)
+                || pkg != base
+                || v != version
+                || semver::Version::parse(version).is_err()
+                || !path.ends_with("/package.json")
+                || url != format!("pkg:npm/{}@{version}", name.replace('@', "%40"))
+            {
+                return None;
+            }
+            ("Node.js", name, group)
+        }
+        "python-pkg" => {
+            let dist = path
+                .strip_suffix(".dist-info/METADATA")?
+                .rsplit('/')
+                .next()?;
+            let (name, v) = dist.rsplit_once('-')?;
+            if v != version
+                || version.split('.').any(str::is_empty)
+                || !base.starts_with(|c: char| c.is_ascii_alphanumeric())
+                || !base.ends_with(|c: char| c.is_ascii_alphanumeric())
+                || !base
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                || crate::upgrade::pypi::normalize(name) != crate::upgrade::pypi::normalize(base)
+                || url
+                    != format!(
+                        "pkg:pypi/{}@{version}",
+                        base.to_ascii_lowercase().replace('_', "-")
+                    )
+            {
+                return None;
+            }
+            ("Python", base, None)
+        }
+        _ => return None,
+    };
+    library_hash(
+        c,
+        props.remove("SourcedDigest")?,
+        "SHA-1",
+        "file-content:sha1",
+        40,
+    )?;
+    props.remove("LayerDiffID")?;
+    props.remove("LayerDigest");
+    if !props.is_empty()
+        || c.get("group").and_then(Value::as_str) != group
+        || c.as_object()?.len()
+            != 7 + usize::from(group.is_some()) + usize::from(c.get("licenses").is_some())
+    {
+        return None;
+    }
+    Some((
+        target,
+        Library {
+            name,
+            version,
+            path,
+            licenses: choices(c)?,
+        },
+    ))
+}
+
+fn go_module(c: &Value) -> Option<Library<'_>> {
+    let mut props = properties(c)?;
+    let name = text(c, "name")?;
+    let version = text(c, "version")?;
+    let url = text(c, "purl")?;
+    let id = text(c, "bom-ref")?;
+    if c["type"] != "library"
+        || props.remove("PkgType")? != "gobinary"
+        || !relative(name)
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
+        || semver::Version::parse(version.strip_prefix('v')?).is_err()
+        || version.contains('+')
+        || props.remove("PkgID")? != format!("{name}@{version}")
+        || url != format!("pkg:golang/{name}@{version}")
+        || (id != url && !uuid_ref(id))
+    {
+        return None;
+    }
+    let hashed = c.get("hashes").is_some();
+    if hashed {
+        library_hash(
+            c,
+            props.remove("SourcedDigest")?,
+            "SHA-256",
+            "go-module-h1:sha256",
+            64,
+        )?;
+    }
+    props.remove("LayerDiffID")?;
+    props.remove("LayerDigest");
+    if !props.is_empty()
+        || c.as_object()?.len()
+            != 6 + usize::from(hashed) + usize::from(c.get("licenses").is_some())
+    {
+        return None;
+    }
+    Some(Library {
         name,
         version,
-        path,
+        path: "",
         licenses: choices(c)?,
     })
 }
@@ -203,7 +323,7 @@ fn uuid_ref(id: &str) -> bool {
         })
 }
 
-fn decode(bom: &Value) -> Option<(Inventory, Vec<Node<'_>>)> {
+fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     let root = &bom["metadata"]["component"];
     if root["type"] != "container" || bom["specVersion"] != "1.7" || bom["bomFormat"] != "CycloneDX"
     {
@@ -268,7 +388,10 @@ fn decode(bom: &Value) -> Option<(Inventory, Vec<Node<'_>>)> {
     inventory
         .packages
         .reserve((components.len() - 1).checked_sub(direct.len())?);
-    let mut nodes = Vec::with_capacity(direct.len());
+    let direct_count = direct.len();
+    let mut apps = Applications::new();
+    let mut binaries = BTreeMap::new();
+    let mut modules = HashMap::new();
     let mut paths = HashSet::new();
     let top = edges.remove(os_ref)?;
     let mut ids = HashMap::new();
@@ -283,11 +406,35 @@ fn decode(bom: &Value) -> Option<(Inventory, Vec<Node<'_>>)> {
         }
         let id = text(c, "bom-ref")?;
         if direct.remove(id) {
-            let pkg = node(c)?;
-            if !edges.remove(id)?.is_empty() || !paths.insert(pkg.path) {
+            if c["type"] == "application" {
+                let props = properties(c)?;
+                let path = text(c, "name")?;
+                let [main] = edges.remove(id)?.as_slice() else {
+                    return None;
+                };
+                if !uuid_ref(id)
+                    || c.as_object()?.len() != 4
+                    || props.len() != 2
+                    || props.get("Class")? != &"lang-pkgs"
+                    || props.get("Type")? != &"gobinary"
+                    || !relative(path)
+                    || binaries.insert(path, main.as_str()?).is_some()
+                {
+                    return None;
+                }
+            } else {
+                let (target, pkg) = installed(c)?;
+                if !edges.remove(id)?.is_empty() || !paths.insert(pkg.path) {
+                    return None;
+                }
+                apps.entry(target).or_default().push(pkg);
+            }
+            continue;
+        }
+        if text(c, "purl")?.starts_with("pkg:golang/") {
+            if modules.insert(id, go_module(c)?).is_some() {
                 return None;
             }
-            nodes.push(pkg);
             continue;
         }
         let pkg = package(c, &inventory)?;
@@ -298,11 +445,37 @@ fn decode(bom: &Value) -> Option<(Inventory, Vec<Node<'_>>)> {
     }
     if !direct.is_empty()
         || ids.is_empty()
-        || ids.len() + nodes.len() + 1 != components.len()
+        || ids.len() + direct_count + modules.len() + 1 != components.len()
+        || apps.len() > 1
+        || (!apps.is_empty() && !binaries.is_empty())
         || ids.contains_key(root_ref)
         || ids.contains_key(os_ref)
     {
         return None;
+    }
+    for (path, main) in binaries {
+        let mut stack = vec![main];
+        let mut libs = Vec::new();
+        while let Some(id) = stack.pop() {
+            libs.push(modules.remove(id)?);
+            for child in edges.remove(id)?.iter().rev() {
+                stack.push(child.as_str()?);
+            }
+        }
+        apps.insert(path, libs);
+    }
+    if !modules.is_empty() {
+        return None;
+    }
+    // The combined Trivy check sorts each application's packages before collecting licences.
+    for libs in apps.values_mut() {
+        libs.sort_unstable_by_key(|pkg| (pkg.name, pkg.version, pkg.path));
+        if libs
+            .windows(2)
+            .any(|p| p[0].path.is_empty() && p[0].name == p[1].name && p[0].version == p[1].version)
+        {
+            return None;
+        }
     }
     let mut roots = vec![true; ids.len()];
     for (&key, &i) in &ids {
@@ -324,13 +497,13 @@ fn decode(bom: &Value) -> Option<(Inventory, Vec<Node<'_>>)> {
             return None;
         }
     }
-    (edges.is_empty() && !roots.contains(&true)).then_some((inventory, nodes))
+    (edges.is_empty() && !roots.contains(&true)).then_some((inventory, apps))
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct SavedLicenses {
     pub os: Vec<Value>,
-    pub node: Vec<Value>,
+    pub applications: BTreeMap<String, Vec<Value>>,
 }
 
 pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses> {
@@ -350,17 +523,16 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses>
     {
         return None;
     }
-    let (inventory, mut nodes) = decode(bom)?;
+    let (inventory, apps) = decode(bom)?;
     let mut packages = inventory.packages;
     packages.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     if packages.windows(2).any(|p| p[0].name == p[1].name) {
         return None;
     }
-    // Trivy compares version strings lexically, then breaks equal package IDs by install path.
-    nodes.sort_unstable_by_key(|pkg| (pkg.name, pkg.version, pkg.path));
     let mut results = SavedLicenses::default();
     let mut remaining = 1usize << 20;
     let mut entries = 16_384usize;
+    let mut target_bytes = 1usize << 20;
     let mut classify = |rows: &mut Vec<Value>, package: &str, licenses: &[String]| {
         let mut seen = HashSet::new();
         for license in licenses {
@@ -384,8 +556,15 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses>
         }
         classify(&mut results.os, &pkg.name, &pkg.licenses)?;
     }
-    for pkg in nodes {
-        classify(&mut results.node, pkg.name, &pkg.licenses)?;
+    for (target, libs) in apps {
+        let mut rows = Vec::new();
+        for pkg in libs {
+            classify(&mut rows, pkg.name, &pkg.licenses)?;
+        }
+        if !rows.is_empty() {
+            target_bytes = target_bytes.checked_sub(rows.len().checked_mul(target.len())?)?;
+            results.applications.insert(target.to_owned(), rows);
+        }
     }
     Some(results)
 }
@@ -396,8 +575,8 @@ mod tests {
     use serde_json::json;
 
     fn round_trip(bom: &Value) {
-        let (inv, nodes) = decode(bom).unwrap();
-        assert!(nodes.is_empty());
+        let (inv, apps) = decode(bom).unwrap();
+        assert!(apps.is_empty());
         let root = &bom["metadata"]["component"];
         let components = bom["components"].as_array().unwrap();
         let os = components
@@ -531,10 +710,10 @@ mod tests {
         }
         let rows = licenses(&b).unwrap();
         assert_eq!(rows.os, licenses(&os_bom()).unwrap().os);
-        assert!(rows.node.iter().all(|l| l["PkgName"] == "@demo/x"));
+        let node = &rows.applications["Node.js"];
+        assert!(node.iter().all(|l| l["PkgName"] == "@demo/x"));
         assert_eq!(
-            rows.node
-                .iter()
+            node.iter()
                 .map(|l| l["Name"].as_str().unwrap())
                 .collect::<Vec<_>>(),
             ["Apache-2.0", "ISC", "MIT"]
@@ -564,11 +743,48 @@ mod tests {
     }
 
     #[test]
+    fn go_binaries_require_distinct_paths_and_module_ownership() {
+        use crate::deps::property;
+        let mut b = os_bom();
+        for (i, path) in ["bin/z", "bin/a"].into_iter().enumerate() {
+            let app = format!("11111111-2222-4333-8444-{i:012}");
+            let name = format!("example.org/tool{i}");
+            let pkg = format!("{name}@v1.0.0");
+            let url = format!("pkg:golang/{pkg}");
+            b["components"].as_array_mut().unwrap().extend([
+                json!({"type":"application", "bom-ref":app, "name":path,
+                    "properties":[property("Class","lang-pkgs"), property("Type","gobinary")]}),
+                json!({"type":"library", "bom-ref":url, "purl":url, "name":name, "version":"v1.0.0",
+                    "licenses":[{"license":{"id":"MIT"}}], "properties":[property("PkgID",&pkg),
+                    property("PkgType","gobinary"),property("LayerDiffID","layer")]}),
+            ]);
+            let edges = b["dependencies"].as_array_mut().unwrap();
+            let root = edges.iter_mut().find(|e| e["ref"] == "root").unwrap();
+            root["dependsOn"].as_array_mut().unwrap().push(json!(app));
+            edges.push(json!({"ref":app,"dependsOn":[url]}));
+            edges.push(json!({"ref":url,"dependsOn":[]}));
+        }
+        let rows = licenses(&b).unwrap().applications;
+        assert_eq!(rows["bin/a"][0]["PkgName"], "example.org/tool1");
+        assert_eq!(rows["bin/z"][0]["PkgName"], "example.org/tool0");
+        let mut duplicate = b.clone();
+        let apps = duplicate["components"].as_array_mut().unwrap();
+        apps.iter_mut().find(|c| c["name"] == "bin/a").unwrap()["name"] = json!("bin/z");
+        assert!(licenses(&duplicate).is_none());
+        b["dependencies"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap()["dependsOn"] = json!(["pkg:golang/example.org/tool0@v1.0.0"]);
+        assert!(licenses(&b).is_none());
+    }
+
+    #[test]
     fn preserves_package_identity_and_declines_ambiguous_graphs() {
         let mut b = os_bom();
         let rows = licenses(&b).unwrap();
         assert_eq!(rows.os.len(), 3);
-        assert!(rows.node.is_empty());
+        assert!(rows.applications.is_empty());
         assert!(
             rows.os
                 .iter()
@@ -672,10 +888,11 @@ mod tests {
                     declined += 1;
                     continue;
                 };
-                assert!(!rows.node.is_empty());
                 if let Some(expected) = expected {
                     let mut actual = Vec::new();
-                    for (target, group) in [("OS Packages", rows.os), ("Node.js", rows.node)] {
+                    for (target, group) in std::iter::once(("OS Packages".to_owned(), rows.os))
+                        .chain(rows.applications)
+                    {
                         for row in group {
                             actual.push(json!([
                                 target,

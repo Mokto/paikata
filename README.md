@@ -1640,9 +1640,10 @@ and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives), including
 ### Saved image inventories
 
 `sbom` and `deployed` can read CycloneDX 1.7 inventories written by Paikata
-and Trivy for Debian, Ubuntu and Alpine, including installed Node.js packages
-alongside OS packages. The [Rust decoder](engine/src/image/saved.rs)
-rebuilds the same OS package records as the archive reader, including source
+and Trivy for Debian, Ubuntu and Alpine, including installed Node.js packages,
+installed Python distributions or Go binaries alongside OS packages. The
+[Rust decoder](engine/src/image/saved.rs) rebuilds the same OS package
+records as the archive reader, including source
 versions, epochs, layer attribution, licences and dependency edges. It checks
 package IDs against component names and versions, regenerates each package
 URL and resolves graph references independently of component order. It does
@@ -1659,16 +1660,28 @@ trailing newlines. It ignores whitespace between tokens, not inside strings.
 Duplicate keys and noncanonical string escapes keep the combined Trivy check.
 The file must be at most 16 MiB, with an unambiguous graph and unique OS
 package names. The limits of 16,384 licence entries and 1 MiB of combined
-package and licence names apply across both groups.
+package and licence names apply across all groups. Application target names
+are separately bounded to 1 MiB across emitted rows.
 
-Installed `node-pkg` libraries must be direct children of the image root,
-with no outgoing edges. Each needs a matching npm package URL, package ID,
-plain `X.Y.Z` version, package manifest hash and distinct `package.json`
-path. The licence report keeps each installation, including repeated versions
-and scoped names. `Node.js` rows follow `OS Packages` and sort by name,
-version string and install path. No manifest is opened. Other application
-ecosystems, unsupported licence expressions and repeated licence choices
-within a package keep the whole licence check on Trivy. See
+The native licence check accepts one application ecosystem per inventory:
+
+- Installed `node-pkg` and `python-pkg` libraries must be direct children of
+  the image root with no outgoing edges. Each needs a matching package URL,
+  file hash and distinct install path. Node.js requires a matching package ID,
+  plain `X.Y.Z` version and `package.json` path. Python requires a numeric
+  release and matching `.dist-info/METADATA` path. The report keeps the
+  original name and each installation, sorting by name, version string and
+  install path under `Node.js` or `Python` after `OS Packages`.
+- Each `gobinary` application must have a distinct relative binary path and
+  one main module. The saved graph assigns each module to its binary. Licence
+  rows use that binary's path as the target and sort by module name and
+  version string. Missing, cyclic, shared or unowned module references keep
+  the whole check on Trivy. A module without a licence declaration contributes
+  no licence row.
+
+No manifest or binary is opened. Unsupported ecosystems, ambiguous metadata,
+unsupported expressions and repeated licence choices within a package also
+keep the whole licence check on Trivy. See
 [saved licence checks](tests/small-jobs.md#saved-image-licence-rechecks).
 
 The lifecycle check reads component names and versions directly, without
