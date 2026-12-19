@@ -2720,10 +2720,15 @@ even if another file improved. New fixtures must run natively by default.
 | Ruby | 19 | 3 |
 | Rust | 1 | 0 |
 
+The same check then runs all files that passed without Opengrep together
+in one repository, keeping their language directories. All three modes must
+still agree without opening Opengrep. A listed file that stops needing
+fallback joins this mixed check automatically. The mixed check supplements
+the full fixture suite; it does not replace it.
+
 Add `--baseline` to compare JSON and SARIF byte for byte and reject new
 Opengrep opens relative to the reference in each mode, including on the
-listed files. Grouped execution can differ from isolation. Use the full
-command above before removing any fallback.
+listed files. Use the full command above before removing any fallback.
 
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure

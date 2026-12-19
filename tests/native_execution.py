@@ -109,7 +109,8 @@ def check(language, baseline, events, root, source):
 
 def check_files(language, baseline, events):
     fixtures = FIXTURES / language
-    native = external = 0
+    native = []
+    external = 0
     for path in sorted(fixtures.rglob("*")):
         if path.is_symlink():
             raise SystemExit(f"{language}: unexpected fixture symlink")
@@ -126,27 +127,45 @@ def check_files(language, baseline, events):
                     raise SystemExit(f"{language}: unexpected Opengrep open in {', '.join(opened)}")
                 external += 1
             else:
-                native += 1
-    print(f"{language}: isolated files, {native} native in all modes, {external} opened Opengrep", flush=True)
-    if native + external < MIN_FILES[language]:
+                native.append(path)
+    print(f"{language}: isolated files, {len(native)} native in all modes, {external} opened Opengrep", flush=True)
+    if len(native) + external < MIN_FILES[language]:
         raise SystemExit(f"{language}: missing fixture files")
+    return native
+
+
+def check_mixed(files, baseline, events):
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work)
+        source = root / "input"
+        for path in files:
+            dest = source / path.relative_to(FIXTURES)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, dest)
+        if opened := check("mixed", baseline, events, root, source):
+            raise SystemExit(f"mixed: unexpected Opengrep open in {', '.join(opened)}")
+        print(f"mixed: {len(files)} files native together in all modes", flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", help="trusted reference binary for byte-for-byte comparison in each mode")
     parser.add_argument("--file-coverage", action="store_true",
-                        help="reject unexpected Opengrep opens on individual fixture files")
+                        help="check isolated fixtures and run the native files together")
     parser.add_argument("languages", nargs="*", help=", ".join(MIN_FILES) + " (default: all)")
     args = parser.parse_args()
     if set(args.languages) - MIN_FILES.keys():
         parser.error("unknown fixture language for this check")
-    native = True
+    languages = args.languages or MIN_FILES
     with watch_opengrep() as events:
-        for language in args.languages or MIN_FILES:
-            if args.file_coverage:
-                check_files(language, args.baseline, events)
-                continue
+        if args.file_coverage:
+            files = []
+            for language in languages:
+                files.extend(check_files(language, args.baseline, events))
+            check_mixed(files, args.baseline, events)
+            raise SystemExit(0)
+        native = True
+        for language in languages:
             with tempfile.TemporaryDirectory() as work:
                 opened = check(language, args.baseline, events, Path(work), FIXTURES / language)
                 print(f"{language}: reports agree; Opengrep opened by: {', '.join(opened) or 'none'}", flush=True)
