@@ -208,10 +208,8 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
 
 const FEED_LIMIT: u64 = 16 * 1024 * 1024;
 
-pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
-    use ureq::tls::{PemItem, TlsConfig, parse_pem};
-
-    let seconds = seconds.min(45);
+pub fn fetch(url: &str, cli: &crate::Cli) -> Result<Value> {
+    let seconds = cli.timeout.min(45);
     if env::var_os("CURL_BIN").is_some() {
         return json(
             binary("curl").args([
@@ -226,6 +224,17 @@ pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
             &[0],
         );
     }
+    let agent = cli
+        .feeds
+        .get_or_init(|| feed_agent(seconds).map_err(|e| Reason::classify(&e)))
+        .as_ref()
+        .map_err(|e| *e)?;
+    feed_json(agent.get(url).call())
+}
+
+fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
+    use ureq::tls::{PemItem, TlsConfig, parse_pem};
+
     // ureq also considers HTTP_PROXY for HTTPS, unlike curl.
     let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
         .iter()
@@ -249,8 +258,7 @@ pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
         ensure!(!roots.is_empty(), "empty CA bundle");
         config = config.tls_config(TlsConfig::builder().root_certs(roots.into()).build());
     }
-    let response = config.build().new_agent().get(url).call();
-    feed_json(response)
+    Ok(config.build().new_agent())
 }
 
 fn feed_json(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value> {

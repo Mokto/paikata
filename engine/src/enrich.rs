@@ -51,7 +51,7 @@ pub fn apply(ctx: &Context, report: &mut Report) {
     }
     let catalog = tool::fetch(
         "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
-        ctx.cli.timeout,
+        ctx.cli,
     );
     let known = catalog.as_ref().ok().and_then(|v| kev(v).ok());
     if known.is_none() {
@@ -66,7 +66,7 @@ pub fn apply(ctx: &Context, report: &mut Report) {
     let mut scores = BTreeMap::new();
     for batch in ids.chunks(50) {
         let url = format!("https://api.first.org/data/v1/epss?cve={}", batch.join(","));
-        let response = tool::fetch(&url, ctx.cli.timeout);
+        let response = tool::fetch(&url, ctx.cli);
         let Some(rows) = response.as_ref().ok().and_then(|v| epss(v).ok()) else {
             report.fail(
                 ctx.scope("epss"),

@@ -177,6 +177,11 @@ python3 /tests/cluster.py
 fi
 SH
 
+if [ "$shard" = all ] || [ "$shard" = parity ]; then
+    docker run --rm --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
+        -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" --entrypoint python3 "$image" /tests/feeds.py
+fi
+
 if [ "$shard" = all ] || [ "$shard" = source ]; then
 docker run --rm -i --network none --hostname localhost --cap-drop ALL --security-opt=no-new-privileges \
     --entrypoint python3 "$image" - <<'PY'

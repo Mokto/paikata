@@ -58,6 +58,8 @@ struct Cli {
     metrics: bool,
     #[arg(skip)]
     stats: std::sync::Mutex<metrics::Stats>,
+    #[arg(skip)]
+    feeds: std::sync::OnceLock<Result<ureq::Agent, Reason>>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,
 }

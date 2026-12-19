@@ -139,7 +139,7 @@ impl Analysis for Lifecycle<'_> {
             ensure!(!ctx.cli.offline, crate::Reason::OfflineLookupDisabled);
             let data = match tool::fetch(
                 &format!("https://endoflife.date/api/v1/products/{product}/"),
-                ctx.cli.timeout,
+                ctx.cli,
             ) {
                 Ok(data) => data,
                 Err(error) => {

@@ -2911,8 +2911,9 @@ references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
 
 Lifecycle and enrichment feeds use Rust's `ureq` and `rustls` over HTTPS,
-without following redirects. Each request is limited to 16 MiB and the
-shorter of `--timeout` and 45 seconds. The client uses WebPKI roots by
+without following redirects. Requests within a job share one connection
+pool, created on the first lookup. Each request is limited to 16 MiB and
+the shorter of `--timeout` and 45 seconds. The client uses WebPKI roots by
 default. Set `CURL_CA_BUNDLE` or `SSL_CERT_FILE` to a trusted PEM bundle
 (up to 4 MiB) to replace them. The runtime image no longer includes the
 `curl` executable. An explicit `CURL_BIN` still selects a caller-supplied
