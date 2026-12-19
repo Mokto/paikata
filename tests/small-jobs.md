@@ -1710,8 +1710,10 @@ range and rejects fallback; every policy matches at least once.
 
 `engine/examples/parity` compared each tree with the Opengrep report, file by
 file and by rule and byte range. Files with Opengrep errors are excluded.
-"Left" files went back to Opengrep; they include `.ashx` and `.asmx` handlers,
-syntax errors and unresolved flows. Every compared file matched exactly: no
+"Left" counts files the native provider declined, including `.ashx` and
+`.asmx` handlers, syntax errors and unresolved flows. The comparison predates
+removal of the fallback. These files now leave SAST incomplete rather than
+going to Opengrep. Every compared file matched exactly: no
 native-only and no Opengrep-only findings. The first ten rows were used
 during development; the last nine were cloned afterwards and first checked
 before the fixes they prompted (primary-constructor bases,
@@ -1740,7 +1742,8 @@ tuples and interpolated focus ends), then again.
 | dotnet/aspnetcore | `22a1ca58d9` | 6,523 | 190 | 72 |
 | abpframework/abp | `a01d51aab2` | 6,367 | 20 | 17 |
 
-Overall 932 of 96,092 selected files (1.0%) went back to Opengrep. The
+The provider declined 932 of 96,092 files (1.0%) after excluding 98 paths
+with reference errors. This is not a measurement of complete scans. The
 largest groups are files Tree-sitter does not parse cleanly, unresolved
 constants (mostly Juliet's hard-coded credential cases), generic calls with
 named tuple arguments in positions not modelled, and sink calls the provider
@@ -1750,7 +1753,7 @@ Timing is indicative only: one run each on an Apple M5 Max (18 cores, 64 GiB)
 under macOS. Opengrep ran in Docker (OrbStack, 18 CPUs, `--jobs 8`) over the
 whole tree with only the C# rules; the native figure is the parity probe's
 analysis of all native providers over the same tree with 18 threads, which
-excludes report assembly and the Opengrep fallback for the left files.
+excludes report assembly and the former Opengrep fallback.
 
 | Tree | Opengrep s | Native s |
 | --- | ---: | ---: |

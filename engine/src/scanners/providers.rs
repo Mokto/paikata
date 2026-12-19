@@ -281,7 +281,7 @@ pub trait Provider: Sync {
     fn policies(&self) -> &'static [&'static str];
     /// Whether the provider answers for a file, by its path relative to the scanned root.
     fn selects(&self, path: &Path) -> bool;
-    /// All matches of the provider's policies in a file, or `None` to leave the file to the tool.
+    /// All matches in a file, or `None` for incomplete analysis. Only some providers allow fallback.
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>>;
 }
 
@@ -306,8 +306,8 @@ const MAX_FILES: usize = 200_000;
 const STACK: usize = 64 << 20;
 
 /// Runs providers of one tool over the files under `root` that the tool would scan, reading each
-/// file once. Returns one map per provider, in order. A file missing from a provider's map is the
-/// tool's to analyse, as is everything when the walk fails or exceeds its limit.
+/// file once. Returns one map per provider, in order. Missing files are unresolved, including
+/// every file when the walk fails or exceeds its limit.
 pub fn analyse(
     root: &Path,
     tool: Tool,

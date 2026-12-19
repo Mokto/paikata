@@ -60,7 +60,7 @@ fn csharp_matches_recorded_opengrep_ranges_without_fallback() {
 }
 
 #[test]
-fn csharp_leaves_unparsed_files_and_embedded_handlers_to_opengrep() {
+fn csharp_declines_unparsed_files_and_embedded_handlers() {
     let csharp = providers::providers(Tool::Opengrep)
         .find(|p| p.selects(Path::new("Program.cs")))
         .unwrap();

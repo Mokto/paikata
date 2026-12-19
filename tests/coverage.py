@@ -882,7 +882,7 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if mode == "full":
             assert selected.exists() == bool(languages)
             continue
-        native = set()
+        native = {rule["id"] for rule in rules if "csharp" in rule["languages"]}
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)

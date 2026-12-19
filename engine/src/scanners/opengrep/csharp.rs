@@ -15,6 +15,8 @@ mod taint;
 
 pub(crate) struct CSharp;
 
+pub(super) const MAX_BYTES: u64 = 512 * 1024;
+
 pub(super) const RULES: &[&str] = &[
     "dotnet-cookie-httponly",
     "dotnet-cookie-secure",
@@ -65,7 +67,7 @@ impl Provider for CSharp {
     }
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
         if path.extension().is_none_or(|ext| ext != "cs")
-            || src.len() > 512 * 1024
+            || src.len() as u64 > MAX_BYTES
             || src.contains(&0)
             || Instant::now() >= deadline
         {

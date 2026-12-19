@@ -328,8 +328,11 @@ A string variable holding one of several literals still matches `"..."`.
 Opengrep's parser loses an expression such as `M<(string A, int B)>(x)` outside
 the head of a statement, so the provider ignores the same span. Captured
 variables in local functions, unresolved constants and other ambiguous flows
-defer the whole file to Opengrep. The [range test](../engine/tests/csharp.rs)
-checks all 85 fixture matches without fallback. See
+can leave a file unanalysed. C# has no external fallback. These files and
+unsupported handlers leave SAST incomplete, even if other files succeeded.
+The [range test](../engine/tests/csharp.rs) checks all 85 fixture matches.
+The [routing tests](../tests/native.rs) check for missing coverage without
+dispatching C# files or policies to Opengrep. See
 [repository comparisons](../tests/small-jobs.md#native-c-policies).
 
 The [Rust provider](../engine/src/scanners/opengrep/rust.rs) retains two

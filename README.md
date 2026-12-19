@@ -911,8 +911,8 @@ are not security findings, have no severity and do not count toward `--fail-on`.
 | `unsupported_dependency_file` | A recognized dependency file or entry has no advisory source Paikata can check. |
 | `unreadable_dependency_file` | A dependency manifest or lockfile could not be parsed. |
 | `dependency_limit_reached` | A dependency file exceeded its size limit or the package count limit. |
-| `unparsed_source_file` | Static analysis could not read or fully parse a source file; `line` is the first skipped line when known. |
-| `source_analysis_limit_reached` | Static analysis skipped a source file over 1,000,000 bytes or stopped on a time or memory limit. |
+| `unparsed_source_file` | Static analysis could not read, parse or fully evaluate a source file; `line` is the first skipped line when known. |
+| `source_analysis_limit_reached` | Static analysis reached its file size limit (512 KiB for C#, normally 1,000,000 bytes otherwise), time or memory limit. |
 
 Syntax failures also mark `iac` incomplete. The four dependency codes name
 the files behind a `deps` scope gap, and behind an `sbom` gap when `sbom` inventories a
@@ -2382,11 +2382,17 @@ The [C# provider](engine/src/scanners/opengrep/csharp.rs) evaluates all 33
 C# policies in Rust on a Tree-sitter syntax tree, without the .NET toolchain.
 It mirrors Opengrep's intrafile taint analysis: flow-sensitive state per
 function, summaries for the file's own methods resolved by name, field and
-literal-key paths, and each policy's sanitizers and allowlist guards. A
-C#-only tree needs no Opengrep process when every file finishes natively.
-Syntax errors, unresolved flows or constants, exhausted budgets, files over
-512 KiB, and `.ashx` and `.asmx` handlers go to Opengrep with all 33 rules.
-See [C# parity and timings](tests/small-jobs.md#native-c-policies).
+literal-key paths, and each policy's sanitizers and allowlist guards.
+
+C# never falls back to Opengrep. A C#-only scan runs without that process;
+mixed scans can still use it for other languages. The report retains
+`tool: opengrep` for identity compatibility. Syntax errors, unresolved flows
+or constants, exhausted budgets, files over 512 KiB and `.ashx` and `.asmx`
+handlers leave `sast` incomplete. See `configuration_issues` for the affected
+files. If custom ignore files or uncertain discovery prevent C# target
+selection, the scope fails with `unsupported_input` rather than guessing
+which files to include. Findings from completed files are retained.
+See [C# parity and limitations](tests/small-jobs.md#native-c-policies).
 
 #### Native analysis engine
 
