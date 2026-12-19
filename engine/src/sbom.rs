@@ -49,6 +49,61 @@ fn parse(bytes: &[u8]) -> Result<Value> {
     Ok(v)
 }
 
+fn parse_staged(bytes: &[u8]) -> Result<Value> {
+    use serde::{Deserialize, Deserializer, de};
+
+    struct Component(Value);
+    impl<'de> Deserialize<'de> for Component {
+        fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+            let mut value = Value::deserialize(input)?;
+            // Rechecks pass the original file to external readers, not this in-memory view.
+            if let Some(fields) = value.as_object_mut()
+                && fields.get("description").is_some_and(Value::is_string)
+            {
+                fields.shift_remove("description");
+            }
+            Ok(Self(value))
+        }
+    }
+
+    struct Staged;
+    impl<'de> de::Visitor<'de> for Staged {
+        type Value = Value;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a CycloneDX inventory")
+        }
+
+        fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+            let mut bom = serde_json::Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if bom.is_empty() && key.starts_with("$serde_json::") {
+                    return Err(de::Error::custom("reserved JSON key"));
+                }
+                let value = if key == "components" {
+                    let rows: Vec<Component> = map.next_value()?;
+                    Value::Array(rows.into_iter().map(|row| row.0).collect())
+                } else {
+                    map.next_value()?
+                };
+                bom.insert(key, value);
+            }
+            Ok(Value::Object(bom))
+        }
+    }
+
+    let mut input = serde_json::Deserializer::from_slice(bytes);
+    let bom = match input.deserialize_map(Staged) {
+        Ok(bom) => bom,
+        // Preserve serde_json's reserved keys and last-wins duplicate components fields.
+        Err(error) if error.is_data() => return parse(bytes),
+        Err(error) => return Err(error.into()),
+    };
+    input.end()?;
+    validate(&bom)?;
+    Ok(bom)
+}
+
 fn read_staged(file: &tempfile::NamedTempFile) -> Result<Value> {
     use std::{
         io::{BufReader, Seek},
@@ -68,8 +123,8 @@ fn read_staged(file: &tempfile::NamedTempFile) -> Result<Value> {
             0,
         );
         if data != libc::MAP_FAILED {
-            let result =
-                (!data.is_null()).then(|| parse(std::slice::from_raw_parts(data.cast(), len)));
+            let result = (!data.is_null())
+                .then(|| parse_staged(std::slice::from_raw_parts(data.cast(), len)));
             libc::munmap(data, len);
             if let Some(result) = result {
                 return result;
@@ -361,6 +416,28 @@ impl Analysis for Recheck {
         )?);
         Ok(())
     }
+}
+
+#[test]
+fn staged_components_release_only_description_text() -> Result<()> {
+    let bytes = br#"{
+        "bomFormat":"CycloneDX","specVersion":"1.5","description":"root",
+        "components":[{"description":"a\"b","name":"first","extra":{"description":"nested"}},
+                      {"description":"old","description":42},null]
+    }"#;
+    let mut expected = parse(bytes)?;
+    expected["components"][0]
+        .as_object_mut()
+        .unwrap()
+        .shift_remove("description");
+    assert_eq!(parse_staged(bytes)?, expected);
+    let duplicate =
+        br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":null,"components":[]}"#;
+    assert_eq!(parse_staged(duplicate)?, parse(duplicate)?);
+    let malformed =
+        br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"description":"\uD800"}]}"#;
+    assert!(parse_staged(malformed).is_err());
+    Ok(())
 }
 
 #[test]

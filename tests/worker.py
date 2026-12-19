@@ -130,7 +130,10 @@ def recheck(inventory):
     raw = inventory.read_bytes()
     for name in ("before", "after", "missing", "wrong", "mixed", "owner"):
         (inputs / f"{name}.cdx.json").write_bytes(raw)
-    (inputs / "large.cdx.json").write_bytes(raw + b" " * (16 << 20))
+    large = json.loads(raw)
+    for component in large["components"]:
+        component["description"] = "Synthetic description. " * 256
+    (inputs / "large.cdx.json").write_bytes(json.dumps(large).encode() + b" " * (16 << 20))
     (inputs / "link.cdx.json").symlink_to(inputs / "before.cdx.json")
     (inputs / "invalid.cdx.json").write_bytes(b"{}")
     advisory = "GHSA-2222-3333-4444"

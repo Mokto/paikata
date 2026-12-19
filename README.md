@@ -196,7 +196,11 @@ copy with a 256 KiB buffer. Only a regular file of at most 128 MiB with
 the expected length and digest reaches offline `sbom` analysis. For
 inventories larger than 16 MiB the child parses a read-only mapping of
 that verified copy, falling back to buffered reads if mapping fails.
-It never maps the submitted file. The parsed JSON still occupies memory.
+It never maps the submitted file. The mapped reader parses each top-level
+component in full, then releases its `description` string. The rest of the
+parsed JSON still occupies memory. External readers get the complete,
+verified copy.
+
 A mismatch or invalid inventory fails the job. The digest identifies
 bytes, not their origin. Keep the authorized repository, revision,
 inventory digest and snapshot version together in the platform. The
