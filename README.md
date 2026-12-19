@@ -1021,9 +1021,13 @@ and StatefulSets, `extensions/v1beta1` Deployments, DaemonSets and ReplicaSets,
 and `batch/v1beta1` CronJobs. The same path accepts `v1` Endpoints,
 Namespaces, PersistentVolumes, PersistentVolumeClaims, Secrets and
 ServiceAccounts, `storage.k8s.io` StorageClasses and `policy` PodDisruptionBudgets
-(both `v1` and `v1beta1`), `autoscaling/v2` HorizontalPodAutoscalers and
+(both `v1` and `v1beta1`), `autoscaling/v1`, `v2` and `v2beta2`
+HorizontalPodAutoscalers, `networking.k8s.io` IngressClasses, admission
+webhook configurations (`v1` and `v1beta1`), `v1` Lists and
 `networking.k8s.io/v1`, `networking.k8s.io/v1beta1` and `extensions/v1beta1`
-Ingresses. When a manifest omits the networking group and says `v1` for an
+Ingresses. Trivy's checks match a List itself, which has no `spec`, so its
+items are not checked; a List with a namespace or `spec` goes to Trivy.
+`autoscaling/v2beta1` has its own metric fields and stays with Trivy. When a manifest omits the networking group and says `v1` for an
 Ingress, the decoder still requires the networking v1 schema.
 
 [Control-plane checks](engine/src/scanners/trivy/kcv.rs) inspect the declared
@@ -1064,7 +1068,10 @@ Trivy can merge repeated fixed messages but keep distinct container names.
 The decoder validates shared fields of legacy APIs against the corresponding
 stable schema without changing the API used for non-root or private user
 namespace evidence. Beta Ingress rules and backends need the reference path.
-Integral floats compare as integers, as in Trivy's Rego. Resource quantities
+Integral floats compare as integers, as in Trivy's Rego. An unquoted RFC 3339
+timestamp or date reads as the RFC 3339 string Trivy passes to Rego, without
+fractional seconds; other timestamp layouts and a timestamp as a map key go
+to Trivy. Resource quantities
 may be numbers or strings in the Kubernetes quantity grammar. ServiceMonitors,
 PrometheusRules, APIServices, PodSecurityPolicies and InitializerConfigurations
 are checked against the same small field sets the reference decoder accepts.
@@ -1181,6 +1188,26 @@ A file cannot supply an otherwise missing required variable. If the scanner
 inherits `TF_VAR_*` environment variables, Terraform goes to Trivy rather
 than assuming defaults. A native ID does not imply support for every
 resource variant.
+
+For CloudFormation, Rust ports Trivy's template parser and AWS adapters and
+evaluates the same cloud checks as for Terraform. A YAML or JSON template is
+native when every resource type the adapters read is supported: EC2 (instances,
+launch templates and configurations, security groups and rules, network ACLs,
+subnets, VPCs, flow logs and volumes), IAM, S3 buckets and bucket policies,
+Lambda, CloudWatch log groups, SNS, SQS, Secrets Manager, EFS, DynamoDB and DAX,
+and Application, Network and Gateway Load Balancers. Others, such as ECS,
+CloudFront, RDS and SAM's Serverless resources, send the template to Trivy.
+Intrinsic functions resolve as in Trivy, including its quirks: string
+`Fn::Sub` replaces pseudo parameters only, and `Fn::And` is true when all its
+operands agree. Trivy resolves functions lazily and marks a failed one, so an
+enclosing function can resolve differently the next time; a failure inside
+another function's arguments, a map mixing a function name with other keys,
+Go's random map order, anchors, other detectors' markers, several documents,
+inline ignores and `Fn::Cidr` send the template to Trivy. A function that fails
+as a property's direct value is unresolvable, as in Trivy. Locations follow
+yaml.v3 and Trivy's JSON reader: a resource starts one line above its YAML
+mapping, a tagged node at its tag and a block scalar at its indicator. See
+[CloudFormation without Trivy](tests/small-jobs.md#cloudformation-without-trivy).
 
 In mixed repositories, Rust handles supported files and Trivy scans the
 original tree excluding only those files. If any document or instruction
@@ -2314,7 +2341,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
 | deps, image, malware | [OSV-Scanner (pinned build)](#offline-worker-snapshots) · Apache-2.0 and native matching with [polycvss 0.4.0](https://crates.io/crates/polycvss/0.4.0) · MIT-0 | Offline advisory matching for [application dependencies](#dependency-ecosystem-coverage). MAL- reports only for source scans. |
-| iac | Trivy config and native Kubernetes, Dockerfile and Terraform checks; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
+| iac | Trivy config and native Kubernetes, Dockerfile, Terraform and CloudFormation checks; [granit-parser](https://crates.io/crates/granit-parser) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0 | Dockerfiles, Terraform, CloudFormation, Helm and Kubernetes manifests. |
 | image, sbom | Native CycloneDX reader and writer, Trivy image/fs, convert and sbom | CycloneDX inventory and source-free rechecks. |
 | deployed | Paikata · MIT | [Match observed Pod image digests to saved container SBOMs](#deployed-image-inventory) for image, licence and lifecycle checks. |
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |

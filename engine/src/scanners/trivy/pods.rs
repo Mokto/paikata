@@ -13,6 +13,10 @@ pub(super) fn checks(
     let mut unlocated = BTreeSet::new();
     let mut maps = BTreeSet::new();
     for doc in docs {
+        // Trivy's checks match a List itself, which has no spec, not its items.
+        if doc["kind"] == "List" && doc["apiVersion"] == "v1" {
+            continue;
+        }
         if doc["kind"] == "ConfigMap" && doc["apiVersion"] == "v1" {
             let meta = &doc["metadata"];
             let name = required(meta, "name")?;
@@ -313,7 +317,15 @@ fn evaluate<'a>(
             | "ServiceAccount",
         )
         | ("storage.k8s.io/v1" | "storage.k8s.io/v1beta1", "StorageClass")
-        | ("autoscaling/v2", "HorizontalPodAutoscaler")
+        | (
+            "autoscaling/v1" | "autoscaling/v2" | "autoscaling/v2beta2",
+            "HorizontalPodAutoscaler",
+        )
+        | ("networking.k8s.io/v1" | "networking.k8s.io/v1beta1", "IngressClass")
+        | (
+            "admissionregistration.k8s.io/v1" | "admissionregistration.k8s.io/v1beta1",
+            "ValidatingWebhookConfiguration" | "MutatingWebhookConfiguration",
+        )
         | ("policy/v1" | "policy/v1beta1", "PodDisruptionBudget") => return Ok(()),
         (
             "networking.k8s.io/v1" | "networking.k8s.io/v1beta1" | "extensions/v1beta1" | "v1",

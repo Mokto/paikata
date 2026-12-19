@@ -694,6 +694,18 @@ fn decode_string(j: Option<&J>) -> Result<String, ()> {
     }
 }
 
+/// iamgo formats a multi-value element with `%s`: nested string lists print as `[a b]`.
+fn go_string(v: &J) -> Option<String> {
+    match v {
+        J::String(s) => Some(s.clone()),
+        J::Array(items) => {
+            let parts: Option<Vec<String>> = items.iter().map(go_string).collect();
+            Some(format!("[{}]", parts?.join(" ")))
+        }
+        _ => None,
+    }
+}
+
 fn decode_strings(j: Option<&J>) -> Result<Strings, ()> {
     Ok(match j {
         None => None,
@@ -703,12 +715,11 @@ fn decode_strings(j: Option<&J>) -> Result<Strings, ()> {
         Some(J::Array(items)) => Some(
             items
                 .iter()
-                .map(|i| match i {
-                    J::String(s) => s.clone(),
-                    _ => {
+                .map(|i| {
+                    go_string(i).unwrap_or_else(|| {
                         unsure();
                         String::new()
-                    }
+                    })
                 })
                 .collect(),
         ),

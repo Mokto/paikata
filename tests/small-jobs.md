@@ -3282,6 +3282,120 @@ and kustomize (charts or project inputs), docusaurus (declined files; job wall
 sits under an Ansible project marker, so nothing is native. The remaining
 reasons, not links, now decide the fallback rate.
 
+## Declined Kubernetes kinds and timestamps
+
+The Rust decoder used to decline IngressClasses, `autoscaling/v1` and
+`v2beta2` HorizontalPodAutoscalers, admission webhook configurations, `v1`
+Lists and documents with unquoted timestamps, so Trivy read them. They are
+now native. `autoscaling/v2beta1` has its own metric fields and stays with
+Trivy.
+
+**Why the checks are known.** Of the pinned Kubernetes checks, only KSV-0037
+(kube-system namespace) and KSV-0110 (default namespace) don't filter by
+kind, and KSV-0110 lists workload kinds. No check matches kinds by substring,
+so `IngressClass` can't hit an `Ingress` rule. KSV-0037 reads `input.spec`;
+webhook configurations and Lists have none. Trivy matches a List itself, not
+its items: a List wrapping a privileged Pod in kube-system reports nothing. A
+List with a namespace or `spec` fails the strict `ListMeta` check and goes to
+Trivy, as does any List outside core `v1`. The deprecated-API check (KSV-0107)
+reported nothing for the beta versions in this pin.
+
+**Timestamps.** yaml.v3 resolves a plain RFC 3339 timestamp or date to a time,
+which Trivy passes to Rego in RFC 3339 without fractional seconds (`+00:00`
+becomes `Z`). Rust does the same for `YYYY-MM-DDTHH:MM:SS[.frac](Z|±HH:MM)`
+and `YYYY-MM-DD`, validating the calendar; other layouts yaml.v3 accepts
+(`t`, a space, short fields) and invalid dates stay declined. Trivy keys maps
+by the raw text, so a timestamp key is declined.
+
+**Validation.** A 21-file corpus covers each kind with and without
+kube-system, the beta versions, Lists (empty, wrapping a privileged Pod, a
+ClusterRole and a Service with external IPs), JSON and a multi-document file.
+Forced Trivy and native reports were byte-identical (24 IaC findings), and the
+call trace showed Trivy reading only the two `v2beta1` files. Unit controls
+include unknown fields, `v2beta1` metrics on `v1`, Lists with a namespace,
+`spec` or another API, invalid dates and other timestamp layouts.
+
+## CloudFormation without Trivy
+
+Rust now ports Trivy 0.77's CloudFormation parser and the AWS adapters for
+EC2, IAM, S3 (with bucket policies), Lambda, CloudWatch log groups, SNS, SQS,
+Secrets Manager, EFS, DynamoDB and DAX, and Elastic Load Balancing v2, and
+evaluates the existing cloud checks on the result. A template is native only
+when every resource type an adapter reads is ported; ECS, CloudFront, RDS, API
+Gateway, SAM and the rest send it to Trivy.
+
+**Oracle.** A Go program built in the pinned Trivy module detects each file as
+Trivy does, parses it with `parser.ParseFile` and prints
+`cloudformation.Adapt(...).ToRego()`. The ignored test
+`adapt::cloudformation::tests::dump_states` prints Rust's state. A comparison
+checks every field Rust emits: value, start line, file, managed, unresolvable
+and the outermost reference, which is what Trivy reports as the resource.
+
+**What the oracle found.** yaml.v3 places a tagged node at its tag and a block
+scalar at its indicator, one line before granit's position; a resource starts
+one line above its mapping. Trivy turns timestamps and unknown tags such as
+`!Rain::Embed` into nil properties, reads JSON `null` as an empty list and a
+`Default` of null as no default. A nested path's last property is returned
+unresolved, so a typed read resolves it, and a function failing on that first
+read gives the default rather than an unresolvable value. iamgo formats a
+nested list in a multi-value field with `%s`, so `!Join` in a policy resource
+becomes `"[arn:aws:s3::: Bucket]"`; the shared policy reader now does that
+instead of giving up, which also applies to Terraform policies.
+
+Two Trivy behaviours are reproduced through the checks. A Lambda function
+without `TracingConfig` has a zero-valued mode, and `obj_by_path` then reports
+the function, so the adapter gives the mode the function's metadata. A DynamoDB
+table without `SSESpecification` reads an absent property with no file, and
+Trivy reports AWS-0025 unlocated, once per file however many tables. The
+checks keep such causes for CloudFormation only. The S3 log-delivery exemption
+for AWS-0089 and AWS-0132 now reads bucket policies, with AWS-0089 matching
+`Allow` exactly and AWS-0132 ignoring case, as the Rego does.
+
+**Results.**
+
+| Corpus | CloudFormation files | Adapted, identical state | Different | Declined |
+| --- | ---: | ---: | ---: | ---: |
+| aws-cloudformation-templates (development) | 294 | 217 | 0 | 72 + 5 Go parse errors |
+| aws-cdk-examples | 10 | 8 | 0 | 2 |
+| synthetic intrinsic variants | 31 | 31 | 0 | 0 |
+| widdix/aws-cf-templates (held out) | 67 | 41 | 0 | 26 |
+| ecs-refarch-cloudformation (held out) | 8 | 5 | 0 | 3 |
+
+The held-out repositories were cloned and their revisions and 85 blob IDs
+recorded before any result was read (widdix `ff835c9`, ecs-refarch
+`a257e22`); nothing changed after. The development corpus shaped the port and
+is not independent.
+
+End to end, native and forced-Trivy reports were byte-identical in JSON and
+SARIF: 1,139 IaC findings on the development repository, 379 on the held-out
+pair and 375 on the synthetic corpus, which includes the unlocated DynamoDB
+and Lambda cases. Trivy still ran for declined templates, with the adapted ones
+in its skip list. The 16 repositories from
+[declined files](#declined-files-without-the-go-decoder) gave identical IaC
+findings and failed scopes against `main`.
+
+**Timing.** IaC stage medians against `main`, alternating pairs with
+`--cpus=2 --memory=4g` on a contended host (load 15 to 23), so treat these as
+rough: aws-cloudformation-templates 3.24 s to 1.67 s and 4.4 s to 2.6 s CPU
+(4 pairs; Trivy still runs for 72 declined templates); kubernetes/examples
+634 ms to 619 ms (4 pairs, unchanged). A first build regressed
+opentelemetry-helm from 28.7 s to 39.2 s: every declined file mentioning
+`Resources` was parsed as a template, and locating tags counted newlines from
+the start of the file, quadratic on large CRDs. With a newline index and a
+top-level `Resources` gate the medians were 28.2 s on `main` and 25.3 s here
+(3 pairs). No quiet-host run was made.
+
+**Declines.** A failure inside another function's arguments (Trivy marks the
+failed argument, so the enclosing function resolves differently next time), a
+map mixing a function name with other keys (Go picks a random first key),
+`Fn::Sub` variables whose values contain `${`, `Fn::Cidr`, anchors, several
+documents, inline `trivy:` or `tfsec:` ignores, another detector's markers,
+`Boolean` or `Integer` parameters without a default, and policy documents that
+need HTML escaping all send the template to Trivy. A function failing as a
+property's own value is unresolvable, as in Trivy. In the development corpus
+the remaining blockers are CloudFront (14 templates), SAM (15), ECS (12), RDS
+(12) and API Gateway (5).
+
 ## Live Kubernetes
 
 Four alternating pairs per input on shared Linux arm64 with other scanner

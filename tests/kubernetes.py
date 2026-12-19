@@ -525,7 +525,8 @@ with tempfile.TemporaryDirectory() as working:
         (root / "config-args").unlink(missing_ok=True)
         (repo / name).write_text(body)
         compare_iac(root, repo, mixed=True)
-        assert (root / "config-args").exists(), name
+        # Rust adapts supported CloudFormation templates; the rest need Trivy.
+        assert (root / "config-args").exists() != name.startswith("template."), name
         (repo / name).unlink()
 
 
