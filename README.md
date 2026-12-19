@@ -2715,6 +2715,35 @@ enforces zero opens on the C#, Go, JS/TS, Perl and Rust fixtures alongside
 the mixed-language checks. Passing a fixture does not establish that all
 inputs in that language run natively.
 
+The source job also runs `python3 /tests/native_execution.py --file-coverage`
+on all eight native language groups. It checks one fixture file per repository,
+preserving its relative path. Reports must be complete and agree across
+`scan`, `run` and `worker`. A file counts as native only if none of the
+three jobs opened Opengrep. Only the 13 fixture paths listed in
+`FALLBACK_FILES` may open it. A new dependency on any other file fails CI,
+even if another file improved. New fixtures must run natively by default.
+
+| Fixture group | Minimum fixture files | Files allowed to open Opengrep |
+| --- | ---: | ---: |
+| C# | 9 | 0 |
+| Go | 10 | 0 |
+| JavaScript / TypeScript | 19 | 0 |
+| Perl | 5 | 0 |
+| PHP | 6 | 2 |
+| Python | 14 | 8 |
+| Ruby | 19 | 3 |
+| Rust | 1 | 0 |
+
+The same check then runs all files that passed without Opengrep together
+in one repository, keeping their language directories. All three modes must
+still agree without opening Opengrep. A listed file that stops needing
+fallback joins this mixed check automatically. The mixed check supplements
+the full fixture suite; it does not replace it.
+
+Add `--baseline` to compare JSON and SARIF byte for byte and reject new
+Opengrep opens relative to the reference in each mode, including on the
+listed files. Use the full command above before removing any fallback.
+
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Extensionless executables with a shell shebang add
