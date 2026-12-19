@@ -187,6 +187,40 @@ within-pair latency improved by 9.59 ms at 128 MiB but regressed by
 114.05 ms for 25,000 libraries. These runs don't establish a general
 speedup or a fixed memory saving per input byte.
 
+## Component description memory during worker rechecks
+
+Compared with `b4699d6` using the same six inventories and measurement
+method as [the mapped reader](#parsing-verified-worker-inventories).
+The control replaces each of the 25,000 descriptions with seven
+`externalReferences` to documentation and a single property (18.3 MiB).
+Linux arm64, two CPUs, 2 GiB, offline, one warm-up pair and five
+alternating measured pairs per input. The verified file stays intact;
+the mapped reader releases each component's description string as soon
+as it finishes parsing that component instead of keeping all the text
+in memory while other readers use the file.
+
+All worker jobs completed and JSON and SARIF matched byte for byte.
+Wall and CPU cover request to reply after readiness. Cgroup peak includes
+startup, the driver, tmpfs and charged file cache. The last column is
+peak process RSS from `wait4` in separate worker-child command runs.
+Medians before / after:
+
+| Inventory | Wall ms | CPU ms | Cgroup peak MiB | Child run peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB | 46.39 / 47.90 | 53.70 / 53.11 | 50.56 / 51.09 | 101.87 / 101.66 |
+| 10 MiB | 56.29 / 63.11 | 62.18 / 68.23 | 53.84 / 54.08 | 102.51 / 101.74 |
+| 50 MiB | 92.29 / 86.43 | 100.10 / 96.36 | 92.96 / 95.79 | 103.30 / 102.57 |
+| 128 MiB | 154.34 / 148.76 | 161.45 / 159.02 | 171.69 / 178.07 | 137.35 / 137.73 |
+| 25,000 libraries | 1096.92 / 1122.24 | 1227.57 / 1246.63 | 309.39 / 292.52 | 267.74 / 266.25 |
+| 9,000 libraries, long descriptions | 471.41 / 458.31 | 532.93 / 519.99 | 385.25 / 333.14 | 323.30 / 325.39 |
+| 25,000 libraries, no descriptions | 1354.83 / 1352.24 | 1509.81 / 1496.77 | 404.07 / 410.01 | 263.46 / 276.20 |
+
+Median container peak fell by 52.11 MiB with long descriptions and
+16.87 MiB with shorter ones, but rose by 5.94 MiB on the control.
+The shorter-description case took 25.32 ms longer by median wall time.
+Padding alone did not save memory. The two smallest inputs stayed on
+the unchanged small-file path but also had higher median latency.
+
 ## JSON and SARIF output
 
 These benchmarks only write synthetic reports to a temporary directory.
