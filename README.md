@@ -2701,6 +2701,17 @@ enforces zero opens on the C#, Go, JS/TS, Perl and Rust fixtures alongside
 the mixed-language checks. Passing a fixture does not establish that all
 inputs in that language run natively.
 
+For PHP, Python and Ruby the source job also runs
+`python3 /tests/native_execution.py --file-coverage`. This checks one fixture
+file per repository, preserving its relative path. Reports must be complete
+and agree across all three modes. A file counts as native only if none of
+its three jobs opened Opengrep. CI requires at least 4 native PHP files,
+6 Python files and 16 Ruby files, and at most 2, 8 and 3 files respectively
+that open Opengrep. These are aggregate limits. Add `--baseline` to reject
+a new Opengrep dependency on any individual file and mode, even if another
+file improved. Grouped execution can differ from isolation. Use the full
+command above before removing any fallback.
+
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
 checks run concurrently. Extensionless executables with a shell shebang add

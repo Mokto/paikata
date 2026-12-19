@@ -12,6 +12,7 @@ from pathlib import Path
 from sast import FIXTURES, git_repo
 
 LANGUAGES = ("csharp", "go", "javascript", "perl", "php", "python", "ruby", "rust")
+FILE_LIMITS = {"php": (4, 2), "python": (6, 8), "ruby": (16, 3)}
 
 
 def watch_opengrep():
@@ -59,18 +60,20 @@ def execute(binary, root, revision, dest, mode):
     return raw, sarif, report
 
 
-def check(language, baseline, events, root):
+def check(language, baseline, events, root, source):
     repo = root / "repo"
-    revision = git_repo(FIXTURES / language, repo)
+    revision = git_repo(source, repo)
     subprocess.run(["git", "bundle", "create", "-q", root / "job.bundle", "HEAD"], cwd=repo, check=True, timeout=30)
     opened = []
     results = {}
     for mode in ("scan", "run", "worker"):
         if baseline:
             reference = execute(baseline, root, revision, root / ("before-" + mode), mode)
-            events.read(4096)
+            reference_opened = events.read(4096)
         results[mode] = execute("paikata", root, revision, root / mode, mode)
         if events.read(4096):
+            if baseline and not reference_opened:
+                raise SystemExit(f"{language} {mode}: new Opengrep dependency")
             opened.append(mode)
         if baseline and results[mode][:2] != reference[:2]:
             raise SystemExit(f"{language} {mode}: JSON or SARIF differs from baseline")
@@ -78,21 +81,52 @@ def check(language, baseline, events, root):
         raise SystemExit(f"{language}: local and hosted reports differ")
     if results["run"] != results["worker"]:
         raise SystemExit(f"{language}: bundle and worker bytes differ")
-    print(f"{language}: reports agree; Opengrep opened by: {', '.join(opened) or 'none'}", flush=True)
-    return not opened
+    return opened
+
+
+def check_files(language, baseline, events):
+    fixtures = FIXTURES / language
+    native = external = 0
+    for path in sorted(fixtures.rglob("*")):
+        if path.is_symlink():
+            raise SystemExit(f"{language}: unexpected fixture symlink")
+        if not path.is_file():
+            continue
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            source = root / "input"
+            dest = source / path.relative_to(fixtures)
+            dest.parent.mkdir(parents=True)
+            shutil.copy2(path, dest)
+            if check(language, baseline, events, root, source):
+                external += 1
+            else:
+                native += 1
+    print(f"{language}: isolated files, {native} native in all modes, {external} opened Opengrep", flush=True)
+    minimum, maximum = FILE_LIMITS[language]
+    if native < minimum or external > maximum:
+        raise SystemExit(f"{language}: isolated native execution regressed")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", help="trusted reference binary for byte-for-byte comparison in each mode")
+    parser.add_argument("--file-coverage", action="store_true",
+                        help="check isolated PHP, Python and Ruby files against their routing limits")
     parser.add_argument("languages", nargs="*", help=", ".join(LANGUAGES) + " (default: all)")
     args = parser.parse_args()
-    if set(args.languages) - set(LANGUAGES):
-        parser.error("unknown fixture language")
+    available = FILE_LIMITS if args.file_coverage else LANGUAGES
+    if set(args.languages) - set(available):
+        parser.error("unknown fixture language for this check")
     native = True
     with watch_opengrep() as events:
-        for language in args.languages or LANGUAGES:
+        for language in args.languages or available:
+            if args.file_coverage:
+                check_files(language, args.baseline, events)
+                continue
             with tempfile.TemporaryDirectory() as work:
-                native &= check(language, args.baseline, events, Path(work))
+                opened = check(language, args.baseline, events, Path(work), FIXTURES / language)
+                print(f"{language}: reports agree; Opengrep opened by: {', '.join(opened) or 'none'}", flush=True)
+                native &= not opened
     if not native:
         raise SystemExit("native execution required: Opengrep was opened")
