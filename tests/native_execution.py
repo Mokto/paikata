@@ -11,15 +11,30 @@ from pathlib import Path
 
 from sast import FIXTURES, git_repo
 
-FILE_LIMITS = {
-    "csharp": (9, 0),
-    "go": (10, 0),
-    "javascript": (19, 0),
-    "perl": (5, 0),
-    "php": (4, 2),
-    "python": (6, 8),
-    "ruby": (16, 3),
-    "rust": (1, 0),
+MIN_FILES = {
+    "csharp": 9,
+    "go": 10,
+    "javascript": 19,
+    "perl": 5,
+    "php": 6,
+    "python": 14,
+    "ruby": 19,
+    "rust": 1,
+}
+FALLBACK_FILES = {
+    "php/guards.php",
+    "php/src/Controller/ExportController.php",
+    "python/client.py",
+    "python/crypto.py",
+    "python/fastapi_app.py",
+    "python/flask_app.py",
+    "python/guards.py",
+    "python/settings/base.py",
+    "python/templates.py",
+    "python/views.py",
+    "ruby/app/controllers/legacy_controller.rb",
+    "ruby/app/controllers/sessions_controller.rb",
+    "ruby/app/controllers/users_controller.rb",
 }
 
 
@@ -106,28 +121,29 @@ def check_files(language, baseline, events):
             dest = source / path.relative_to(fixtures)
             dest.parent.mkdir(parents=True)
             shutil.copy2(path, dest)
-            if check(language, baseline, events, root, source):
+            if opened := check(language, baseline, events, root, source):
+                if path.relative_to(FIXTURES).as_posix() not in FALLBACK_FILES:
+                    raise SystemExit(f"{language}: unexpected Opengrep open in {', '.join(opened)}")
                 external += 1
             else:
                 native += 1
     print(f"{language}: isolated files, {native} native in all modes, {external} opened Opengrep", flush=True)
-    minimum, maximum = FILE_LIMITS[language]
-    if native < minimum or external > maximum:
-        raise SystemExit(f"{language}: isolated native execution regressed")
+    if native + external < MIN_FILES[language]:
+        raise SystemExit(f"{language}: missing fixture files")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", help="trusted reference binary for byte-for-byte comparison in each mode")
     parser.add_argument("--file-coverage", action="store_true",
-                        help="check each isolated fixture against its language's routing limits")
-    parser.add_argument("languages", nargs="*", help=", ".join(FILE_LIMITS) + " (default: all)")
+                        help="reject unexpected Opengrep opens on individual fixture files")
+    parser.add_argument("languages", nargs="*", help=", ".join(MIN_FILES) + " (default: all)")
     args = parser.parse_args()
-    if set(args.languages) - FILE_LIMITS.keys():
+    if set(args.languages) - MIN_FILES.keys():
         parser.error("unknown fixture language for this check")
     native = True
     with watch_opengrep() as events:
-        for language in args.languages or FILE_LIMITS:
+        for language in args.languages or MIN_FILES:
             if args.file_coverage:
                 check_files(language, args.baseline, events)
                 continue

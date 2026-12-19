@@ -2705,23 +2705,25 @@ The source job also runs `python3 /tests/native_execution.py --file-coverage`
 on all eight native language groups. It checks one fixture file per repository,
 preserving its relative path. Reports must be complete and agree across
 `scan`, `run` and `worker`. A file counts as native only if none of the
-three jobs opened Opengrep.
+three jobs opened Opengrep. Only the 13 fixture paths listed in
+`FALLBACK_FILES` may open it. A new dependency on any other file fails CI,
+even if another file improved. New fixtures must run natively by default.
 
-| Fixture group | Minimum native files | Maximum files opening Opengrep |
+| Fixture group | Minimum fixture files | Files allowed to open Opengrep |
 | --- | ---: | ---: |
 | C# | 9 | 0 |
 | Go | 10 | 0 |
 | JavaScript / TypeScript | 19 | 0 |
 | Perl | 5 | 0 |
-| PHP | 4 | 2 |
-| Python | 6 | 8 |
-| Ruby | 16 | 3 |
+| PHP | 6 | 2 |
+| Python | 14 | 8 |
+| Ruby | 19 | 3 |
 | Rust | 1 | 0 |
 
-These are aggregate limits. Add `--baseline` to reject a new Opengrep
-dependency on any individual file and mode, even if another file improved.
-Grouped execution can differ from isolation. Use the full command above
-before removing any fallback.
+Add `--baseline` to compare JSON and SARIF byte for byte and reject new
+Opengrep opens relative to the reference in each mode, including on the
+listed files. Grouped execution can differ from isolation. Use the full
+command above before removing any fallback.
 
 The infrastructure discovery walk also selects whole language groups from
 our embedded rules. After discovery, static analysis and infrastructure
