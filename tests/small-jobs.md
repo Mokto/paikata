@@ -3614,3 +3614,63 @@ so the whole-layer path would have dropped the rest of the layer. It now
 requires libdeflate to consume the entire blob and otherwise streams it;
 [archive.rs](../engine/src/image/archive.rs) tests a two-member layer with
 equal halves.
+
+## Saved image inventories
+
+The [saved image decoder](../engine/src/image/saved.rs) takes an existing
+CycloneDX document, not a layer archive. The OS-only path accepts a single
+OS component, unambiguous package IDs and purls, and a complete graph with
+at most 50,000 packages and 100,000 edges. It rebuilds package relationships
+by reference, not component position. Unsupported input keeps the generic
+CycloneDX path. Advisory and licence checks still use the original file.
+
+**Round trips.** Of the 27 archives above, 26 had inventories. The Java
+database was unavailable for `nginx:1.27`; neither writer produced a file.
+The 21 OS-only images each had a native and a forced-Trivy inventory. All
+42 decoded and re-encoded with matching components, properties, hashes,
+licence choices and edges after sorting. The test reuses the two original
+root and OS references; it does not rewrite the document envelope. The first
+attempt treated licence names like SPDX identifiers and changed a licence
+choice. Preserving free text separately fixed that mismatch. The other ten
+files (five mixed images, two runs each) declined. Across all 52 files,
+`sbom` and single-digest `deployed` produced byte-identical JSON and SARIF
+against main at `c03e61e` (104 command pairs).
+
+To repeat the graph comparison, put the OS-only JSON files in one directory
+and the mixed inventories in another. No layer archives or database needed:
+
+```sh
+PAIKATA_IMAGE_INVENTORIES=/path/to/os-only PAIKATA_MIXED_INVENTORIES=/path/to/mixed \
+  cargo test --locked --lib saved_image_panel -- --ignored --nocapture
+```
+
+**Repeated reads.** In a release-mode host microbenchmark, the 42 OS-only
+files contained 3,318 package records in 7,593,870 bytes. After one warm-up,
+the median of five full passes was 8.31 ms from parsed JSON, or 22.23 ms
+from in-memory bytes including JSON parsing. These are batch wall times,
+not CLI timings. No I/O, graph re-encoding or external checks were timed.
+
+**CLI resource observations.** Five pairs per row (70 fresh containers),
+alternating which build ran first on the same host with warm databases.
+Arrows compare main at `c03e61e` with the decoder. Wall time excludes Docker
+startup. CPU covers the command and children, RSS the largest process, and
+cgroup peak includes charged file cache. Each command used `--offline` and
+`--metrics`. The index-only case passed all 26 inventories with an empty
+PodList to isolate reading identity metadata; it ran no image checks. All
+other rows had an incomplete offline lifecycle scope. They do not measure
+complete-scan speedups.
+
+| Command and input | Wall (ms) | CPU (ms) | Max RSS (MiB) | Cgroup peak (MiB) |
+| --- | --- | --- | --- | --- |
+| deployed, index only | 18.6 → 9.5 | 15.2 → 4.7 | 14.1 → 14.1 | 11.5 → 8.9 |
+| sbom, Alpine 3.21 | 40.6 → 39.8 | 48.5 → 49.0 | 106.3 → 108.5 | 37.6 → 40.0 |
+| deployed, Alpine 3.21 | 37.8 → 39.7 | 48.3 → 43.4 | 107.3 → 108.0 | 39.0 → 39.1 |
+| sbom, Debian 12 | 61.2 → 59.2 | 66.8 → 67.6 | 114.1 → 115.1 | 45.3 → 46.8 |
+| deployed, Debian 12 | 55.2 → 56.1 | 69.2 → 68.7 | 114.8 → 113.7 | 48.0 → 46.5 |
+| sbom, Ubuntu with build tools | 142.9 → 150.9 | 187.2 → 183.6 | 164.3 → 165.8 | 74.9 → 77.6 |
+| deployed, Ubuntu with build tools | 152.5 → 142.1 | 183.1 → 181.5 | 166.2 → 166.4 | 78.4 → 80.1 |
+
+Indexing benefits from skipping the component trees. The lifecycle stage now
+pays for reconstructing package records and checking the graph: on the
+Ubuntu `sbom` case it went from 0.012 to 0.511 ms. Overall recheck times
+moved in both directions. The decoder does not remove a Trivy process.

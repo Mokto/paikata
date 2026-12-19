@@ -6,11 +6,23 @@ mod encode;
 mod licence_data;
 mod licensing;
 mod os;
+mod saved;
 mod versions;
 
 use crate::Context;
 use serde_json::Value;
 use std::time::{Duration, Instant};
+
+pub(crate) fn saved_components(bom: &Value) -> Option<impl Iterator<Item = (String, String)>> {
+    let inventory = saved::decode(bom)?;
+    let os = (inventory.os.family, inventory.os.name);
+    Some(
+        std::iter::once(os).chain(inventory.packages.into_iter().map(|pkg| {
+            let version = pkg.full_version();
+            (pkg.name, version)
+        })),
+    )
+}
 
 pub(crate) struct Native {
     pub bom: Value,

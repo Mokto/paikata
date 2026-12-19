@@ -1585,8 +1585,27 @@ libdeflate for single-member gzip layers whose compressed and expanded buffers
 limit. Larger and multi-member gzip layers stream through
 [flate2](https://github.com/rust-lang/flate2-rs) (MIT or Apache-2.0) and
 [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (Zlib). Uncompressed
-layers stream directly. Rechecks of saved image inventories and `deployed`
-still use `trivy sbom`. See [the checks and measurements](tests/small-jobs.md#native-image-archives).
+layers stream directly. See [the checks and measurements](tests/small-jobs.md#native-image-archives).
+
+### Saved image inventories
+
+`sbom` and `deployed` can read OS-only CycloneDX 1.7 inventories written by
+Paikata and Trivy for Debian, Ubuntu and Alpine. The [Rust decoder](engine/src/image/saved.rs)
+rebuilds the same package records as the archive reader, including source
+versions, epochs, layer attribution, licences and dependency edges. It checks
+package IDs against component names and versions, regenerates each package
+URL and resolves graph references independently of component order. It does
+not require an image archive, registry access or a local container daemon.
+
+The lifecycle check reads names and versions from the decoded records. For
+mixed inventories, unsupported shapes and ambiguous graphs it still reads
+the original CycloneDX components. `deployed` first indexes root metadata
+without materializing every component in inventories up to 16 MiB. Digest
+matching rules are [unchanged](#deployed-image-inventory).
+
+This is inventory decoding, not a replacement for `trivy sbom`: the existing
+advisory and licence checks still receive the original inventory. See
+[round-trip and timing results](tests/small-jobs.md#saved-image-inventories).
 
 ### Dependency ecosystem coverage
 

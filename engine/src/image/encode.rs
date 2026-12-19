@@ -99,6 +99,35 @@ pub(super) fn bom(
     if let Some(tag) = image.tags.first() {
         root_props.push(("Reference".into(), tag.clone()));
     }
+    let (components, edges) = graph(inventory, licenses, &root, &os_ref, &mut random)?;
+    let now = time::OffsetDateTime::now_utc();
+    let timestamp = format!(
+        "{}T{:02}:{:02}:{:02}+00:00",
+        now.date(),
+        now.hour(),
+        now.minute(),
+        now.second()
+    );
+    Some(json!({
+        "$schema":"http://cyclonedx.org/schema/bom-1.7.schema.json",
+        "bomFormat":"CycloneDX","specVersion":"1.7","version":1,
+        "serialNumber":format!("urn:uuid:{}",uuid(&mut random)?),
+        "metadata":{"timestamp":timestamp,
+            "tools":{"components":[{"type":"application","name":"paikata","version":env!("CARGO_PKG_VERSION")}]},
+            "component":{"type":"container","bom-ref":root,"name":name,"properties":properties(root_props)}},
+        "components":components,
+        "dependencies":edges,
+        "vulnerabilities":[],
+    }))
+}
+
+pub(super) fn graph(
+    inventory: &Inventory,
+    licenses: &[Vec<Value>],
+    root: &str,
+    os_ref: &str,
+    random: &mut impl std::io::Read,
+) -> Option<(Vec<Value>, Vec<Value>)> {
     let purls: Vec<String> = inventory
         .packages
         .iter()
@@ -115,7 +144,7 @@ pub(super) fn bom(
         let id = if counts[url.as_str()] == 1 {
             url.clone()
         } else {
-            uuid(&mut random)?
+            uuid(random)?
         };
         let version = if pkg.epoch != 0 {
             format!(
@@ -198,25 +227,7 @@ pub(super) fn bom(
     );
     components.sort_by(|a, b| a["bom-ref"].as_str().cmp(&b["bom-ref"].as_str()));
     edges.sort_by(|a, b| a["ref"].as_str().cmp(&b["ref"].as_str()));
-    let now = time::OffsetDateTime::now_utc();
-    let timestamp = format!(
-        "{}T{:02}:{:02}:{:02}+00:00",
-        now.date(),
-        now.hour(),
-        now.minute(),
-        now.second()
-    );
-    Some(json!({
-        "$schema":"http://cyclonedx.org/schema/bom-1.7.schema.json",
-        "bomFormat":"CycloneDX","specVersion":"1.7","version":1,
-        "serialNumber":format!("urn:uuid:{}",uuid(&mut random)?),
-        "metadata":{"timestamp":timestamp,
-            "tools":{"components":[{"type":"application","name":"paikata","version":env!("CARGO_PKG_VERSION")}]},
-            "component":{"type":"container","bom-ref":root,"name":name,"properties":properties(root_props)}},
-        "components":components,
-        "dependencies":edges,
-        "vulnerabilities":[],
-    }))
+    Some((components, edges))
 }
 
 /// CycloneDX licence choices per package, and the names `trivy sbom` reads back from them.
