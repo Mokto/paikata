@@ -468,7 +468,9 @@ inputs. Do not mount the Docker socket. For a local image, use an archive.
 
 For a native install on macOS or Linux, install a C compiler and Rust 1.100 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
-the external tools below, Git and curl for the checks you use. Absolute paths
+the external tools below and Git for the checks you use. Direct HTTPS
+lookups run in Rust; [proxy and custom CA settings](#network-and-attribution) can
+require curl. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
 `PAIKATA_TRIVY_BIN`, `PAIKATA_TYPESCRIPT_BIN` and `CURL_BIN` override PATH for
@@ -2909,6 +2911,18 @@ cached databases. Lifecycle requests use fixed product names; `--enrich`
 sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
+
+Lifecycle and enrichment requests share a Rust `ureq` client within one
+process. Direct requests require HTTPS and a 200 response, do not follow
+redirects, and stream at most 16 MiB of JSON per response. Each request
+uses the shorter of `--timeout` and 45 seconds. The client uses the first
+available PEM bundle at `/etc/ssl/certs/ca-certificates.crt` or
+`/etc/ssl/cert.pem`, or bundled WebPKI roots if neither exists.
+
+Setting `CURL_BIN`, `CURL_CA_BUNDLE`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+`https_proxy` or `all_proxy` (including uppercase proxy names) selects curl
+before the request to preserve its proxy and trust settings. The image
+retains curl for these cases. Failed Rust requests never retry through curl.
 
 `--offline` disables database refresh and external feed lookups and conflicts
 with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
