@@ -1,9 +1,11 @@
 use anyhow::{Result, ensure};
-use serde::{Serialize, Serializer};
+use serde::{Serialize, Serializer, ser::SerializeSeq};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, BTreeSet},
+    fmt::Arguments,
     io::{BufWriter, Write},
     path::Path,
 };
@@ -326,53 +328,153 @@ impl Finding {
         };
     }
 
-    fn sarif(&self) -> Value {
+    fn write_sarif_result<S: SerializeSeq>(&self, results: &mut S) -> Result<(), S::Error> {
         let level = match self.severity {
             Severity::Unknown | Severity::Low => "note",
             Severity::Medium => "warning",
             _ => "error",
         };
-        let mut message = format!("{}: {}", self.title, self.detail);
-        if self.remediation != self.detail && !self.remediation.is_empty() {
-            message.push(' ');
-            message.push_str(&self.remediation);
-        }
-        let mut result = json!({"ruleId":format!("{}/{}",self.tool,self.rule_id),"level":level,
-          "message":{"text":message},
-          "partialFingerprints":{"wipSec/v1":self.fingerprint},
-          "properties":{"scope":self.scope,"issue_id":self.issue_id,"severity":self.severity,"epss":self.epss,"kev":self.kev,
-                        "remediation":self.remediation}});
-        if !self.sources.is_empty() {
-            result["properties"]["sources"] = json!(self.sources);
-        }
-        if !self.ids.is_empty() {
-            result["properties"]["ids"] = json!(self.ids);
-        }
+        let text = if self.remediation != self.detail && !self.remediation.is_empty() {
+            format_args!("{}: {} {}", self.title, self.detail, self.remediation)
+        } else {
+            format_args!("{}: {}", self.title, self.detail)
+        };
+        let locations = self.file.as_deref().map(|path| {
+            [Location {
+                physical_location: PhysicalLocation {
+                    artifact_location: ArtifactLocation {
+                        uri: artifact_uri(path),
+                    },
+                    region: Region {
+                        start_line: self.line.unwrap_or(1).max(1),
+                    },
+                },
+            }]
+        });
+        results.serialize_element(&SarifResult {
+            level,
+            locations,
+            message: Message { text },
+            partial_fingerprints: Fingerprints {
+                fingerprint: &self.fingerprint,
+            },
+            properties: self,
+            rule_id: format_args!("{}/{}", self.tool, self.rule_id),
+        })
+    }
+
+    fn sarif_properties<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
         if let Some(dep) = &self.dependency {
-            result["properties"]["dependency"] = json!(dep);
+            map.serialize_entry("dependency", &Sorted(dep))?;
         }
+        map.serialize_entry("epss", &self.epss)?;
+        if !self.ids.is_empty() {
+            map.serialize_entry("ids", &self.ids)?;
+        }
+        map.serialize_entry("issue_id", &self.issue_id)?;
+        map.serialize_entry("kev", &self.kev)?;
         if let Some(evidence) = &self.reachability {
-            result["properties"]["reachability"] = json!(evidence);
+            map.serialize_entry("reachability", &Sorted(evidence))?;
+        }
+        map.serialize_entry("remediation", &self.remediation)?;
+        map.serialize_entry("scope", &self.scope)?;
+        map.serialize_entry("severity", &self.severity)?;
+        if !self.sources.is_empty() {
+            map.serialize_entry("sources", &SortedRows(&self.sources))?;
         }
         if let Some(upgrade) = &self.upgrade {
-            result["properties"]["upgrade"] = json!(upgrade);
+            map.serialize_entry("upgrade", &Sorted(upgrade))?;
         }
-        if let Some(path) = &self.file {
-            use std::fmt::Write;
-            let mut uri = String::with_capacity(path.len());
-            for b in path.bytes() {
-                if b.is_ascii_alphanumeric() || b"-._/~".contains(&b) {
-                    uri.push(char::from(b));
-                } else {
-                    write!(uri, "%{b:02X}").unwrap();
-                }
-            }
-            result["locations"] = json!([{"physicalLocation":{"artifactLocation":{"uri":uri},
-                "region":{"startLine":self.line.unwrap_or(1).max(1)}}}]);
+        map.end()
+    }
+}
+
+// SARIF keys are lexicographic even where the JSON report uses declaration order.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SarifResult<'a> {
+    level: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    locations: Option<[Location<'a>; 1]>,
+    message: Message<'a>,
+    partial_fingerprints: Fingerprints<'a>,
+    #[serde(serialize_with = "Finding::sarif_properties")]
+    properties: &'a Finding,
+    rule_id: Arguments<'a>,
+}
+
+#[derive(Serialize)]
+struct Message<'a> {
+    text: Arguments<'a>,
+}
+
+#[derive(Serialize)]
+struct Fingerprints<'a> {
+    #[serde(rename = "wipSec/v1")]
+    fingerprint: &'a str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Location<'a> {
+    physical_location: PhysicalLocation<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PhysicalLocation<'a> {
+    artifact_location: ArtifactLocation<'a>,
+    region: Region,
+}
+
+#[derive(Serialize)]
+struct ArtifactLocation<'a> {
+    uri: Cow<'a, str>,
+}
+
+fn artifact_uri(path: &str) -> Cow<'_, str> {
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"-._/~".contains(&b);
+    let Some(start) = path.bytes().position(|b| !safe(b)) else {
+        return Cow::Borrowed(path);
+    };
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut uri = String::with_capacity(path.len() + 8);
+    uri.push_str(&path[..start]);
+    for b in path[start..].bytes() {
+        if safe(b) {
+            uri.push(char::from(b));
+        } else {
+            uri.push('%');
+            uri.push(char::from(HEX[usize::from(b >> 4)]));
+            uri.push(char::from(HEX[usize::from(b & 15)]));
         }
-        // Mago enables serde_json's preserve_order transitively; keep the original sorted SARIF.
-        result.sort_all_objects();
-        result
+    }
+    Cow::Owned(uri)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Region {
+    start_line: u64,
+}
+
+struct Sorted<T>(T);
+
+impl<T: Serialize> Serialize for Sorted<T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut value = serde_json::to_value(&self.0).map_err(serde::ser::Error::custom)?;
+        value.sort_all_objects();
+        value.serialize(serializer)
+    }
+}
+
+struct SortedRows<'a, T>(&'a [T]);
+
+impl<T: Serialize> Serialize for SortedRows<'_, T> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(self.0.iter().map(Sorted))
     }
 }
 
@@ -417,13 +519,18 @@ struct Sarif<'a> {
 #[derive(Serialize)]
 struct Run<'a> {
     tool: Value,
-    properties: Value,
+    #[serde(serialize_with = "Report::sarif_properties")]
+    properties: &'a Report,
     #[serde(serialize_with = "sarif_results")]
     results: &'a [Finding],
 }
 
 fn sarif_results<S: Serializer>(rows: &[Finding], serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.collect_seq(rows.iter().map(Finding::sarif))
+    let mut results = serializer.serialize_seq(Some(rows.len()))?;
+    for row in rows {
+        row.write_sarif_result(&mut results)?;
+    }
+    results.end()
 }
 
 impl Report {
@@ -487,37 +594,45 @@ impl Report {
         });
     }
 
-    pub fn write(&self, out: &Path) -> Result<()> {
-        let mut properties =
-            json!({"failed_scopes":self.failed_scopes, "diagnostics":self.diagnostics});
-        if !self.skipped_scopes.is_empty() {
-            properties["skipped_scopes"] = serde_json::to_value(&self.skipped_scopes)?;
-        }
+    fn sarif_properties<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(None)?;
         if let Some(changes) = &self.changes {
-            properties["changes"] = serde_json::to_value(changes)?;
-        }
-        if let Some(history) = &self.history {
-            properties["history"] = serde_json::to_value(history)?;
-        }
-        if !self.configuration_issues.is_empty() {
-            properties["configuration_issues"] = serde_json::to_value(&self.configuration_issues)?;
-        }
-        if !self.deployments.is_empty() {
-            properties["deployments"] = serde_json::to_value(&self.deployments)?;
-        }
-        if let Some(summary) = &self.pod_security {
-            properties["pod_security"] = serde_json::to_value(summary)?;
+            map.serialize_entry("changes", &Sorted(changes))?;
         }
         if let Some(summary) = &self.cloud {
-            properties["cloud"] = serde_json::to_value(summary)?;
+            map.serialize_entry("cloud", &Sorted(summary))?;
         }
-        properties.sort_all_objects();
+        if !self.configuration_issues.is_empty() {
+            map.serialize_entry(
+                "configuration_issues",
+                &SortedRows(&self.configuration_issues),
+            )?;
+        }
+        if !self.deployments.is_empty() {
+            map.serialize_entry("deployments", &self.deployments)?;
+        }
+        map.serialize_entry("diagnostics", &SortedRows(&self.diagnostics))?;
+        map.serialize_entry("failed_scopes", &self.failed_scopes)?;
+        if let Some(history) = &self.history {
+            map.serialize_entry("history", history)?;
+        }
+        if let Some(summary) = &self.pod_security {
+            map.serialize_entry("pod_security", &Sorted(summary))?;
+        }
+        if !self.skipped_scopes.is_empty() {
+            map.serialize_entry("skipped_scopes", &self.skipped_scopes)?;
+        }
+        map.end()
+    }
+
+    pub fn write(&self, out: &Path) -> Result<()> {
         let sarif = Sarif {
             schema: "https://json.schemastore.org/sarif-2.1.0.json",
             version: "2.1.0",
             runs: [Run {
                 tool: json!({"driver":{"name":"paikata","version":env!("CARGO_PKG_VERSION")}}),
-                properties,
+                properties: self,
                 results: &self.findings,
             }],
         };
@@ -529,7 +644,7 @@ impl Report {
 pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
     let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
     {
-        let mut writer = BufWriter::new(&mut tmp);
+        let mut writer = BufWriter::with_capacity(64 * 1024, &mut tmp);
         serde_json::to_writer_pretty(&mut writer, value)?;
         writer.flush()?;
     }
@@ -541,6 +656,199 @@ pub fn required<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     let s = v[key].as_str().unwrap_or_default();
     ensure!(!s.is_empty(), Reason::ExtractionFailed);
     Ok(s)
+}
+
+#[cfg(test)]
+fn sample_row() -> Finding {
+    Finding {
+        fingerprint: "a".repeat(64),
+        issue_id: "b".repeat(64),
+        scope: "example:repo".into(),
+        tool: "example".into(),
+        rule_id: "format".into(),
+        severity: Severity::Medium,
+        title: "Formatting".into(),
+        detail: "Check the formatting.".into(),
+        remediation: "Run the formatter.".into(),
+        file: Some("src/é #.rs".into()),
+        line: Some(0),
+        ..Default::default()
+    }
+}
+
+#[cfg(test)]
+fn benchmark_writes(report: Report, repeats: usize) -> Result<()> {
+    let out = tempfile::tempdir()?;
+    let rows = report.findings.len() + report.deployments.len();
+    let start = std::time::Instant::now();
+    for _ in 0..repeats {
+        report.write(out.path())?;
+    }
+    println!("{rows} rows x {repeats}: {:?}", start.elapsed());
+    for name in ["findings.json", "findings.sarif"] {
+        let mut hash = Sha256::new();
+        std::io::copy(&mut std::fs::File::open(out.path().join(name))?, &mut hash)?;
+        println!("{name} {:x}", hash.finalize());
+    }
+    Ok(())
+}
+
+#[test]
+#[ignore = "report I/O benchmark; run in release mode"]
+fn report_write_small() -> Result<()> {
+    let mut report = Report::new();
+    report.findings.push(sample_row());
+    benchmark_writes(report, 1000)
+}
+
+#[test]
+#[ignore = "report I/O benchmark; run in release mode"]
+fn report_write_large() -> Result<()> {
+    let mut report = Report::new();
+    report.findings = vec![sample_row(); 10_000];
+    for (i, row) in report.findings.iter_mut().enumerate() {
+        row.line = Some(i as u64 + 1);
+    }
+    benchmark_writes(report, 5)
+}
+
+#[test]
+#[ignore = "report I/O benchmark; run in release mode"]
+fn report_write_plain_paths() -> Result<()> {
+    let mut report = Report::new();
+    report.findings = vec![sample_row(); 10_000];
+    for (i, row) in report.findings.iter_mut().enumerate() {
+        row.file = Some(format!("src/components/{i}/example-file_v2.rs"));
+        row.detail = "Check \"formatting\".\nUse UTF-8.".into();
+        row.remediation.clone_from(&row.detail);
+    }
+    benchmark_writes(report, 5)
+}
+
+#[test]
+#[ignore = "report I/O benchmark; run in release mode"]
+fn report_write_metadata() -> Result<()> {
+    let mut report = Report::new();
+    report.deployments = (0..10_000)
+        .map(|i| {
+            (
+                format!("image-{i}"),
+                BTreeSet::from([format!("service-{i}")]),
+            )
+        })
+        .collect();
+    benchmark_writes(report, 5)
+}
+
+#[test]
+fn sarif_preserves_sorted_properties_and_locations() {
+    let mut report = Report::new();
+    report.skip("example:repo".into(), Reason::UnsupportedInput);
+    report
+        .configuration_issues
+        .push(crate::scanners::trivy::ConfigurationIssue::dependency(
+            "example",
+            Reason::UnsupportedInput,
+        ));
+    report
+        .deployments
+        .insert("image".into(), BTreeSet::from(["b".into(), "a".into()]));
+    let mut row = sample_row();
+    row.sources.push(Source {
+        fingerprint: Some("example".into()),
+        tool: "tool".into(),
+        rule_id: "format".into(),
+        severity: Severity::Low,
+        fixed_version: Some("2".into()),
+    });
+    row.ids.push("id".into());
+    row.dependency = Some(crate::dependency::Dependency {
+        declared: true,
+        path: vec!["parent".into()],
+        ..Default::default()
+    });
+    row.reachability = Some(Default::default());
+    row.upgrade = Some(crate::upgrade::Upgrade {
+        version: "2".into(),
+        advisories: 1,
+        manifest_compatibility: None,
+        blocking_parents: Some(vec!["parent".into()]),
+    });
+    report.findings = vec![row, Finding::default()];
+    let out = tempfile::tempdir().unwrap();
+    report.write(out.path()).unwrap();
+    let read = |name| {
+        serde_json::from_slice::<Value>(&std::fs::read(out.path().join(name)).unwrap()).unwrap()
+    };
+    let sarif = read("findings.sarif");
+    let json = read("findings.json");
+    let run = &sarif["runs"][0];
+    let mut properties = json.clone();
+    properties.as_object_mut().unwrap().remove("findings");
+    properties.as_object_mut().unwrap().remove("schema_version");
+    properties.sort_all_objects();
+    assert_eq!(run["properties"].to_string(), properties.to_string());
+    let row = &run["results"][0];
+    let mut expected = json!({
+        "ruleId": "example/format",
+        "level": "warning",
+        "message": {"text": "Formatting: Check the formatting. Run the formatter."},
+        "partialFingerprints": {"wipSec/v1": "a".repeat(64)},
+        "properties": {"epss": null, "kev": null},
+        "locations": [{"physicalLocation": {
+            "artifactLocation": {"uri": "src/%C3%A9%20%23.rs"},
+            "region": {"startLine": 1}
+        }}]
+    });
+    for key in [
+        "scope",
+        "issue_id",
+        "severity",
+        "remediation",
+        "sources",
+        "ids",
+        "dependency",
+        "reachability",
+        "upgrade",
+    ] {
+        expected["properties"][key] = json["findings"][0][key].clone();
+    }
+    expected.sort_all_objects();
+    assert_eq!(row.to_string(), expected.to_string());
+    let empty = &run["results"][1];
+    assert!(empty.get("locations").is_none());
+    assert_eq!(empty["properties"].as_object().unwrap().len(), 6);
+}
+
+#[test]
+fn sarif_escapes_strings_once_and_omits_duplicate_advice() {
+    assert!(matches!(artifact_uri("src/a-_.~/50.rs"), Cow::Borrowed(_)));
+    let mut report = Report::new();
+    for advice in ["", "line\n\"two\"", "try \\ again"] {
+        let mut row = sample_row();
+        row.file = Some("src/a-_.~/50%+🦀".into());
+        row.tool = "t\"ool".into();
+        row.rule_id = "a\\b".into();
+        row.detail = "line\n\"two\"".into();
+        row.remediation = advice.into();
+        report.findings.push(row);
+    }
+    let out = tempfile::tempdir().unwrap();
+    report.write(out.path()).unwrap();
+    let bytes = std::fs::read(out.path().join("findings.sarif")).unwrap();
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    let rows = &doc["runs"][0]["results"];
+    assert_eq!(rows[0]["ruleId"], "t\"ool/a\\b");
+    assert_eq!(
+        rows[0]["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+        "src/a-_.~/50%25%2B%F0%9F%A6%80"
+    );
+    assert_eq!(rows[0]["message"]["text"], "Formatting: line\n\"two\"");
+    assert_eq!(rows[1]["message"], rows[0]["message"]);
+    assert_eq!(
+        rows[2]["message"]["text"],
+        "Formatting: line\n\"two\" try \\ again"
+    );
 }
 
 #[test]
@@ -613,12 +921,4 @@ fn identity_does_not_depend_on_line_or_wording() {
     let mut different = moved;
     different.rule_id = "other".into();
     assert_ne!(make(1).issue(), different.issue());
-    let result = make(1).sarif();
-    let mut sorted = result.clone();
-    sorted.sort_all_objects();
-    assert_eq!(result.to_string(), sorted.to_string());
-    assert_eq!(
-        make(1).sarif()["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
-        "src/%C3%A9%20%23.rs"
-    );
 }

@@ -1,5 +1,6 @@
 //! Source parsing shared by native scanners and reachability. Language modules own grammars and
 //! repairs; `syntax` holds the tree walk and byte-preserving recovery shared between them.
+pub(crate) mod csharp;
 pub(crate) mod go;
 pub(crate) mod js;
 pub(crate) mod perl;

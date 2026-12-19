@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod csharp;
 pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
@@ -67,6 +68,8 @@ pub struct Sast {
     targets: usize,
     weighted_bytes: u64,
     custom_ignore: bool,
+    discovery_failed: bool,
+    csharp_present: bool,
     javascript_targets_unknown: bool,
     python_dependencies: bool,
     cargo_lock: bool,
@@ -76,6 +79,7 @@ pub struct Sast {
 impl Sast {
     pub fn all() -> Self {
         let mut sast = Self {
+            discovery_failed: true,
             javascript_targets_unknown: true,
             ..Self::default()
         };
@@ -106,13 +110,8 @@ impl Sast {
                 | "setup.cfg"
                 | "pyproject.toml"
         );
-        if matches!(name, ".semgrepignore" | ".opengrepignore") {
-            self.custom_ignore = true;
-            self.require_all();
-        }
-        if self.custom_ignore {
-            return;
-        }
+        self.csharp_present |= matches!(ext, "cs" | "ashx" | "asmx");
+        self.custom_ignore |= matches!(name, ".semgrepignore" | ".opengrepignore");
         // Extensionless executables (including dotfiles) may select a language by shebang.
         let mut ext = ext;
         if name != "dockerfile"
@@ -240,9 +239,16 @@ fn targets(
 
 impl Sast {
     fn opengrep(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
-        let selected = self.selected();
+        if self.custom_ignore && self.languages.len() == 1 && self.languages.contains("csharp") {
+            return Err(crate::Reason::UnsupportedInput.into());
+        }
+        let selected = if self.custom_ignore {
+            Some(RULES.to_owned())
+        } else {
+            self.selected()
+        };
         let single_job = match selected {
-            Some(_) => self.single_job(),
+            Some(_) => !self.custom_ignore && self.single_job(),
             None => self.targets <= 2,
         };
         let all = selected.as_deref().unwrap_or(RULES);
@@ -287,6 +293,9 @@ impl Sast {
         }
         let mut native_paths = Vec::new();
         providers.retain(|&provider| {
+            if provider.policies() == csharp::RULES {
+                return self.csharp_present;
+            }
             if provider.policies() != rust::RULES
                 && provider.policies() != php::RULES
                 && provider.policies() != go::RULES
@@ -309,10 +318,14 @@ impl Sast {
             .filter(|id| has_rule(all, id))
             .collect();
         let native_python = providers.iter().any(|p| p.policies() == python::RULES);
-        let mut config = if native.is_empty() {
+        let csharp = providers.iter().position(|p| p.policies() == csharp::RULES);
+        let csharp_unknown = self.discovery_failed || (self.csharp_present && csharp.is_none());
+        let mut config = if native.is_empty() && !all.contains("\n    languages: [csharp]\n") {
             all.to_owned()
         } else {
-            policies(all, |id| !native.contains(id))
+            policies(all, |id| {
+                !native.contains(id) && !csharp::RULES.contains(&id)
+            })
         };
         let mut python_paths = Vec::new();
         if native_python {
@@ -368,6 +381,30 @@ impl Sast {
             });
             (data, analysis)
         };
+        let mut csharp_gaps = Vec::new();
+        if let Some(i) = csharp {
+            let complete = analysis.as_ref().and_then(|a| a.get(i));
+            for rel in paths.iter().filter(|p| providers[i].selects(p)) {
+                let path = root.join(rel);
+                let name = path.to_str().context("invalid target")?.to_owned();
+                if complete.is_some_and(|files| files.contains_key(rel)) {
+                    native_paths.push(Value::String(name));
+                } else {
+                    let reason = if path
+                        .symlink_metadata()
+                        .is_ok_and(|m| m.len() > csharp::MAX_BYTES)
+                    {
+                        crate::Reason::ResourceLimit
+                    } else if Instant::now() >= deadline {
+                        crate::Reason::Timeout
+                    } else {
+                        crate::Reason::ExtractionFailed
+                    };
+                    csharp_gaps.push((name, reason));
+                }
+            }
+            csharp_gaps.sort_unstable();
+        }
         if !python_paths.is_empty() || !javascript_paths.is_empty() || !native_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
@@ -393,7 +430,7 @@ impl Sast {
             };
             fallback = native.merge(ctx, &mut data, &mut status, jobs, deadline);
         }
-        if self.languages.contains("rust") {
+        if self.custom_ignore || self.languages.contains("rust") {
             checks.finish(
                 ctx,
                 &data,
@@ -413,7 +450,7 @@ impl Sast {
                 .filter_map(|path| repair(ctx, path, deadline).ok().map(|copy| (path, copy)))
                 .take(8)
                 .collect();
-            let all_rules = config_file(all)?;
+            let all_rules = config_file(&policies(all, |id| !csharp::RULES.contains(&id)))?;
             let retries = match retry(ctx, all_rules.path(), &copies, deadline) {
                 Ok(matches) => matches,
                 Err(_) if copies.len() > 1 => copies
@@ -486,6 +523,11 @@ impl Sast {
                     && !test_data(ctx, &s["path"])
             })
             .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)))
+            .chain(
+                csharp_gaps
+                    .iter()
+                    .map(|(path, reason)| (Some(path.as_str()), *reason, None)),
+            )
             .collect();
         let errors = unexplained.iter().map(|e| {
             (
@@ -502,7 +544,8 @@ impl Sast {
         if !native_python && all.contains("\n    languages: [python]\n") {
             session.project.read_scanned(root, &data, deadline);
         }
-        let complete = opengrep_failure.is_ok()
+        let complete = !csharp_unknown
+            && opengrep_failure.is_ok()
             && fallback.is_ok()
             && status.is_array()
             && unexplained.is_empty()
@@ -512,6 +555,7 @@ impl Sast {
         linked?;
         opengrep_failure?;
         fallback?;
+        ensure!(!csharp_unknown, crate::Reason::UnsupportedInput);
         ensure!(status.is_array(), crate::Reason::ExtractionFailed);
         let reason = match (unexplained.is_empty(), skipped.first()) {
             (true, None) => return Ok(()),
@@ -740,7 +784,9 @@ impl Native<'_> {
                     continue;
                 }
                 let Some(matches) = self.analysis.get(i).and_then(|c| c.get(rel)) else {
-                    fallback[i].insert(path.as_str());
+                    if provider.policies() != csharp::RULES {
+                        fallback[i].insert(path.as_str());
+                    }
                     continue;
                 };
                 for m in matches.iter().filter(|m| self.policies.contains(m.rule)) {
@@ -1824,6 +1870,12 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(ruby, ruby::RULES.iter().copied().collect());
+    let csharp: BTreeSet<_> = RULES
+        .split("\n  - id: ")
+        .filter(|r| r.contains("\n    languages: [csharp]\n"))
+        .filter_map(|r| r.lines().next())
+        .collect();
+    assert_eq!(csharp, csharp::RULES.iter().copied().collect());
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1836,7 +1888,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "713453799410eb85050ba7c2faabba5e00bb0285f2e6db38b9c2c53bb333782b",
+        digest, "2334bb487c7493fed1b40f6c14fdfb22f02b566953e59dc93b03f15bbd97b878",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1851,6 +1903,7 @@ fn native_policies_come_from_the_embedded_rules() {
                         | "    languages: [php]"
                         | "    languages: [go]"
                         | "    languages: [ruby]"
+                        | "    languages: [csharp]"
                 ))
     );
     for &id in &ids {

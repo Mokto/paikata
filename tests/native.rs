@@ -604,6 +604,161 @@ fn go_uses_native_policies_and_limits_fallback_to_unresolved_files() {
 }
 
 #[test]
+fn csharp_reports_unsupported_files_without_invoking_opengrep() {
+    let source = "class C { void M() { var md5 = MD5.Create(); } }\n";
+    let run = scan(
+        &[("Hash.cs", source), ("tests/Ignored.cs", source)],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [("csharp-weak-hash".into(), "Hash.cs".into(), 1)]
+    );
+    let large = " ".repeat(1_000_001);
+    let run = scan(
+        &[
+            ("Hash.cs", source),
+            ("Broken.cs", "class C { void M( }\n"),
+            ("Handler.ashx", "handler"),
+            ("Service.asmx", "service"),
+            ("Oversized.cs", &large),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [("csharp-weak-hash".into(), "Hash.cs".into(), 1)]
+    );
+    assert!(
+        run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .contains(&"sast:test".into())
+    );
+    assert!(
+        run.report["skipped_scopes"]
+            .as_array()
+            .unwrap()
+            .contains(&"sast:test".into())
+    );
+    assert_eq!(
+        run.report["configuration_issues"],
+        serde_json::json!([
+            {"file": "Broken.cs", "code": "unparsed_source_file"},
+            {"file": "Handler.ashx", "code": "unparsed_source_file"},
+            {"file": "Oversized.cs", "code": "source_analysis_limit_reached"},
+            {"file": "Service.asmx", "code": "unparsed_source_file"}
+        ])
+    );
+}
+
+#[test]
+fn csharp_only_gaps_do_not_look_partially_complete() {
+    for files in [
+        vec![("Only.cs", "class C { void M( }")],
+        vec![("Only.cs", "class C {}"), (".semgrepignore", "excluded/")],
+        vec![(".opengrepignore", "excluded/"), ("Only.cs", "class C {}")],
+    ] {
+        let run = scan(&files, |_| vec![], |_| vec![]);
+        assert!(run.calls.is_empty());
+        assert!(
+            run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .contains(&"sast:test".into())
+        );
+        assert!(run.report.get("skipped_scopes").is_none());
+    }
+}
+
+#[test]
+fn broad_language_selection_does_not_invalidate_csharp_discovery() {
+    for (name, body) in [("report", "#!/usr/bin/env perl\n"), ("composer.json", "{")] {
+        let run = scan(
+            &[("Good.cs", "class Good {}"), (name, body)],
+            |root| {
+                if name == "report" {
+                    fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+                vec![]
+            },
+            |_| vec![],
+        );
+        let [(config, _)] = run.calls.as_slice() else {
+            panic!("expected one external run for the non-C# file")
+        };
+        assert!(!config.contains("languages: [csharp]"));
+        assert!(
+            !run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .contains(&"sast:test".into())
+        );
+    }
+}
+
+#[test]
+fn unknown_ignore_rules_still_leave_csharp_incomplete() {
+    let run = scan(
+        &[("Good.cs", "class Good {}")],
+        |root| {
+            std::os::unix::fs::symlink("missing", root.join(".semgrepignore")).unwrap();
+            vec![]
+        },
+        |_| vec![],
+    );
+    assert!(
+        run.report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["scope"] == "sast:test" && d["code"] == "unsupported_input")
+    );
+    assert!(
+        run.calls
+            .iter()
+            .all(|(config, _)| !config.contains("languages: [csharp]"))
+    );
+}
+
+#[test]
+fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
+    for extra in [
+        ("broken.py", "def unfinished("),
+        (".semgrepignore", "excluded/"),
+    ] {
+        let run = scan(
+            &[
+                ("Only.cs", "class C { void M( }"),
+                ("Main.java", "class Main {}"),
+                extra,
+            ],
+            |_| vec![],
+            |_| vec![],
+        );
+        assert_eq!(
+            run.calls.len(),
+            if extra.0.ends_with(".py") { 2 } else { 1 }
+        );
+        for (config, targets) in &run.calls {
+            assert!(!config.contains("languages: [csharp]"));
+            assert!(!targets.iter().any(|path| path.ends_with(".cs")));
+        }
+        assert!(
+            run.report["failed_scopes"]
+                .as_array()
+                .unwrap()
+                .contains(&"sast:test".into())
+        );
+    }
+}
+
+#[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
         &[("app.js", ROUTE), ("main-error.java", "class Main {}\n")],
@@ -954,7 +1109,7 @@ fn python_flow_batch_rechecks_positives_and_keeps_independent_results() {
 }
 
 #[test]
-fn a_root_ignore_file_keeps_every_policy_in_opengrep() {
+fn a_root_ignore_file_keeps_javascript_policies_in_opengrep() {
     let run = scan(
         &[("app.js", ROUTE), (".semgrepignore", "vendor/\n")],
         |root| vec![row(&root.join("app.js"), "node-reflected-xss", 2, 31, 52)],

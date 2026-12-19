@@ -35,6 +35,60 @@ upstream. Interleaving the two builds in ten-job blocks (200 jobs each)
 reproduced the difference again: 185 ms upstream vs 215 ms native. The exact
 wall-time gap is sensitive to host load.
 
+## JSON and SARIF output
+
+These benchmarks only write synthetic reports to a temporary directory.
+They don't run analysis or start a worker. To reproduce, build the test
+binary with `cargo test --release --locked -p paikata-engine --lib --no-run`.
+Use the executable path Cargo prints as `$bin`:
+
+```sh
+for size in small large metadata; do
+    /usr/bin/time -l "$bin" --ignored --nocapture --exact "report::report_write_$size"
+done
+```
+
+Use `/usr/bin/time -v` on Linux. For the baseline, apply only `sample_row`,
+`benchmark_writes` and the three `report_write_*` tests to `2e408cd`.
+Compare the printed SHA-256 digests of both files. They matched for every
+sample.
+
+Apple M5 Max, macOS arm64, Rust 1.100.0. One warm-up per build and input,
+then seven fresh processes per build, alternating which ran first.
+Medians **before / after**. Divide the printed time for the `Report::write`
+loop by the number of pairs. CPU (user + system) and peak RSS cover the test
+process including input construction, all writes and hashing the final pair.
+
+| Synthetic input | Pairs per process | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| One finding | 1,000 | 0.428 / 0.426 | 425.4 / 423.0 | 8.38 / 8.22 |
+| 10,000 findings | 5 | 37.27 / 16.29 | 195.7 / 90.0 | 16.23 / 15.89 |
+| 10,000 deployments, no findings | 5 | 3.01 / 1.56 | 20.5 / 13.3 | 14.59 / 12.66 |
+
+The one-row timing difference was smaller than run-to-run variation.
+The writer now serializes common SARIF fields directly in key order and
+borrows the deployment map instead of copying it into a second JSON tree.
+It uses a 64 KiB output buffer. These figures don't measure scan latency.
+
+### SARIF strings
+
+A separate run compared `ef3175d` with streaming the message and rule ID
+and borrowing paths that need no escaping. Same machine and protocol as
+above. Also run `report::report_write_plain_paths` on both builds, adding
+that test to the baseline. Its 10,000 rows use distinct ASCII paths and
+quoted, multiline messages. All four inputs produced identical JSON and
+SARIF bytes across builds.
+
+| Synthetic input | Pairs per process | Wall ms/pair | CPU ms/process | Peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| One finding | 1,000 | 0.320 / 0.323 | 320.0 / 319.1 | 8.17 / 8.02 |
+| 10,000 findings, escaped paths | 5 | 15.10 / 13.65 | 78.7 / 70.7 | 15.89 / 15.66 |
+| 10,000 findings, plain paths | 5 | 14.49 / 12.96 | 78.6 / 71.7 | 17.39 / 17.19 |
+| 10,000 deployments, no findings | 5 | 1.232 / 1.245 | 11.3 / 11.2 | 12.66 / 12.56 |
+
+Median write time rose about 1% on the one-row and deployment-only inputs.
+Compare within each table: the baseline also varied between runs.
+
 ## Where the time goes
 
 Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,
@@ -1645,6 +1699,150 @@ same build order), SAST was 77 / 1.4 / 1.4 ms, wall 111 / 110 / 110 ms and
 CPU 232 / 158 / 158 ms. Cgroup peaks were 200–206 / 183–207 / 177–192 MiB.
 Sampled anonymous peaks were 175–191 / 160–170 / 153–177 MiB: the highest
 sample increased by 7 MiB versus `a277d94`.
+
+## Native C# policies
+
+See [step 2: no C# fallback](#step-2-no-c-fallback) for end-to-end timings.
+
+### Before step 2: file comparison and isolated timings
+
+The reference is Opengrep 2.1.0 with the 33 C# rules from `rules.yaml`, run
+with the scanner's flags (`--no-git-ignore --disable-nosem
+--max-target-bytes=1000000`). No new policies. [The Rust test](../engine/tests/csharp.rs)
+compares all 85 matches on the [annotated files](sast/csharp/) by rule and byte
+range and rejects fallback; every policy matches at least once.
+
+`engine/examples/parity` compared each tree with the Opengrep report, file by
+file and by rule and byte range. Files with Opengrep errors are excluded.
+"Left" counts files the native provider declined, including `.ashx` and
+`.asmx` handlers, syntax errors and unresolved flows. The comparison predates
+removal of the fallback. These files now leave SAST incomplete rather than
+going to Opengrep. Every compared file matched exactly: no
+native-only and no Opengrep-only findings. The first ten rows were used
+during development; the last nine were cloned afterwards and first checked
+before the fixes they prompted (primary-constructor bases,
+collection `Add`, call resolution, ternary values, lambda sinks, named
+tuples and interpolated focus ends), then again.
+
+| Tree | Revision | Compared | Left | Matches |
+| --- | --- | ---: | ---: | ---: |
+| [fixtures](sast/csharp/) | | 9 | 0 | 85 |
+| OWASP/WebGoat.NET | `e9603b9d5f` | 149 | 2 | 38 |
+| dotnet/eShop | `f75cb1d7f5` | 497 | 0 | 6 |
+| jbogard/ContosoUniversityDotNetCore-Pages | `abb4c08bd4` | 70 | 0 | 0 |
+| jellyfin/jellyfin | `4ed6ac128a` | 1,941 | 21 | 13 |
+| nopSolutions/nopCommerce | `ecfce2a680` | 3,668 | 17 | 21 |
+| bitwarden/server | `416c90ae0a` | 4,917 | 24 | 2 |
+| dnnsoftware/Dnn.Platform | `3c87236fc5` | 3,912 | 65 | 79 |
+| OrchardCMS/OrchardCore | `892fe5b552` | 6,074 | 18 | 56 |
+| NIST Juliet C# 1.3 | | 46,191 | 406 | 4,794 |
+| appsecco/dvcsharp-api | `76c1de3c9d` | 23 | 1 | 5 |
+| ardalis/CleanArchitecture | `8956739b6f` | 298 | 4 | 0 |
+| btcpayserver/btcpayserver | `d77917cc4d` | 1,313 | 14 | 23 |
+| ShareX/ShareX | `9a806cad31` | 1,412 | 66 | 9 |
+| Squidex/squidex | `fc37ffd2ba` | 2,332 | 20 | 13 |
+| smartstore/Smartstore | `19997477b0` | 3,205 | 30 | 36 |
+| umbraco/Umbraco-CMS | `5e7ff547ce` | 6,259 | 34 | 35 |
+| dotnet/aspnetcore | `22a1ca58d9` | 6,523 | 190 | 72 |
+| abpframework/abp | `a01d51aab2` | 6,367 | 20 | 17 |
+
+The provider declined 932 of 96,092 files (1.0%) after excluding 98 paths
+with reference errors. This is not a measurement of complete scans. The
+largest groups are files Tree-sitter does not parse cleanly, unresolved
+constants (mostly Juliet's hard-coded credential cases), generic calls with
+named tuple arguments in positions not modelled, and sink calls the provider
+cannot classify.
+
+Timing is indicative only: one run each on an Apple M5 Max (18 cores, 64 GiB)
+under macOS. Opengrep ran in Docker (OrbStack, 18 CPUs, `--jobs 8`) over the
+whole tree with only the C# rules; the native figure is the parity probe's
+analysis of all native providers over the same tree with 18 threads, which
+excludes report assembly and the former Opengrep fallback.
+
+| Tree | Opengrep s | Native s |
+| --- | ---: | ---: |
+| btcpayserver | 18 | 0.18 |
+| ShareX | 26 | 0.26 |
+| squidex | 30 | 1.98 |
+| Smartstore | 25 | 0.64 |
+| Umbraco-CMS | 25 | 0.61 |
+| aspnetcore | 33 | 0.48 |
+| abp | 23 | 0.46 |
+
+### Step 2: no C# fallback
+
+Compared `b2197fc` (fallback enabled) with `40ed832` (native only) using
+the same synthetic inputs. These are new measurements, not a rerun of the
+19 trees above. The old table times the analysis stage alone and is not
+a baseline for these jobs.
+
+Build each revision's release binary from the Dockerfile's `build` stage
+and run both in the same offline Linux arm64 scanner container. Apple M5
+Max, OrbStack, two CPUs, 2 GiB with no swap, network disabled, Opengrep
+2.1.0, same read-only Trivy and OSV snapshot (18 December 2026).
+Each tree is a complete one-commit Git repository with files `C0.cs`
+through `C{n-1}.cs`. Each file contains one line:
+`namespace Sample; public sealed class C0 { public int Value { get; set; } }`
+with the class number matching the file. No packages or findings.
+
+Run `scan` on the working tree, `run --bundle` on a local full-history
+bundle and `worker` with that same bundle. Enable metrics. Alternate build
+order, discarding one warm-up per mode, input and build. Values are medians
+of seven jobs **before / step 2**. Wall time includes report writes and
+runs from process launch to exit or from sending the worker request to
+receiving its reply. SAST time is part of wall time. Neither includes
+image startup, fixture preparation or bundle creation.
+
+CPU is the change in cgroup v2 `cpu.stat` usage, including helpers and the
+driver. RSS is the largest individual process reported by Linux `wait4`,
+not the sum of concurrent processes. Cgroup memory is the sampled job peak
+including file cache (50 ms interval, so short spikes can be missed).
+Both workers were resident in the same cgroup during the worker trials,
+one idle. They were stopped before measuring the one-shot commands.
+Worker startup to ready was 283 / 294 ms (one observation each), excluded
+from job time. No per-request process RSS was measured for workers.
+
+#### Complete on both builds
+
+| Mode | Files | Wall ms | SAST ms | CPU ms | RSS MiB | Cgroup MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `scan` | 1 | 81.9 / 71.5 | 5.4 / 5.6 | 155.8 / 156.9 | 103.2 / 103.1 | 71.3 / 69.9 |
+| `scan` | 100 | 83.2 / 82.4 | 6.8 / 6.8 | 166.1 / 167.1 | 103.2 / 103.3 | 97.5 / 78.3 |
+| `scan` | 1,000 | 113.1 / 104.6 | 34.8 / 20.2 | 220.3 / 223.4 | 105.9 / 106.3 | 120.1 / 117.3 |
+| `run` | 1 | 77.0 / 72.2 | 5.8 / 5.7 | 127.8 / 123.1 | 102.9 / 103.1 | 95.4 / 95.3 |
+| `run` | 100 | 84.3 / 79.7 | 6.8 / 6.6 | 130.6 / 132.6 | 104.7 / 104.4 | 96.5 / 97.4 |
+| `run` | 1,000 | 108.7 / 110.0 | 15.2 / 14.4 | 184.1 / 182.5 | 106.1 / 106.9 | 113.0 / 113.3 |
+| `worker` | 1 | 69.0 / 65.2 | 5.2 / 5.2 | 111.0 / 110.2 | — | 252.4 / 252.4 |
+| `worker` | 100 | 74.5 / 74.5 | 5.8 / 6.0 | 117.8 / 117.1 | — | 252.4 / 253.1 |
+| `worker` | 1,000 | 102.4 / 99.0 | 13.6 / 13.0 | 164.1 / 163.0 | — | 275.8 / 277.1 |
+
+All 63 paired jobs in this table completed with byte-identical JSON and
+SARIF across builds. Neither build opened Opengrep on these inputs. There
+was no consistent wall-time or CPU improvement. On 1,000 files, `scan`
+was faster in four of seven pairs and the warm worker in five, but
+`run` was slower in five. Even the one-file `scan` varied from 67 to 89 ms
+before and 65 to 90 ms after. These small classes do not represent the
+cost of analysing a production repository.
+
+#### Coverage controls, not speed comparisons
+
+Each control adds one file to the 100-file tree. The table shows median
+wall time in ms for diagnosis only. **At least one build was incomplete**
+on every pair below.
+
+| Extra file | Coverage before / step 2 | `scan` | `run` | `worker` |
+| --- | --- | ---: | ---: | ---: |
+| `Extra.ashx` | Incomplete / incomplete | 239.7 / 68.4 | 243.4 / 73.3 | 215.7 / 74.2 |
+| `Extra.cs` (550,015 bytes) | Complete / incomplete | 3064.3 / 72.1 | 3393.8 / 81.6 | 3041.0 / 79.2 |
+
+The handler contained `class Extra {}` plus a newline. Both builds reported
+`unparsed_source_file`. The large file added 50,000 lines of `// padding`
+to that class. It exceeds the native 512 KiB limit but not the old
+1,000,000-byte external limit. Step 2 reported `source_analysis_limit_reached`
+instead of completing the file. Across the 105 measured jobs per build,
+an inotify watch on the Opengrep executable recorded opens in all 42
+control jobs before and none after. The number of complete jobs fell
+from 84 to 63 on this deliberately mixed panel.
 
 ## Native PHP policies
 
