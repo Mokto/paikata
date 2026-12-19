@@ -56,7 +56,8 @@ COPY --from=gitleaks /gitleaks-src/config/default.json /gitleaks-src/keywords.hs
 COPY rules.yaml gitleaks.toml ./
 COPY src ./src
 COPY engine ./engine
-RUN touch src/bin/paikata.rs engine/src/lib.rs engine/build.rs && cargo build --locked --release && mkdir /out && cp target/release/paikata /out/
+RUN touch src/bin/paikata.rs engine/src/lib.rs engine/build.rs && cargo build --locked --release && \
+    mkdir /out && strip -o /out/paikata target/release/paikata
 
 FROM go AS osv
 WORKDIR /build
