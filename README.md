@@ -136,10 +136,10 @@ and can supply offline bundles or saved CycloneDX inventories. Keep the
 process running between jobs. Before reporting readiness, the worker
 validates the cache directories and runs a sandboxed process to check
 Landlock. It does not start the private `paikata-trivy` configuration
-helper until a bundle request passes input validation. The first such job
-pays for compiling Trivy 0.77.0's Rego policies. Later bundle jobs reuse
-the helper. SBOM-only workers never start it. An SBOM job on a mixed worker
-leaves any existing helper running but does not inherit its socket.
+helper until a job asks it to evaluate configuration. Bundles with no such
+request and SBOMs never start it. The first request compiles Trivy 0.77.0's
+Rego policies. Later bundle jobs reuse the helper. An SBOM job on a mixed
+worker leaves any existing helper running but does not inherit its socket.
 
 If the helper is still waiting for its first configuration request one
 second after **helper** readiness, it asks Go to return unused startup
@@ -215,7 +215,7 @@ Wait for `{"id":"job-42","status":"complete"}` before collecting
 `partial` preserves successful results alongside `failed_scopes` in either mode. A stalled
 or broken Trivy helper, or a compact helper response over 64 MiB, leaves
 IaC incomplete. The worker discards the broken helper and starts a fresh
-one on the next accepted bundle request. If helper initialization fails,
+one when a job next needs it. If helper initialization fails,
 that request returns `failed` and the worker can still process SBOMs or
 retry initialization on another bundle. `failed` means no new report;
 never reuse an old one. Invalid messages can return a null ID. A lost
@@ -295,9 +295,9 @@ configuration helper, with fixed reason names:
 
 Each check records at most one reason per job. `no_manifests` still runs
 `trivy fs`.
-Worker request duration excludes queue time and worker startup but includes
-helper initialization when needed. The child job duration starts after
-helper initialization.
+Worker request duration excludes queue time and worker startup. When a job
+starts the configuration helper, initialization counts toward worker request
+duration, child job duration and the child's `iac` stage.
 
 ```promql
 sum by (status) (rate(paikata_worker_jobs_total[5m]))
@@ -3326,10 +3326,10 @@ in both modes.
 For a 1,000-job endurance run, use the two `--repo` arguments above with
 `--mode warm --repeat 500`. Only the benchmark raises `--max-jobs` to the
 request count; the normal worker still retires after 100 requests. The driver
-checks for a single persistent helper between bundle jobs, no helper in
-SBOM-only runs, and clean scratch space. The final JSON includes windows
-of up to 100 jobs, including
-short runs. Runs of at least 100 jobs also emit these windows to stderr.
+checks for clean scratch space and no helper until the first configuration
+request, then verifies helper reuse. The final JSON includes windows of up
+to 100 jobs, including short runs. Runs of at least 100 jobs also emit these
+windows to stderr.
 Idle RSS (bytes) and file descriptor counts are sampled between requests,
 not after retirement.
 Compare cgroup anonymous memory with file cache separately: an increasing
@@ -3338,8 +3338,8 @@ cache alone doesn't establish a leak.
 Latency, throughput, CPU and stage statistics cover complete jobs only.
 `seconds`, `job_cpu_seconds` and `stage_seconds` report medians and nearest-rank
 p95/p99. Job time includes local checkout, report writes and, for the first
-bundle, helper startup. Worker readiness is separate. Wall time includes
-startup, all attempts, validation and retirement.
+bundle that needs it, helper startup. Worker readiness is separate. Wall
+time includes startup, all attempts, validation and retirement.
 Neither measure includes remote fetch, scheduling or database preparation.
 Stages overlap, so don't add their medians. For a clean run, divide
 `cpu_seconds` by `jobs` and then by 3.6 for CPU hours per 1,000 similar scans.

@@ -186,13 +186,45 @@ impl Engine {
             caches,
         })
     }
+
+    fn completion(
+        &mut self,
+        mut cmd: Command,
+        bundle: bool,
+        timeout: u64,
+    ) -> Result<Option<Completion>> {
+        let mut pending = None;
+        if bundle {
+            let socket = if let Some(helper) = &self.helper {
+                &helper.socket
+            } else {
+                &pending.insert(UnixStream::pair()?).0
+            };
+            cmd.stdin(OwnedFd::from(socket.try_clone()?));
+        }
+        let (control, child) = UnixStream::pair()?;
+        let mut job = cmd.stdout(OwnedFd::from(child)).spawn()?;
+        drop(cmd);
+        let response = (|| -> Result<Completion> {
+            let mut reader = BufReader::new(control);
+            while bundle && reader.fill_buf()?.starts_with(b"?") {
+                reader.consume(1);
+                if let Some((socket, peer)) = pending.take() {
+                    self.helper = Some(Trivy::start(timeout, self, socket, peer)?);
+                }
+                reader.get_mut().write_all(b"+")?;
+            }
+            Ok(serde_json::from_reader(reader)?)
+        })();
+        let status = job.wait()?;
+        Ok(response.ok().filter(|_| status.success()))
+    }
 }
 
 impl Trivy {
-    fn start(timeout: u64, engine: &Engine) -> Result<Self> {
+    fn start(timeout: u64, engine: &Engine, socket: UnixStream, peer: UnixStream) -> Result<Self> {
         let scratch = tempfile::tempdir_in(engine.work.path())?;
         let jobs = engine.work.path().join("jobs");
-        let (socket, peer) = UnixStream::pair()?;
         socket.set_read_timeout(Some(Duration::from_secs(timeout)))?;
         socket.set_write_timeout(Some(Duration::from_secs(timeout)))?;
         let mut cmd = Command::new("/usr/local/bin/paikata-trivy");
@@ -224,7 +256,12 @@ impl Trivy {
 }
 
 pub fn config(ctx: &Context, skip: &[String]) -> Result<Value> {
-    // Only the trusted run child inherits the private socket. Scanner subprocesses get /dev/null.
+    // Wait on the control channel until the parent has consumed the helper's readiness frame.
+    let mut control = UnixStream::from(io::stdout().as_fd().try_clone_to_owned()?);
+    control.write_all(b"?")?;
+    let mut ack = [0];
+    control.read_exact(&mut ack)?;
+    ensure!(ack == *b"+", "configuration helper unavailable");
     let mut socket = UnixStream::from(io::stdin().as_fd().try_clone_to_owned()?);
     writeln!(socket, "{}", json!({"root": ctx.input, "skip": skip}))?;
     let data = line(&mut BufReader::new(socket), 64 * 1024 * 1024)?;
@@ -320,27 +357,13 @@ impl Worker {
             cmd.arg("--metrics");
         }
         let monitor = cli.metrics.then(metrics::Monitor::start).flatten();
-        if req.commit.is_some() {
-            let helper = match &engine.helper {
-                Some(helper) => helper,
-                None => {
-                    let Ok(helper) = Trivy::start(cli.timeout, engine) else {
-                        fs::remove_dir(dest)?;
-                        return Ok(("failed", false));
-                    };
-                    engine.helper.insert(helper)
-                }
-            };
-            cmd.stdin(OwnedFd::from(helper.socket.try_clone()?));
-        }
-        let result = cmd.output().context("worker subprocess failed")?;
+        let result = engine.completion(cmd, req.commit.is_some(), cli.timeout)?;
         let memory = monitor.map(metrics::Monitor::stop);
         work.close()?;
-        if !result.status.success() {
+        let Some(done) = result else {
             fs::remove_dir_all(dest)?;
             return Ok(("failed", req.commit.is_some()));
-        }
-        let done: Completion = serde_json::from_slice(&result.stdout)?;
+        };
         if done.metrics_error {
             eprintln!("could not write job metrics");
         }
