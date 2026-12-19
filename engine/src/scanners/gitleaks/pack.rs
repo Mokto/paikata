@@ -264,8 +264,8 @@ impl Pack {
     }
 
     pub fn inflate(&self, e: usize, out: &mut Vec<u8>) -> Option<()> {
-        thread_local!(static Z: std::cell::RefCell<libdeflater::Decompressor> =
-            std::cell::RefCell::new(libdeflater::Decompressor::new()));
+        thread_local!(static Z: std::cell::RefCell<flate2::Decompress> =
+            std::cell::RefCell::new(flate2::Decompress::new(true)));
         let en = &self.entries[e];
         let data = &self.pack.bytes()[en.data..en.end];
         // DEFLATE expands at most 1032:1; a larger declared size is corrupt, not worth zeroing.
@@ -275,9 +275,16 @@ impl Pack {
         out.clear();
         out.try_reserve_exact(en.size).ok()?;
         out.resize(en.size, 0);
-        Z.with(|z| z.borrow_mut().zlib_decompress(data, out).ok())
-            .filter(|&n| n == en.size)
-            .map(|_| ())
+        Z.with_borrow_mut(|z| {
+            z.reset(true);
+            let status = z
+                .decompress(data, out, flate2::FlushDecompress::Finish)
+                .ok()?;
+            (status == flate2::Status::StreamEnd
+                && z.total_in() == data.len() as u64
+                && z.total_out() == en.size as u64)
+                .then_some(())
+        })
     }
 }
 
@@ -502,6 +509,7 @@ fn every_object_matches_git() {
         out.stdout
     };
     git(&["init", "-q"]);
+    std::fs::write(dir.path().join("empty"), []).unwrap();
     let mut text = String::new();
     for n in 0..60 {
         let at = text.floor_char_boundary(text.len() * (n % 5) / 5);
@@ -518,8 +526,14 @@ fn every_object_matches_git() {
         .map(|e| e.unwrap().path())
         .find(|p| p.extension().is_some_and(|e| e == "pack"))
         .unwrap();
-    let p = Pack::open(&pack).unwrap();
+    let mut p = Pack::open(&pack).unwrap();
     assert!(p.entries.iter().any(|e| e.base != NONE));
+    let end = p.entries[0].end;
+    for wrong in [end - 1, end + 1] {
+        p.entries[0].end = wrong;
+        assert!(p.inflate(0, &mut Vec::new()).is_none());
+    }
+    p.entries[0].end = end;
     let all = git(&["cat-file", "--batch-all-objects", "--batch", "--unordered"]);
     let mut objects = std::collections::HashMap::new();
     let mut rest = &all[..];

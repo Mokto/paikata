@@ -557,32 +557,16 @@ impl Image {
     }
 }
 
-/// Decompresses a gzip stream that is exactly one member of `size` bytes. libdeflate ignores
-/// whatever follows the first member, so the consumed length has to cover the whole input.
 fn gunzip_one(blob: &[u8], size: usize) -> Option<Vec<u8>> {
-    use libdeflate_sys::*;
-    let mut out = vec![0u8; size];
-    let (mut read, mut written) = (0usize, 0usize);
-    // SAFETY: the decompressor is freed below, and both buffers outlive the call with the lengths
-    // passed alongside them.
-    let ok = unsafe {
-        let d = libdeflate_alloc_decompressor();
-        if d.is_null() {
-            return None;
-        }
-        let r = libdeflate_gzip_decompress_ex(
-            d,
-            blob.as_ptr().cast(),
-            blob.len(),
-            out.as_mut_ptr().cast(),
-            out.len(),
-            &mut read,
-            &mut written,
-        );
-        libdeflate_free_decompressor(d);
-        r == libdeflate_result_LIBDEFLATE_SUCCESS
-    };
-    (ok && read == blob.len() && written == size).then_some(out)
+    let mut decoder = flate2::Decompress::new_gzip(15);
+    let mut out = Vec::with_capacity(size);
+    let status = decoder
+        .decompress_vec(blob, &mut out, flate2::FlushDecompress::Finish)
+        .ok()?;
+    (status == flate2::Status::StreamEnd
+        && decoder.total_in() == blob.len() as u64
+        && out.len() == size)
+        .then_some(out)
 }
 
 struct Timed<R>(R, Instant);
@@ -629,6 +613,19 @@ mod tests {
         io::copy(&mut io::repeat(0).take(size), &mut gzip).unwrap();
         let compressed = gzip.finish().unwrap().stream_position().unwrap();
         assert!(Image::whole(&mut file, 0, compressed, size).is_none());
+    }
+
+    #[test]
+    fn whole_gzip_requires_exact_size_checksum_and_one_member() {
+        let mut blob = gzip(b"abc");
+        assert_eq!(gunzip_one(&blob, 3).unwrap(), b"abc");
+        assert!(gunzip_one(&blob, 2).is_none());
+        assert!(gunzip_one(&blob, 4).is_none());
+        assert!(gunzip_one(&blob[..blob.len() - 1], 3).is_none());
+        assert!(gunzip_one(&[blob.as_slice(), &gzip(b"")].concat(), 3).is_none());
+        let crc = blob.len() - 8;
+        blob[crc] ^= 1;
+        assert!(gunzip_one(&blob, 3).is_none());
     }
 
     #[test]
