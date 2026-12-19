@@ -1620,15 +1620,23 @@ package IDs against component names and versions, regenerates each package
 URL and resolves graph references independently of component order. It does
 not require an image archive, registry access or a local container daemon.
 
-The lifecycle check reads names and versions from the decoded records. For
-mixed inventories, unsupported shapes and ambiguous graphs it still reads
-the original CycloneDX components. `deployed` first indexes root metadata
+With `--offline` and default Trivy settings, `sbom` and `deployed` recheck
+licences in Rust for supported saved images. They use the archive reader's
+licence classifier, preserving the original licence spelling and ordering
+packages by name. `trivy sbom` still reads the original file for advisories.
+If that call fails, the image and licence scopes remain incomplete.
+
+The native licence check requires the exact pretty-printed JSON form written
+by Paikata, a file of at most 16 MiB, an unambiguous OS-only graph and
+unique package names. It accepts up to 16,384 licence entries and 1 MiB of
+combined package and licence names. Mixed inventories, unsupported licence
+expressions, repeated choices and noncanonical files keep the combined Trivy
+check. See [saved licence checks](tests/small-jobs.md#saved-image-licence-rechecks).
+
+The lifecycle check reads component names and versions directly, without
+rebuilding the graph a second time. `deployed` first indexes root metadata
 without materializing every component in inventories up to 16 MiB. Digest
 matching rules are [unchanged](#deployed-image-inventory).
-
-This is inventory decoding, not a replacement for `trivy sbom`: the existing
-advisory and licence checks still receive the original inventory. See
-[round-trip and timing results](tests/small-jobs.md#saved-image-inventories).
 
 ### Dependency ecosystem coverage
 

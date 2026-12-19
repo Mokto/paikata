@@ -6,7 +6,7 @@ use time::{Date, OffsetDateTime, macros::format_description};
 
 pub struct Lifecycle<'a>(pub &'a Value);
 
-fn runtimes(bom: &Value, saved: bool) -> BTreeMap<&'static str, BTreeSet<String>> {
+fn runtimes(bom: &Value) -> BTreeMap<&'static str, BTreeSet<String>> {
     let root = &bom["metadata"]["component"];
     let components = bom["components"]
         .as_array()
@@ -71,14 +71,8 @@ fn runtimes(bom: &Value, saved: bool) -> BTreeMap<&'static str, BTreeSet<String>
                 .insert(cycle.join("."));
         }
     };
-    if saved && let Some(packages) = crate::image::saved_components(bom) {
-        for (name, version) in packages {
-            record(&name, &version);
-        }
-    } else {
-        for (name, version) in components {
-            record(name, version);
-        }
+    for (name, version) in components {
+        record(name, version);
     }
     for (name, version) in images {
         record(name, version);
@@ -141,9 +135,7 @@ impl Analysis for Lifecycle<'_> {
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
         let mut problem = None;
-        let saved =
-            matches!(ctx.cli.command, crate::Mode::Deployed { .. }) || crate::sbom::existing(ctx);
-        for (product, cycles) in runtimes(self.0, saved) {
+        for (product, cycles) in runtimes(self.0) {
             ensure!(!ctx.cli.offline, crate::Reason::OfflineLookupDisabled);
             let data = match tool::fetch(
                 &format!("https://endoflife.date/api/v1/products/{product}/"),
@@ -181,19 +173,16 @@ fn scoped_npm_packages_are_not_runtimes() {
         {"group":"@humanfs","name":"node","version":"0.16.0"},
         {"name":"node","version":"20.1.0","purl":"pkg:npm/node@20.1.0"}
     ]});
-    assert_eq!(
-        runtimes(&bom, true)["nodejs"],
-        BTreeSet::from(["20".to_owned()])
-    );
+    assert_eq!(runtimes(&bom)["nodejs"], BTreeSet::from(["20".to_owned()]));
 }
 
 #[test]
 fn detects_image_os_and_runtime_and_escalates() {
     use time::macros::date;
     let bom = serde_json::from_str(include_str!("../../fixtures/json/image.cdx.json")).unwrap();
-    let products = runtimes(&bom, true);
+    let products = runtimes(&bom);
     let node = serde_json::json!({"metadata":{"component":{"type":"container","name":"registry:5000/node:18-alpine"}}});
-    assert!(runtimes(&node, true)["nodejs"].contains("18"));
+    assert!(runtimes(&node)["nodejs"].contains("18"));
     assert!(products["debian"].contains("10") && products["python"].contains("3.7"));
     let data = serde_json::from_str(include_str!("../../fixtures/json/eol.json")).unwrap();
     let severity = |today| {

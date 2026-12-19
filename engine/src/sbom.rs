@@ -15,12 +15,12 @@ pub struct Inventory<'a>(
 );
 enum Recheck {
     Source,
-    Image,
+    Image(Option<Vec<Value>>),
 }
 impl Recheck {
     fn from_bom(bom: &Value) -> Self {
         if bom["metadata"]["component"]["type"] == "container" {
-            Self::Image
+            Self::Image(None)
         } else {
             Self::Source
         }
@@ -49,21 +49,25 @@ fn parse(bytes: &[u8]) -> Result<Value> {
     Ok(v)
 }
 
-fn read_saved(ctx: &Context) -> Result<(Value, Option<deps::Saved>)> {
+fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     let path = path(ctx);
-    if !ctx.cli.cached_databases()
-        || crate::upgrade::advisories::custom_settings()
-        || path.metadata()?.len() > 16 << 20
+    let deployed = matches!(ctx.cli.command, Mode::Deployed { .. });
+    let (bom, bytes) = if ctx.cli.cached_databases()
+        && !crate::upgrade::advisories::custom_settings()
+        && path.metadata()?.len() <= 16 << 20
     {
-        return Ok((read_file(&path)?, None));
-    }
-    let bytes = crate::evidence(&path, 16 << 20)?;
-    let bom = parse(&bytes)?;
-    let native = match Recheck::from_bom(&bom) {
-        Recheck::Source => ctx.cli.timed("deps", || deps::Saved::decode(&bom, &bytes)),
-        Recheck::Image => None,
+        let bytes = crate::evidence(&path, 16 << 20)?;
+        (parse(&bytes)?, Some(bytes))
+    } else {
+        (read_file(&path)?, None)
     };
-    Ok((bom, native))
+    if deployed || matches!(Recheck::from_bom(&bom), Recheck::Image(_)) {
+        let licenses = bytes.and_then(|b| crate::image::saved_licenses(&bom, &b));
+        Ok((bom, Recheck::Image(licenses), None))
+    } else {
+        let native = bytes.and_then(|b| ctx.cli.timed("deps", || deps::Saved::decode(&bom, &b)));
+        Ok((bom, Recheck::Source, native))
+    }
 }
 
 fn validate(v: &Value) -> Result<()> {
@@ -94,14 +98,16 @@ pub fn packages(
     image_rows: Option<Value>,
 ) -> Result<Option<Value>> {
     let saved = existing(ctx);
-    let (mut inventory, recheck, native) = if saved {
-        let (bom, native) =
-            read_saved(ctx).map_err(|_| anyhow::anyhow!("invalid CycloneDX input"))?;
-        let recheck = Recheck::from_bom(&bom);
-        (Some(bom), recheck, native)
-    } else {
-        (read_file(&path(ctx)).ok(), Recheck::Image, None)
-    };
+    let (mut inventory, recheck, native) =
+        if saved || matches!(ctx.cli.command, Mode::Deployed { .. }) {
+            match read_saved(ctx) {
+                Ok((bom, recheck, native)) => (Some(bom), recheck, native),
+                Err(_) if saved => anyhow::bail!("invalid CycloneDX input"),
+                Err(_) => (None, Recheck::Image(None), None),
+            }
+        } else {
+            (read_file(&path(ctx)).ok(), Recheck::Image(None), None)
+        };
     let verified = if let Some(scan) = source {
         let scan = ctx.cli.timed("osv_inventory", || {
             osv::lookup(ctx, Some(scan), inventory.as_mut())
@@ -303,7 +309,7 @@ impl Analysis for Recheck {
     }
     fn prefixes(&self) -> &'static [&'static str] {
         match self {
-            Self::Image => &["image", "license"],
+            Self::Image(_) => &["image", "license"],
             Self::Source => &["deps", "license"],
         }
     }
@@ -313,6 +319,10 @@ impl Analysis for Recheck {
             ctx,
             path.to_str().context("invalid path")?,
             self.prefixes()[0],
+            match self {
+                Self::Image(licenses) => licenses.as_deref(),
+                Self::Source => None,
+            },
         )?);
         Ok(())
     }

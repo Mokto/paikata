@@ -131,6 +131,35 @@ def scan(archive_path, out, forced):
     return 'check="image"' not in metrics
 
 
+def saved_licenses(tmp, inventory, native):
+    wrapper = tmp / 'trivy'
+    wrapper.write_text('''#!/bin/sh
+if [ "$1" = sbom ]; then
+    prev=''
+    for arg in "$@"; do
+        if [ "$prev" = --scanners ]; then echo "$arg" > "$0.args"; break; fi
+        prev=$arg
+    done
+fi
+exec /usr/local/bin/trivy "$@"
+''')
+    wrapper.chmod(0o755)
+    results = []
+    for forced in (False, True):
+        env = dict(os.environ, PATH=f"{tmp}:{os.environ['PATH']}")
+        if forced:
+            env['TRIVY_BIN'] = str(wrapper)
+        out = inventory.parent / f'recheck-{forced}'
+        args = tmp / 'trivy.args'
+        args.unlink(missing_ok=True)
+        subprocess.run(['paikata', 'sbom', str(inventory), '--offline', '--out', str(out)],
+                       env=env, check=True, capture_output=True, timeout=120)
+        assert args.read_text().strip() == ('vuln,license' if forced or not native else 'vuln')
+        results.append([(out / f'findings.{ext}').read_bytes() for ext in ('json', 'sarif')])
+    assert results[0] == results[1]
+    assert any(f['scope'].startswith('license:') for f in json.loads(results[0][0])['findings'])
+
+
 def reject_invalid_oci(tmp):
     path = tmp / 'invalid.tar'
     blobs = archive(path, [ALPINE], oci=True, zstd=True)
@@ -173,6 +202,8 @@ def main():
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
+            if name in ('debian', 'alpine', 'node'):
+                saved_licenses(tmp, a / 'sbom.cdx.json', native)
             checks = {
                 "native path": ran == native,
                 "json": (a / "findings.json").read_bytes() == (b / "findings.json").read_bytes(),

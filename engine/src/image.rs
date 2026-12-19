@@ -10,23 +10,13 @@ mod saved;
 mod versions;
 
 use crate::Context;
+pub(crate) use saved::saved_licenses;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
 pub(crate) fn oci_layout(ctx: &Context) -> Option<tempfile::TempDir> {
     let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
     archive::layout(ctx.input.as_ref(), deadline)
-}
-
-pub(crate) fn saved_components(bom: &Value) -> Option<impl Iterator<Item = (String, String)>> {
-    let inventory = saved::decode(bom)?;
-    let os = (inventory.os.family, inventory.os.name);
-    Some(
-        std::iter::once(os).chain(inventory.packages.into_iter().map(|pkg| {
-            let version = pkg.full_version();
-            (pkg.name, version)
-        })),
-    )
 }
 
 pub(crate) struct Native {

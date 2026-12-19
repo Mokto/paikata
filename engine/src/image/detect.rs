@@ -233,9 +233,7 @@ pub(super) fn rows(
             if name.trim().is_empty() {
                 continue;
             }
-            let (category, label) = super::licensing::scan(name)?;
-            detected
-                .push(json!({"Name":name,"PkgName":pkg.name,"Severity":label,"Category":category}));
+            detected.push(super::licensing::result(&pkg.name, name)?);
         }
     }
     let mut rows = vec![json!({

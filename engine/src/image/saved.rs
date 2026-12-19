@@ -116,13 +116,15 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
             }
             let license = &choice["license"];
             let value = if let Some(expr) = text(choice, "expression") {
-                expr.into()
+                (!expr.starts_with(licensing::TEXT)).then(|| expr.to_owned())?
             } else if license.as_object()?.len() != 1 {
                 return None;
             } else if let Some(name) = text(license, "name") {
                 format!("{}{name}", licensing::TEXT)
             } else {
-                text(license, "id")?.into()
+                text(license, "id")
+                    .filter(|s| !s.starts_with(licensing::TEXT))?
+                    .into()
             };
             pkg.licenses.push(value);
         }
@@ -233,6 +235,51 @@ pub(super) fn decode(bom: &Value) -> Option<Inventory> {
     (edges.is_empty() && !roots.contains(&true)).then_some(inventory)
 }
 
+pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<Vec<Value>> {
+    let meta = &bom["metadata"];
+    let root = &meta["component"];
+    if bom.as_object()?.len() != 9
+        || bom["version"] != 1
+        || !bom["$schema"].is_string()
+        || !bom["serialNumber"].is_string()
+        || !bom["vulnerabilities"].as_array()?.is_empty()
+        || meta.as_object()?.len() != 3
+        || !meta["timestamp"].is_string()
+        || !meta["tools"]["components"].is_array()
+        || root.as_object()?.len() != 4
+        || text(root, "name").is_none()
+        || !crate::deps::exact_json(bom, bytes)
+    {
+        return None;
+    }
+    let mut packages = decode(bom)?.packages;
+    packages.sort_unstable_by(|a, b| a.name.cmp(&b.name));
+    if packages.windows(2).any(|p| p[0].name == p[1].name) {
+        return None;
+    }
+    let mut results = Vec::new();
+    let mut remaining = 1usize << 20;
+    for pkg in packages {
+        if !pkg
+            .name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+._-".contains(&b))
+        {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        for license in &pkg.licenses {
+            let name = license.strip_prefix(licensing::TEXT).unwrap_or(license);
+            if results.len() >= 16_384 || name.trim().is_empty() || !seen.insert(name) {
+                return None;
+            }
+            remaining = remaining.checked_sub(name.len() + pkg.name.len())?;
+            results.push(licensing::result(&pkg.name, name)?);
+        }
+    }
+    Some(results)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -329,6 +376,28 @@ mod tests {
         let mut b = json!({"bomFormat":"CycloneDX", "specVersion":"1.7", "metadata":{"component":{
             "type":"container", "bom-ref":"root", "properties":[crate::deps::property("Size", "1024")] }},
             "components":components, "dependencies":edges});
+        b["version"] = json!(1);
+        b["vulnerabilities"] = json!([]);
+        b["serialNumber"] = json!("urn:uuid:11111111-2222-4333-8444-555555555555");
+        b["$schema"] = json!("http://cyclonedx.org/schema/bom-1.7.schema.json");
+        b["metadata"]["timestamp"] = json!("2026-01-01T00:00:00Z");
+        b["metadata"]["tools"] = json!({"components":[]});
+        b["metadata"]["component"]["name"] = json!("fixture");
+        let licenses = |bom: &Value| saved_licenses(bom, &serde_json::to_vec_pretty(bom).unwrap());
+        let rows = licenses(&b).unwrap();
+        assert_eq!(rows.len(), 3);
+        assert!(
+            rows.iter()
+                .any(|r| r["Name"] == "Example terms" && r["Category"] == "unknown")
+        );
+        assert!(
+            rows.iter()
+                .any(|r| r["Name"] == "MIT OR Apache-2.0" && r["Severity"] == "LOW")
+        );
+        assert!(saved_licenses(&b, &serde_json::to_vec(&b).unwrap()).is_none());
+        let mut bad = b.clone();
+        bad["metadata"]["component"]["licenses"] = json!([{"license":{"id":"MIT"}}]);
+        assert!(licenses(&bad).is_none());
         round_trip(&b);
         b["components"].as_array_mut().unwrap().reverse();
         b["dependencies"].as_array_mut().unwrap().reverse();
@@ -337,6 +406,18 @@ mod tests {
             let mut bad = b.clone();
             bad[key].as_array_mut().unwrap().push(b[key][0].clone());
             assert!(decode(&bad).is_none());
+        }
+        assert_eq!(licenses(&b).unwrap(), rows);
+        for choices in [
+            json!([{"license":{"id":"MIT"}},{"license":{"id":"MIT"}}]),
+            json!([{"license":{"name":"licence privée"}}]),
+            json!([{"license":{"id":"text://MIT"}}]),
+            json!([{"expression":"text://MIT"}]),
+            json!([{"license":{"name":"Example", "id":"MIT"}}]),
+        ] {
+            let mut bad = b.clone();
+            bad["components"][0]["licenses"] = choices;
+            assert!(licenses(&bad).is_none());
         }
         let mut bad = b.clone();
         bad["components"][0]["type"] = json!("application");
@@ -352,11 +433,30 @@ mod tests {
     #[ignore = "requires a directory of saved OS image inventories"]
     fn saved_image_panel() {
         let dir = std::env::var("PAIKATA_IMAGE_INVENTORIES").unwrap();
+        let reference: Option<Value> = std::env::var_os("PAIKATA_IMAGE_LICENSES").map(|file| {
+            serde_json::from_slice(&crate::evidence(std::path::Path::new(&file), 16 << 20).unwrap())
+                .unwrap()
+        });
         let mut n = 0;
         for file in std::fs::read_dir(dir).unwrap() {
-            let bytes = crate::evidence(&file.unwrap().path(), 16 << 20).unwrap();
+            let file = file.unwrap();
+            let bytes = crate::evidence(&file.path(), 16 << 20).unwrap();
             let bom = serde_json::from_slice(&bytes).unwrap();
             round_trip(&bom);
+            if let Some(expected) = &reference {
+                let actual = saved_licenses(&bom, &bytes)
+                    .unwrap()
+                    .into_iter()
+                    .map(|row| {
+                        ["PkgName", "Name", "Category", "Severity"]
+                            .map(|key| row[key].as_str().unwrap().to_owned())
+                    })
+                    .collect::<Vec<_>>();
+                assert!(
+                    expected[file.file_name().to_str().unwrap()] == json!(actual),
+                    "licence rows changed for inventory {n}"
+                );
+            }
             n += 1;
         }
         assert!(n > 0);
