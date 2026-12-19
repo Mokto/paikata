@@ -119,6 +119,30 @@ CASES = {
         "opt/package.json": '{"name":"other","version":"2.0.0","license":"MIT OR ISC"}',
         "opt/dup/package.json": '{"name":"app","version":"1.0.0","license":"Apache-2.0"}',
     }], True),
+    "python": ([ALPINE, {
+        "lib/demo_pkg-1.0.dist-info/METADATA": "Name: Demo_Pkg\nVersion: 1.0\nLicense: ISC\n",
+        "lib/removed-2.dist-info/METADATA": "Name: removed\nVersion: 2\n",
+        "app/package.json": '{"name":"app","version":"1.0.0"}',
+    }, {
+        "lib/.wh.removed-2.dist-info": "",
+        "lib/demo_pkg-1.0.dist-info/METADATA": (
+            "Name: Demo_Pkg\r\nVersion: 1.0\r\nLicense-Expression: MIT OR ISC\r\n"
+            "Classifier: License :: OSI Approved :: BSD License\r\nLicense: ISC\r\n"
+            "Requires-Dist: not-installed\r\n\r\nName: body\r\n"),
+        "lib/demo_pkg-1.0.dist-info/RECORD": "ignored",
+        "lib/pip/_vendor/distlib/t32.exe": b"MZ plain",
+        "opt/demo_pkg-1.0.dist-info/METADATA": (
+            "Name: Demo_Pkg\nVersion: 1.0\nLicense: ISC\nLicense-File: COPYING\n"
+            "Classifier: License :: OSI Approved :: MIT License\n"),
+    }], True),
+    "python-launcher": ([ALPINE, {
+        "lib/pkg-1.dist-info/METADATA": "Name: pkg\nVersion: 1\n",
+        "lib/pip/_vendor/distlib/t32.exe": b"MZ rdep-v0",
+    }], False),
+    "python-file": ([DEBIAN, {
+        "lib/pkg-1.dist-info/METADATA": "Name: pkg\nVersion: 1\nLicense-File: COPYING\n",
+        "lib/pkg-1.dist-info/COPYING": "unknown",
+    }], False),
     "node-ambiguous": ([DEBIAN, {
         "app/package.json": '{"name":"app","version":"1.0.0","Version":"2.0.0"}',
     }], False),
@@ -131,7 +155,7 @@ def bom(path):
     key = {}
     for c in b['components']:
         ident = c.get('purl') or f"{c['type']}:{c['name']}"
-        if ident.startswith('pkg:npm/'):
+        if ident.startswith(('pkg:npm/', 'pkg:pypi/')):
             ident += ':' + next(p['value'] for p in c['properties'] if p['name'] == 'aquasecurity:trivy:FilePath')
         key[c['bom-ref']] = ident
     assert len(key) == len(b['components'])
@@ -262,6 +286,8 @@ def main():
             'oci-zstd': ('debian', dict(oci=True, zstd=True)),
             'oci-nested': ('alpine', dict(oci=True, nested=True)),
             'oci-mixed': ('node', dict(oci=True, zstd=True)),
+            'oci-python': ('python', dict(oci=True, zstd=True)),
+            'oci-python-file': ('python-file', dict(oci=True)),
         })
         for name, (case, options) in cases.items():
             layers, native = CASES[case]
@@ -271,6 +297,10 @@ def main():
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
+            if case == 'python':
+                components = bom(a / 'sbom.cdx.json')[0]
+                urls = sorted(c['purl'] for c in components if c.get('purl', '').startswith(('pkg:pypi/', 'pkg:npm/')))
+                assert urls == ['pkg:npm/app@1.0.0', 'pkg:pypi/demo-pkg@1.0', 'pkg:pypi/demo-pkg@1.0']
             if name == 'node-layers':
                 components = bom(a / 'sbom.cdx.json')[0]
                 assert sorted((c['name'], c['version']) for c in components if c.get('purl', '').startswith('pkg:npm/')) == [

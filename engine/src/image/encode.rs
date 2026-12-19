@@ -128,44 +128,46 @@ pub(super) fn graph(
     os_ref: &str,
     random: &mut impl std::io::Read,
 ) -> Option<(Vec<Value>, Vec<Value>)> {
-    let purls: Vec<String> = inventory
+    let packages: Vec<_> = inventory
         .packages
         .iter()
-        .map(|p| purl(inventory, p))
-        .chain(
-            inventory
-                .node
-                .values()
-                .map(|pkg| format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version)),
-        )
+        .map(|pkg| {
+            (
+                pkg,
+                None,
+                inventory.os.family.as_str(),
+                purl(inventory, pkg),
+            )
+        })
+        .chain(inventory.libraries.iter().map(|(path, pkg)| {
+            let (kind, url) = if path.ends_with("/METADATA") {
+                ("python-pkg", super::python::purl(&pkg.name, &pkg.version))
+            } else {
+                (
+                    "node-pkg",
+                    format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version),
+                )
+            };
+            (pkg, Some(path), kind, url)
+        }))
         .collect();
-    if purls.len() != licenses.len() {
+    if packages.len() != licenses.len() {
         return None;
     }
     let mut counts = BTreeMap::new();
-    for p in &purls {
-        *counts.entry(p.as_str()).or_insert(0) += 1;
+    for (_, _, _, url) in &packages {
+        *counts.entry(url.as_str()).or_insert(0) += 1;
     }
     let mut components = Vec::new();
     let mut by_id: BTreeMap<&str, String> = BTreeMap::new();
     let mut refs = Vec::new();
     let mut edges = Vec::new();
     let mut direct = vec![os_ref.to_owned()];
-    let packages = inventory
-        .packages
-        .iter()
-        .map(|p| (p, None))
-        .chain(inventory.node.iter().map(|(path, p)| (p, Some(path))));
-    for (((pkg, path), url), choices) in packages.zip(&purls).zip(licenses) {
+    for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
         let id = if counts[url.as_str()] == 1 {
             url.clone()
         } else {
             uuid(random)?
-        };
-        let kind = if path.is_some() {
-            "node-pkg"
-        } else {
-            &inventory.os.family
         };
         let mut props = vec![
             ("PkgID".to_string(), pkg.id.clone()),
@@ -259,7 +261,11 @@ type Licences = (Vec<Vec<Value>>, Vec<Vec<String>>);
 pub(super) fn licenses(inventory: &Inventory) -> Option<Licences> {
     let mut choices = Vec::new();
     let mut names = Vec::new();
-    for pkg in inventory.packages.iter().chain(inventory.node.values()) {
+    for pkg in inventory
+        .packages
+        .iter()
+        .chain(inventory.libraries.values())
+    {
         let c = licensing::cyclonedx(&pkg.licenses)?;
         names.push(licensing::decoded(&c));
         choices.push(c);

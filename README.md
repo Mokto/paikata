@@ -1610,8 +1610,8 @@ With cached databases, `paikata image --archive` reads supported single-image
 Docker and OCI tar archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
 For OS-only images it builds the CycloneDX inventory and checks the same
 package records without running `trivy image` or `trivy sbom`. For supported
-images with installed Node.js packages, Rust builds the whole inventory
-without `trivy image` and keeps the existing `trivy sbom` recheck. Rust reads
+images with installed Node.js or Python packages, Rust builds the whole
+inventory without `trivy image` and keeps the `trivy sbom` recheck. Rust reads
 smaller upper layers first and the base layer last, so a small layer can
 trigger fallback before a large one is decompressed. It applies the results
 in manifest order.
@@ -1636,16 +1636,30 @@ It accepts lowercase npm names (including scopes), plain `X.Y.Z` versions
 and optional ASCII licence strings. A file containing only `type: module`
 or `type: commonjs` adds no package. It does not execute scripts, follow
 links, install packages or infer installed dependencies from declared ranges.
-Each installation is a separate leaf under the image root, with its path,
+
+The [Python reader](engine/src/image/python.rs) reads regular, non-executable
+`*.dist-info/METADATA` files. It requires `Name` and a numeric, dot-separated
+`Version` that agree with the distribution directory. The component keeps
+the original name. Its PyPI URL uses lowercase letters and replaces underscores
+with hyphens. `Requires-Dist` is not evidence of installation.
+For licences, `License-Expression` takes precedence over licence classifiers,
+then `License`. If only `License-File` supplies evidence, Trivy reads the
+inventory instead. Folded headers, duplicate identity fields and unsupported
+versions also require Trivy.
+
+For both languages, each installation is a leaf under the image root with its path,
 manifest SHA-1 (for CycloneDX compatibility only) and first matching layer
 for that path, name and version. The latest matching manifest supplies the
 hash and licence. Repeated package URLs keep distinct component references.
 
-Each manifest is limited to 1 MiB. The archive has a shared 16 MiB budget
-for manifest bytes, paths and 1 KiB per entry, including overwritten files.
+Each manifest is limited to 1 MiB. Both languages share a 16 MiB archive
+budget for manifest bytes, paths and 1 KiB per entry, including overwritten files.
 Unsupported or ambiguous metadata, duplicate manifest paths within a layer
-and limit overruns send the entire inventory to Trivy. See
-[Node.js archive checks](tests/small-jobs.md#installed-nodejs-packages-in-image-archives).
+and limit overruns send the entire inventory to Trivy. Paikata checks `.exe`
+files such as pip's bundled Windows launchers for Go and Rust build information
+even without a Unix execute bit. It never runs those files. See
+[Node.js archive checks](tests/small-jobs.md#installed-nodejs-packages-in-image-archives)
+and [Python archive checks](tests/small-jobs.md#installed-python-packages-in-image-archives).
 
 For a `docker save` tar, `manifest.json` takes precedence even if the tar also
 contains an OCI index. For an OCI-only tar, Paikata follows one image through
@@ -1665,8 +1679,8 @@ change the blob digest without changing Trivy's cache key.
 Registry and daemon images still use Trivy. For archives, the `image` fallback
 metric records why Rust handed inventory generation to Trivy, not whether
 `trivy sbom` ran. Examples include duplicate outer file names, other
-distributions, files another analyzer would read (unsupported `package.json`,
-`.dist-info`, Java archives, SBOM files, RPM databases),
+distributions, files another analyzer would read (unsupported `package.json`
+or Python metadata, Java archives, SBOM files, RPM databases),
 an executable with Go or Rust build information, Ubuntu ESM status,
 distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
 licence or version, and advisory fields it doesn't know.

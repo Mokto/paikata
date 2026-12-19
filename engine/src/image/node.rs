@@ -1,29 +1,13 @@
 use super::{licensing, os::Package};
-use aws_lc_rs::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
 use serde_json::value::RawValue;
-use std::{collections::BTreeMap, io::Read};
+use std::collections::BTreeMap;
 
-pub(super) fn manifest(
-    data: &mut dyn Read,
-    path: &str,
-    remaining: &mut usize,
-) -> Option<Option<Package>> {
-    if path.len() > 4096 || path.contains('\\') || path.chars().any(char::is_control) {
-        return None;
-    }
-    *remaining = remaining.checked_sub(path.len() + 1024)?;
-    let limit = (*remaining).min(1 << 20);
-    let mut bytes = Vec::new();
-    data.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > limit {
-        return None;
-    }
-    *remaining -= bytes.len();
+pub(super) fn manifest(bytes: &[u8]) -> Option<Option<Package>> {
     // RawValue skips the depth check; stay below Go's 10,000 nested JSON containers.
     if bytes.iter().filter(|&&b| matches!(b, b'[' | b'{')).count() > 10_000 {
         return None;
     }
-    let mut input = serde_json::Deserializer::from_slice(&bytes);
+    let mut input = serde_json::Deserializer::from_slice(bytes);
     let mut fields: BTreeMap<String, &RawValue> = crate::dependency::unique(&mut input).ok()?;
     input.end().ok()?;
     if fields.len() == 1
@@ -75,14 +59,12 @@ pub(super) fn manifest(
     {
         return None;
     }
-    let hash = digest(&SHA1_FOR_LEGACY_USE_ONLY, &bytes);
-    let hex = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+
     Some(Some(Package {
         id: format!("{name}@{version}"),
         name,
         version,
         licenses,
-        digest: Some(("SHA-1", hex, "file-content")),
         ..Default::default()
     }))
 }
