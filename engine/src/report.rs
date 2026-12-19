@@ -636,19 +636,110 @@ impl Report {
                 results: &self.findings,
             }],
         };
-        write_json(&out.join("findings.sarif"), &sarif)?;
-        write_json(&out.join("findings.json"), self)
+        let (sarif, json) = std::thread::scope(|scope| -> Result<_> {
+            let json = || stage_json(out, self);
+            let pending = if self.findings.len() + self.deployments.len() >= 1024
+                && crate::tool::parallelism() > 1
+            {
+                std::thread::Builder::new().spawn_scoped(scope, json).ok()
+            } else {
+                None
+            };
+            let sarif = stage_json(out, &sarif)?;
+            let json = match pending {
+                Some(handle) => handle.join().unwrap()?,
+                None => json()?,
+            };
+            Ok((sarif, json))
+        })?;
+        sarif.persist(out.join("findings.sarif"))?;
+        json.persist(out.join("findings.json"))?;
+        Ok(())
     }
 }
 
-pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
-    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+// Batch the optional comma, newline and two spaces per level into one write.
+struct ReportFormat {
+    prefix: Vec<u8>,
+    empty: bool,
+}
+
+impl ReportFormat {
+    fn open(&mut self, w: &mut (impl Write + ?Sized), token: u8) -> std::io::Result<()> {
+        self.prefix.extend_from_slice(b"  ");
+        self.empty = true;
+        w.write_all(&[token])
+    }
+
+    fn close(&mut self, w: &mut (impl Write + ?Sized), token: u8) -> std::io::Result<()> {
+        self.prefix.truncate(self.prefix.len() - 2);
+        if !self.empty {
+            w.write_all(&self.prefix[1..])?;
+        }
+        // Even an empty child makes its parent nonempty.
+        self.empty = false;
+        w.write_all(&[token])
+    }
+}
+
+impl serde_json::ser::Formatter for ReportFormat {
+    fn begin_object<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.open(w, b'{')
+    }
+
+    fn end_object<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.close(w, b'}')
+    }
+
+    fn begin_array<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.open(w, b'[')
+    }
+
+    fn end_array<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        self.close(w, b']')
+    }
+
+    fn begin_array_value<W: Write + ?Sized>(
+        &mut self,
+        w: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        self.empty = false;
+        w.write_all(&self.prefix[usize::from(first)..])
+    }
+
+    fn begin_object_key<W: Write + ?Sized>(
+        &mut self,
+        w: &mut W,
+        first: bool,
+    ) -> std::io::Result<()> {
+        self.begin_array_value(w, first)
+    }
+
+    fn begin_object_value<W: Write + ?Sized>(&mut self, w: &mut W) -> std::io::Result<()> {
+        w.write_all(b": ")
+    }
+}
+
+fn stage_json(dir: &Path, value: &impl Serialize) -> Result<tempfile::NamedTempFile> {
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     {
         let mut writer = BufWriter::with_capacity(64 * 1024, &mut tmp);
-        serde_json::to_writer_pretty(&mut writer, value)?;
+        let format = ReportFormat {
+            prefix: b",\n".to_vec(),
+            empty: true,
+        };
+        value.serialize(&mut serde_json::Serializer::with_formatter(
+            &mut writer,
+            format,
+        ))?;
         writer.flush()?;
     }
-    tmp.persist(path)?;
+    Ok(tmp)
+}
+
+pub fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    stage_json(path.parent().unwrap(), value)?.persist(path)?;
     Ok(())
 }
 
@@ -690,6 +781,43 @@ fn benchmark_writes(report: Report, repeats: usize) -> Result<()> {
         std::io::copy(&mut std::fs::File::open(out.path().join(name))?, &mut hash)?;
         println!("{name} {:x}", hash.finalize());
     }
+    Ok(())
+}
+
+#[test]
+fn report_format_matches_serde_pretty_printing() -> Result<()> {
+    let out = tempfile::tempdir()?;
+    let path = out.path().join("output.json");
+    let mut nested = json!({"empty": [], "other": [null, true, -2.5, {}, ["é\n\"", []]]});
+    for _ in 0..32 {
+        nested = json!([{}, {"nested": nested}, []]);
+    }
+    for value in [json!({}), json!([]), json!(false), nested] {
+        write_json(&path, &value)?;
+        assert_eq!(std::fs::read(&path)?, serde_json::to_vec_pretty(&value)?);
+    }
+    Ok(())
+}
+
+#[test]
+fn large_report_stages_both_files_before_publishing_json() -> Result<()> {
+    let out = tempfile::tempdir()?;
+    let mut report = Report::new();
+    report.findings = vec![sample_row(); 1024];
+    let json = out.path().join("findings.json");
+    let sarif = out.path().join("findings.sarif");
+    std::fs::create_dir(&sarif)?;
+    assert!(report.write(out.path()).is_err());
+    assert_eq!(std::fs::read_dir(out.path())?.count(), 1);
+    assert!(!json.exists());
+    std::fs::remove_dir(&sarif)?;
+    report.write(out.path())?;
+    assert_eq!(std::fs::read(json)?, serde_json::to_vec_pretty(&report)?);
+    let results: Value = serde_json::from_slice(&std::fs::read(sarif)?)?;
+    assert_eq!(
+        results["runs"][0]["results"].as_array().unwrap().len(),
+        1024
+    );
     Ok(())
 }
 
