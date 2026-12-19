@@ -468,10 +468,10 @@ inputs. Do not mount the Docker socket. For a local image, use an archive.
 
 For a native install on macOS or Linux, install a C compiler and Rust 1.100 or newer,
 then `cargo install --locked --path .`. This installs **only the CLI**. Install
-the external tools below, Git and curl for the checks you use. Absolute paths
+the external tools below and Git for the checks you use. Absolute paths
 in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (runner checkout), `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
-`PAIKATA_TRIVY_BIN`, `PAIKATA_TYPESCRIPT_BIN` and `CURL_BIN` override PATH for
+`PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
 one-shot commands. Use the Docker image for `worker`; its child processes
 use the image tools. `psa` and source non-root checks run in Rust and need
 no helper. The [Go reference](psa/main.go) is a test oracle only; set
@@ -2909,6 +2909,14 @@ cached databases. Lifecycle requests use fixed product names; `--enrich`
 sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
+
+Lifecycle and enrichment feeds use Rust's `ureq` and `rustls` over HTTPS,
+without following redirects. Each request is limited to 16 MiB and the
+shorter of `--timeout` and 45 seconds. The client uses WebPKI roots by
+default. Set `CURL_CA_BUNDLE` or `SSL_CERT_FILE` to a trusted PEM bundle
+(up to 4 MiB) to replace them. The runtime image no longer includes the
+`curl` executable. An explicit `CURL_BIN` still selects a caller-supplied
+curl-compatible executable instead of the Rust client.
 
 `--offline` disables database refresh and external feed lookups and conflicts
 with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set

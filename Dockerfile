@@ -126,7 +126,7 @@ RUN mkdir -p /tmp/zap/plugin && \
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl git openssl openjdk-17-jre-headless python3-yaml && \
+        ca-certificates git openssl openjdk-17-jre-headless python3-yaml && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
 ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"

@@ -206,19 +206,89 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
     Ok((value, code))
 }
 
+const FEED_LIMIT: u64 = 16 * 1024 * 1024;
+
 pub fn fetch(url: &str, seconds: u64) -> Result<Value> {
-    json(
-        binary("curl").args([
-            "-qfsS",
-            "--proto",
-            "=https",
-            "--max-filesize",
-            "16777216",
-            url,
-        ]),
-        seconds.min(45),
-        &[0],
-    )
+    use ureq::tls::{PemItem, TlsConfig, parse_pem};
+
+    let seconds = seconds.min(45);
+    if env::var_os("CURL_BIN").is_some() {
+        return json(
+            binary("curl").args([
+                "-qfsS",
+                "--proto",
+                "=https",
+                "--max-filesize",
+                &FEED_LIMIT.to_string(),
+                url,
+            ]),
+            seconds,
+            &[0],
+        );
+    }
+    // ureq also considers HTTP_PROXY for HTTPS, unlike curl.
+    let proxy = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
+        .iter()
+        .any(|k| env::var_os(k).is_some_and(|v| !v.is_empty()))
+        .then(|| ureq::Proxy::try_from_env().ok_or(Reason::InternalError))
+        .transpose()?;
+    let mut config = ureq::Agent::config_builder()
+        .proxy(proxy)
+        .https_only(true)
+        .max_redirects(0)
+        .timeout_global(Some(Duration::from_secs(seconds)));
+    if let Some(path) = env::var_os("CURL_CA_BUNDLE").or_else(|| env::var_os("SSL_CERT_FILE")) {
+        let pem = crate::evidence(path.as_ref(), 4 * 1024 * 1024)?;
+        let mut roots = Vec::new();
+        for item in parse_pem(&pem) {
+            let PemItem::Certificate(cert) = item? else {
+                bail!("invalid CA bundle")
+            };
+            roots.push(cert);
+        }
+        ensure!(!roots.is_empty(), "empty CA bundle");
+        config = config.tls_config(TlsConfig::builder().root_certs(roots.into()).build());
+    }
+    let response = config.build().new_agent().get(url).call();
+    feed_json(response)
+}
+
+fn feed_json(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value> {
+    let reason = |error| match error {
+        ureq::Error::Timeout(_) => Reason::Timeout,
+        ureq::Error::BodyExceedsLimit(_) => Reason::ResourceLimit,
+        _ => Reason::InternalError,
+    };
+    let mut response = response.map_err(reason)?;
+    ensure!(response.status().is_success(), "feed request failed");
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(FEED_LIMIT)
+        .read_to_vec()
+        .map_err(reason)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+#[test]
+fn feed_requires_success_and_bounded_json() {
+    let read = |status, body| {
+        feed_json(Ok(ureq::http::Response::builder()
+            .status(status)
+            .body(body)
+            .unwrap()))
+    };
+    assert_eq!(
+        read(200u16, ureq::Body::builder().data("[1]")).unwrap(),
+        serde_json::json!([1])
+    );
+    assert!(read(302, ureq::Body::builder().data("[1]")).is_err());
+    assert!(read(200, ureq::Body::builder().data("[")).is_err());
+    let body = ureq::Body::builder().reader(std::io::repeat(b' ').take(FEED_LIMIT + 1));
+    assert_eq!(
+        Reason::classify(&read(200, body).unwrap_err()),
+        Reason::ResourceLimit
+    );
 }
 
 #[test]

@@ -19,6 +19,7 @@ docker run --rm -i -e SHARD="$shard" --cap-drop ALL --security-opt=no-new-privil
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
+if command -v curl; then echo 'unexpected curl in runtime image' >&2; exit 1; fi
 cd "$(mktemp -d)"
 want parity && python3 /tests/changes.py
 cp -R /fixtures/repo checkout
