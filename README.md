@@ -400,6 +400,12 @@ combines the passing builds, including their SPDX SBOMs, into one image index. G
 signs build provenance for that digest using Sigstore. No advisory databases
 are baked into the image; [refresh snapshots separately](#offline-worker-snapshots).
 
+The parity job summary reports installed regular-file bytes for the whole
+image, `/usr/lib/jvm` and `/zap` on each architecture. It also counts `java`
+and `zap.sh` executables and `libjvm.so` files anywhere in the image. These
+counts can reveal a relocated runtime, but zero counts alone do not prove
+Java independence. The sizes exclude symlinks and do not measure download size.
+
 - `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
   The workflow refuses to move commit or version tags to another digest.
 - Don't deploy `candidate`; it is a temporary staging tag used before

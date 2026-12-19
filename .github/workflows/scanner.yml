@@ -103,4 +103,13 @@ jobs:
         env:
           DIGEST: ${{ needs.scanner.outputs[matrix.arch] }}
           SHARD: ${{ matrix.shard }}
-        run: ./tests/docker-parity.sh "${DIGEST:+$IMAGE@}${DIGEST:-paikata:test}" "$SHARD"
+        shell: bash
+        run: |
+          image="${DIGEST:+$IMAGE@}${DIGEST:-paikata:test}"
+          if [[ $SHARD == parity ]]; then
+            id=$(docker create --network none "$image")
+            trap 'docker rm -v "$id" >/dev/null' EXIT
+            echo "### Runtime footprint (linux/$ARCH)" >> "$GITHUB_STEP_SUMMARY"
+            docker export "$id" | python3 tests/runtime-footprint.py >> "$GITHUB_STEP_SUMMARY"
+          fi
+          ./tests/docker-parity.sh "$image" "$SHARD"
