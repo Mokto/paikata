@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.21.0](https://github.com/Mokto/paikata/compare/v0.20.0...v0.21.0) (2026-12-19)
+
+
+### Features
+
+* add `paikata scala-syntax` to check Scala 2 and 3 grammar natively ([#213](https://github.com/Mokto/paikata/issues/213)) ([41faf30](https://github.com/Mokto/paikata/commit/41faf30a6c6eddbda516056302e122776950360a))
+* analyze all 33 C# SAST policies natively in Rust, with no Opengrep fallback ([#210](https://github.com/Mokto/paikata/issues/210)) ([3132f92](https://github.com/Mokto/paikata/commit/3132f9206a5512c8b61dd201d5b91c79f166a58b))
+* check Debian, Ubuntu and Alpine image archives in Rust without Trivy ([#211](https://github.com/Mokto/paikata/issues/211)) ([c03e61e](https://github.com/Mokto/paikata/commit/c03e61e997bb2807acd93d6d85ff7670c63cb09d))
+* extract installed Node.js packages from Docker and OCI archives in Rust ([#234](https://github.com/Mokto/paikata/issues/234)) ([5c5e76c](https://github.com/Mokto/paikata/commit/5c5e76cf357737ee4de6780e8d46bc1db503ed89))
+* **image:** accept compact saved SBOMs for native licence checks ([#221](https://github.com/Mokto/paikata/issues/221)) ([c520dd6](https://github.com/Mokto/paikata/commit/c520dd6a0a9d778484ef80a6122680acb200693f))
+* **image:** classify installed Node.js licences in saved OS image SBOMs ([#225](https://github.com/Mokto/paikata/issues/225)) ([1892c04](https://github.com/Mokto/paikata/commit/1892c043559008d3bc59d21e77ad39ebc41b1e2e))
+* **image:** classify saved Python and Go licences in Rust ([#230](https://github.com/Mokto/paikata/issues/230)) ([4b5a198](https://github.com/Mokto/paikata/commit/4b5a1984b67aeed9c3e8e1fb13fc5bde24ee4bf5))
+* **image:** decode saved OS package inventories and index deployment metadata in Rust ([#212](https://github.com/Mokto/paikata/issues/212)) ([1e86393](https://github.com/Mokto/paikata/commit/1e863930464c366f1f7624b3fd317eb1e57163be))
+* **image:** read single-image OCI archives and stream zstd layers ([#214](https://github.com/Mokto/paikata/issues/214)) ([7ac75dc](https://github.com/Mokto/paikata/commit/7ac75dc52c6e2d577380b8e62a40737accc02223))
+* **image:** recheck saved OS package licences in Rust ([#216](https://github.com/Mokto/paikata/issues/216)) ([0baa671](https://github.com/Mokto/paikata/commit/0baa6713520c74a50ece10badc3f6e79f7f3b0d9))
+* **provenance:** verify standard RSA statement signatures in Rust ([#222](https://github.com/Mokto/paikata/issues/222)) ([30853e2](https://github.com/Mokto/paikata/commit/30853e29817a118ba8fff2da96528b692ec941a2))
+
+
+### Bug Fixes
+
+* **iac:** parse HEALTHCHECK flags and classify ERB YAML natively ([#202](https://github.com/Mokto/paikata/issues/202)) ([7662d9b](https://github.com/Mokto/paikata/commit/7662d9bf45e4c755b28eca6a70e10b324b7ee865))
+
+
+### Performance Improvements
+
+* fetch lifecycle and enrichment JSON over HTTPS in Rust instead of curl ([#228](https://github.com/Mokto/paikata/issues/228)) ([e68a703](https://github.com/Mokto/paikata/commit/e68a703d7021486853dd81adf06a8e3d642d7687))
+* **image:** read smaller upper layers first to avoid wasted decompression ([#215](https://github.com/Mokto/paikata/issues/215)) ([dbccad0](https://github.com/Mokto/paikata/commit/dbccad06733f6dd83fdcec30d040d495d05e68dd))
+* map verified worker SBOM copy when parsing large inventories ([#232](https://github.com/Mokto/paikata/issues/232)) ([b4699d6](https://github.com/Mokto/paikata/commit/b4699d60f89228355c8a22aa228066eed8423801))
+* release component descriptions while parsing mapped worker inventories ([#236](https://github.com/Mokto/paikata/issues/236)) ([19932e3](https://github.com/Mokto/paikata/commit/19932e34eebf401cc079f6638cc24ba538bd8b10))
+* **report:** write large JSON and SARIF reports faster ([#227](https://github.com/Mokto/paikata/issues/227)) ([9248344](https://github.com/Mokto/paikata/commit/924834480a1d3e9de30ca1149ed8ff962dd176ac))
+* start worker Trivy helper on first bundle job, not at readiness ([#229](https://github.com/Mokto/paikata/issues/229)) ([42ee414](https://github.com/Mokto/paikata/commit/42ee414eb4929abde4cd0ab90814cef24e137649))
+* start worker Trivy helper only when a job requests configuration ([#237](https://github.com/Mokto/paikata/issues/237)) ([e7fd359](https://github.com/Mokto/paikata/commit/e7fd35931ba4ce84a47907dc54afd036ef680dd7))
+* stream worker SBOM staging and large gzip archive layers ([#231](https://github.com/Mokto/paikata/issues/231)) ([67adb2e](https://github.com/Mokto/paikata/commit/67adb2ee91eb38f2618352852f89e8ecf4b53dbe))
+* **worker:** return startup memory while the Trivy helper idles ([#224](https://github.com/Mokto/paikata/issues/224)) ([c4d91b9](https://github.com/Mokto/paikata/commit/c4d91b901e5900ce9cbeed00fb2a8c90c8dfbee4))
+
 ## [0.20.0](https://github.com/Mokto/paikata/compare/v0.19.0...v0.20.0) (2026-12-18)
 
 
