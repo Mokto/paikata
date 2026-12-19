@@ -127,6 +127,28 @@ At 128 MiB the median paired wall saving was 27.21 ms. The two smallest
 inputs had higher median latency; the 10 MiB case ranged from 124 to 260 ms
 across both builds. These samples do not establish a general speedup.
 
+## Rust decompression of Git packs and gzip layers
+
+Replacing libdeflate with the existing zlib-rs backend removed 103,112 bytes
+from the Linux arm64 executable. It cost CPU on larger histories. These are
+medians for `run --offline --metrics`, libdeflate (`b4699d6`) / zlib-rs, in
+one network-disabled container with two CPUs, 3 GiB and the same read-only
+Trivy and OSV snapshots. Each pair ran both binaries in alternating order,
+excluding one warm-up pair per input. Wall time includes process startup and
+checkout. CPU is user plus system time and RSS is the largest individual
+process peak from `wait4`, not cgroup memory.
+
+| Complete bundle | Pairs | Wall ms | CPU ms | Peak RSS MiB | History ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One README, one commit | 10 | 85.59 / 83.85 | 143.46 / 142.80 | 103.30 / 103.22 | 2.01 / 2.17 |
+| Snapshot, one commit | 8 | 1049.25 / 1093.06 | 1202.48 / 1259.54 | 137.79 / 137.86 | 62.17 / 96.78 |
+| Same tree, 1,001 commits | 8 | 1630.73 / 1627.19 | 1872.17 / 1912.87 | 137.18 / 137.26 | 192.28 / 226.09 |
+
+Both [synthetic history bundles](history.md#workload) matched their recorded
+hashes. JSON and SARIF matched byte for byte within each row. Five synthetic
+gzip archives also matched, including a two-member stream. Those runs lacked
+offline lifecycle data and are excluded from timings.
+
 ## Parsing verified worker inventories
 
 Compared with `67adb2e` (streamed staging) on Linux arm64 with two CPUs,

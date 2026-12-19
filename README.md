@@ -1668,14 +1668,14 @@ distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
 licence or version, and advisory fields it doesn't know.
 
 The reader allows 4,096 outer tar headers, 8 MiB of PAX and GNU long-name
-records, 256 layers and 2 GiB of expanded layer data per archive. It uses
-libdeflate for small or compressible single-member gzip layers whose
-compressed and expanded buffers **together** fit in 192 MiB. This is a
-buffer budget, not a process memory limit. A gzip blob of at least 16 MiB
-streams instead if its compressed size is at least 75% of the size in its
-trailer. These layers, larger layers and multi-member gzip streams use
-[flate2](https://github.com/rust-lang/flate2-rs) (MIT or Apache-2.0) and
-[zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (Zlib). Uncompressed
+records, 256 layers and 2 GiB of expanded layer data per archive. It decodes
+gzip with [flate2](https://github.com/rust-lang/flate2-rs) (MIT or Apache-2.0)
+and [zlib-rs](https://github.com/trifectatechfoundation/zlib-rs) (Zlib).
+It buffers a single gzip member when its compressed and expanded buffers
+**together** fit in 192 MiB. This is a buffer budget, not a process memory
+limit. A gzip blob of at least 16 MiB streams instead if its compressed size
+is at least 75% of the size in its trailer. Larger layers and multi-member
+gzip streams also use the streaming decoder. Uncompressed
 layers stream directly. Zstandard layers stream through [zstd-rs](https://github.com/gyscos/zstd-rs)
 and [Zstandard](https://github.com/facebook/zstd) ([BSD-3-Clause](engine/src/image/zstd.LICENSE))
 with a maximum 64 MiB decoder window. OCI layer blobs are also limited to
@@ -2477,10 +2477,9 @@ pass and reuses the regex match offsets. Directory scans reuse read
 buffers within a single traversal.
 
 History reads the checkout's single pack directly. It resolves each blob
-once along its delta chain, decompressing with
-[libdeflate](https://github.com/ebiggers/libdeflate) ([MIT
-licence](engine/src/scanners/gitleaks/libdeflate.LICENSE)), and a Rust
-tree diff lists the same changes as `git log --raw --no-renames`. Whole
+once along its delta chain, reusing a zlib-rs decoder per thread. Each
+stream must consume exactly its pack entry and produce the declared size.
+A Rust tree diff lists the same changes as `git log --raw --no-renames`. Whole
 blobs are screened with the working-tree literal database. A delta
 inherits its base's result and is screened only around bytes that
 changed, with four non-separator lines of context: no windowed rule's
