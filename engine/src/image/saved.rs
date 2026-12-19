@@ -108,6 +108,12 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
         }
         pkg.digest = Some((alg, value.into(), source));
     }
+    pkg.licenses = choices(c)?;
+    props.is_empty().then_some(pkg)
+}
+
+fn choices(c: &Value) -> Option<Vec<String>> {
+    let mut names = Vec::new();
     if let Some(licenses) = c.get("licenses") {
         let choices = licenses.as_array()?;
         for choice in choices {
@@ -120,19 +126,84 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
             } else if license.as_object()?.len() != 1 {
                 return None;
             } else if let Some(name) = text(license, "name") {
-                format!("{}{name}", licensing::TEXT)
+                (!name.starts_with(licensing::TEXT))
+                    .then(|| format!("{}{name}", licensing::TEXT))?
             } else {
                 text(license, "id")
                     .filter(|s| !s.starts_with(licensing::TEXT))?
                     .into()
             };
-            pkg.licenses.push(value);
+            names.push(value);
         }
     }
-    props.is_empty().then_some(pkg)
+    Some(names)
 }
 
-pub(super) fn decode(bom: &Value) -> Option<Inventory> {
+struct Node<'a> {
+    name: &'a str,
+    version: &'a str,
+    path: &'a str,
+    licenses: Vec<String>,
+}
+
+fn node(c: &Value) -> Option<Node<'_>> {
+    let props = properties(c)?;
+    let (name, version) = props.get("PkgID")?.rsplit_once('@')?;
+    let path = *props.get("FilePath")?;
+    let url = text(c, "purl")?;
+    let id = text(c, "bom-ref")?;
+    let [hash] = c["hashes"].as_array()?.as_slice() else {
+        return None;
+    };
+    let digest = text(hash, "content")?;
+    let (group, base) = name
+        .split_once('/')
+        .map_or((None, name), |(g, n)| (Some(g), n));
+    if c["type"] != "library"
+        || c.as_object()?.len()
+            != 7 + usize::from(group.is_some()) + usize::from(c.get("licenses").is_some())
+        || !crate::deps::valid_node_name(name)
+        || c.get("group").and_then(Value::as_str) != group
+        || text(c, "name")? != base
+        || text(c, "version")? != version
+        || !version.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+        || semver::Version::parse(version).is_err()
+        || url != format!("pkg:npm/{}@{version}", name.replace('@', "%40"))
+        || (id != url && !uuid_ref(id))
+        || props.len() != 5 + usize::from(props.contains_key("LayerDigest"))
+        || props.get("PkgType")? != &"node-pkg"
+        || !props.contains_key("LayerDiffID")
+        || !path.ends_with("/package.json")
+        || path.contains('\\')
+        || path.chars().any(char::is_control)
+        || path.split('/').any(|p| matches!(p, "" | "." | ".."))
+        || hash.as_object()?.len() != 2
+        || hash["alg"] != "SHA-1"
+        || digest.len() != 40
+        || !digest.bytes().all(|b| b.is_ascii_hexdigit())
+        || *props.get("SourcedDigest")? != format!("file-content:sha1:{digest}")
+    {
+        return None;
+    }
+    Some(Node {
+        name,
+        version,
+        path,
+        licenses: choices(c)?,
+    })
+}
+
+fn uuid_ref(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            14 => b == b'4',
+            19 => b"89ab".contains(&b),
+            _ => b.is_ascii_hexdigit() && !b.is_ascii_uppercase(),
+        })
+}
+
+fn decode(bom: &Value) -> Option<(Inventory, Vec<Node<'_>>)> {
     let root = &bom["metadata"]["component"];
     if root["type"] != "container" || bom["specVersion"] != "1.7" || bom["bomFormat"] != "CycloneDX"
     {
@@ -165,7 +236,7 @@ pub(super) fn decode(bom: &Value) -> Option<Inventory> {
             family: family.into(),
             name: text(os, "version")?.into(),
         },
-        packages: Vec::with_capacity(components.len() - 1),
+        packages: Vec::new(),
     };
     let root_ref = text(root, "bom-ref")?;
     let os_ref = text(os, "bom-ref")?;
@@ -185,12 +256,20 @@ pub(super) fn decode(bom: &Value) -> Option<Inventory> {
             return None;
         }
     }
-    let [child] = edges.remove(root_ref)?.as_slice() else {
-        return None;
-    };
-    if child != os_ref {
+    let mut direct = HashSet::new();
+    for child in edges.remove(root_ref)? {
+        if !direct.insert(child.as_str()?) {
+            return None;
+        }
+    }
+    if !direct.remove(os_ref) {
         return None;
     }
+    inventory
+        .packages
+        .reserve((components.len() - 1).checked_sub(direct.len())?);
+    let mut nodes = Vec::with_capacity(direct.len());
+    let mut paths = HashSet::new();
     let top = edges.remove(os_ref)?;
     let mut ids = HashMap::new();
     let mut unique = HashSet::new();
@@ -202,14 +281,27 @@ pub(super) fn decode(bom: &Value) -> Option<Inventory> {
             }
             continue;
         }
-        let pkg = package(c, &inventory)?;
         let id = text(c, "bom-ref")?;
+        if direct.remove(id) {
+            let pkg = node(c)?;
+            if !edges.remove(id)?.is_empty() || !paths.insert(pkg.path) {
+                return None;
+            }
+            nodes.push(pkg);
+            continue;
+        }
+        let pkg = package(c, &inventory)?;
         if ids.insert(id, inventory.packages.len()).is_some() || !unique.insert(pkg.id.clone()) {
             return None;
         }
         inventory.packages.push(pkg);
     }
-    if ids.len() + 1 != components.len() || ids.contains_key(root_ref) || ids.contains_key(os_ref) {
+    if !direct.is_empty()
+        || ids.is_empty()
+        || ids.len() + nodes.len() + 1 != components.len()
+        || ids.contains_key(root_ref)
+        || ids.contains_key(os_ref)
+    {
         return None;
     }
     let mut roots = vec![true; ids.len()];
@@ -232,10 +324,16 @@ pub(super) fn decode(bom: &Value) -> Option<Inventory> {
             return None;
         }
     }
-    (edges.is_empty() && !roots.contains(&true)).then_some(inventory)
+    (edges.is_empty() && !roots.contains(&true)).then_some((inventory, nodes))
 }
 
-pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<Vec<Value>> {
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct SavedLicenses {
+    pub os: Vec<Value>,
+    pub node: Vec<Value>,
+}
+
+pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<SavedLicenses> {
     let meta = &bom["metadata"];
     let root = &meta["component"];
     if bom.as_object()?.len() != 9
@@ -252,13 +350,30 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<Vec<Value>> {
     {
         return None;
     }
-    let mut packages = decode(bom)?.packages;
+    let (inventory, mut nodes) = decode(bom)?;
+    let mut packages = inventory.packages;
     packages.sort_unstable_by(|a, b| a.name.cmp(&b.name));
     if packages.windows(2).any(|p| p[0].name == p[1].name) {
         return None;
     }
-    let mut results = Vec::new();
+    // Trivy compares version strings lexically, then breaks equal package IDs by install path.
+    nodes.sort_unstable_by_key(|pkg| (pkg.name, pkg.version, pkg.path));
+    let mut results = SavedLicenses::default();
     let mut remaining = 1usize << 20;
+    let mut entries = 16_384usize;
+    let mut classify = |rows: &mut Vec<Value>, package: &str, licenses: &[String]| {
+        let mut seen = HashSet::new();
+        for license in licenses {
+            let name = license.strip_prefix(licensing::TEXT).unwrap_or(license);
+            if name.trim().is_empty() || !seen.insert(name) {
+                return None;
+            }
+            entries = entries.checked_sub(1)?;
+            remaining = remaining.checked_sub(name.len() + package.len())?;
+            rows.push(licensing::result(package, name)?);
+        }
+        Some(())
+    };
     for pkg in packages {
         if !pkg
             .name
@@ -267,15 +382,10 @@ pub(crate) fn saved_licenses(bom: &Value, bytes: &[u8]) -> Option<Vec<Value>> {
         {
             return None;
         }
-        let mut seen = HashSet::new();
-        for license in &pkg.licenses {
-            let name = license.strip_prefix(licensing::TEXT).unwrap_or(license);
-            if results.len() >= 16_384 || name.trim().is_empty() || !seen.insert(name) {
-                return None;
-            }
-            remaining = remaining.checked_sub(name.len() + pkg.name.len())?;
-            results.push(licensing::result(&pkg.name, name)?);
-        }
+        classify(&mut results.os, &pkg.name, &pkg.licenses)?;
+    }
+    for pkg in nodes {
+        classify(&mut results.node, pkg.name, &pkg.licenses)?;
     }
     Some(results)
 }
@@ -286,7 +396,8 @@ mod tests {
     use serde_json::json;
 
     fn round_trip(bom: &Value) {
-        let inv = decode(bom).unwrap();
+        let (inv, nodes) = decode(bom).unwrap();
+        assert!(nodes.is_empty());
         let root = &bom["metadata"]["component"];
         let components = bom["components"].as_array().unwrap();
         let os = components
@@ -337,8 +448,7 @@ mod tests {
         assert!(edges == graph, "graph changed");
     }
 
-    #[test]
-    fn preserves_package_identity_and_declines_ambiguous_graphs() {
+    fn os_bom() -> Value {
         let mut inv = Inventory {
             os: Os {
                 family: "ubuntu".into(),
@@ -383,15 +493,90 @@ mod tests {
         b["metadata"]["timestamp"] = json!("2026-01-01T00:00:00Z");
         b["metadata"]["tools"] = json!({"components":[]});
         b["metadata"]["component"]["name"] = json!("fixture");
-        let licenses = |bom: &Value| saved_licenses(bom, &serde_json::to_vec_pretty(bom).unwrap());
+        b
+    }
+
+    fn licenses(bom: &Value) -> Option<SavedLicenses> {
+        saved_licenses(bom, &serde_json::to_vec_pretty(bom).unwrap())
+    }
+
+    #[test]
+    fn node_installs_keep_lexical_version_and_path_order() {
+        let mut b = os_bom();
+        let digest = "ab".repeat(20);
+        for (i, (version, path, license)) in [
+            ("2.0.0", "z", "MIT"),
+            ("2.0.0", "a", "ISC"),
+            ("10.0.0", "b", "Apache-2.0"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let id = format!("11111111-2222-4333-8444-{i:012}");
+            let component = json!({
+                "type":"library", "bom-ref":id, "group":"@demo", "name":"x", "version":version,
+                "purl":format!("pkg:npm/%40demo/x@{version}"),
+                "hashes":[{"alg":"SHA-1","content":digest}], "licenses":[{"license":{"id":license}}],
+                "properties":[crate::deps::property("PkgType","node-pkg"),
+                    crate::deps::property("PkgID",&format!("@demo/x@{version}")),
+                    crate::deps::property("FilePath",&format!("{path}/package.json")),
+                    crate::deps::property("LayerDiffID","layer"),
+                    crate::deps::property("SourcedDigest",&format!("file-content:sha1:{digest}"))]
+            });
+            b["components"].as_array_mut().unwrap().push(component);
+            let edges = b["dependencies"].as_array_mut().unwrap();
+            let root = edges.iter_mut().find(|e| e["ref"] == "root").unwrap();
+            root["dependsOn"].as_array_mut().unwrap().push(json!(id));
+            edges.push(json!({"ref":id,"dependsOn":[]}));
+        }
         let rows = licenses(&b).unwrap();
-        assert_eq!(rows.len(), 3);
+        assert_eq!(rows.os, licenses(&os_bom()).unwrap().os);
+        assert!(rows.node.iter().all(|l| l["PkgName"] == "@demo/x"));
+        assert_eq!(
+            rows.node
+                .iter()
+                .map(|l| l["Name"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["Apache-2.0", "ISC", "MIT"]
+        );
+        b["components"].as_array_mut().unwrap().reverse();
+        assert_eq!(licenses(&b).unwrap(), rows);
+        for (pointer, value) in [
+            ("/components/0/group", json!("@other")),
+            ("/components/0/properties/0/value", json!("python-pkg")),
+            ("/components/0/properties/2/value", json!("a/package.json")),
+            ("/components/0/hashes/0/content", json!("cd".repeat(20))),
+            (
+                "/components/0/licenses/0/license",
+                json!({"id":"MIT","name":"ISC"}),
+            ),
+        ] {
+            let mut bad = b.clone();
+            *bad.pointer_mut(pointer).unwrap() = value;
+            assert!(licenses(&bad).is_none(), "{pointer}");
+        }
+        b["dependencies"]
+            .as_array_mut()
+            .unwrap()
+            .last_mut()
+            .unwrap()["dependsOn"] = json!(["os"]);
+        assert!(licenses(&b).is_none());
+    }
+
+    #[test]
+    fn preserves_package_identity_and_declines_ambiguous_graphs() {
+        let mut b = os_bom();
+        let rows = licenses(&b).unwrap();
+        assert_eq!(rows.os.len(), 3);
+        assert!(rows.node.is_empty());
         assert!(
-            rows.iter()
+            rows.os
+                .iter()
                 .any(|r| r["Name"] == "Example terms" && r["Category"] == "unknown")
         );
         assert!(
-            rows.iter()
+            rows.os
+                .iter()
                 .any(|r| r["Name"] == "MIT OR Apache-2.0" && r["Severity"] == "LOW")
         );
         let compact = serde_json::to_string(&b).unwrap();
@@ -421,6 +606,7 @@ mod tests {
             json!([{"license":{"id":"MIT"}},{"license":{"id":"MIT"}}]),
             json!([{"license":{"name":"licence privée"}}]),
             json!([{"license":{"id":"text://MIT"}}]),
+            json!([{"license":{"name":"text://MIT"}}]),
             json!([{"expression":"text://MIT"}]),
             json!([{"license":{"name":"Example", "id":"MIT"}}]),
         ] {
@@ -455,6 +641,7 @@ mod tests {
             if let Some(expected) = &reference {
                 let actual = saved_licenses(&bom, &bytes)
                     .unwrap()
+                    .os
                     .into_iter()
                     .map(|row| {
                         ["PkgName", "Name", "Category", "Severity"]
@@ -471,14 +658,40 @@ mod tests {
         assert!(n > 0);
         eprintln!("{n} inventories round-tripped");
         if let Some(dir) = std::env::var_os("PAIKATA_MIXED_INVENTORIES") {
+            let mut accepted = 0;
             let mut declined = 0;
             for file in std::fs::read_dir(dir).unwrap() {
-                let bom = crate::sbom::read_file(&file.unwrap().path()).unwrap();
-                assert!(decode(&bom).is_none());
-                declined += 1;
+                let file = file.unwrap();
+                let bytes = crate::evidence(&file.path(), 16 << 20).unwrap();
+                let bom = serde_json::from_slice(&bytes).unwrap();
+                let expected = reference
+                    .as_ref()
+                    .and_then(|r| r.get(file.file_name().to_str().unwrap()));
+                let Some(rows) = saved_licenses(&bom, &bytes) else {
+                    assert!(expected.is_none());
+                    declined += 1;
+                    continue;
+                };
+                assert!(!rows.node.is_empty());
+                if let Some(expected) = expected {
+                    let mut actual = Vec::new();
+                    for (target, group) in [("OS Packages", rows.os), ("Node.js", rows.node)] {
+                        for row in group {
+                            actual.push(json!([
+                                target,
+                                row["PkgName"],
+                                row["Name"],
+                                row["Category"],
+                                row["Severity"]
+                            ]));
+                        }
+                    }
+                    assert!(expected == &json!(actual), "mixed licence rows changed");
+                }
+                accepted += 1;
             }
-            assert!(declined > 0);
-            eprintln!("{declined} mixed inventories declined");
+            assert!(accepted + declined > 0);
+            eprintln!("{accepted} mixed inventories accepted, {declined} declined");
         }
     }
 }

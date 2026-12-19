@@ -4000,8 +4000,8 @@ command above to a JSON object keyed by inventory filename. Each value is the
 array of `[PkgName, Name, Category, Severity]` tuples from `Results[].Licenses[]`
 in `trivy sbom --offline-scan --skip-db-update --skip-java-db-update --scanners
 license --list-all-pkgs=false --format json`, in output order. The ordinary
-[image tests](images.py) also compare saved Debian and Alpine reports with
-forced Trivy and check that mixed Node.js inventories keep Trivy licensing.
+[image tests](images.py) also compare saved Debian, Alpine and mixed Node.js
+reports with forced Trivy and verify fallback for an inconsistent npm package URL.
 
 Against `dbccad0`, all 104 pairs (42 OS-only and ten mixed inventories,
 each through `sbom` and single-digest `deployed`) produced byte-identical
@@ -4053,3 +4053,57 @@ Of 210 records across 35 source snapshots, 207 matched exactly. The three
 variants replayed on both builds for #216, including the full JSON and SARIF
 hashes. Those variants differ in two dependency paths per report, not in
 fingerprints. The ordinary scan was identical.
+
+### Mixed Node.js image licence rechecks
+
+Four of the ten mixed files above came from `node:20-slim` and
+`node:22-alpine` (two inventories per image). For these files, extend the
+`PAIKATA_IMAGE_LICENSES` object with the same ordered rows prefixed by
+`Results[].Target`: `[Target, PkgName, Name, Category, Severity]`. Include
+both targets. The six remaining mixed files (Python and Go) have no entry
+and retain the combined Trivy check.
+
+Rust matched all 2,028 rows in the four files, including 800 `Node.js` rows,
+for both original and compact JSON. This counts repeated installations, not
+unique packages. The root links to installed npm libraries directly, not via
+an application component. Each one is a leaf with its own `package.json`
+path. Some copies share a package URL but have different UUID references.
+The decoder keeps their rows separate, using Trivy's lexical version order
+and install path to break ties. It reads the saved inventory only; archive
+extraction and advisory checks are unchanged.
+
+A free-text `license.name` beginning with `text://` exposed an ambiguity in
+the shared reader. Trivy treats the suffix as licence text, not an ordinary
+name. Such names now keep the whole check on Trivy, as IDs and expressions
+with the same prefix already did.
+
+Against `63ea0c2`, all 208 command pairs matched byte for byte in JSON and
+SARIF (52 inventories × two layouts × `sbom` and single-digest `deployed`).
+The test wrapper recorded the first `trivy sbom` invocation; later calls can
+otherwise overwrite the scanner selection. A separate forced-Trivy comparison
+on 16 variations of the Alpine Node.js inventory matched in all cases. Five
+kept native licensing (repeated installs, path and version ordering, multiple
+licences, shuffled components and edges). Eleven declined, including malformed
+coordinates, graph and hash mismatches, duplicate paths and the `text://` case.
+
+**Resource observations.** Medians of five alternating pairs per row (80 fresh
+containers), original layout, `--offline --metrics`, main → native Node.js
+licences. Wall time excludes container startup. CPU includes children, RSS is
+the largest process peak and cgroup peak includes charged file cache. All 80
+runs lacked lifecycle coverage, so these are not complete-scan speedups.
+
+| Command and input | Wall (ms) | CPU (ms) | Max RSS (MiB) | Cgroup peak (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| sbom, Node 20 slim | 74.1 → 67.1 | 92.0 → 78.8 | 117.1 → 112.4 | 53.1 → 45.9 |
+| deployed, Node 20 slim | 72.6 → 68.4 | 95.3 → 81.1 | 115.6 → 112.5 | 49.8 → 47.5 |
+| sbom, Node 22 Alpine | 60.0 → 50.4 | 72.4 → 67.0 | 112.5 → 110.6 | 44.4 → 47.5 |
+| deployed, Node 22 Alpine | 57.7 → 54.2 | 68.9 → 71.4 | 113.9 → 110.5 | 48.3 → 47.0 |
+| sbom, Alpine 3.21 | 41.2 → 40.7 | 46.0 → 48.3 | 107.0 → 106.9 | 39.6 → 38.3 |
+| deployed, Alpine 3.21 | 39.9 → 39.0 | 41.5 → 46.0 | 107.1 → 106.2 | 39.5 → 38.4 |
+| sbom, Python 3.12 slim | 56.3 → 59.1 | 69.8 → 73.5 | 117.0 → 113.6 | 48.7 → 48.2 |
+| deployed, Python 3.12 slim | 57.5 → 60.4 | 69.0 → 69.9 | 114.7 → 113.8 | 47.3 → 46.4 |
+
+Wall time fell on both Node.js fixtures, but Node 22 `deployed` used 2.5 ms
+more CPU and `sbom` charged 3.1 MiB more at cgroup peak. The OS-only Alpine
+control used more CPU in both modes. The Python fallback control took about
+3 ms longer in both modes.

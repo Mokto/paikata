@@ -10,7 +10,7 @@ mod saved;
 mod versions;
 
 use crate::Context;
-pub(crate) use saved::saved_licenses;
+pub(crate) use saved::{SavedLicenses, saved_licenses};
 use serde_json::Value;
 use std::time::{Duration, Instant};
 

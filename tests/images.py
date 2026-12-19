@@ -102,7 +102,10 @@ CASES = {
     "debian": ([DEBIAN, UPPER], True),
     "ubuntu": ([UBUNTU], True),
     "alpine": ([ALPINE], True),
-    "node": ([DEBIAN, {"usr/lib/node_modules/x/package.json": '{"name":"x","version":"1.0.0"}'}], False),
+    "node": ([DEBIAN, {
+        "usr/lib/node_modules/@scope/x/package.json": '{"name":"@scope/x","version":"1.0.0","license":"MIT"}',
+        "usr/lib/node_modules/y/package.json": '{"name":"y","version":"2.0.0"}',
+    }], False),
     "gobinary": ([DEBIAN, {"usr/bin/app": (b"\x7fELF\xff Go buildinf:", 0o755)}], False),
 }
 
@@ -134,7 +137,7 @@ def scan(archive_path, out, forced):
 def saved_licenses(tmp, inventory, native):
     wrapper = tmp / 'trivy'
     wrapper.write_text('''#!/bin/sh
-if [ "$1" = sbom ]; then
+if [ "$1" = sbom ] && [ ! -f "$0.args" ]; then
     prev=''
     for arg in "$@"; do
         if [ "$prev" = --scanners ]; then echo "$arg" > "$0.args"; break; fi
@@ -157,7 +160,9 @@ exec /usr/local/bin/trivy "$@"
         assert args.read_text().strip() == ('vuln,license' if forced or not native else 'vuln')
         results.append([(out / f'findings.{ext}').read_bytes() for ext in ('json', 'sarif')])
     assert results[0] == results[1]
-    assert any(f['scope'].startswith('license:') for f in json.loads(results[0][0])['findings'])
+    licenses = [f for f in json.loads(results[0][0])['findings'] if f['scope'].startswith('license:')]
+    assert licenses
+    return licenses
 
 
 def reject_invalid_oci(tmp):
@@ -203,11 +208,18 @@ def main():
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
             if name in ('debian', 'alpine', 'node'):
-                saved_licenses(tmp, a / 'sbom.cdx.json', native)
+                licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True)
                 compact = b / 'compact.json'
-                compact.write_text(json.dumps(json.loads((b / 'sbom.cdx.json').read_bytes()),
-                                              ensure_ascii=False, separators=(',', ':')) + '\n')
-                saved_licenses(tmp, compact, native)
+                data = json.loads((b / 'sbom.cdx.json').read_bytes())
+                compact.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
+                saved_licenses(tmp, compact, True)
+                if name == 'node':
+                    packages = [(f['package'], f['rule_id']) for f in licenses if f['file'] == 'Node.js']
+                    assert packages == [('@scope/x', 'license/MIT')]
+                    node = next(c for c in data['components'] if c.get('group') == '@scope')
+                    node['purl'] = 'pkg:npm/%40scope/x@2.0.0'
+                    compact.write_text(json.dumps(data))
+                    saved_licenses(tmp, compact, False)
             checks = {
                 "native path": ran == native,
                 "json": (a / "findings.json").read_bytes() == (b / "findings.json").read_bytes(),
