@@ -74,8 +74,8 @@ fn replay(root: &Path, name: &str, args: &[&str], failed: &[&str]) -> Vec<Value>
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_paikata"));
     cmd.env_clear()
         .env("PAIKATA_WORKER_CPUS", "2")
-        .env("PATH", root)
         .env("CURL_BIN", root.join("curl"))
+        .env("PATH", root)
         // Without embedded rule metadata, only the reference decoder stub reads manifests.
         .env("PAIKATA_DECODE_BIN", root.join("paikata-decode"))
         .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
@@ -148,8 +148,8 @@ fn deployed_images(root: &Path) {
     let mut scoped = Command::new(env!("CARGO_BIN_EXE_paikata"));
     scoped
         .env_clear()
-        .env("PATH", root)
         .env("CURL_BIN", root.join("curl"))
+        .env("PATH", root)
         .env("FIXTURES", fs::canonicalize("fixtures/json").unwrap())
         .current_dir(root)
         .args([

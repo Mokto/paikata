@@ -206,31 +206,7 @@ pub fn json_status<T: serde::de::DeserializeOwned>(
     Ok((value, code))
 }
 
-const FEED_LIMIT: u64 = 16 * 1024 * 1024;
-
-pub fn fetch(url: &str, cli: &crate::Cli) -> Result<Value> {
-    let seconds = cli.timeout.min(45);
-    if env::var_os("CURL_BIN").is_some() {
-        return json(
-            binary("curl").args([
-                "-qfsS",
-                "--proto",
-                "=https",
-                "--max-filesize",
-                &FEED_LIMIT.to_string(),
-                url,
-            ]),
-            seconds,
-            &[0],
-        );
-    }
-    let agent = cli
-        .feeds
-        .get_or_init(|| feed_agent(seconds).map_err(|e| Reason::classify(&e)))
-        .as_ref()
-        .map_err(|e| *e)?;
-    feed_json(agent.get(url).call())
-}
+const FETCH_LIMIT: u64 = 16 << 20;
 
 fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
     use ureq::tls::{PemItem, TlsConfig, parse_pem};
@@ -246,8 +222,13 @@ fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
         .https_only(true)
         .max_redirects(0)
         .timeout_global(Some(Duration::from_secs(seconds)));
-    if let Some(path) = env::var_os("CURL_CA_BUNDLE").or_else(|| env::var_os("SSL_CERT_FILE")) {
-        let pem = crate::evidence(path.as_ref(), 4 * 1024 * 1024)?;
+    let bundle = env::var_os("CURL_CA_BUNDLE").or_else(|| env::var_os("SSL_CERT_FILE"));
+    for system in ["/etc/ssl/certs/ca-certificates.crt", "/etc/ssl/cert.pem"] {
+        let path = std::path::Path::new(bundle.as_deref().unwrap_or(system.as_ref()));
+        if bundle.is_none() && !path.try_exists()? {
+            continue;
+        }
+        let pem = crate::evidence(path, 4 << 20)?;
         let mut roots = Vec::new();
         for item in parse_pem(&pem) {
             let PemItem::Certificate(cert) = item? else {
@@ -255,48 +236,105 @@ fn feed_agent(seconds: u64) -> Result<ureq::Agent> {
             };
             roots.push(cert);
         }
-        ensure!(!roots.is_empty(), "empty CA bundle");
+        ensure!(!roots.is_empty(), Reason::ToolUnavailable);
         config = config.tls_config(TlsConfig::builder().root_certs(roots.into()).build());
+        break;
     }
     Ok(config.build().new_agent())
 }
 
-fn feed_json(response: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<Value> {
-    let reason = |error| match error {
+fn http_error(error: ureq::Error) -> Reason {
+    match error {
         ureq::Error::Timeout(_) => Reason::Timeout,
         ureq::Error::BodyExceedsLimit(_) => Reason::ResourceLimit,
         _ => Reason::InternalError,
-    };
-    let mut response = response.map_err(reason)?;
-    ensure!(response.status().is_success(), "feed request failed");
-    let bytes = response
+    }
+}
+
+fn response_json(mut response: ureq::http::Response<ureq::Body>) -> Result<Value> {
+    ensure!(response.status() == 200, Reason::InternalError);
+    let reader = response
         .body_mut()
         .with_config()
-        .limit(FEED_LIMIT)
-        .read_to_vec()
-        .map_err(reason)?;
-    Ok(serde_json::from_slice(&bytes)?)
+        .limit(FETCH_LIMIT)
+        .reader();
+    serde_json::from_reader(BufReader::new(reader)).map_err(|error| {
+        if error.is_io() {
+            http_error(std::io::Error::from(error).into()).into()
+        } else {
+            Reason::ExtractionFailed.into()
+        }
+    })
+}
+
+pub fn fetch(url: &str, cli: &crate::Cli) -> Result<Value> {
+    ensure!(cli.timeout > 0, Reason::Timeout);
+    ensure!(url.starts_with("https://"), Reason::UnsupportedInput);
+    let seconds = cli.timeout.min(45);
+    if env::var_os("CURL_BIN").is_some() {
+        let dir = tempfile::tempdir()?;
+        let output = run(
+            binary("curl")
+                .args([
+                    "-qfsS",
+                    "--proto",
+                    "=https",
+                    "--max-filesize",
+                    &FETCH_LIMIT.to_string(),
+                    url,
+                ])
+                .current_dir(dir.path()),
+            seconds,
+            &[0],
+        )?;
+        ensure!(
+            output.metadata()?.len() <= FETCH_LIMIT,
+            Reason::ResourceLimit
+        );
+        return Ok(serde_json::from_reader(BufReader::new(output))?);
+    }
+    let agent = cli
+        .feeds
+        .get_or_init(|| feed_agent(seconds).map_err(|e| Reason::classify(&e)))
+        .as_ref()
+        .map_err(|e| *e)?;
+    response_json(agent.get(url).call().map_err(http_error)?)
 }
 
 #[test]
-fn feed_requires_success_and_bounded_json() {
-    let read = |status, body| {
-        feed_json(Ok(ureq::http::Response::builder()
-            .status(status)
-            .body(body)
-            .unwrap()))
+fn fetch_rejects_plaintext_and_zero_timeout() {
+    use clap::Parser;
+    let agent = feed_agent(1).unwrap();
+    assert!(agent.config().https_only());
+    assert_eq!(agent.config().max_redirects(), 0);
+    let mut cli = crate::Cli::parse_from(["paikata", "scan", "."]);
+    for (url, seconds, reason) in [
+        ("http://example.invalid", 1, Reason::UnsupportedInput),
+        ("https://example.invalid", 0, Reason::Timeout),
+    ] {
+        cli.timeout = seconds;
+        assert_eq!(Reason::classify(&fetch(url, &cli).unwrap_err()), reason);
+    }
+}
+
+#[test]
+fn json_responses_are_bounded_and_require_success() {
+    use ureq::{Body, http::Response};
+    let read = |status, body| response_json(Response::builder().status(status).body(body).unwrap());
+    for status in [206, 302, 404] {
+        assert!(read(status, Body::builder().data(b"{}")).is_err());
+    }
+    let invalid = read(200, Body::builder().data(b"not-json")).unwrap_err();
+    assert_eq!(Reason::classify(&invalid), Reason::ExtractionFailed);
+    let padded = |size: u64| {
+        Body::builder().reader(b"{}".as_slice().chain(std::io::repeat(b' ').take(size - 2)))
     };
     assert_eq!(
-        read(200u16, ureq::Body::builder().data("[1]")).unwrap(),
-        serde_json::json!([1])
+        read(200, padded(FETCH_LIMIT)).unwrap(),
+        serde_json::json!({})
     );
-    assert!(read(302, ureq::Body::builder().data("[1]")).is_err());
-    assert!(read(200, ureq::Body::builder().data("[")).is_err());
-    let body = ureq::Body::builder().reader(std::io::repeat(b' ').take(FEED_LIMIT + 1));
-    assert_eq!(
-        Reason::classify(&read(200, body).unwrap_err()),
-        Reason::ResourceLimit
-    );
+    let error = read(200, padded(FETCH_LIMIT + 1)).unwrap_err();
+    assert_eq!(Reason::classify(&error), Reason::ResourceLimit);
 }
 
 #[test]

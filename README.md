@@ -2913,14 +2913,18 @@ sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
 references may contact registries; cluster and web contact their supplied
 targets. Only provide trusted tools and scanner settings.
 
-Lifecycle and enrichment feeds use Rust's `ureq` and `rustls` over HTTPS,
-without following redirects. Requests within a job share one connection
-pool, created on the first lookup. Each request is limited to 16 MiB and
-the shorter of `--timeout` and 45 seconds. The client uses WebPKI roots by
-default. Set `CURL_CA_BUNDLE` or `SSL_CERT_FILE` to a trusted PEM bundle
-(up to 4 MiB) to replace them. The runtime image no longer includes the
-`curl` executable. An explicit `CURL_BIN` still selects a caller-supplied
-curl-compatible executable instead of the Rust client.
+Lifecycle and enrichment feeds share a Rust `ureq` client within each job.
+Requests require HTTPS and HTTP 200, do not follow redirects, and stream
+at most 16 MiB of JSON. Each request uses the shorter of `--timeout` and
+45 seconds. The client uses the first available system PEM bundle at
+`/etc/ssl/certs/ca-certificates.crt` or `/etc/ssl/cert.pem`, or bundled
+WebPKI roots if neither exists. Set `CURL_CA_BUNDLE` or `SSL_CERT_FILE`
+to a trusted PEM bundle (up to 4 MiB) to replace those roots.
+
+The Rust client supports `https_proxy` and `all_proxy` (including uppercase
+names). The image does not include the curl executable. For curl-specific
+settings such as `SSL_CERT_DIR`, set `CURL_BIN` to a caller-supplied
+curl-compatible executable. Failed Rust requests never retry through curl.
 
 `--offline` disables database refresh and external feed lookups and conflicts
 with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
