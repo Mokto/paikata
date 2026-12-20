@@ -1453,9 +1453,11 @@ Against `trivy fs` on outline, the reader's 1,380 production packages,
 relationships, locations and edges matched. Its 1,876 lock entries matched
 OSV-Scanner's extraction except `node-gyp@npm:latest`, which OSV-Scanner
 names `latest` because it reads the range as an alias. A lock with such a
-range now leaves OSV extraction to OSV-Scanner. Outline still uses Trivy:
-its root licence, `Business Source License 1.1`, is not an SPDX expression,
-and the metric now says `license` instead of `advisories`.
+range now leaves OSV extraction to OSV-Scanner. At this point Outline still
+used Trivy: its root licence, `Business Source License 1.1`, is not an SPDX
+expression. The metric changed from `advisories` to `license`.
+[Business Source licence names](#business-source-licence-names) covers the
+subsequent change.
 
 `flask22` and `flask31` declined on an unpinned `gunicorn`. Trivy skips the
 line. OSV-Scanner lists it without a version, so the forced run marks
@@ -1470,6 +1472,84 @@ forced comparison, an unpinned requirement compared byte for byte in `scan`
 and `sbom`, and a free-text licence that must report `license`. On the
 panel, 15 snapshots instead of 13 read packages natively; every JSON and
 SARIF pair matched the previous image's except `marked`'s forced runs.
+
+## Business Source licence names
+
+The `installed` metric on two pinned source snapshots was not the only
+reason they needed Trivy. `nyc` has three JavaScript files under
+`node_modules` but also 16 unpaired `package.json` files. `brakeman` has
+only placeholders and a README under `vendor`, plus three unpaired Gemfiles
+and an unpaired `package.json` elsewhere. Allowing those directories alone
+would not remove a call. Both gates stay in place.
+
+For `outline`, Trivy 0.77.0 keeps `Business Source License 1.1` in source
+findings but writes `Business-Source-License-1.1` as `license.name` in
+CycloneDX. A saved recheck sees the latter. Neither is the SPDX identifier
+`BUSL-1.1`. Rust now accepts these standalone names for versions 1.0 and 1.1
+with unknown category and severity. A mix with another licence or an
+expression containing one of these names still falls back. [The Yarn 4 fixture](ecosystems.py) compares
+both reports and the normalized inventory with Trivy, then rechecks both
+producers' outputs. Adding the Yarn licence exposed a report ordering
+difference: Rust emitted the Yarn row before Composer and npm because its
+manifest came first by path. Trivy orders licence results by application
+type, then path, on both source and saved checks. Rust now applies that
+order to licence rows only.
+
+On `outline` at `805537b0`, `scan` and source `sbom` stopped invoking
+`trivy fs` and `trivy convert`. Independent OSV extraction still ran twice
+and once respectively. The 101 scan findings and both commands' JSON and
+SARIF matched main `7a0de7d` and forced Trivy byte for byte. All four
+inventories matched after normalizing producer, timestamp, serial number,
+references and ordering: 1,877 libraries, one application and 3,535 edges.
+Eight reachable packages have no dependency row because Trivy drops their
+unresolved keys. Saved rechecks still use Trivy rather than assume those
+packages are leaves.
+
+On the 35-snapshot [development panel](#reference-file-coverage), 16 instead
+of 15 snapshots skipped both Trivy calls for `scan` and source `sbom`. The
+harness put test Python on `PATH`, so both Flask snapshots still triggered
+the local-cache guard. Of 210 report pairs, 207 matched byte for byte. Only
+`marked`'s forced scan and the two rechecks of that inventory changed. Both
+builds reproduced both originals on replay, with the same fingerprints and
+only the [known path and remediation variation](#duplicate-npm-installations).
+All 20 ordinary `marked` scan replays matched.
+
+A separate synthetic tree used each spelling of each version and the SPDX
+ID in npm, Yarn, Composer and Maven projects. All 20 licence findings matched
+in order on source and saved checks, and both commands produced the same
+normalized inventories as forced Trivy.
+
+Five alternating-order pairs per command and pinned snapshot, medians on
+Linux arm64, main → candidate. Each command ran with `--offline --metrics`,
+read-only snapshots and no call tracing in a fresh container limited to two
+CPUs and 3 GiB. Each snapshot had one synthetic commit, not full history.
+Wall and CPU exclude container startup and fixture setup. CPU includes
+children. RSS is the largest process peak; cgroup peak includes fixture
+setup, the harness and charged cache. All 60 runs were complete and matched
+the baseline reports. We discarded a pilot that counted Git setup in CPU.
+
+| Snapshot | Command | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| outline | `sbom` | 276.0 → 95.9 | 305.8 → 100.4 | 134.6 → 57.3 | 130.5 → 101.2 |
+| outline | `scan` | 1996.8 → 2232.5 | 3193.0 → 3434.2 | 161.0 → 160.9 | 374.3 → 326.1 |
+| express control | `sbom` | 12.3 → 13.6 | 11.0 → 10.0 | 19.6 → 18.7 | 24.8 → 25.0 |
+| express control | `scan` | 246.2 → 257.8 | 327.0 → 271.0 | 181.4 → 181.3 | 163.8 → 163.7 |
+| composer control | `sbom` | 6.9 → 7.1 | 3.0 → 3.2 | 15.1 → 14.8 | 23.8 → 23.7 |
+| composer control | `scan` | 2393.4 → 2149.0 | 4475.3 → 4026.3 | 241.0 → 240.8 | 199.0 → 197.5 |
+
+`outline` source `sbom` saved 180.1 ms median wall time, 205.4 ms CPU and
+77.3 MiB peak process RSS. All five pairs were faster. The two small `sbom`
+controls regressed by 1.3 and 0.2 ms. Full `scan` was noisier: the `outline`
+`deps` stage fell from 451.7 to 49.3 ms but median wall time rose by 235.7 ms
+and CPU by 241.2 ms. Stage times overlap and do not add up to job time.
+
+After regressions finished, we repeated `outline` `scan` alone for 12 more
+alternating-order pairs. All 24 runs were complete and matched the reports.
+Median wall time fell by 88.2 ms (1609.3 → 1521.1 ms), CPU by 162.1 ms
+(2547.9 → 2385.8 ms), max RSS by 0.1 MiB (160.8 → 160.7 MiB) and cgroup
+peak by 22.5 MiB (343.4 → 320.9 MiB). All 12 pairs were faster. The two
+batches disagree on full-scan latency, so the consistent result here is
+faster inventory generation, not a general full-scan speedup.
 
 ## Dangling npm alias edges in CycloneDX
 

@@ -184,15 +184,22 @@ pub(super) fn choices(names: &Value) -> Option<Vec<License<'_>>> {
     let mut choices = Vec::new();
     for name in names {
         let name = name.as_str()?;
-        if matches!(
-            name,
-            "UNLICENSED" | "Unlicensed" | "NOASSERTION" | "NONE" | "Proprietary"
-        ) {
+        let label = match name {
+            "UNLICENSED" | "Unlicensed" | "NOASSERTION" | "NONE" | "Proprietary" => Some(name),
+            "Business Source License 1.0" | "Business-Source-License-1.0" if names.len() == 1 => {
+                Some("Business-Source-License-1.0")
+            }
+            "Business Source License 1.1" | "Business-Source-License-1.1" if names.len() == 1 => {
+                Some("Business-Source-License-1.1")
+            }
+            _ => None,
+        };
+        if let Some(label) = label {
             choices.push(License {
                 name,
                 category: "unknown",
                 severity: Severity::Unknown,
-                choice: json!({"license":{"name":name}}),
+                choice: json!({"license":{"name":label}}),
             });
             continue;
         }
@@ -213,6 +220,30 @@ pub(super) fn choices(names: &Value) -> Option<Vec<License<'_>>> {
         });
     }
     Some(choices)
+}
+
+#[test]
+fn business_source_names_are_not_spdx_ids() {
+    for version in ["1.0", "1.1"] {
+        let source = format!("Business Source License {version}");
+        let saved = source.replace(' ', "-");
+        for name in [&source, &saved] {
+            let names = json!([name]);
+            let license = choices(&names).unwrap().pop().unwrap();
+            assert_eq!(license.name, name);
+            assert_eq!(license.choice, json!({"license":{"name":saved}}));
+            assert_eq!(
+                (license.category, license.severity),
+                ("unknown", Severity::Unknown)
+            );
+        }
+        assert!(choices(&json!([source, saved])).is_none());
+    }
+    assert_eq!(
+        choices(&json!(["BUSL-1.1"])).unwrap()[0].choice,
+        json!({"license":{"id":"BUSL-1.1"}})
+    );
+    assert!(choices(&json!(["Business Source License 1.1 OR MIT"])).is_none());
 }
 
 #[test]

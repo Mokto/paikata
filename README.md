@@ -294,7 +294,7 @@ configuration helper, with fixed reason names:
 
 | `check` | `reason` |
 | --- | --- |
-| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
+| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
@@ -1415,8 +1415,13 @@ A compound licence is one finding, not a finding per alternative. Source
 reports keep the expression spelling; CycloneDX and saved rechecks use the
 normalized expression. For example, `(MIT OR GPL-2.0+)` becomes
 `MIT OR GPL-2.0-or-later`. `UNLICENSED` remains an unknown-risk name, not
-the SPDX identifier `Unlicense`. The reader bounds each declaration at
-16 KiB, each expression at 256 bytes and parsing at 16 recursive steps.
+the SPDX identifier `Unlicense`. For a standalone `Business Source License 1.0`
+or `Business Source License 1.1` declaration, the source report keeps the
+spaces. CycloneDX and saved rechecks use the hyphenated name, for example
+`Business-Source-License-1.1`, not the SPDX ID `BUSL-1.1`. Both spellings
+have unknown risk. See [the comparison with Trivy](tests/stateless.md#business-source-licence-names).
+The reader bounds each declaration at 16 KiB, each expression at 256 bytes
+and parsing at 16 recursive steps.
 Other names, unsupported syntax such as `WITH`, and lists combining
 expressions with other licences go to Trivy.
 
