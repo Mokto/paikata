@@ -1587,12 +1587,19 @@ licence rules on saved source inventories. The reader accepts Paikata's
 JSON serialization of CycloneDX 1.7 from either writer, up to 16 MiB,
 512 manifests, 50,000 libraries and 100,000 edges. It checks each component
 against its package URL, version and properties and requires every library
-reference to belong to exactly one manifest. Flat Cargo additions must pair
-with matching OSV package properties for that lock. They are checked as
-flat packages, not assigned a dependency path. Trivy skips a package without
-a version, so flat npm and PyPI components without one, written for
-unresolved `package.json` ranges and unpinned requirements, add no Trivy
-package; neither do `paikata:manifest:incomplete` properties, which Trivy
+reference to belong to exactly one manifest. A reachable npm or Yarn library
+can lack its own `dependencies` row when none of its child keys resolved.
+The reader keeps the library and its incoming paths without adding edges or
+assuming it has no dependencies. The root and each manifest still need a row.
+Unresolved references and rows without a component fall back to Trivy.
+See [rechecks with omitted dependency rows](tests/stateless.md#rechecks-with-omitted-dependency-rows).
+
+Flat Cargo additions must pair with matching OSV package properties for
+that lock. They are checked as flat packages, not assigned a dependency
+path. Trivy skips a package without a version, so flat npm and PyPI
+components without one, written for unresolved `package.json` ranges and
+unpinned requirements, add no Trivy package; neither do
+`paikata:manifest:incomplete` properties, which Trivy
 doesn't read. OSV's lookup still reports both as incomplete coverage. An
 inventory with no manifests has nothing for Trivy to match. OSV package
 properties for an npm, Yarn or pnpm lock in the inventory, such as platform

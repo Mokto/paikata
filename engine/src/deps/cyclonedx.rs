@@ -341,7 +341,7 @@ impl Saved {
             .take_while(|c| c.get("bom-ref").is_none())
             .count();
         let (components, flat) = components.split_at(components.len() - flat_count);
-        if components.len() + flat.len() > 50_512 || links.len() != components.len() + 1 {
+        if components.len() + flat.len() > 50_512 || links.len() > components.len() + 1 {
             return None;
         }
         // Trivy skips a package without a version, and these carry no licence: unresolved ranges
@@ -386,21 +386,25 @@ impl Saved {
         let mut remaining = BTreeMap::new();
         for c in components {
             let id = c["bom-ref"].as_str()?;
-            if id == root_id || !edges.contains_key(id) || remaining.insert(id, c).is_some() {
+            if id.is_empty()
+                || id.len() > 1024
+                || id == root_id
+                || remaining.insert(id, c).is_some()
+            {
                 return None;
             }
         }
-        let apps = edges.get(root_id)?;
+        let apps = edges.remove(root_id)?;
         if apps.len() > 512 {
             return None;
         }
         let mut rows = BTreeMap::new();
         let mut libraries = 50_000usize.checked_sub(unversioned.len())?;
-        for app in *apps {
+        for app in apps {
             let id = app.as_str()?;
             let c = remaining.remove(id)?;
             let (target, kind) = manifest(c)?;
-            let mut queue: Vec<_> = edges.get(id)?.iter().collect();
+            let mut queue: Vec<_> = edges.remove(id)?.iter().collect();
             let mut seen = BTreeSet::new();
             let mut packages = BTreeMap::new();
             while let Some(child) = queue.pop() {
@@ -424,7 +428,12 @@ impl Saved {
                 if packages.insert(coordinate, pkg).is_some() {
                     return None;
                 }
-                queue.extend(edges.get(key)?.iter());
+                // Trivy omits the row when none of a package's dependency keys resolve.
+                if let Some(children) = edges.remove(key) {
+                    queue.extend(children);
+                } else if !matches!(kind, "npm" | "yarn") {
+                    return None;
+                }
             }
             if packages.is_empty()
                 || rows.contains_key(target)
@@ -522,7 +531,7 @@ impl Saved {
                 }
             }
         }
-        if !remaining.is_empty() || !exact_json(bom, bytes) {
+        if !remaining.is_empty() || !edges.is_empty() || !exact_json(bom, bytes) {
             return None;
         }
         Some(Self(rows.into_values().collect()))
@@ -795,6 +804,32 @@ fn dangling_dependency_keys_are_dropped_as_trivy_does() {
     );
     assert_eq!(edges["pkg:npm/wrap-ansi@7.0.0"], json!([]));
     assert!(!edges.contains_key("pkg:npm/only-alias@1.0.0"));
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let saved = decode(&bom).unwrap();
+    let packages = saved.0[0].packages.as_ref().unwrap();
+    assert_eq!(packages.len(), 3);
+    assert!(
+        packages
+            .iter()
+            .any(|p| p.id.as_deref() == Some("only-alias@1.0.0"))
+    );
+
+    let mut bad = bom.clone();
+    bad["dependencies"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"ref":"unknown", "dependsOn":[]}));
+    assert!(decode(&bad).is_none());
+    for (id, children) in edges {
+        if children != json!([]) {
+            let mut bad = bom.clone();
+            bad["dependencies"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|d| d["ref"] != id);
+            assert!(decode(&bad).is_none());
+        }
+    }
 }
 
 #[test]
