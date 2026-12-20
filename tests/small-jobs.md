@@ -545,6 +545,74 @@ The shorter-description case took 25.32 ms longer by median wall time.
 Padding alone did not save memory. The two smallest inputs stayed on
 the unchanged small-file path but also had higher median latency.
 
+## Standalone inventory recheck memory
+
+Standalone `sbom` file rechecks now use the same component reader as
+[mapped worker inventories](#parsing-verified-worker-inventories). The
+reader parses each top-level component before releasing its `description`
+string and `externalReferences` array. It retains nested fields and the
+other component data, including licences and graph evidence. It does not
+map user files, rewrite the inventory or change what external readers see.
+The original bytes still determine native eligibility up to the 16 MiB
+cache limit. Generation keeps the complete document because it can be
+rewritten.
+
+Against `6fe5848` and forced Trivy, 69 saved files and controls matched
+on JSON, SARIF, fingerprints and failed scopes. Thirteen were complete,
+30 retained incomplete `deps` and 26 retained incomplete `eol`. Scanner
+selection matched main: for example, adding both fields to 12 saved image
+inventories still required the combined licence and advisory check. Seven
+consecutive jobs in one Linux worker per build matched standalone rechecks
+on both reports, status and fallback reason. The eight ordinary and forced
+`scan` and `sbom` graphs for `brakeman` matched after normalization.
+
+On the [35-snapshot panel](stateless.md#reference-file-coverage), 207 of
+210 JSON and SARIF pairs matched. Both builds reproduced both original
+`marked` variants in the forced scan and its two saved rechecks. Dependency
+paths and remediation varied, not fingerprints. All 17 ordinary scan replays
+matched. Scanner calls, fallback reasons and failed scopes were unchanged.
+
+One warm-up pair then six alternating pairs per file, Linux arm64, two
+CPUs, 3 GiB, no network and the same read-only snapshots. Each run used a
+fresh container and `sbom --offline --metrics`, no source or history.
+The large inputs are compact CycloneDX 1.5 files with distinct synthetic
+npm packages. Each library has seven documentation references and one
+property, a description of the indicated size, or neither. All 96 measured
+reports matched; only `brakeman` retained incomplete `deps`.
+
+Medians before → after. Wall excludes container startup, CPU includes
+child processes, RSS is the largest individual process peak. Cgroup peak
+includes the harness and charged cache. Anonymous memory is sampled every
+50 ms within the job and can miss short peaks.
+
+| Inventory | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 9,000 with references | 442.2 → 411.7 | 518.0 → 472.7 | 155.2 → 156.5 | 159.6 → 124.7 | 153.0 → 121.9 |
+| 25,000 with references | 2047.1 → 1958.5 | 2269.0 → 2115.7 | 267.8 → 278.6 | 388.5 → 302.0 | 386.8 → 293.5 |
+| 9,000 with 6,000-byte descriptions | 776.7 → 760.4 | 883.6 → 852.6 | 322.8 → 324.6 | 330.4 → 280.1 | 326.1 → 275.8 |
+| 25,000 with 640-byte descriptions | 1935.3 → 1622.4 | 2142.4 → 1793.8 | 278.6 → 272.7 | 292.6 → 273.1 | 290.5 → 268.2 |
+| 9,000 without either | 374.3 → 383.2 | 446.8 → 456.2 | 146.2 → 148.8 | 101.3 → 103.0 | 97.7 → 96.2 |
+| Synthetic Bundler | 61.7 → 70.8 | 120.0 → 120.8 | 101.9 → 102.6 | 52.7 → 52.3 | 32.9 → 27.5 |
+| outline | 66.7 → 75.3 | 78.8 → 97.2 | 37.4 → 37.0 | 33.9 → 37.2 | 30.8 → 31.8 |
+| brakeman, incomplete | 158.8 → 158.6 | 283.4 → 281.2 | 113.5 → 114.2 | 71.4 → 72.3 | 55.3 → 61.0 |
+
+Median cgroup peak fell by 34.9 and 86.5 MiB for the two reference cases,
+with savings in all twelve pairs. Largest-process RSS rose by 1.3 and
+10.8 MiB respectively. The long-description case saved 50.3 MiB at the
+median but used up to 72.9 MiB more in one pair. The plain control used
+1.7 MiB more and took 8.9 ms longer. Wall times were noisy: at 25,000
+libraries with references the candidate ranged from 988 ms slower to
+690 ms faster. These measurements do not establish a general speedup.
+
+The small Bundler and `outline` controls regressed by 9.1 and 8.6 ms
+respectively. To check repeatability, we mounted both binaries in one
+candidate container and ran fresh CLI processes in alternating order.
+After two warm-up pairs per input, all 120 measured reports matched.
+Across 20 pairs per input, median paired wall/CPU savings were 4.05/1.84 ms
+for Bundler, −1.37/−1.52 ms for `outline` and 0.61/0.91 ms for incomplete
+`brakeman`. The Bundler regression did not reproduce. Neither run measures
+warm-worker latency.
+
 ## Component external references in worker inventories
 
 Compared with `4b010b9` on Linux arm64, two CPUs, 2 GiB, tmpfs scratch,

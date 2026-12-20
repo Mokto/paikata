@@ -573,7 +573,10 @@ paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out impo
   same `--target` as the original scan for comparable fingerprints. Directory
   inventories use a licence-only Trivy pass and OSV extraction with matching
   disabled. Neither needs an advisory database. Rechecking an inventory
-  does need the corresponding snapshots.
+  does need the corresponding snapshots. To [reduce memory use](tests/small-jobs.md#standalone-inventory-recheck-memory),
+  the file reader parses each top-level component in full, then releases
+  its `description` string and `externalReferences` array. The original
+  file stays intact for external readers and byte comparisons.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. As with Trivy, this scans across namespaces;
