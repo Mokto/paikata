@@ -368,6 +368,65 @@ Peak RSS rose slightly in both cases. Every run reproduced the same
 425,680,555-byte `all.zip` and 7,538,368-byte `all.idx` by SHA-256. Fewer
 write calls do not imply fewer bytes written or a measured disk speedup.
 
+## Reusing generated CycloneDX inventories
+
+`scan`, `run`, bundle workers, directory `sbom` and `image` hand the
+validated inventory to the next stage after publishing `sbom.cdx.json`.
+Previously the Rust engine reopened the file and parsed it into a second
+JSON tree. An incomplete directory inventory can still provide metadata
+for other stages. A failed write does not supply an inventory. Saved-file
+rechecks still read their input, and external tools that need the published
+file still receive its path.
+
+Compared with `d3ee281` on Linux arm64, two CPUs, 2 GiB, `--metrics`, no
+network, identical read-only snapshots. Each case used seven alternating
+pairs of fresh containers after one warm-up pair. All 266 measured jobs
+completed with byte-identical JSON and SARIF per input. CycloneDX matched
+after normalizing generated IDs, checkout name, timestamp and graph order.
+Repeated libraries were matched by manifest and package URL, not position.
+
+The large lock has 5,000 distinct `@fixture/package-N` entries at 1.0.0
+with MIT licences, all direct, in npm lockfile format 3. The 250-lock case
+copies `fixtures/transitive/package-lock.json` into numbered directories.
+Each tree has one full commit. Worker measurements cover two consecutive
+requests (12 for README) from submission to reply, excluding startup.
+Other timings cover a single command through exit. Medians before / after.
+CPU includes the driver. RSS is the largest child process high-water mark,
+not the sum of concurrent processes. Container peak includes setup, the
+driver and charged file cache, measured before report comparisons.
+
+| Job | Wall ms/job | CPU ms/job | RSS MiB | Container peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Directory `sbom`, large lock | 87.02 / 75.25 | 86.39 / 75.35 | 61.77 / 61.52 | 68.07 / 68.16 |
+| `scan`, large lock | 368.03 / 372.92 | 500.35 / 493.58 | 135.75 / 135.42 | 149.75 / 150.63 |
+| Worker, large lock | 342.18 / 361.12 | 451.20 / 475.39 | 135.88 / 135.86 | 165.77 / 167.67 |
+| Worker, 250 locks | 275.71 / 269.35 | 229.69 / 221.48 | 163.89 / 164.85 | 150.54 / 150.63 |
+| Worker, README | 6.35 / 6.21 | 8.42 / 8.60 | 18.03 / 17.90 | 23.38 / 25.09 |
+| `run`, one transitive lock | 79.85 / 79.85 | 93.23 / 93.71 | 94.16 / 94.19 | 59.11 / 59.55 |
+
+Inotify saw one rename to `sbom.cdx.json` and one open of that name per
+`sbom`, `scan` and `run` job before, and the rename alone after. On large
+worker jobs, `/proc/<worker>/io` (`rchar`) fell by 4,173,119 bytes per job
+(median paired difference) for a 4,173,623-byte inventory. This measures
+read calls including pipes, not disk traffic. The stripped binary grew by
+65,536 bytes and gzip image layers by 2,207 bytes.
+
+The large worker case was slower in all seven initial pairs. A separate
+run alternating fresh workers in one container (baseline mounted read-only,
+candidate in the image, two jobs per worker, 15 pairs after warm-up) did
+not reproduce a consistent slowdown. Median wall went from 623.83 to
+623.30 ms and CPU from 861.65 to 822.79 ms. The candidate was faster in
+eight pairs. Wall differences ranged from −241 to +132 ms and had the
+same sign as the overlapping `sast` stage difference in all 15 pairs.
+The `sbom` stage was shorter in 13 pairs, but that timer covers generation
+and publication, not the subsequent read removed here.
+
+Repeating with both executables mounted read-only gave 420.60 / 428.81 ms
+wall and 554.76 / 554.93 ms CPU per job. Again eight of 15 pairs were faster.
+All 120 additional measured jobs matched reports and normalized inventories.
+The reliable saving is the avoided read and parse, not a general reduction
+in worker latency or peak memory.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

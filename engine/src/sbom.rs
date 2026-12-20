@@ -4,15 +4,30 @@ use crate::{
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
-use std::{borrow::Cow, fs, path::Path};
+use std::{borrow::Cow, cell::RefCell, fs, path::Path};
 
-/// The source inventory, and the files behind an incomplete directory inventory.
-pub struct Inventory<'a>(
-    pub Option<&'a deps::Source>,
-    pub std::sync::Mutex<Vec<crate::scanners::trivy::ConfigurationIssue>>,
-    /// Findings rows from the native image check, which wrote the inventory too.
-    pub std::sync::Mutex<Option<Value>>,
-);
+#[derive(Default)]
+pub struct Generated {
+    bom: Option<Value>,
+    image_rows: Option<Value>,
+}
+
+#[derive(Default)]
+struct Inventory<'a> {
+    source: Option<&'a deps::Source>,
+    issues: RefCell<Vec<crate::scanners::trivy::ConfigurationIssue>>,
+    generated: RefCell<Generated>,
+}
+
+pub fn create(ctx: &Context, report: &mut Report, source: Option<&deps::Source>) -> Generated {
+    let inventory = Inventory {
+        source,
+        ..Default::default()
+    };
+    check(&inventory, ctx, report);
+    inventory.generated.into_inner()
+}
+
 enum Recheck {
     Source(Option<crate::image::SavedLicenses>),
     Image(Option<crate::image::SavedLicenses>),
@@ -37,10 +52,6 @@ fn path(ctx: &Context) -> std::path::PathBuf {
     } else {
         ctx.cli.out.join("sbom.cdx.json")
     }
-}
-
-fn read_file(path: &Path) -> Result<Value> {
-    parse(&fs::read(path)?)
 }
 
 pub fn read_metadata(path: &Path) -> Result<Value> {
@@ -193,9 +204,9 @@ pub fn analyze(
     ctx: &Context,
     report: &mut Report,
     start: usize,
-    native: Option<Value>,
+    generated: Generated,
 ) -> Result<()> {
-    let bom = packages(ctx, report, start, None, None, native)?;
+    let bom = packages(ctx, report, start, None, None, generated)?;
     lifecycle(ctx, report, bom);
     Ok(())
 }
@@ -206,7 +217,7 @@ pub fn packages(
     start: usize,
     source: Option<osv::Scan>,
     mut snapshot: Option<crate::upgrade::advisories::Snapshot>,
-    image_rows: Option<Value>,
+    generated: Generated,
 ) -> Result<Option<Value>> {
     let saved = existing(ctx);
     let (mut inventory, recheck, native) =
@@ -217,7 +228,7 @@ pub fn packages(
                 Err(_) => (None, Recheck::Image(None), None),
             }
         } else {
-            (read_file(&path(ctx)).ok(), Recheck::Image(None), None)
+            (generated.bom, Recheck::Image(None), None)
         };
     let verified = if let Some(scan) = source {
         let scan = ctx.cli.timed("osv_inventory", || {
@@ -227,7 +238,7 @@ pub fn packages(
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
         let scan = std::thread::scope(|scope| {
             scope.spawn(|| {
-                if let Some(rows) = image_rows
+                if let Some(rows) = generated.image_rows
                     && let Ok(findings) = deps::rows(ctx, rows, recheck.prefixes()[0])
                 {
                     report.findings.extend(findings);
@@ -361,7 +372,7 @@ impl Analysis for Inventory<'_> {
         &["sbom"]
     }
     fn issues(&self) -> Vec<crate::scanners::trivy::ConfigurationIssue> {
-        std::mem::take(&mut self.1.lock().unwrap())
+        self.issues.take()
     }
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
         let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
@@ -373,7 +384,7 @@ impl Analysis for Inventory<'_> {
         } else {
             None
         };
-        let source = self.0.or(standalone.as_ref());
+        let source = self.source.or(standalone.as_ref());
         let mut v = if let Some(source) = source {
             let mut bom = convert(ctx, source).or_else(|_| generate(ctx))?;
             dependency::store(&mut bom, &source.labels);
@@ -382,7 +393,7 @@ impl Analysis for Inventory<'_> {
             let target = fs::canonicalize(&ctx.cli.out)?.join("sbom.cdx.json");
             match crate::image::check(ctx, &target) {
                 Ok(native) => {
-                    *self.2.lock().unwrap() = native.rows;
+                    self.generated.borrow_mut().image_rows = native.rows;
                     native.bom
                 }
                 Err(reason) => {
@@ -398,7 +409,7 @@ impl Analysis for Inventory<'_> {
             let needs_labels = v["components"]
                 .as_array()
                 .is_some_and(|items| items.iter().any(|c| c["type"] == "application"));
-            let issues = &mut self.1.lock().unwrap();
+            let issues = &mut self.issues.borrow_mut();
             metadata =
                 crate::scanners::osv::inventory(ctx, &mut v, extracted, issues).and_then(|_| {
                     ensure!(
@@ -408,8 +419,10 @@ impl Analysis for Inventory<'_> {
                     Ok(())
                 });
         }
+        validate(&v)?;
         v.sort_all_objects();
         write_json(&ctx.cli.out.join("sbom.cdx.json"), &v)?;
+        self.generated.borrow_mut().bom = Some(v);
         metadata
     }
 }
@@ -436,6 +449,36 @@ impl Analysis for Recheck {
         )?);
         Ok(())
     }
+}
+
+#[test]
+fn only_published_inventories_reach_package_analysis() -> Result<()> {
+    use clap::Parser;
+    let input = tempfile::tempdir()?;
+    let out = tempfile::tempdir()?;
+    let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
+    cli.out = out.path().to_owned();
+    let ctx = Context {
+        cli: &cli,
+        input: input.path().to_str().unwrap().to_owned(),
+        ..crate::fixture()
+    };
+    let mut report = Report::new();
+    let generated = create(&ctx, &mut report, None);
+    let file = path(&ctx);
+    let published = parse(&fs::read(&file)?)?;
+    fs::remove_file(&file)?;
+    assert_eq!(
+        packages(&ctx, &mut report, 0, None, None, generated)?,
+        Some(published)
+    );
+    assert!(report.failed_scopes.is_empty());
+
+    fs::create_dir(&file)?;
+    let failed = create(&ctx, &mut report, None);
+    assert!(report.failed_scopes.contains(&ctx.scope("sbom")));
+    assert!(packages(&ctx, &mut report, 0, None, None, failed)?.is_none());
+    Ok(())
 }
 
 #[test]
