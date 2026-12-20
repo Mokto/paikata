@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import struct
 import subprocess
 import sys
@@ -85,6 +86,57 @@ def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', g
     return (header + segment + bytes(64) + info + strings).ljust(offset, b'\0') + record + names
 
 
+def rpm_header(name, vendor, dependency=None):
+    body, tags = bytearray(), []
+
+    def field(tag, kind, value, count=1):
+        if kind == 4:
+            body.extend(bytes(-len(body) % 4))
+            value = struct.pack('>I', value)
+        elif isinstance(value, str):
+            value = value.encode() + b'\0'
+        tags.append(struct.pack('>IIII', tag, kind, len(body), count))
+        body.extend(value)
+
+    field(1000, 6, name)
+    field(1001, 6, '1.2')
+    field(1002, 6, '3')
+    field(1003, 4, 2)
+    field(1011, 6, vendor)
+    field(1014, 6, 'MIT OR Apache-2.0')
+    field(1022, 6, 'aarch64')
+    field(1044, 6, 'source-name-1.2-3.src.rpm')
+    field(1047, 8, name)
+    if dependency:
+        field(1049, 8, dependency)
+        field(1116, 4, 0)
+        field(1117, 8, 'demo.egg-info')
+        field(1118, 8, '/lib/')
+    field(5000, 7, bytes(5000), 5000)
+    tags.insert(0, struct.pack('>IIII', 63, 7, len(body), 16))
+    body.extend(struct.pack('>IIiI', 63, 7, -16 * len(tags), 16))
+    field(261, 7, bytes(range(16)), 16)
+    field(1008, 4, 1)
+    return struct.pack('>II', len(tags), len(body)) + b''.join(tags) + body
+
+
+def rpm_layer(vendor='Fedora Project', *, truncated=False):
+    db = sqlite3.connect(':memory:')
+    try:
+        db.execute('PRAGMA page_size=4096')
+        db.execute("CREATE TABLE 'Packages' (hnum INTEGER PRIMARY KEY AUTOINCREMENT,blob BLOB NOT NULL)")
+        db.executemany('INSERT INTO Packages(blob) VALUES (?)', [
+            (rpm_header('lib++', vendor),), (rpm_header('app', vendor, 'lib++'),)])
+        db.commit()
+        data = db.serialize()
+        return {'usr/lib/sysimage/rpm/rpmdb.sqlite': data[:-4096] if truncated else data,
+                'usr/lib/fedora-release': 'Fedora release 43 (Forty Three)\n',
+                'usr/lib/os-release': 'ID=fedora\nVERSION_ID=43\n',
+                'lib/demo.egg-info': 'Name: demo\nVersion: 1.0\n'}
+    finally:
+        db.close()
+
+
 def dpkg(*packages):
     return "".join(f"Package: {name}\nStatus: install ok installed\nVersion: {version}\n"
                    f"Architecture: arm64\nMaintainer: Fixture <fixture@example.invalid>\n{extra}"
@@ -121,6 +173,11 @@ ALPINE = {
                             "P:musl\nV:1.2.4_git20230717-r4\nA:aarch64\no:musl\nL:MIT\np:so:libc.musl-aarch64.so.1=1\n\n",
 }
 CASES = {
+    'rpm': ([rpm_layer()], True),
+    'rpm-third-party': ([rpm_layer('Example')], False),
+    'rpm-truncated': ([rpm_layer(truncated=True)], False),
+    'rpm-unowned': ([rpm_layer(), {'lib/demo.egg-info': 'Name: demo\nVersion: 1.1\n'}], False),
+    'rpm-wal': ([{**rpm_layer(), 'usr/lib/sysimage/rpm/rpmdb.sqlite-wal': 'uncommitted'}], False),
     "debian": ([DEBIAN, UPPER], True),
     "ubuntu": ([UBUNTU], True),
     "alpine": ([ALPINE], True),
@@ -326,6 +383,7 @@ def main():
             'oci-mixed': ('node', dict(oci=True, zstd=True)),
             'oci-python': ('python', dict(oci=True, zstd=True)),
             'oci-python-file': ('python-file', dict(oci=True)),
+            'oci-rpm': ('rpm', dict(oci=True, zstd=True)),
             'oci-go': ('go', dict(oci=True, zstd=True)),
             'oci-go-layers': ('go-layers', dict(oci=True)),
             'oci-go-devel': ('go-devel', dict(oci=True)),
@@ -338,6 +396,16 @@ def main():
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
+            if case in ('rpm-unowned', 'rpm-third-party'):
+                version = '1.1' if case == 'rpm-unowned' else '1.0'
+                assert f'pkg:pypi/demo@{version}' in [c.get('purl') for c in bom(a / 'sbom.cdx.json')[0]]
+            if case == 'rpm':
+                components, _, edges, _ = bom(a / 'sbom.cdx.json')
+                libs = {c['name']: c for c in components if c['type'] == 'library'}
+                assert set(libs) == {'lib++', 'app'}
+                assert dict(edges)[libs['app']['purl']] == [libs['lib++']['purl']]
+                assert libs['app']['version'] == '2:1.2-3'
+                assert libs['app']['licenses'] == [{'expression': 'MIT OR Apache-2.0'}]
             if case in ('go', 'go-layers'):
                 components = bom(a / 'sbom.cdx.json')[0]
                 apps = sorted(c['name'] for c in components if c['type'] == 'application')
@@ -374,7 +442,8 @@ def main():
                 "sarif": (a / "findings.sarif").read_bytes() == (b / "findings.sarif").read_bytes(),
                 "inventory": bom(a / "sbom.cdx.json") == bom(b / "sbom.cdx.json"),
                 "identity": json.loads((a / 'sbom.cdx.json').read_text())['metadata']['component']['name'] == str(path),
-                "findings": not native or any(f["scope"].startswith("image:") for f in report["findings"]),
+                "findings": not native or any(f["scope"].startswith("license:" if case == 'rpm' else "image:")
+                                              for f in report["findings"]),
                 "complete": not any(s.split(":")[0] in ("image", "license", "sbom") for s in report["failed_scopes"]),
             }
             bad = [k for k, ok in checks.items() if not ok]

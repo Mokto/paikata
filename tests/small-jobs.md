@@ -4909,3 +4909,72 @@ All three controls had slower individual runs and 0.2–0.4 MiB higher median
 RSS. In an earlier five-pair comparison against `75a47d2` the Node and Python
 control medians rose by 29.1 and 13.6 ms. PostgreSQL wall medians fell by
 961.3, 881.7 and 208.9 ms in that run.
+
+## SQLite RPM image inventories
+
+Three Linux arm64 development images, not a held-out sample. The pins are
+Docker Hub index digests. We checked the selected arm64 manifest, config,
+compressed layer digests and uncompressed diff IDs before repacking.
+
+| Image | Index SHA-256 | RPMs | Package edges | Licence IDs / expressions / names |
+| --- | --- | ---: | ---: | ---: |
+| `fedora:43` | `f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5` | 142 | 504 | 73 / 51 / 18 |
+| `rockylinux/rockylinux:9` | `bb5755f96bec05ff26165e779ec843d7167544be9e50770508f307019a6d05c4` | 147 | 533 | 90 / 35 / 22 |
+| `almalinux:9` | `02df05719ef287ebd0df0a1eedb9172a00bd70703aed7b25660e426b8e0d6047` | 159 | 596 | 95 / 41 / 23 |
+
+Each image has one `gpg-pubkey` record. Its package ID ends in a dot, its
+URL has `arch=None`, and it carries no signature digest. For other packages,
+the component version includes any nonzero epoch. The URL puts the epoch in
+a qualifier. The package ID omits the epoch and includes the architecture.
+
+Parsing every Python manifest before checking RPM ownership initially sent
+AlmaLinux to Trivy: one installed distribution uses a post-release version.
+The reader now waits for the layer's RPM file list before deciding whether
+that metadata needs an independent component. The [fixtures](images.py)
+compare the same `.egg-info` path under vendor ownership, a third-party
+vendor and a later layer. They also exercise SQLite overflow pages, a
+truncated database, a nonempty write-ahead log and an OCI Zstandard layer.
+
+Against main `d5d3f7d` and forced Trivy 0.77.0, all 12 RPM archives (Docker
+and OCI, gzip and Zstandard) matched on exit status, incomplete scopes and
+byte-identical JSON and SARIF. Components, properties, hashes, licences and
+graphs matched after normalizing generator metadata, timestamps, serial
+numbers and random references. All 12 dropped `trivy image` but retained
+`trivy sbom`. The previous 109 archives kept their reports and routing,
+including four `nginx:1.27` variants without an inventory because the offline
+Java database was unavailable. No runtime dependency was removed.
+
+The 35-snapshot source audit matched 207 of 210 records exactly. Only the
+forced `marked` scan and its two saved-inventory checks differed. Both builds
+reproduced both original JSON and SARIF variants in 15 replays on main and
+11 on the RPM branch.
+The differences were dependency paths and remediation, not fingerprints.
+All ordinary `marked` scans matched. This source-lock variation does not
+apply to the archive comparisons, which required exact dependency edges.
+
+Medians for five alternating-order pairs per archive on Linux arm64, main →
+Rust extraction. Each `paikata image --archive --offline --metrics` ran in
+a fresh container. Wall time excludes container startup. CPU includes child
+processes, RSS is the largest process peak and cgroup peak includes the test
+harness and charged file cache. Only the 20 Fedora runs had complete coverage;
+the other 80 lacked `eol`. These are development results, not worker timings.
+
+| Archive | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Fedora 43, Docker gzip | 854.9 → 310.6 | 920.2 → 318.7 | 155.5 → 107.2 | 89.1 → 44.8 |
+| Fedora 43, OCI zstd | 346.0 → 171.2 | 383.3 → 177.8 | 184.5 → 105.5 | 178.3 → 44.2 |
+| Rocky 9, Docker gzip | 810.2 → 312.6 | 869.0 → 323.4 | 148.6 → 111.1 | 78.3 → 47.1 |
+| Rocky 9, OCI zstd | 351.3 → 182.3 | 380.0 → 186.1 | 154.9 → 111.2 | 145.1 → 45.8 |
+| AlmaLinux 9, Docker gzip | 876.5 → 328.0 | 931.8 → 336.7 | 148.5 → 110.7 | 82.0 → 47.9 |
+| AlmaLinux 9, OCI zstd | 373.3 → 196.1 | 397.0 → 199.8 | 157.8 → 112.6 | 155.7 → 48.0 |
+| Alpine 3.21 control | 22.9 → 22.5 | 20.5 → 18.8 | 24.1 → 24.2 | 21.1 → 21.1 |
+| Node 20 slim control | 394.0 → 377.4 | 419.6 → 399.1 | 168.3 → 168.3 | 163.7 → 163.5 |
+| Python 3.12 slim control | 238.1 → 240.6 | 250.2 → 247.6 | 141.4 → 141.2 | 137.0 → 137.2 |
+| PostgreSQL 16 Alpine control | 565.6 → 559.3 | 627.6 → 621.6 | 109.6 → 111.8 | 63.4 → 63.1 |
+
+Fedora median wall time fell by 544.3 ms on Docker and 174.8 ms on OCI.
+Cgroup peak fell by 44.3 and 134.1 MiB respectively. The `image_packages`
+stage on Docker rose from 52.7 to 259.0 ms because the baseline excluded
+Trivy's extraction from that stage. The Python control took 2.5 ms longer
+by median wall time and its cgroup peak rose by 0.2 MiB. Peak RSS rose by
+0.1 MiB for Alpine and 2.2 MiB for PostgreSQL.

@@ -1,5 +1,4 @@
-//! Native inventory and check of Docker and OCI archives of Debian, Ubuntu and Alpine images,
-//! with an external SBOM recheck when language packages are present.
+//! Docker and OCI inventories. RPM and language packages keep the external SBOM recheck.
 mod archive;
 mod detect;
 mod encode;
@@ -9,6 +8,7 @@ mod licensing;
 mod node;
 mod os;
 mod python;
+mod rpm;
 mod saved;
 mod versions;
 
@@ -62,7 +62,7 @@ pub(crate) fn check(ctx: &Context, sbom: &std::path::Path) -> Result<Native, &'s
         return Err("limit");
     }
     let (choices, names) = encode::licenses(&inventory).ok_or("license")?;
-    let rows = if inventory.libraries.is_empty() {
+    let rows = if inventory.libraries.is_empty() && !rpm::family(&inventory.os.family) {
         let target = sbom.to_str().ok_or("inventory")?;
         let rows = ctx
             .cli

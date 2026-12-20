@@ -19,12 +19,14 @@ fn escape(s: &str, out: &mut String) {
     }
 }
 
-/// `purl.New` for dpkg and apk packages, rendered by packageurl-go.
+/// `purl.New` for OS packages, rendered by packageurl-go.
 pub(super) fn purl(inventory: &Inventory, pkg: &Package) -> String {
     let os = &inventory.os;
     let alpine = os.family == "alpine";
     let (kind, name) = if alpine {
         ("apk", pkg.name.to_lowercase())
+    } else if super::rpm::family(&os.family) {
+        ("rpm", pkg.name.clone())
     } else {
         ("deb", pkg.name.clone())
     };
