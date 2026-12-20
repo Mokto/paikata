@@ -73,6 +73,7 @@ impl Cli {
 }
 
 #[derive(Subcommand)]
+#[command(defer = true)]
 enum Mode {
     /// Run one hosted repository job at an exact commit using prewarmed Trivy and OSV databases.
     Run(runner::Job),
@@ -134,6 +135,18 @@ enum Mode {
         #[arg(long)]
         previous: Option<PathBuf>,
     },
+}
+
+#[test]
+fn only_the_selected_command_builds_its_arguments() {
+    use clap::CommandFactory;
+    let mut cli = Cli::command();
+    cli.try_get_matches_from_mut(["paikata", "--metrics", "worker", "acme", "--bundles", "in"])
+        .unwrap();
+    let worker = cli.find_subcommand("worker").unwrap();
+    let cluster = cli.find_subcommand("cluster").unwrap();
+    assert!(worker.get_arguments().any(|a| a.get_id() == "bundles"));
+    assert!(!cluster.get_arguments().any(|a| a.get_id() == "kubeconfig"));
 }
 
 fn regular_file(path: &Path) -> Result<fs::File> {
