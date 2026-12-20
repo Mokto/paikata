@@ -5250,6 +5250,93 @@ pays for reconstructing package records and checking the graph: on the
 Ubuntu `sbom` case it went from 0.012 to 0.511 ms. Overall recheck times
 moved in both directions. The decoder does not remove a Trivy process.
 
+## Saved PodList memory
+
+`deployed` used to keep the entire parsed PodList while building the
+report's deployment map. It now parses each Pod in full and keeps the
+validated container names and digest pairs, whether the Pod kind
+was implicit and whether the entry was complete. This lets `kind` follow
+`items` without treating a generic `List` as a `PodList`. The input bytes,
+top-level metadata, one Pod and accumulated identities still take memory.
+
+The first version retried with the full document reader on any extra or
+repeated top-level field, even one after `items`. The final reader validates
+and discards each unused value, including any strings, and keeps the last
+occurrence of `kind`, `metadata` and `items`. A single large extension can
+still take substantial memory. Reserved `$serde_json::` keys and non-array
+`items` values retain the full reader for compatibility.
+
+Against `e0107f7` and forced Trivy, all 124 synthetic PodList cases agreed:
+102 byte-identical JSON and SARIF pairs (27 complete, 75 partial) and 22
+rejections with the same exit status and diagnostics. Deployment mappings,
+fingerprints, failed scopes and scanner calls matched main. Controls included
+malformed strings in unused or overwritten fields, escaped and reserved
+keys, positional arrays, mixed `List` entries, continuation markers, missing
+statuses, duplicate names and repeated Pods.
+Two replicas of a single digest still triggered only one recheck. The 54
+[image indexing controls](#large-deployed-inventory-indexes) also matched.
+
+On the [35-snapshot panel](stateless.md#reference-file-coverage), 207 of
+210 JSON and SARIF pairs matched. Both builds reproduced both original
+`marked` variants in the forced scan and its two saved rechecks. Dependency
+paths and remediation varied, not fingerprints. All 27 ordinary `marked`
+scan replays matched.
+
+Each `deployed --offline --metrics` ran in a fresh Linux arm64 container
+with two CPUs, 3 GiB, no network and the same read-only snapshots, without
+a repository or history. Wall excludes container startup, CPU includes
+children, RSS is the largest individual process peak and cgroup peak
+includes the driver and charged file cache. All 150 measured reports
+matched (126 complete, 24 incomplete).
+
+The first table shows medians for main → final reader, six alternating
+pairs per input after one excluded warm-up pair. The first six cases
+supplied an empty component inventory to isolate PodList cost. Apart from
+the empty list, each matched one digest. The final two used the
+[image fixture](../fixtures/json/image.cdx.json) with 31 findings and
+incomplete offline `eol`. Minimal Pods had one container. The mixed list
+added one init and one ephemeral container per Pod. The detailed list
+added synthetic annotations, labels, managed fields, mounts and status
+conditions (14.5 MiB). The `kind`-last case changed only top-level order.
+
+| PodList | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 4.3 → 4.2 | 1.5 → 1.7 | 14.1 → 14.1 | 8.7 → 8.6 |
+| One Pod | 47.6 → 45.3 | 49.0 → 45.8 | 102.0 → 100.5 | 34.0 → 32.8 |
+| 10,000 minimal | 83.2 → 58.1 | 85.8 → 61.6 | 101.4 → 100.6 | 68.8 → 37.0 |
+| 5,000 detailed | 144.4 → 105.9 | 148.4 → 110.5 | 142.2 → 101.4 | 155.3 → 35.8 |
+| 5,000 mixed | 73.0 → 60.7 | 73.8 → 63.2 | 101.0 → 100.9 | 67.7 → 37.0 |
+| 5,000 detailed, `kind` last | 145.2 → 104.5 | 145.9 → 103.1 | 142.2 → 100.9 | 155.5 → 34.8 |
+| 10,000 minimal, incomplete | 73.6 → 66.1 | 73.7 → 69.1 | 102.4 → 102.2 | 69.4 → 37.7 |
+| 5,000 detailed, incomplete | 126.8 → 110.9 | 127.5 → 109.5 | 142.2 → 102.2 | 155.5 → 35.4 |
+
+Cgroup peak fell in 35 of these 36 large-list pairs. For 5,000 detailed
+Pods with an empty component inventory, median savings were 119.5 MiB
+cgroup peak, 40.8 MiB peak RSS, 38.5 ms wall and 38.0 ms CPU. One pair
+went the other way: 157.9 → 160.2 MiB cgroup peak and 158.1 → 284.5 ms
+wall despite lower RSS. The empty list cost 0.2 ms more CPU. One Pod
+took longer in five pairs despite a lower median (one main run took
+167.1 ms). These synthetic inputs do not establish a small-job or
+complete image scan speedup.
+
+For the same 5,000 detailed Pods with an empty component inventory, the
+second table shows main → first reader (`fe0e7f7`) → final reader. Each
+case ran once in each of the six possible orders after one excluded
+warm-up round. The extra field was a small object before or after the
+standard fields. The repeated-fields case prepended an earlier `items`
+array with a null entry and a continuation marker in `metadata`.
+
+| Top-level change | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Extra field first | 138.4 → 136.0 → 101.9 | 139.2 → 137.3 → 105.5 | 142.2 → 143.4 → 101.5 | 154.7 → 154.7 → 35.4 |
+| Extra field last | 131.8 → 179.4 → 105.0 | 129.2 → 181.3 → 104.5 | 142.2 → 143.6 → 101.4 | 154.4 → 154.4 → 35.4 |
+| Repeated fields | 130.2 → 129.4 → 102.7 | 136.9 → 129.7 → 105.0 | 142.3 → 143.6 → 101.7 | 154.8 → 154.3 → 35.2 |
+
+The final reader used less cgroup peak and RSS than both alternatives
+in all 18 rounds. An extra field at the end cost the first reader a
+second parse of all 5,000 Pods. Avoiding that retry saved 119.0 MiB of
+median cgroup peak and 74.4 ms wall compared with the first reader.
+
 ## Large deployed inventory indexes
 
 `deployed` indexes every supplied inventory before checking the ones that
