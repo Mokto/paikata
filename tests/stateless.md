@@ -1635,6 +1635,75 @@ independent workloads. `express` and `redux` controls regressed by 0.7 and
 2.4 ms wall respectively; `composer` used 0.3 ms more CPU. This removes one
 call for eligible rechecks, not a runtime dependency.
 
+## Saved Bun and Deno inventories
+
+Trivy 0.77.0 decodes a `bun.lock` application as `bun` even though its
+libraries use npm package URLs. In contrast, `pkg/sbom/io/decode.go` groups
+unreferenced npm components by package type. The combined Trivy report calls
+this group `node-pkg` with target `Node.js`. The saved reader keeps that
+separation: the Bun graph supplies paths and OSV’s `deno.lock` properties
+supply the file for flat packages. Neither a shared ecosystem nor a matching
+name establishes a graph edge.
+
+The reader checks the versioned flat additions in package order against the
+same component encoder that wrote them. Each needs one distinct, canonical
+npm property for a `deno.lock`. A duplicate owner, a package already in the
+graph, missing evidence or a different representation keeps the whole file
+on Trivy. This does not read a source lock, change independent OSV extraction
+or make an unsupported source tree complete.
+
+On pinned `hono`, ordinary and forced `scan` and `sbom` on main `52f890b`
+and the candidate produced identical normalized CycloneDX graphs (1,334
+components, 1,331 rows, 1,869 edges). Trivy still wrote all eight. Of 137
+Bun packages, 45 were scoped. Two versioned npm additions came from Deno;
+two versionless components and both manifest gaps remained. Rechecking
+either saved input preserved 176 findings and incomplete `deps` while
+avoiding one `trivy sbom` process.
+
+We also checked 35 saved inputs and controls against main and forced Trivy.
+Seven switched to Rust, four already used it and 24 stayed on Trivy. JSON,
+SARIF and fingerprints matched for 34, including all newly supported cases.
+The exception was a deliberately malformed graph where two Bun manifests
+referenced the same library. Trivy attributed it to either manifest, changing
+which file had combined evidence rather than OSV alone, including the IDs
+and fingerprints. All three routes reproduced both original report pairs
+exactly. This is why the reader still declines shared references. The
+[Docker fixture](ecosystems.py) checks a transitive Bun path, a Deno package
+with unknown directness and a separate unresolved range in one inventory.
+
+On the [35-snapshot development panel](#reference-file-coverage), saved
+inventory fallbacks fell from two to one (`brakeman`), with the same 17
+incomplete `deps` scopes. Across six modes, 207 of 210 report pairs matched.
+Both builds reproduced both original `marked` variants for the forced scan
+and its two saved rechecks. Only dependency paths and remediation varied,
+not fingerprints. All 19 ordinary scan replays matched.
+
+We timed eight alternating-order pairs per file (128 runs) on Linux arm64.
+Each `sbom --offline --metrics` ran without tracing in a fresh container
+with two CPUs, 3 GiB, the same saved bytes and read-only snapshots. Wall
+time excludes container startup. CPU includes children. RSS is the largest
+process peak, not their sum. Cgroup peak includes the harness and charged
+cache. No source or history was read. Medians, main → candidate:
+
+| Saved input | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Bun fixture | 53.7 → 16.0 | 53.8 → 14.5 | 102.0 → 29.3 | 48.5 → 24.1 |
+| Deno fixture | 50.0 → 13.6 | 49.3 → 13.8 | 101.2 → 29.0 | 44.0 → 23.9 |
+| Both fixtures | 51.0 → 15.2 | 51.8 → 13.9 | 101.7 → 29.4 | 42.6 → 24.1 |
+| Overlapping package, fallback | 46.7 → 49.4 | 51.0 → 51.5 | 102.3 → 102.1 | 47.9 → 41.8 |
+| composer | 6.3 → 7.7 | 4.1 → 4.0 | 15.6 → 15.8 | 10.6 → 10.7 |
+| express | 25.6 → 28.6 | 28.0 → 29.1 | 33.8 → 34.1 | 28.9 → 28.8 |
+| redux | 227.8 → 213.7 | 259.8 → 241.5 | 99.0 → 99.2 | 98.8 → 98.8 |
+| hono, incomplete `deps` | 95.4 → 39.2 | 115.6 → 45.5 | 121.0 → 40.4 | 57.8 → 35.2 |
+
+The three complete synthetic cases saved 35.8–37.7 ms wall, 35.5–39.3 ms
+CPU and 72.2–72.7 MiB peak process RSS. All 24 pairs were faster. The
+fallback, `composer` and `express` medians regressed by 2.7, 1.4 and 3.0 ms
+wall respectively. Paired differences went both ways on all four controls.
+All reports matched main. `hono` is a partial recheck, not evidence of a
+complete-scan speedup. This change removes a subprocess call, not a runtime
+dependency.
+
 ## Uppercase npm names and the package budget
 
 `axios` and `nyc` declined on `JSONStream`: the npm reader rejected uppercase
@@ -1715,8 +1784,9 @@ deterministically:
   `vue@packages+vue`, which only the recheck accepts.
 
 On the panel all five rechecks ran without Trivy and their JSON and SARIF
-equalled the forced recheck's. brakeman (RubyGems prereleases), hono
-(`bun.lock`) and outline (a free-text licence) still use Trivy.
+equalled the forced recheck's. At that point brakeman (RubyGems prereleases),
+hono ([Bun and Deno](#saved-bun-and-deno-inventories)) and outline (a
+free-text licence) still used Trivy.
 
 ## Native Dockerfile policies
 

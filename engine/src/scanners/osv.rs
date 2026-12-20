@@ -43,10 +43,10 @@ const TYPES: &[(&str, &str)] = &[
 #[derive(Debug, Clone, Ord, PartialOrd, Eq, PartialEq, Deserialize, Serialize)]
 pub struct Package {
     #[serde(default)]
-    ecosystem: String,
-    name: String,
+    pub(crate) ecosystem: String,
+    pub(crate) name: String,
     #[serde(default)]
-    version: String,
+    pub(crate) version: String,
 }
 
 impl Package {
@@ -1043,9 +1043,9 @@ fn excuses_only_test_data_directories() {
 }
 
 pub(crate) const EXTRA: &str = "paikata:osv:package";
-pub(crate) use manifests::GAP;
+pub(crate) use manifests::{GAP, component};
 
-pub(crate) fn source_property(prop: &Value) -> Option<(String, String)> {
+pub(crate) fn source_property(prop: &Value) -> Option<(Package, String)> {
     let raw = prop["value"].as_str()?;
     if raw.len() > 4096 {
         return None;
@@ -1058,7 +1058,7 @@ pub(crate) fn source_property(prop: &Value) -> Option<(String, String)> {
         && !file.split('/').any(|p| matches!(p, "" | "." | ".."))
         && *prop
             == serde_json::json!({"name":EXTRA,"value":serde_json::json!([pkg,file]).to_string()}))
-    .then_some((pkg.ecosystem, file))
+    .then_some((pkg, file))
 }
 
 fn catalog(

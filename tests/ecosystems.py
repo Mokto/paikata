@@ -290,7 +290,7 @@ def check_empty_graph(root, probe, name):
 
 
 def check_recheck_gaps(root):
-    """Manifest gaps and version-less components are OSV's to report, so a recheck needs no Trivy."""
+    """OSV's flat components and manifest gaps must stay separate from the application graph."""
     shims = root / "gaps-bin"
     shims.mkdir()
     (shims / "trivy").write_text('#!/bin/sh\necho "$1" >> "$CALLS"\nexec /usr/local/bin/trivy "$@"\n')
@@ -298,6 +298,13 @@ def check_recheck_gaps(root):
     for name, files in [
         ("gaps", {"api/requirements.txt": "flask==2.2.2\ngunicorn\n"}),
         ("gaps-only", {}),
+        ("bun-deno", {
+            "bun.lock": json.dumps({"lockfileVersion": 1,
+                "workspaces": {"": {"dependencies": {"@demo/parent": "1.0.0"}}},
+                "packages": {"@demo/parent": ["@demo/parent@1.0.0", "", {"dependencies": {"lodash": "4.17.10"}}, "sha512-AAAA"],
+                             "lodash": ["lodash@4.17.10", "", {}, "sha512-BBBB"]}}),
+            "deno.lock": json.dumps({"version": "4", "npm": {"minimist@1.2.0": {}, "@demo/flat@1.2.3": {}}}),
+        }),
     ]:
         repo = root / name
         files["web/package.json"] = json.dumps(
@@ -313,8 +320,12 @@ def check_recheck_gaps(root):
         bom = json.loads(saved.read_bytes())
         assert {"name": "paikata:manifest:incomplete", "value": "unresolved_dependency"} in bom["metadata"]["properties"]
         flat = {c["purl"] for c in bom["components"] if "bom-ref" not in c}
-        assert flat == {"pkg:npm/vite", "pkg:npm/%40types/node"} | (
-            {"pkg:pypi/gunicorn"} if files.get("api/requirements.txt") else set()), flat
+        expected = {"pkg:npm/vite", "pkg:npm/%40types/node"}
+        if "api/requirements.txt" in files:
+            expected.add("pkg:pypi/gunicorn")
+        if "deno.lock" in files:
+            expected.update({"pkg:npm/minimist@1.2.0", "pkg:npm/%40demo/flat@1.2.3"})
+        assert flat == expected, flat
         reports = []
         for forced in (False, True):
             out = root / f"{name}-recheck-{forced}"
@@ -329,7 +340,14 @@ def check_recheck_gaps(root):
                 assert "reference_fallbacks{" not in (out / "metrics.prom").read_text()
             reports.append([(out / f).read_bytes() for f in ("findings.json", "findings.sarif")])
         assert reports[0] == reports[1], f"native {name} recheck differs from Trivy's"
-        assert json.loads(reports[0][0])["failed_scopes"], "manifest gaps must stay incomplete"
+        report = json.loads(reports[0][0])
+        assert report["failed_scopes"] == [f"deps:{name}"], "manifest gaps must stay incomplete"
+        if "bun.lock" in files:
+            assert any(r.get("file") == "bun.lock" and r.get("package") == "lodash"
+                       and r["dependency"].get("path") == ["@demo/parent@1.0.0", "lodash@4.17.10"]
+                       for r in report["findings"])
+            assert any(r.get("file") == "deno.lock" and r.get("package") == "minimist"
+                       and r["dependency"] == {"kind": "unknown"} for r in report["findings"])
 
 
 def check_free_text_license(root):
