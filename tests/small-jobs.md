@@ -343,6 +343,31 @@ On unchanged paths the largest input took 2.84 ms longer and the packed
 control peaked 2.09 MiB higher. These timings do not establish a general
 speedup.
 
+## OSV snapshot preparation
+
+`prepare-osv-cache` buffers ZIP writes, flushing each local header before
+reading the file offset for the index and flushing the completed archive
+before publishing. This changes refresh cost, not scan latency.
+
+Compared with `1918011` on Linux arm64, two CPUs, 2 GiB and no network.
+Each fresh container repacked the same 234,471-entry npm archive, either
+stored (425,680,555 bytes) or recompressed entry by entry with DEFLATE
+level 6 (222,598,584 bytes). Source and destination were on tmpfs. The
+source copy and output hashing were outside the timed interval. One
+warm-up pair followed by five alternating measured pairs per input.
+Medians before / after, wall from process launch to exit, CPU and peak
+process RSS from `wait4`, write calls from `/proc/<pid>/io` (`syscw`):
+
+| Input | Wall ms | CPU ms | Peak RSS MiB | Write calls |
+| --- | ---: | ---: | ---: | ---: |
+| Stored | 1,462.71 / 1,181.15 | 1,460.14 / 1,180.64 | 108.26 / 108.77 | 1,875,773 / 705,292 |
+| DEFLATE | 2,473.22 / 2,160.23 | 2,472.51 / 2,160.11 | 107.40 / 107.62 | 1,875,773 / 705,292 |
+
+Median within-pair wall savings were 239.22 ms and 259.74 ms respectively.
+Peak RSS rose slightly in both cases. Every run reproduced the same
+425,680,555-byte `all.zip` and 7,538,368-byte `all.idx` by SHA-256. Fewer
+write calls do not imply fewer bytes written or a measured disk speedup.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
