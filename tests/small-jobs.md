@@ -5250,6 +5250,67 @@ pays for reconstructing package records and checking the graph: on the
 Ubuntu `sbom` case it went from 0.012 to 0.511 ms. Overall recheck times
 moved in both directions. The decoder does not remove a Trivy process.
 
+## Saved PodList memory
+
+`deployed` used to keep the entire parsed PodList while building the
+report's deployment map. For lists with only the standard `apiVersion`,
+`kind`, `metadata` and `items` fields, it now parses each Pod in full and
+keeps the validated container names and digest pairs, whether the Pod kind
+was implicit and whether the entry was complete. This lets `kind` follow
+`items` without treating a generic `List` as a `PodList`. The input bytes,
+top-level metadata, one Pod and accumulated identities still take memory.
+Duplicate or extra top-level fields use the full JSON reader to preserve
+last-value semantics and validate strings even in unused fields.
+
+Against `e0107f7` and forced Trivy, all 104 synthetic PodList cases agreed:
+89 byte-identical JSON and SARIF pairs (16 complete, 73 partial) and 15
+rejections with the same exit status and diagnostics. Deployment mappings,
+fingerprints, failed scopes and scanner calls matched main. Controls included
+malformed strings, positional arrays, duplicate keys, mixed `List` entries,
+continuation markers, missing statuses, duplicate names and repeated Pods.
+Two replicas of a single digest still triggered only one recheck. The 54
+[image indexing controls](#large-deployed-inventory-indexes) also matched.
+
+On the [35-snapshot panel](stateless.md#reference-file-coverage), 207 of
+210 JSON and SARIF pairs matched. Both builds reproduced both original
+`marked` variants in the forced scan and its two saved rechecks. Dependency
+paths and remediation varied, not fingerprints. All 24 ordinary `marked`
+scan replays matched.
+
+Six alternating pairs per input after one excluded warm-up pair. Each
+`deployed --offline --metrics` ran in a fresh Linux arm64 container with
+two CPUs, 3 GiB, no network and the same read-only snapshots, without a
+repository or history. Medians before → after. Wall excludes container
+startup, CPU includes children, RSS is the largest individual process peak
+and cgroup peak includes the driver and charged file cache.
+
+All 96 measured reports matched. The first six cases supplied an empty
+component inventory to isolate PodList cost. Apart from the empty list,
+each matched one digest. The final two used the [image fixture](../fixtures/json/image.cdx.json)
+with 31 findings and incomplete offline `eol`. Minimal Pods had one
+container. The mixed list added one init and one ephemeral container per
+Pod. The detailed list added synthetic annotations, labels, managed fields,
+mounts and status conditions (14.5 MiB). The `kind`-last case changed
+only top-level field order.
+
+| PodList | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Empty | 2.0 → 1.5 | 1.3 → 1.2 | 14.1 → 14.1 | 8.7 → 8.7 |
+| One Pod | 40.5 → 41.1 | 40.4 → 42.5 | 101.3 → 101.0 | 33.7 → 33.2 |
+| 10,000 minimal | 63.8 → 61.0 | 64.7 → 61.3 | 101.6 → 101.4 | 68.4 → 37.7 |
+| 5,000 detailed | 133.4 → 96.7 | 135.2 → 99.7 | 142.2 → 101.1 | 154.2 → 35.1 |
+| 5,000 mixed | 62.2 → 66.1 | 67.2 → 66.0 | 101.2 → 101.4 | 68.0 → 37.4 |
+| 5,000 detailed, `kind` last | 127.4 → 98.7 | 128.8 → 101.9 | 142.2 → 100.8 | 154.6 → 35.3 |
+| 10,000 minimal, incomplete | 67.9 → 57.2 | 69.8 → 57.4 | 102.2 → 102.8 | 68.4 → 38.0 |
+| 5,000 detailed, incomplete | 136.5 → 104.1 | 136.0 → 104.4 | 142.2 → 102.1 | 155.6 → 35.7 |
+
+Cgroup peak fell in all 36 large-list pairs. For 5,000 detailed Pods with
+an empty component inventory the median savings were 119.1 MiB cgroup peak,
+41.1 MiB peak RSS, 36.8 ms wall and 35.5 ms CPU. The mixed list took 3.9 ms
+longer and one Pod cost 0.6 ms more wall and 2.1 ms more CPU. The incomplete
+minimal case used 0.6 MiB more peak RSS. These are synthetic list comparisons,
+not estimates of complete image scan performance.
+
 ## Large deployed inventory indexes
 
 `deployed` indexes every supplied inventory before checking the ones that

@@ -826,6 +826,12 @@ A minimal export needs only namespace, Pod name, names in `spec.containers`
 and `name` and `imageID` in `status.containerStatuses`. Include the corresponding
 init and ephemeral lists when present. Don't retain full Pod specs with secrets.
 
+For [standard PodList exports](tests/small-jobs.md#saved-podlist-memory),
+Paikata parses one Pod at a time and keeps only container identities and
+coverage information from each. The input file still occupies memory during
+parsing. A generic `List` requires an explicit `kind: Pod` on each entry;
+a `PodList` also accepts entries without a kind.
+
 Each observed SHA-256 digest is checked once, regardless of replica count.
 The digest must match the CycloneDX root container name pinned by digest or
 Trivy's ImageID, RepoDigest or Reference property. Tags, layers and requested

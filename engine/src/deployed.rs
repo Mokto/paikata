@@ -86,26 +86,31 @@ fn name(field: &Value) -> Option<&str> {
     })
 }
 
-fn inventory(ctx: &Context, report: &mut Report) -> Result<bool> {
-    let pods: Value = serde_json::from_slice(&fs::read(&ctx.input)?)
-        .map_err(|_| anyhow::anyhow!("invalid PodList JSON"))?;
-    ensure!(
-        matches!(pods["kind"].as_str(), Some("PodList" | "List")),
-        "expected a PodList"
-    );
-    let mut complete = pods["metadata"]["continue"].is_null() || pods["metadata"]["continue"] == "";
-    for pod in pods["items"].as_array().context("missing PodList items")? {
+#[derive(serde::Deserialize, Default)]
+#[serde(from = "Value")]
+struct Pod {
+    implicit_kind: bool,
+    complete: bool,
+    containers: Vec<(String, String)>,
+}
+
+impl From<Value> for Pod {
+    fn from(pod: Value) -> Self {
         let (Some(ns), Some(pod_name)) = (
             name(&pod["metadata"]["namespace"]),
             name(&pod["metadata"]["name"]),
         ) else {
-            complete = false;
-            continue;
+            return Self::default();
         };
-        if (pods["kind"] == "List" || !pod["kind"].is_null()) && pod["kind"] != "Pod" {
-            complete = false;
-            continue;
+        let implicit_kind = pod["kind"].is_null();
+        if !implicit_kind && pod["kind"] != "Pod" {
+            return Self::default();
         }
+        let mut result = Self {
+            implicit_kind,
+            complete: true,
+            containers: Vec::new(),
+        };
         for (spec, status) in [
             ("containers", "containerStatuses"),
             ("initContainers", "initContainerStatuses"),
@@ -119,34 +124,86 @@ fn inventory(ctx: &Context, report: &mut Report) -> Result<bool> {
             let mut pending = BTreeSet::new();
             for c in containers.as_array().into_iter().flatten() {
                 if !name(&c["name"]).is_some_and(|n| pending.insert(n)) {
-                    complete = false;
+                    result.complete = false;
                 }
             }
             if (spec == "containers" && pending.is_empty())
                 || !containers.is_array()
                 || (!states.is_null() && !states.is_array())
             {
-                complete = false;
+                result.complete = false;
             }
             for state in states.as_array().into_iter().flatten() {
                 let (Some(container), Some(id)) = (
                     name(&state["name"]),
                     state["imageID"].as_str().and_then(digest),
                 ) else {
-                    complete = false;
+                    result.complete = false;
                     continue;
                 };
                 if !pending.remove(container) {
-                    complete = false;
+                    result.complete = false;
                     continue;
                 }
-                report
-                    .deployments
-                    .entry(format!("{}/{id}", ctx.target))
-                    .or_default()
-                    .insert(format!("{ns}/{pod_name}/{container}"));
+                result
+                    .containers
+                    .push((id.to_owned(), format!("{ns}/{pod_name}/{container}")));
             }
-            complete &= pending.is_empty();
+            result.complete &= pending.is_empty();
+        }
+        result
+    }
+}
+
+fn inventory(ctx: &Context, report: &mut Report) -> Result<bool> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct PodList {
+        #[serde(default, rename = "apiVersion")]
+        _api_version: Value,
+        kind: Value,
+        #[serde(default)]
+        metadata: Value,
+        items: Vec<Pod>,
+    }
+
+    let bytes = fs::read(&ctx.input)?;
+    let invalid = |_| anyhow::anyhow!("invalid PodList JSON");
+    let (kind, metadata, items) = match serde_json::from_slice::<PodList>(&bytes) {
+        // Serde also accepts positional arrays for structs, but only objects are PodLists.
+        Ok(list) if bytes.trim_ascii_start().starts_with(b"{") => {
+            (list.kind, list.metadata, Some(list.items))
+        }
+        Err(error) if !error.is_data() => return Err(invalid(error)),
+        // Preserve last-wins duplicate fields and validate unknown fields, including strings.
+        _ => {
+            let mut list: Value = serde_json::from_slice(&bytes).map_err(invalid)?;
+            ensure!(list.is_object(), "expected a PodList");
+            let items = list
+                .get_mut("items")
+                .and_then(Value::as_array_mut)
+                .map(|items| items.drain(..).map(Pod::from).collect());
+            (list["kind"].take(), list["metadata"].take(), items)
+        }
+    };
+    drop(bytes);
+    ensure!(
+        matches!(kind.as_str(), Some("PodList" | "List")),
+        "expected a PodList"
+    );
+    let mut complete = metadata["continue"].is_null() || metadata["continue"] == "";
+    for pod in items.context("missing PodList items")? {
+        if pod.implicit_kind && kind == "List" {
+            complete = false;
+            continue;
+        }
+        complete &= pod.complete;
+        for (id, container) in pod.containers {
+            report
+                .deployments
+                .entry(format!("{}/{id}", ctx.target))
+                .or_default()
+                .insert(container);
         }
     }
     Ok(complete)
@@ -198,6 +255,42 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
     if !complete {
         report.fail(ctx.scope("deployed"), crate::Reason::ExtractionFailed);
     }
+    Ok(())
+}
+
+#[test]
+fn pod_projection_preserves_list_kinds_and_partial_results() -> Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    let ctx = Context {
+        input: file.path().to_str().unwrap().into(),
+        ..crate::fixture()
+    };
+    let read = |bytes: &[u8]| {
+        fs::write(file.path(), bytes)?;
+        let mut report = Report::new();
+        inventory(&ctx, &mut report).map(|complete| (complete, report.deployments))
+    };
+    let id = format!("sha256:{}", "a".repeat(64));
+    let mut pod = serde_json::json!({
+        "metadata":{"namespace":"default","name":"first"},
+        "spec":{"containers":[{"name":"app"}]},
+        "status":{"containerStatuses":[{"name":"app","imageID":id}]}
+    });
+    let mut list = serde_json::json!({"items":[pod],"kind":"PodList"});
+    let (complete, deployments) = read(&serde_json::to_vec(&list)?)?;
+    assert!(complete);
+    assert_eq!(
+        deployments[&format!("repo/{id}")],
+        BTreeSet::from(["default/first/app".into()])
+    );
+    list["kind"] = "List".into();
+    assert_eq!(read(&serde_json::to_vec(&list)?)?, (false, BTreeMap::new()));
+    pod["kind"] = "Pod".into();
+    list["items"].as_array_mut().unwrap().push(pod);
+    assert_eq!(read(&serde_json::to_vec(&list)?)?, (false, deployments));
+    assert!(read(br#"[null,"PodList",null,[]]"#).is_err());
+    assert!(read(br#"{"kind":"PodList","items":[],"other":"\uD800"}"#).is_err());
+    assert!(read(br#"{"kind":"List","items":null,"items":[]}"#)?.0);
     Ok(())
 }
 
