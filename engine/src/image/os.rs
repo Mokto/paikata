@@ -1,10 +1,10 @@
-//! Debian, Ubuntu, Alpine and installed language packages, merged as in `applier.ApplyLayers`.
+//! OS and installed language packages, merged as in `applier.ApplyLayers`.
 //! Any file another enabled analyzer could read declines the image, so Trivy keeps it.
-use super::{archive, go, licensing, versions};
+use super::{archive, go, licensing, rpm, versions};
 use aws_lc_rs::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
 use regex::Regex;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     io::Read,
     sync::LazyLock,
     time::Instant,
@@ -137,14 +137,12 @@ fn os_release(data: &[u8]) -> Option<Option<Os>> {
         }
     }
     let family = match id {
-        "alpine" | "ubuntu" => id,
+        "alpine" | "ubuntu" | "fedora" | "rocky" => id,
+        "almalinux" => "alma",
         "activestate"
         | "rhel"
         | "centos"
-        | "rocky"
-        | "almalinux"
         | "ol"
-        | "fedora"
         | "bottlerocket"
         | "opensuse-tumbleweed"
         | "opensuse-leap"
@@ -188,7 +186,7 @@ fn foreign(path: &str) -> bool {
             | "JuliaManifest.toml"
             | "Project.toml"
             | "JuliaProject.toml"
-    ) || path.contains("egg-info")
+    ) || (path.contains("egg-info") && !path.contains(".egg-info"))
         || path.contains("EGG-INFO")
         || path.ends_with(".egg")
         || path.contains("conda-meta/")
@@ -203,8 +201,6 @@ fn foreign(path: &str) -> bool {
         || path.starts_with("usr/share/buildinfo/")
         || path.contains("rapidfort")
         || path.contains("bottlerocket")
-        || path.starts_with("var/lib/rpm")
-        || path.starts_with("usr/lib/sysimage/rpm")
         || path.starts_with("usr/share/rpm")
         || path == "var/lib/ubuntu-advantage/status.json"
         || path.starts_with("var/lib/dpkg/status.d")
@@ -212,11 +208,7 @@ fn foreign(path: &str) -> bool {
             path,
             "etc/redhat-release"
                 | "etc/centos-release"
-                | "etc/almalinux-release"
-                | "etc/rocky-release"
                 | "etc/oracle-release"
-                | "etc/fedora-release"
-                | "usr/lib/fedora-release"
                 | "etc/system-release"
                 | "usr/lib/system-release"
         )
@@ -574,11 +566,12 @@ fn manifest(data: &mut dyn Read, path: &str, remaining: &mut usize) -> Option<Op
         return None;
     }
     *remaining -= bytes.len();
-    let mut pkg = if path.ends_with("/METADATA") {
-        super::python::metadata(path, &bytes)?
-    } else if let Some(pkg) = super::node::manifest(&bytes)? {
-        pkg
+    let parsed = if path.ends_with("/METADATA") {
+        super::python::metadata(path, &bytes)
     } else {
+        super::node::manifest(&bytes)?
+    };
+    let Some(mut pkg) = parsed else {
         return Some(None);
     };
     let hash = digest(&SHA1_FOR_LEGACY_USE_ONLY, &bytes);
@@ -594,6 +587,8 @@ fn analyze(
 ) -> Option<LayerResult> {
     let mut result = LayerResult::default();
     let mut window = Vec::new();
+    let (mut database, mut release) = (None, None);
+    let mut require_owner = HashSet::new();
     let (mut status, mut available, mut installed) = (None, None, None);
     archive::walk(r, |header, data| {
         if Instant::now() >= deadline {
@@ -627,20 +622,82 @@ fn analyze(
         if !matches!(header.kind, b'0' | b'5' | b'7') {
             return Some(());
         }
+        let rpm_dir = matches!(dir, "var/lib/rpm/" | "usr/lib/sysimage/rpm/");
+        let rpm_database = rpm_dir && file == "rpmdb.sqlite";
+        let rpm_release = matches!(
+            path.as_str(),
+            "etc/rocky-release"
+                | "etc/almalinux-release"
+                | "etc/fedora-release"
+                | "usr/lib/fedora-release"
+        );
+        if rpm_dir && !rpm_database && header.kind != b'5' {
+            match file {
+                ".rpm.lock" | "rpmdb.sqlite-shm" => (),
+                "rpmdb.sqlite-wal" if data.read(&mut [0]).ok()? == 0 => (),
+                _ => return None,
+            }
+        }
         if foreign(&path) {
             return None;
+        }
+        if path.contains(".egg-info") && header.kind != b'5' {
+            if header.kind != b'0'
+                || header.mode & 0o111 != 0
+                || path.len() > 4096
+                || header.name.split('/').any(|p| p == "..")
+                || !(file.ends_with(".egg-info")
+                    || (dir.ends_with(".egg-info/")
+                        && matches!(
+                            file,
+                            "PKG-INFO" | "SOURCES.txt" | "dependency_links.txt" | "top_level.txt"
+                        )))
+            {
+                return None;
+            }
+            *manifest_budget = manifest_budget.checked_sub(path.len() + 1024)?;
+            if !require_owner.insert(path) {
+                return None;
+            }
+            return Some(());
         }
         if header.kind == b'5' {
             return Some(());
         }
         let executable = header.mode & 0o111 != 0 || file.ends_with(".exe");
+        if rpm_database || rpm_release {
+            if header.kind != b'0' || executable || header.name.split('/').any(|p| p == "..") {
+                return None;
+            }
+            let mut bytes = Vec::new();
+            let limit = if rpm_database { *manifest_budget } else { 4096 };
+            data.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+            if bytes.len() > limit {
+                return None;
+            }
+            *manifest_budget = manifest_budget.checked_sub(bytes.len())?;
+            if rpm_database {
+                database.replace((path, bytes)).is_none().then_some(())?;
+            } else {
+                release
+                    .replace(rpm::release(&path, &bytes)?)
+                    .is_none()
+                    .then_some(())?;
+            }
+            return Some(());
+        }
         if metadata {
             if executable {
                 return None;
             }
-            let packages = manifest(data, &path, manifest_budget)?
-                .into_iter()
-                .collect();
+            let parsed = manifest(data, &path, manifest_budget)?;
+            if python
+                && parsed.is_none()
+                && (!path.ends_with(".dist-info/METADATA") || !require_owner.insert(path.clone()))
+            {
+                return None;
+            }
+            let packages = parsed.into_iter().collect();
             return result
                 .libraries
                 .insert(path, packages)
@@ -720,7 +777,13 @@ fn analyze(
                 }
             }
             "etc/os-release" | "usr/lib/os-release" => {
+                if rpm::family(&result.os.family) {
+                    return None;
+                }
                 if let Some(os) = os_release(data)? {
+                    if rpm::family(&os.family) && !result.os.family.is_empty() {
+                        return None;
+                    }
                     result.os.merge(os);
                 }
             }
@@ -762,6 +825,22 @@ fn analyze(
     if let Some((path, data)) = installed {
         result.packages.push((path, apk(&data)?));
     }
+    if let Some((path, bytes)) = database {
+        if result.os != release? || !result.packages.is_empty() || !result.licenses.is_empty() {
+            return None;
+        }
+        // Trivy removes vendor-owned language metadata within each layer, not across layers.
+        let mut pending = require_owner.clone();
+        pending.extend(result.libraries.keys().cloned());
+        let packages = rpm::packages(&bytes, &mut pending, deadline)?;
+        if !pending.is_disjoint(&require_owner) {
+            return None;
+        }
+        result.libraries.retain(|p, _| pending.contains(p));
+        result.packages.push((path, packages));
+    } else if release.is_some() || !require_owner.is_empty() || rpm::family(&result.os.family) {
+        return None;
+    }
     Some(result)
 }
 
@@ -792,7 +871,9 @@ pub(super) fn inventory(
         let (digest, total, mut result) = image.layer(index, EXPANDED - size, deadline, |r| {
             analyze(r, deadline, &mut manifest_budget)
         })?;
-        if !result.libraries.is_empty() && image.diff_ids[index].len() > 128 {
+        if (!result.libraries.is_empty() || rpm::family(&result.os.family))
+            && image.diff_ids[index].len() > 128
+        {
             return Err("inventory");
         }
         result.digest = digest;
@@ -847,11 +928,20 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
             licenses.insert(path.clone(), (name.clone(), found.clone()));
         }
     }
-    if infos.len() > 1 || !matches!(os.family.as_str(), "debian" | "ubuntu" | "alpine") {
-        return None;
-    }
-    let expected = if os.family == "alpine" { "apk" } else { "dpkg" };
-    if infos.is_empty() || infos.keys().any(|k| !k.contains(expected)) {
+    let expected = match os.family.as_str() {
+        "alpine" => "apk",
+        "debian" | "ubuntu" => "dpkg",
+        f if rpm::family(f) => {
+            if !licenses.is_empty()
+                || layers.iter().filter(|l| !l.os.family.is_empty()).count() != 1
+            {
+                return None;
+            }
+            "rpmdb.sqlite"
+        }
+        _ => return None,
+    };
+    if infos.len() != 1 || infos.keys().any(|k| !k.contains(expected)) {
         return None;
     }
     let by_name: HashMap<&String, &Vec<String>> = licenses.values().map(|(n, l)| (n, l)).collect();
@@ -870,7 +960,7 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
             pkg.licenses = (*found).clone();
         }
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     packages.retain(|p| seen.insert(p.id.clone()));
     // The order `trivy sbom` gives packages it decodes: name, then the purl version.
     packages.sort_by_cached_key(|p| {

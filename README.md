@@ -1635,12 +1635,13 @@ including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity
 ### Native image checks
 
 With cached databases, `paikata image --archive` reads supported single-image
-Docker and OCI tar archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
-For OS-only images it builds the CycloneDX inventory and checks the same
-package records without running `trivy image` or `trivy sbom`. For supported
-images with installed Node.js packages, Python distributions or Go binaries,
-Rust builds the inventory without `trivy image` and keeps the `trivy sbom`
-recheck. Rust reads smaller upper layers first and the base layer last, so a
+Docker and OCI tar archives [in Rust](engine/src/image.rs). For Debian, Ubuntu
+and Alpine images with only OS packages, Rust builds the CycloneDX inventory
+and checks the package records without running `trivy image` or `trivy sbom`.
+For supported Fedora, Rocky Linux and AlmaLinux images, or images with Node.js
+packages, Python distributions or Go binaries, Rust builds the inventory
+without `trivy image` and keeps the `trivy sbom` recheck for advisories and
+licences. Rust reads smaller upper layers first and the base layer last, so a
 small layer can trigger fallback before a large one is decompressed. It
 applies the results in manifest order.
 
@@ -1657,6 +1658,24 @@ with a port of Trivy's licence normalization, SPDX lists and categories
 ([Apache-2.0](engine/src/image/trivy.LICENSE)). The check uses the licence
 names Trivy would read back from the inventory, so a recheck of the saved
 inventory agrees with it.
+
+The [RPM reader](engine/src/image/rpm.rs) looks for `rpmdb.sqlite` under
+`/var/lib/rpm` or `/usr/lib/sysimage/rpm`. The same layer must include an
+`os-release` and a matching distribution release file. It reads the
+`Packages` table directly without running SQL, following links or executing
+package scripts. RPM headers supply the vendor, declared licence, source
+package, epoch and architecture. The stored signature MD5 is inventory
+metadata, not a verification of package authenticity. `Requires` entries
+link to the last installed provider of each capability in database order.
+A vendor package suppresses a separate language installation only for an
+exact file path it owns in that layer.
+
+The reader accepts 4 KiB SQLite pages, the standard RPM table schema, up to
+2,048 packages and 2 MiB per row. It supports the Fedora Project, Rocky
+Enterprise Software Foundation and AlmaLinux vendors plus `gpg-pubkey`
+records. Other vendors, modular packages, Berkeley DB, NDB, a nonempty WAL,
+unsupported headers or unresolved ownership of `.egg-info` files send the
+whole inventory to Trivy. See [RPM archive checks](tests/small-jobs.md#sqlite-rpm-image-inventories).
 
 The [Node.js reader](engine/src/image/node.rs) reads regular, non-executable
 `package.json` files directly from layers, including outside `node_modules`.
@@ -1694,8 +1713,9 @@ Unsupported layouts, unversioned or pseudo-version main modules, replacements,
 quoted build settings and ambiguous module identities require Trivy. Rust
 does not try to recover versions from linker flags or symbols.
 
-Each manifest or Go build information section is limited to 1 MiB. All three
-readers share a 16 MiB archive budget for metadata bytes, paths and 1 KiB per
+Each manifest or Go build information section is limited to 1 MiB. The
+language readers share a 16 MiB archive budget with the RPM database and
+its distribution release file. It counts metadata bytes, paths and 1 KiB per
 manifest or Go module, including overwritten files.
 Unsupported or ambiguous metadata, duplicate manifest paths within a layer
 and limit overruns send the entire inventory to Trivy. Paikata checks `.exe`
@@ -1724,7 +1744,7 @@ Registry and daemon images still use Trivy. For archives, the `image` fallback
 metric records why Rust handed inventory generation to Trivy, not whether
 `trivy sbom` ran. Examples include duplicate outer file names, other
 distributions, files another analyzer would read (unsupported `package.json`
-or Python metadata, Java archives, SBOM files, RPM databases),
+or Python metadata, Java archives, SBOM files, unsupported RPM databases),
 unsupported Go binaries, Rust build information, Ubuntu ESM status,
 distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
 licence or version, and advisory fields it doesn't know.
@@ -1762,6 +1782,7 @@ licences in Rust for supported saved images. They use the archive reader's
 licence classifier, preserving the original licence spelling and ordering
 packages by name. `trivy sbom` still reads the original file for advisories.
 If that call fails, the image and licence scopes remain incomplete.
+Saved RPM inventories still use Trivy for both licences and advisories.
 
 The native image licence check accepts compact or indented JSON, including
 trailing newlines. It ignores whitespace between tokens, not inside strings.
