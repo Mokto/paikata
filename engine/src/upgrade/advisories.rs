@@ -235,10 +235,8 @@ pub(crate) fn os_advisories(
     Some(out)
 }
 
-pub(crate) fn available(deadline: Instant) -> bool {
-    open(deadline)
-        .and_then(|mut db| lookup(&mut db, &BTreeSet::new(), true))
-        .is_some()
+pub(crate) fn empty(deadline: Instant) -> Option<Lookup> {
+    lookup(&mut open(deadline)?, &BTreeSet::new(), true)
 }
 
 pub(crate) fn load<'a>(

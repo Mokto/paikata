@@ -260,15 +260,10 @@ pub(super) fn source(
     for row in rows.iter() {
         licenses(row.packages.as_deref().ok_or("advisories")?).ok_or("license")?;
     }
-    let snapshot = if !check {
-        None
-    } else if rows.is_empty() {
-        if !advisories::available(input.deadline) {
-            return Err("advisories");
-        }
-        None
-    } else {
+    let snapshot = if check {
         Some(detect(ctx, rows, input.deadline).ok_or("advisories")?)
+    } else {
+        None
     };
     Ok((input.report, snapshot))
 }
@@ -1163,7 +1158,11 @@ pub(super) fn detect(
             }
         }
     }
-    let snapshot = advisories::load(requested.keys(), deadline, true)?;
+    let snapshot = if requested.is_empty() {
+        advisories::empty(deadline)?
+    } else {
+        advisories::load(requested.keys(), deadline, true)?
+    };
     let mut results = BTreeMap::new();
     let mut pending = BTreeSet::new();
     let mut budget = 32usize << 20;

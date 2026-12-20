@@ -1347,7 +1347,10 @@ matching module checksums from `go.sum`. Go modules can have no requirements,
 pseudo-versions or versioned `gopkg.in` paths.
 
 When the full tree walk finds no package inputs, Paikata writes an empty
-CycloneDX inventory without running `trivy fs` or `trivy convert`. Offline
+CycloneDX inventory without running `trivy fs` or `trivy convert`. A Go
+module with no requirements keeps its manifest and root component, but
+there are no dependency versions to look up. Both the source check and
+saved inventory recheck handle that case without starting Trivy. Offline
 checks still validate the Trivy snapshot. Missing data, ambiguous inputs
 and custom Trivy settings retain the external path. Generating a directory
 inventory with `sbom --offline` needs no advisory lookup.
@@ -2517,7 +2520,9 @@ lines. Loose objects, several packs, alternates, grafts, replacement refs,
 linked worktrees, `diff`, `log` or `color` Git configuration and full shallow
 scans take the full history path instead. That path streams patches for all
 commits in scope to the same verifier and checks object availability separately.
-Missing objects, incomplete history and timeouts are not clean results.
+Full history uses the same build-time JSON defaults and on-demand expression
+compilation as screened history. It still sends the entire patch stream to
+Gitleaks. Missing objects, incomplete history and timeouts are not clean results.
 
 The image compiles the pinned defaults and a literal database at build time
 with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or

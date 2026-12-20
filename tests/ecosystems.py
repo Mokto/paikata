@@ -247,15 +247,17 @@ def normalized_inventory(folder, fallback):
     return bom
 
 
-def check_no_manifests(root, probe):
-    repo = root / "plain"
+def check_empty_graph(root, probe, name):
+    repo = root / name
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     (repo / "README.md").write_text("fixture\n")
+    if name == "root-only":
+        (repo / "go.mod").write_text("module example.org/demo\n\ngo 1.22\n")
     commit(repo)
     for command, missing in [("scan", False), ("sbom", False), ("scan", True)]:
         outputs = []
         for forced in (False, True):
-            out = root / f"plain-{command}-{missing}-{forced}"
+            out = root / f"{name}-{command}-{missing}-{forced}"
             markers = root / (out.name + "-markers")
             markers.mkdir()
             env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
@@ -263,15 +265,27 @@ def check_no_manifests(root, probe):
                 env["TRIVY_BIN"] = str(probe)
             if missing:
                 env["TRIVY_CACHE_DIR"] = str(root / "absent-trivy")
-            subprocess.run(["paikata", command, repo, "--offline", "--target", "plain", "--out", out],
-                           env=env, check=True, timeout=90)
+
+            def run(mode, source, dest):
+                subprocess.run(["paikata", mode, source, "--offline", "--target", name, "--out", dest],
+                               env=env, check=True, timeout=90)
+                report = (dest / "findings.json").read_bytes()
+                assert json.loads(report)["failed_scopes"] == ([f"deps:{name}", f"license:{name}"] if missing else [])
+                return report, (dest / "findings.sarif").read_bytes()
+
+            result = run(command, repo, out)
             assert (markers / "fs").exists() == (forced or missing)
             assert (markers / "convert").exists() == (forced and not missing)
-            report = (out / "findings.json").read_bytes()
-            assert json.loads(report)["failed_scopes"] == (["deps:plain", "license:plain"] if missing else [])
             bom = normalized_inventory(out, forced or missing)
-            assert bom["components"] == [] and bom["dependencies"] == [{"ref": "root", "dependsOn": []}]
-            outputs.append((bom, report, (out / "findings.sarif").read_bytes()))
+            recheck = None
+            if name == "plain":
+                assert bom["components"] == [] and bom["dependencies"] == [{"ref": "root", "dependsOn": []}]
+            else:
+                assert sorted(c["type"] for c in bom["components"]) == ["application", "library"]
+                if command == "scan":
+                    recheck = run("sbom", out / "sbom.cdx.json", root / (out.name + "-recheck"))
+                    assert (markers / "recheck").exists() == (forced or missing)
+            outputs.append((bom, result, recheck))
         assert outputs[0] == outputs[1], (command, missing)
 
 
@@ -1074,7 +1088,8 @@ fi
 exec /usr/local/bin/trivy "$@"
 ''')
     probe.chmod(0o700)
-    check_no_manifests(root, probe)
+    check_empty_graph(root, probe, "plain")
+    check_empty_graph(root, probe, "root-only")
     check_native_source(root, probe)
     check_uppercase_npm(root)
     check_unpinned_requirement(root)

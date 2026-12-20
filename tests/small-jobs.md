@@ -132,6 +132,47 @@ The npm control's first request took 4.02 ms longer and its peak rose by
 0.36 MiB. The control used the same package path on both builds; these
 samples don't establish a throughput change for repositories with packages.
 
+## Empty dependency graphs and local history startup
+
+Compared with `89b0467`, which already handles trees without manifests.
+Linux arm64, two CPUs, 2 GiB, no network, identical read-only Trivy and OSV
+snapshots. Each fresh container ran three separate `--metrics` invocations.
+Medians of seven alternating pairs per case after one warm-up pair. Wall
+and cgroup CPU are per-invocation means within each container. Each worker
+invocation started a fresh worker, submitted one full one-commit bundle and
+waited for retirement. The other source inputs were local one-commit Git
+trees with loose objects unless marked packed. Rechecks used the directory
+SBOM from the same build. All reports were complete with byte-identical JSON
+and SARIF across repetitions and builds.
+
+| Before / after | Wall ms | CPU ms | Max child RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| README | 36.38 / 11.42 | 38.28 / 11.88 | 35.04 / 30.58 | 34.34 / 55.04 |
+| Go, no requirements | 59.95 / 11.86 | 99.02 / 15.35 | 103.92 / 30.44 | 65.88 / 55.52 |
+| Same Go bundle, worker | 67.98 / 13.76 | 73.59 / 12.91 | 103.67 / 19.97 | 50.26 / 15.29 |
+| Same Go SBOM, recheck | 33.93 / 4.05 | 33.87 / 1.88 | 102.67 / 15.61 | 41.00 / 10.40 |
+| Go, one requirement | 40.01 / 12.45 | 44.11 / 15.97 | 35.25 / 30.50 | 34.65 / 51.19 |
+| Packed README | 5.12 / 5.51 | 6.58 / 6.40 | 20.08 / 18.62 | 19.10 / 18.78 |
+
+Linux inotify observed Trivy only on the previous build's three root-only
+Go cases. Gitleaks still opened on every loose history scan and neither
+packed README scan. The one-requirement control used `golang.org/x/text`
+v0.31.0. Neither build opened OSV-Scanner or Opengrep on these inputs.
+The packed control took 0.39 ms longer. Maximum child RSS includes fixture
+setup and measures one process, not the process tree. Cgroup peak includes
+the driver, setup, all three invocations and charged file cache.
+
+With three back-to-back scans the README and one-requirement Go cgroup
+peaks rose by 20.70 and 16.54 MiB. In a separate check with just one scan
+per container (seven pairs after warm-up, concurrent with other local
+checks), those peaks fell from 34.37 to 29.42 MiB and 34.22 to 29.87 MiB.
+The packed control took 6.38 / 9.93 ms in that check. These measurements
+don't establish a memory reduction for repeated local history scans.
+
+Compared both verifier binaries on the five synthetic histories from
+[the history test](secret_history.py). All 1,546 records matched across
+packed screening, full history with loose objects and Git-generated patches.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
