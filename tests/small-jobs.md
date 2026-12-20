@@ -5051,6 +5051,69 @@ pays for reconstructing package records and checking the graph: on the
 Ubuntu `sbom` case it went from 0.012 to 0.511 ms. Overall recheck times
 moved in both directions. The decoder does not remove a Trivy process.
 
+## Large deployed inventory indexes
+
+`deployed` indexes every supplied inventory before checking the ones that
+match observed image digests. Up to 16 MiB it still reads the header as
+before. Larger files used to keep the full JSON tree just to get `metadata`.
+The large-file reader now parses one `components` or `dependencies` entry
+at a time and drops it immediately. Skipping those entries without parsing
+could accept invalid strings. Input bytes, other fields and the largest
+individual row still occupy memory. Cases such as a duplicate `components`
+key with a non-array first value can still require the full parser to
+preserve the last value. The separate recheck reads the original file.
+
+All 54 `deployed` cases matched `6c4c2f6` and forced Trivy on JSON, SARIF,
+fingerprints, deployment mappings and failed scopes. These included 12
+image inventories before and after padding past 16 MiB. An invalid string
+in a component, dependency or unrelated field still made the index
+incomplete. Two files claiming the same digest were ambiguous, unlike a
+repeated path. Two replicas shared one recheck. An independent match still
+kept its 31 findings alongside an invalid inventory.
+
+The shared reader also matched main on 45 standalone cases, seven worker
+jobs per build and eight normalized `brakeman` graphs. On the [35-snapshot
+panel](stateless.md#reference-file-coverage), 207 of 210 report pairs
+matched. Both builds reproduced both original `marked` variants in the
+forced scan and its two saved rechecks. Dependency paths and remediation
+varied, not fingerprints. All 19 ordinary scan replays matched.
+
+One warm-up pair then six pairs per input, alternating build order in
+fresh Linux arm64 containers with two CPUs, 3 GiB, no network and the
+same read-only snapshots. Each ran `deployed --offline --metrics` with
+one local inventory and no repository or history. All 96 measured reports
+matched. Medians before → after. Wall excludes container startup, CPU
+includes children, RSS is the largest individual process peak and cgroup
+peak includes the harness and charged file cache.
+
+The first five rows used an empty PodList to isolate indexing, **not an
+image scan**. We used the [image fixture](../fixtures/json/image.cdx.json)
+unchanged, padded with whitespace to 16 MiB plus one byte, or extended
+with synthetic rows: 25,000 libraries with seven documentation references
+each (17.0 MiB), 9,000 with 6,000-byte descriptions (52.8 MiB), or 150,000
+dependency rows with four edges each (23.4 MiB). The last three rows
+matched one digest, kept 31 findings and had incomplete offline `eol`.
+
+| Inventory | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Index, small | 5.5 → 3.0 | 1.9 → 2.3 | 14.2 → 14.1 | 8.8 → 8.9 |
+| Index, padded | 16.9 → 14.7 | 14.2 → 13.4 | 23.0 → 23.3 | 24.4 → 24.4 |
+| Index, references | 174.1 → 80.6 | 172.0 → 77.9 | 176.7 → 24.1 | 178.3 → 25.5 |
+| Index, descriptions | 59.5 → 34.2 | 59.2 → 30.9 | 122.3 → 60.0 | 123.9 → 61.2 |
+| Index, dependencies | 132.1 → 69.3 | 131.7 → 66.7 | 181.7 → 30.6 | 183.6 → 32.2 |
+| Matched, small | 60.6 → 58.0 | 66.1 → 64.0 | 101.3 → 102.1 | 33.3 → 35.1 |
+| Matched, padded | 85.5 → 85.8 | 92.0 → 89.5 | 102.0 → 101.9 | 50.0 → 49.9 |
+| Matched, references | 2835.2 → 2382.1 | 3094.4 → 2615.2 | 278.4 → 284.4 | 363.9 → 301.7 |
+
+All 18 index-only pairs with added rows took less CPU and wall time and
+used less memory. Indexing the references saved 93.5 ms wall and 152.8 MiB
+cgroup peak at the median. Padding alone showed no comparable saving.
+With a matching digest, the references still saved 62.2 MiB cgroup peak
+but largest-process RSS rose 6.0 MiB. The small matched control used
+1.8 MiB more cgroup peak and the padded match took 0.3 ms longer. Matched
+latency varied in both directions. These incomplete runs do not establish
+a complete-scan speedup.
+
 ## OCI and zstd archives
 
 **Reference.** Trivy 0.77.0 reads `manifest.json` from Docker tars but

@@ -50,7 +50,7 @@ fn identities(path: &Path) -> Result<BTreeSet<String>> {
         ensure!(header.bom_format == "CycloneDX", "invalid inventory");
         header.metadata
     } else {
-        sbom::read_file(path)?["metadata"].take()
+        sbom::read_metadata(path)?
     };
     let root = &metadata["component"];
     ensure!(root["type"] == "container", "expected container SBOM");
@@ -198,6 +198,31 @@ pub fn recheck(ctx: &Context, paths: &[PathBuf], report: &mut Report) -> Result<
     if !complete {
         report.fail(ctx.scope("deployed"), crate::Reason::ExtractionFailed);
     }
+    Ok(())
+}
+
+#[test]
+fn large_inventory_index_keeps_full_document_validation() -> Result<()> {
+    let file = tempfile::NamedTempFile::new()?;
+    let id = format!("sha256:{}", "a".repeat(64));
+    let mut bytes = format!(
+        r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","metadata":null,"metadata":{{"component":{{"type":"container","name":"example@{id}"}}}},"components":"#
+    ).into_bytes();
+    bytes.resize(16 << 20, b' ');
+    let mut read = |tail: &[u8]| {
+        bytes.truncate(16 << 20);
+        bytes.extend_from_slice(tail);
+        fs::write(file.path(), &bytes)?;
+        identities(file.path())
+    };
+    let expected = BTreeSet::from([id]);
+    assert_eq!(read(br#"[{}],"dependencies":[]}"#)?, expected);
+    assert_eq!(
+        read(br#"null,"components":[],"dependencies":null}"#)?,
+        expected
+    );
+    assert!(read(b"{}}").is_err());
+    assert!(read(b"[]}{}").is_err());
     Ok(())
 }
 
