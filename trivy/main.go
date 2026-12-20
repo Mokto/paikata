@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"runtime/metrics"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	checks "github.com/aquasecurity/trivy-checks"
@@ -176,8 +178,18 @@ func serve(r io.Reader, w io.Writer, scan func(string, []string) (types.Report, 
 	}
 	in := bufio.NewScanner(r)
 	in.Buffer(nil, 256<<10)
+	var nextTrim atomic.Uint64
+	trimIdle := func() {
+		sample := []metrics.Sample{{Name: "/gc/heap/allocs:bytes"}}
+		metrics.Read(sample)
+		allocated := sample[0].Value.Uint64()
+		// Stop does not wait for a running callback. Count new work even during the trim.
+		if next := nextTrim.Load(); allocated >= next && nextTrim.CompareAndSwap(next, allocated+(4<<20)) {
+			debug.FreeOSMemory()
+		}
+	}
 	for {
-		trim := time.AfterFunc(time.Second, debug.FreeOSMemory)
+		trim := time.AfterFunc(time.Second, trimIdle)
 		more := in.Scan()
 		trim.Stop()
 		if !more {

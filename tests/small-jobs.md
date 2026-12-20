@@ -1601,6 +1601,57 @@ RSS includes shared mappings. Cgroup memory includes the driver and charged
 file cache. The tradeoff is less idle memory for more CPU, not a general
 speedup or a reliable reduction in peak memory.
 
+### Skipping low-yield idle collections
+
+On `6fe5848` the helper forced a Go collection after every one-second
+idle interval, even when it had little new work. In a separate instrumented
+arm64 run, one warm request for the worker's single-bucket fixture allocated
+about 2.7 MiB. A forced collection reduced Go's `Sys - HeapReleased` estimate
+by about 1 MiB, versus 21 MiB after startup and 18 MiB after 50 buckets.
+These are Go runtime estimates, not RSS.
+
+The helper still trims on the first idle interval. After that it checks
+`/gc/heap/allocs:bytes` only when the idle timer fires. A 4 MiB threshold
+lets one small request skip collection but counts its allocations toward
+the next interval. This counter measures cumulative allocation, not live
+memory or bytes guaranteed to be reclaimable.
+
+Linux arm64, two CPUs, 2 GiB, `--metrics`, no network, identical read-only
+snapshots. Each worker received seven full one-commit bundles with distinct
+IDs. Each bundle had a README and one `bucket.tf` with one bucket except
+job five, which had 50. The first two jobs ran back to back, then a 1.7 s
+gap followed each reply except the last. Medians of seven alternating pairs
+after one warm-up pair. All 98 measured jobs completed with byte-identical
+JSON and SARIF per input and the same helper PID within each worker.
+
+| Before / after | Gap CPU (ms) | Idle helper RSS (MiB) | Idle cgroup anon (MiB) |
+| --- | ---: | ---: | ---: |
+| First gap | 40.74 / 43.54 | 151.89 / 152.70 | 78.00 / 78.80 |
+| One small request | 36.95 / 0.94 | 151.32 / 153.19 | 78.43 / 79.29 |
+| Another small request | 36.06 / 38.95 | 151.27 / 152.68 | 78.00 / 79.09 |
+| 50 buckets | 37.41 / 39.48 | 154.34 / 154.82 | 80.41 / 80.93 |
+| One small request after 50 | 37.98 / 0.40 | 151.54 / 155.51 | 77.59 / 81.61 |
+
+Across the five gaps median cumulative cgroup CPU fell from 202.70 to
+124.83 ms. The two skipped gaps together saved CPU in every pair. The
+last gap retained 4.02 MiB more anonymous memory. Across the 50-bucket
+gap helper RSS fell from 173.67 to 154.82 MiB on the new build.
+
+First, second and first post-gap request wall times were 449.32 / 489.36,
+100.26 / 102.62 and 96.38 / 96.30 ms. Total request wall went from 1,109.26
+to 1,121.47 ms. Cgroup CPU from worker launch through exit, including the
+driver, was 1,676.21 / 1,625.66 ms. Whole-container peak including charged
+file cache rose from 147.93 to 154.90 MiB. This saves CPU during low-allocation
+idle gaps, not necessarily total job time or peak memory.
+
+A control with three back-to-back small jobs and no inserted gap (seven
+pairs after warm-up) also matched all 42 reports. Total request wall went
+from 611.37 to 626.04 ms, CPU from 819.85 to 842.67 ms and peak from 149.07
+to 151.71 MiB. A separate six-job check per build with `GOGC=80` and
+`GOMEMLIMIT=144MiB` matched reports and equivalent inventories. The Trivy
+binary remained 163,840,160 bytes. Gzip layer totals in `docker image save`
+rose by 1,922 bytes.
+
 ## Sharing the Trivy CLI and worker executable
 
 Compared Linux arm64 images against `71cdd7e` with the same base images,
