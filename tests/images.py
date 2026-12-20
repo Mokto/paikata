@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
 import tarfile
@@ -61,6 +62,27 @@ def archive(path, layers, labels=None, *, oci=False, zstd=False, nested=False):
                                              'RepoTags': ['fixture:1'], 'Layers': layer_names}]).encode()
     Path(path).write_bytes(tar({k: (v, 0o444) for k, v in blobs.items()}))
     return blobs
+
+
+def go_binary(version='v1.2.3', dependency='v1.0.0', *, machine=183, extra='', go='go1.24.6'):
+    def string(data):
+        n = len(data)
+        return (bytes([n]) if n < 128 else bytes([n % 128 + 128, n >> 7])) + data
+
+    module = ('path\texample.org/tool/cmd\n'
+              f'mod\texample.org/tool\t{version}\t\n'
+              f'dep\texample.org/lib\t{dependency}\th1:' + 'A' * 43 + '=\n' + extra).encode()
+    record = (b'\xff Go buildinf:\x08\x02' + bytes(16) + string(go.encode()) +
+              string(bytes.fromhex('3077af0c9274080241e1c107e6d618e6') + module +
+                     bytes.fromhex('f932433186182072008242104116d8f2')))
+    names = b'\0.go.buildinfo\0.shstrtab\0'
+    offset = 4096
+    header = struct.pack('<16sHHIQQQIHHHHHH', b'\x7fELF\x02\x01\x01', 2, machine, 1, 0, 64, 120,
+                         0, 64, 56, 1, 64, 3, 2)
+    segment = struct.pack('<IIQQQQQQ', 1, 6, offset, offset, offset, len(record), len(record), 4096)
+    info = struct.pack('<IIQQQQIIQQ', 1, 1, 3, offset, offset, len(record), 0, 0, 16, 0)
+    strings = struct.pack('<IIQQQQIIQQ', 15, 3, 0, 0, offset + len(record), len(names), 0, 0, 1, 0)
+    return (header + segment + bytes(64) + info + strings).ljust(offset, b'\0') + record + names
 
 
 def dpkg(*packages):
@@ -147,6 +169,16 @@ CASES = {
         "app/package.json": '{"name":"app","version":"1.0.0","Version":"2.0.0"}',
     }], False),
     "gobinary": ([DEBIAN, {"usr/bin/app": (b"\x7fELF\xff Go buildinf:", 0o755)}], False),
+    "go": ([ALPINE, {"bin/app": (go_binary().replace(b"/lib", b"/Lib"), 0o755)}], True),
+    "go-layers": ([DEBIAN, {
+        "bin/a": (go_binary(), 0o755), "bin/b": (go_binary(machine=62), 0o755),
+        "bin/old": (go_binary(), 0o755),
+    }, {
+        "bin/a": (go_binary('v1.2.4'), 0o755), "bin/.wh.old": "",
+        "app/package.json": '{"name":"app","version":"1.0.0"}',
+    }], True),
+    "go-devel": ([ALPINE, {"bin/app": (go_binary('(devel)'), 0o755)}], False),
+    "go-unmapped": ([ALPINE, {"bin/app": (go_binary().replace(b".go.buildinfo", b".xx.buildinfo"), 0o755)}], False),
 }
 
 
@@ -158,6 +190,12 @@ def bom(path):
         if ident.startswith(('pkg:npm/', 'pkg:pypi/')):
             ident += ':' + next(p['value'] for p in c['properties'] if p['name'] == 'aquasecurity:trivy:FilePath')
         key[c['bom-ref']] = ident
+    edges = {d['ref']: d.get('dependsOn', []) for d in b['dependencies']}
+    for c in b['components']:
+        if c['type'] == 'application' and any(p['value'] == 'gobinary' for p in c.get('properties', [])):
+            for main in edges[c['bom-ref']]:
+                for ref in [main, *edges[main]]:
+                    key[ref] += ':' + c['name']
     assert len(key) == len(b['components'])
     key[b["metadata"]["component"]["bom-ref"]] = "root"
     comps = sorted(({**c, "bom-ref": key[c["bom-ref"]],
@@ -288,6 +326,9 @@ def main():
             'oci-mixed': ('node', dict(oci=True, zstd=True)),
             'oci-python': ('python', dict(oci=True, zstd=True)),
             'oci-python-file': ('python-file', dict(oci=True)),
+            'oci-go': ('go', dict(oci=True, zstd=True)),
+            'oci-go-layers': ('go-layers', dict(oci=True)),
+            'oci-go-devel': ('go-devel', dict(oci=True)),
         })
         for name, (case, options) in cases.items():
             layers, native = CASES[case]
@@ -297,6 +338,13 @@ def main():
             scan(path, tmp / f"{name}-trivy", True)
             a, b = tmp / f"{name}-native", tmp / f"{name}-trivy"
             report = json.loads((a / "findings.json").read_text())
+            if case in ('go', 'go-layers'):
+                components = bom(a / 'sbom.cdx.json')[0]
+                apps = sorted(c['name'] for c in components if c['type'] == 'application')
+                assert apps == (['bin/app'] if case == 'go' else ['bin/a', 'bin/b'])
+                urls = [c.get('purl') for c in components]
+                assert urls.count('pkg:golang/stdlib@v1.24.6') == len(apps)
+                assert urls.count('pkg:golang/example.org/lib@v1.0.0') == len(apps)
             if case == 'python':
                 components = bom(a / 'sbom.cdx.json')[0]
                 urls = sorted(c['purl'] for c in components if c.get('purl', '').startswith(('pkg:pypi/', 'pkg:npm/')))

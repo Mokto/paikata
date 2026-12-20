@@ -128,7 +128,7 @@ pub(super) fn graph(
     os_ref: &str,
     random: &mut impl std::io::Read,
 ) -> Option<(Vec<Value>, Vec<Value>)> {
-    let packages: Vec<_> = inventory
+    let mut packages: Vec<_> = inventory
         .packages
         .iter()
         .map(|pkg| {
@@ -139,7 +139,9 @@ pub(super) fn graph(
                 purl(inventory, pkg),
             )
         })
-        .chain(inventory.libraries.iter().map(|(path, pkg)| {
+        .collect();
+    for (path, group) in &inventory.libraries {
+        if let [pkg] = group.as_slice() {
             let (kind, url) = if path.ends_with("/METADATA") {
                 ("python-pkg", super::python::purl(&pkg.name, &pkg.version))
             } else {
@@ -148,9 +150,23 @@ pub(super) fn graph(
                     format!("pkg:npm/{}@{}", pkg.name.replace('@', "%40"), pkg.version),
                 )
             };
-            (pkg, Some(path), kind, url)
-        }))
-        .collect();
+            packages.push((pkg, Some(path), kind, url));
+        } else {
+            // A Go binary always has at least the main module and stdlib.
+            for pkg in group {
+                packages.push((
+                    pkg,
+                    Some(path),
+                    "gobinary",
+                    format!(
+                        "pkg:golang/{}@{}",
+                        pkg.name.to_ascii_lowercase(),
+                        pkg.version
+                    ),
+                ));
+            }
+        }
+    }
     if packages.len() != licenses.len() {
         return None;
     }
@@ -163,6 +179,7 @@ pub(super) fn graph(
     let mut refs = Vec::new();
     let mut edges = Vec::new();
     let mut direct = vec![os_ref.to_owned()];
+    let mut binaries: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for (&(pkg, path, kind, ref url), choices) in packages.iter().zip(licenses) {
         let id = if counts[url.as_str()] == 1 {
             url.clone()
@@ -188,7 +205,7 @@ pub(super) fn graph(
             ));
         }
         let mut c = json!({"type":"library","bom-ref":id,"name":pkg.name,"version":pkg.full_version(),"purl":url});
-        if let Some(path) = path {
+        if let Some(path) = path.filter(|_| kind != "gobinary") {
             props.push(("FilePath".into(), path.clone()));
             if let Some((group, name)) = pkg.name.split_once('/') {
                 c["group"] = json!(group);
@@ -212,13 +229,28 @@ pub(super) fn graph(
         }
         c["properties"] = properties(props);
         components.push(c);
-        if path.is_some() {
+        if kind == "gobinary" {
+            binaries.entry(path?).or_default().push(id);
+        } else if path.is_some() {
             edges.push(json!({"ref":id,"dependsOn":[]}));
             direct.push(id);
         } else {
             by_id.insert(&pkg.id, id.clone());
             refs.push(id);
         }
+    }
+    for (path, mut modules) in binaries {
+        let app = uuid(random)?;
+        let (main, deps) = modules.split_first_mut()?;
+        deps.sort();
+        components.push(json!({"type":"application","bom-ref":app,"name":path,
+            "properties":properties(vec![("Class".into(),"lang-pkgs".into()),("Type".into(),"gobinary".into())])}));
+        edges.push(json!({"ref":app,"dependsOn":[main]}));
+        edges.push(json!({"ref":main,"dependsOn":deps}));
+        for id in deps {
+            edges.push(json!({"ref":id,"dependsOn":[]}));
+        }
+        direct.push(app);
     }
     let children: BTreeSet<&str> = inventory
         .packages
@@ -264,7 +296,7 @@ pub(super) fn licenses(inventory: &Inventory) -> Option<Licences> {
     for pkg in inventory
         .packages
         .iter()
-        .chain(inventory.libraries.values())
+        .chain(inventory.libraries.values().flatten())
     {
         let c = licensing::cyclonedx(&pkg.licenses)?;
         names.push(licensing::decoded(&c));

@@ -4642,3 +4642,70 @@ fit within the existing 192 MiB budget. The `image_packages` stage rose from
 The streaming OCI variants used 82.2 and 53.0 MiB less at cgroup peak. Both
 controls had slower individual runs and slightly higher median RSS. The
 external recheck remains; no runtime dependency was removed.
+
+## Go binaries in image archives
+
+The pinned `postgres:16-alpine` development image contains one Go application,
+`usr/local/bin/gosu`. Its main module is `github.com/tianon/gosu` v1.20.0.
+Trivy 0.77.0 connects it to `stdlib` v1.24.6, `github.com/moby/sys/user`
+v0.4.1 and `golang.org/x/sys` v0.1.0. Only the latter two carry `h1:` sums.
+Both decoded SHA-256 values matched the inline build record. All four modules
+had the original layer digest and diff ID. Searching the file for module names
+alone would find the same strings twice. The reader uses the mapped ELF
+section and never executes the binary.
+
+The [image fixtures](images.py) use inert ELF records. Compare repeated module
+URLs within the owning application, not by random component reference or URL
+alone. On replacement, compare the first layer for each path, module and
+version: the main module can change while the standard library stays put.
+An early comparison preserved mixed case in the package URL. Trivy preserves
+it in the component name and package ID but lowercases the module path for
+the URL. Only the URL path now changes case.
+
+We compared against main and forced Trivy at `75a47d2`, the 0.21.0 release
+(`8316706`) and the Rust Zstandard decoder change (`71cdd7e`). In each
+comparison all 109 archives matched on exit status, incomplete scopes and
+byte-for-byte JSON and SARIF. All 105 available CycloneDX inventories matched
+after normalizing serial numbers, timestamps, generator metadata and random
+references. Paikata identifies itself as the producer instead of Trivy.
+The four PostgreSQL variants (Docker and OCI, gzip and zstd) dropped
+`trivy image` and retained `trivy sbom`. The 85 OS-only, eight Node.js and
+eight Python archives kept their native inventory paths. Four `nginx:1.27`
+variants still returned no inventory without the offline Java database.
+An additional 34 synthetic comparisons with forced Trivy matched on reports
+and graphs. Thirteen took the native path, including a non-executable control,
+and 21 used fallback, including truncated records, duplicate modules,
+replacements and unsupported ELF layouts.
+
+The 35-source audit against `71cdd7e` matched 207 of 210 records exactly.
+Only the forced `marked` scan and its two saved rechecks differed. Both
+builds reproduced all five observed report variants. Only dependency paths
+and remediation differed; fingerprints matched. All 15 ordinary replay scans
+were identical. No such variation was accepted for image archives.
+
+Five alternating-order pairs per archive, main `71cdd7e` → Rust extraction.
+Medians for `paikata image --archive --offline --metrics`, fresh container
+per run, excluding startup. CPU includes child processes. RSS is the largest
+process peak. Cgroup peak includes the test harness and charged file cache.
+All 60 runs had incomplete `eol` coverage. These are development measurements
+on one Go image in three formats, not complete-scan or worker timings.
+
+| Archive | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| PostgreSQL 16 Alpine, Docker gzip | 1857.7 → 835.6 | 2129.4 → 928.4 | 135.1 → 110.3 | 215.8 → 65.2 |
+| PostgreSQL 16 Alpine, OCI gzip | 1678.0 → 701.9 | 1896.1 → 786.5 | 134.6 → 109.4 | 330.8 → 63.8 |
+| PostgreSQL 16 Alpine, OCI zstd | 698.1 → 447.1 | 849.4 → 535.2 | 156.6 → 110.6 | 367.8 → 67.7 |
+| Alpine 3.21, OS-only control | 28.5 → 25.9 | 27.0 → 24.0 | 23.9 → 24.1 | 21.0 → 20.9 |
+| Node 20 slim, Docker gzip control | 565.1 → 554.4 | 600.8 → 587.3 | 167.9 → 168.3 | 163.7 → 163.6 |
+| Python 3.12 slim, Docker gzip control | 371.3 → 356.7 | 387.2 → 384.0 | 140.7 → 141.0 | 136.8 → 136.8 |
+
+Wall time fell in all 15 PostgreSQL pairs. Median savings were 1022.1 ms on
+Docker and 976.1 and 251.0 ms on OCI. Cgroup peaks fell by 150.6, 267.0 and
+300.1 MiB respectively. The old `image_packages` stage excluded the external
+extraction, so its increase from 5.3 to 659.4 ms on Docker reflects where
+that work runs. No runtime dependency was removed.
+
+All three controls had slower individual runs and 0.2–0.4 MiB higher median
+RSS. In an earlier five-pair comparison against `75a47d2` the Node and Python
+control medians rose by 29.1 and 13.6 ms. PostgreSQL wall medians fell by
+961.3, 881.7 and 208.9 ms in that run.

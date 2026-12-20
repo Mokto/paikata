@@ -1,6 +1,6 @@
 //! Debian, Ubuntu, Alpine and installed language packages, merged as in `applier.ApplyLayers`.
 //! Any file another enabled analyzer could read declines the image, so Trivy keeps it.
-use super::{archive, licensing, versions};
+use super::{archive, go, licensing, versions};
 use aws_lc_rs::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
 use regex::Regex;
 use std::{
@@ -91,7 +91,7 @@ struct LayerResult {
     os: Os,
     /// File path and packages, as `PackageInfo`.
     packages: Vec<(String, Vec<Package>)>,
-    libraries: BTreeMap<String, Option<Package>>,
+    libraries: BTreeMap<String, Vec<Package>>,
     /// Copyright file path, package directory name and licences.
     licenses: Vec<(String, String, Vec<String>)>,
 }
@@ -223,9 +223,12 @@ fn foreign(path: &str) -> bool {
 }
 
 /// Go and Rust binaries that Trivy's binary analyzers would read.
-fn binary_with_packages(data: &[u8]) -> bool {
-    memchr::memmem::find(data, b"\xff Go buildinf:").is_some()
-        || memchr::memmem::find(data, b"dep-v0").is_some()
+pub(super) fn binary_with_packages(data: &[u8]) -> bool {
+    memchr::memmem::find(data, go::MAGIC).is_some() || rust_binary(data)
+}
+
+fn rust_binary(data: &[u8]) -> bool {
+    memchr::memmem::find(data, b"dep-v0").is_some()
         || memchr::memmem::find(data, b"rust-deps-v0").is_some()
 }
 
@@ -528,18 +531,32 @@ fn copyright(data: &[u8]) -> Option<Vec<String>> {
     Some(licensing::normalize_all(&found))
 }
 
-/// Searches an executable for Go or Rust build information without holding it in memory.
-fn binary_stream(r: &mut dyn Read, window: &mut [u8]) -> Option<bool> {
-    let mut kept = 0;
+fn binary_stream(r: &mut dyn Read, window: &mut [u8], budget: &mut usize) -> Option<Vec<Package>> {
+    let mut head = [0; 4096];
+    let (mut kept, mut total) = (0, 0usize);
     loop {
         let n = r.read(&mut window[kept..]).ok()?;
         if n == 0 {
-            return Some(false);
+            return Some(Vec::new());
         }
         let end = kept + n;
-        if binary_with_packages(&window[..end]) {
-            return Some(true);
+        if total < head.len() {
+            let count = n.min(head.len() - total);
+            head[total..total + count].copy_from_slice(&window[kept..kept + count]);
         }
+        if rust_binary(&window[..end]) {
+            return None;
+        }
+        if let Some(i) = memchr::memmem::find(&window[..end], go::MAGIC) {
+            let offset = total - kept + i;
+            return go::read(
+                head.get(..offset.min(head.len()))?,
+                offset,
+                window[i..end].chain(r),
+                budget,
+            );
+        }
+        total += n;
         kept = end.min(16);
         window.copy_within(end - kept..end, 0);
     }
@@ -621,8 +638,14 @@ fn analyze(
             if executable {
                 return None;
             }
-            let pkg = manifest(data, &path, manifest_budget)?;
-            return result.libraries.insert(path, pkg).is_none().then_some(());
+            let packages = manifest(data, &path, manifest_budget)?
+                .into_iter()
+                .collect();
+            return result
+                .libraries
+                .insert(path, packages)
+                .is_none()
+                .then_some(());
         }
         let wanted = matches!(
             path.as_str(),
@@ -640,8 +663,21 @@ fn analyze(
         if !wanted {
             if executable {
                 window.resize(1 << 18, 0);
-                if binary_stream(data, &mut window)? {
-                    return None;
+                let modules = binary_stream(data, &mut window, manifest_budget)?;
+                if !modules.is_empty() {
+                    if header.kind != b'0'
+                        || path.len() > 4096
+                        || !super::relative(&path)
+                        || header.name.split('/').any(|p| p == "..")
+                    {
+                        return None;
+                    }
+                    *manifest_budget = manifest_budget.checked_sub(path.len())?;
+                    result
+                        .libraries
+                        .insert(path, modules)
+                        .is_none()
+                        .then_some(())?;
                 }
             }
             return Some(());
@@ -732,7 +768,7 @@ fn analyze(
 pub(super) struct Inventory {
     pub os: Os,
     pub packages: Vec<Package>,
-    pub libraries: BTreeMap<String, Package>,
+    pub libraries: BTreeMap<String, Vec<Package>>,
     pub size: u64,
 }
 
@@ -771,7 +807,7 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
     let mut os = Os::default();
     let mut infos: BTreeMap<String, Vec<Package>> = BTreeMap::new();
     let mut licenses: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
-    let mut libraries: BTreeMap<String, Package> = BTreeMap::new();
+    let mut libraries: BTreeMap<String, Vec<Package>> = BTreeMap::new();
     let mut origins = HashMap::new();
     for layer in &layers {
         for path in layer.opaque.iter().chain(&layer.whiteouts) {
@@ -788,17 +824,20 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
                 }
             }
         }
-        for (path, pkg) in &layer.libraries {
-            if let Some(pkg) = pkg {
+        for (path, packages) in &layer.libraries {
+            if packages.is_empty() {
+                continue;
+            }
+            let mut installed = packages.clone();
+            for (pkg, original) in installed.iter_mut().zip(packages) {
                 // A reinstall keeps its first matching layer but takes the latest file's metadata.
                 let origin = origins
-                    .entry((path, &pkg.name, &pkg.version))
+                    .entry((path, &original.name, &original.version))
                     .or_insert(layer);
-                let mut installed = pkg.clone();
-                installed.layer_digest = origin.digest.clone();
-                installed.layer_diff_id = origin.diff_id.clone();
-                libraries.insert(path.clone(), installed);
+                pkg.layer_digest = origin.digest.clone();
+                pkg.layer_diff_id = origin.diff_id.clone();
             }
+            libraries.insert(path.clone(), installed);
         }
         os.merge(layer.os.clone());
         for (path, pkgs) in &layer.packages {
@@ -888,7 +927,7 @@ mod tests {
         let manifest = br#"{"name":"x","version":"1.0.0","dependencies":{"not-installed":"^2"}}"#;
         let file = (path, &manifest[..], 0o644);
         let parsed = layer(&[file]).unwrap();
-        let pkg = parsed.libraries[path].as_ref().unwrap();
+        let pkg = &parsed.libraries[path][0];
         assert_eq!(pkg.id, "x@1.0.0");
         assert!(pkg.depends_on.is_empty());
         assert!(layer(&[file, file]).is_none());
@@ -1034,6 +1073,12 @@ mod tests {
         ] {
             assert!(layer(&[foreign]).is_none(), "{}", foreign.0);
         }
-        assert!(layer(&[("usr/bin/app", b"\xff Go buildinf:", 0o644)]).is_some());
+        assert!(layer(&[("usr/bin/app", go::MAGIC, 0o644)]).is_some());
+        for split in 1..go::MAGIC.len() {
+            let (start, end) = go::MAGIC.split_at(split);
+            let mut input = start.chain(end);
+            let mut budget = usize::MAX;
+            assert!(binary_stream(&mut input, &mut [0; 32], &mut budget).is_none());
+        }
     }
 }
