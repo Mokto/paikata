@@ -1156,6 +1156,35 @@ identifiers. The results don't predict gains on other source mixes.
 
 ## Headless scanner image
 
+### Java compiler symbols
+
+Compared with `71cdd7e`, omitting `lib/ct.sym` during Debian's JRE install
+removed 8,264,052 regular-file bytes on each architecture. On Linux arm64,
+`docker export` through `tests/runtime-footprint.py` measured `/usr/lib/jvm`
+at 193,283,780 → 185,019,728 bytes. All 147 files in `/zap` and all remaining
+JRE files matched by SHA-256. `java --validate-modules` passed, the same
+70 modules were listed and `java -Xshare:on -version` worked with and
+without compressed object pointers.
+
+BuildKit gzip layer bytes, one local build pair per architecture, same
+Debian base and OpenJDK 17.0.21.1. The package layer includes the JRE and
+its dependencies. Regenerating logs, caches and the Java trust store also
+changes layer contents; all 148 public trust certificates matched.
+
+| Linux platform | Package layer before | After | Saved |
+| --- | ---: | ---: | ---: |
+| arm64 | 80,262,414 | 74,493,295 | 5,769,119 |
+| amd64 | 81,064,324 | 75,281,143 | 5,783,181 |
+
+For the full arm64 image the 26 compressed layers in `docker save` totaled
+529,296,788 → 523,527,607 bytes. The base and ZAP layers were reusable,
+but 23 compressed digests changed. A cache containing only the baseline
+would lack 249,439,278 bytes of candidate blobs. This measures neither
+registry latency nor runtime memory. The amd64 comparison stops at the
+package layer.
+
+### Headless packaging
+
 Local Linux arm64 builds against `31dd08a`, same scanner and grammar
 versions. Docker's `image ls --tree` reports **4.49 → 2.02 GB** disk usage.
 The sum of gzip layer sizes in the arm64 OCI manifest from `docker image

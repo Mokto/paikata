@@ -2474,6 +2474,8 @@ multi-architecture images by digest. The [runtime image](tests/small-jobs.md#hea
 uses Debian Bookworm slim with headless OpenJDK 17. It copies ZAP's launcher,
 libraries, data, licences and the latest version of each add-on **in the
 pinned image**. It does not ship a browser, desktop, Webswing or JDK.
+The image omits `ct.sym`, which `javac --release` uses to compile against
+older Java APIs. It keeps all JRE modules and both class-sharing archives.
 The `web` check uses the traditional spider and passive rules, not browser
 automation. [Docker parity](tests/docker-parity.sh) runs it against a
 loopback fixture with external networking disabled.
