@@ -100,7 +100,7 @@ fn run(
     if std::env::var_os("GOMAXPROCS").is_none() {
         let cpus = match &input {
             #[cfg(packaged_gitleaks)]
-            Input::Full(patch) if patch.metadata().is_ok_and(|m| m.len() <= 16 * 1024) => 1,
+            Input::Full(patch) if patch.metadata().is_ok_and(|m| m.len() <= 64 * 1024) => 1,
             _ => tool::parallelism(),
         };
         cmd.env("GOMAXPROCS", cpus.to_string());

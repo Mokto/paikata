@@ -1076,7 +1076,7 @@ that use vulnerability databases stay serialized. Report ordering doesn't
 depend on which scanner finishes first.
 Workers detect the available CPUs before sandboxing, when the Linux cgroup
 quota is still visible. Gitleaks and the worker's Go tools default to that
-count for `GOMAXPROCS`. For local full-history patches up to 16 KiB, the
+count for `GOMAXPROCS`. For local full-history patches up to 64 KiB, the
 packaged scanner defaults to `GOMAXPROCS=1` for that Gitleaks process to
 [reduce peak memory across consecutive scans](tests/small-jobs.md#small-full-history-patches).
 An explicit `GOMAXPROCS` takes precedence. OpenGrep uses the detected count

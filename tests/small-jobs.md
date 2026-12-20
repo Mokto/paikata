@@ -189,27 +189,44 @@ back-to-back `scan --offline --metrics` commands unless noted. Seven
 alternating pairs after one warm-up pair per input. Wall and cgroup CPU are
 medians of the per-container means per scan. Maximum child RSS includes
 fixture setup and measures one process. Cgroup peak includes the driver,
-setup, all launches and charged file cache. All 420 measured scans completed
+setup, all launches and charged file cache. All 588 measured scans completed
 with byte-identical JSON and SARIF across repetitions and builds per input.
 
 | Before / after | Wall ms | CPU ms | Max child RSS MiB | Cgroup peak MiB |
 | --- | ---: | ---: | ---: | ---: |
-| README | 12.24 / 11.46 | 12.05 / 12.29 | 30.57 / 30.30 | 50.26 / 30.04 |
-| Go, one requirement | 12.64 / 11.56 | 16.16 / 15.77 | 30.69 / 30.51 | 53.68 / 29.99 |
-| 12,155-byte patch | 12.92 / 12.08 | 13.20 / 12.46 | 30.93 / 30.41 | 51.40 / 30.05 |
-| 21,395-byte patch | 13.52 / 14.65 | 13.76 / 13.88 | 30.85 / 30.83 | 51.23 / 50.84 |
-| 2,133,387-byte patch | 25.00 / 22.57 | 22.24 / 21.51 | 38.25 / 38.65 | 41.66 / 41.28 |
-| Packed README | 6.15 / 7.13 | 6.60 / 7.66 | 19.12 / 18.29 | 16.45 / 17.04 |
-| README, 12 launches | 16.45 / 18.98 | 17.41 / 20.10 | 30.82 / 30.35 | 61.48 / 32.58 |
+| README | 11.66 / 12.50 | 11.94 / 11.51 | 30.41 / 29.97 | 50.66 / 30.34 |
+| Go, one requirement | 12.15 / 11.23 | 15.93 / 15.39 | 30.65 / 30.01 | 56.38 / 30.26 |
+| 12,155 bytes | 13.18 / 12.03 | 14.34 / 11.84 | 30.50 / 30.02 | 65.52 / 30.24 |
+| 21,395 bytes | 13.17 / 12.26 | 12.99 / 12.61 | 30.41 / 30.08 | 50.84 / 30.29 |
+| 60,990 bytes, 64 files | 14.34 / 15.12 | 14.87 / 14.95 | 30.95 / 30.32 | 51.73 / 31.07 |
+| 64,636 bytes, eight changes | 14.13 / 15.32 | 13.55 / 14.56 | 30.75 / 30.21 | 48.84 / 30.45 |
+| 65,623 bytes | 13.11 / 12.95 | 13.11 / 12.97 | 30.98 / 30.91 | 52.09 / 51.54 |
+| 128,984 bytes | 13.56 / 13.81 | 14.79 / 14.05 | 31.28 / 31.26 | 55.10 / 52.47 |
+| 2,133,387 bytes | 25.41 / 28.25 | 26.93 / 29.06 | 37.87 / 38.00 | 40.96 / 40.36 |
+| Packed README | 6.74 / 6.27 | 6.96 / 6.60 | 19.30 / 18.40 | 16.64 / 18.73 |
+| README, 12 launches | 12.94 / 11.41 | 12.11 / 11.69 | 30.69 / 30.35 | 73.71 / 35.68 |
 
 The README and Go fixtures are the loose one-commit trees above. The
-patch-size controls added one commit of 180 or 320 lines, or 32 commits
-replacing 512 lines each. A separate probe confirmed `GOMAXPROCS=1` for
-the 141-, 390- and 12,155-byte full patches, 2 above 16 KiB and no verifier
-launch for the packed control. The threshold limits the change to small
-inputs; it is not a memory cap. The longer README burst cost 2.53 ms more
-per scan. The packed and 21,395-byte controls also took 0.98 and 1.13 ms
-longer on unchanged paths. These timings do not establish a general speedup.
+single-file controls added 180, 320, 990 or 1,950 lines in one commit,
+or replaced 512 lines in each of 32 commits for the largest patch. The
+64-file case added 13 lines per file; the eight-change case rewrote 64
+lines per commit. Inotify recorded Gitleaks opens on every loose scan
+and none on the packed control. The parity test measures patch size at
+the verifier's stdin and checks the default at 65,536 and 65,537 bytes.
+
+The initial 16 KiB limit left the 21,395-byte case at 50.84 MiB. A separate
+comparison on `7ee2d8d` with explicit `GOMAXPROCS=2` and `1` reduced the
+64-file peak from 51.50 to 31.23 MiB and the eight-change peak from 51.87
+to 30.39 MiB. The 64 KiB limit covers both without changing defaults for
+larger histories. It is not a memory cap or a measured break-even point.
+
+The 64-file and eight-change inputs saved 20.66 and 18.39 MiB of peak
+memory at a cost of 0.78 and 1.19 ms per scan. The three-scan README
+case took 0.84 ms longer. The 12-scan README burst previously cost 2.53 ms
+more per scan with the 16 KiB limit; that slowdown did not repeat here.
+On unchanged paths the largest input took 2.84 ms longer and the packed
+control peaked 2.09 MiB higher. These timings do not establish a general
+speedup.
 
 ## Streaming worker inventories and archive layers
 
