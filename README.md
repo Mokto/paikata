@@ -294,13 +294,12 @@ configuration helper, with fixed reason names:
 
 | `check` | `reason` |
 | --- | --- |
-| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `no_manifests`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
+| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (a licence name that isn't an SPDX expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
-Each check records at most one reason per job. `no_manifests` still runs
-`trivy fs`.
+Each check records at most one reason per job.
 Worker request duration excludes queue time and worker startup. When a job
 starts the configuration helper, initialization counts toward worker request
 duration, child job duration and the child's `iac` stage.
@@ -1366,6 +1365,15 @@ Cargo workspace.
 It preserves manifest paths, package IDs, recorded relationships and
 matching module checksums from `go.sum`. Go modules can have no requirements,
 pseudo-versions or versioned `gopkg.in` paths.
+
+When the full tree walk finds no package inputs, Paikata writes an empty
+CycloneDX inventory without running `trivy fs` or `trivy convert`. A Go
+module with no requirements keeps its manifest and root component, but
+there are no dependency versions to look up. Both the source check and
+saved inventory recheck handle that case without starting Trivy. Offline
+checks still validate the Trivy snapshot. Missing data, ambiguous inputs
+and custom Trivy settings retain the external path. Generating a directory
+inventory with `sbom --offline` needs no advisory lookup.
 
 For nested npm locks, each dependency resolves to the nearest recorded
 installation, including scoped, peer and optional dependencies. In v2 and
@@ -2550,7 +2558,9 @@ lines. Loose objects, several packs, alternates, grafts, replacement refs,
 linked worktrees, `diff`, `log` or `color` Git configuration and full shallow
 scans take the full history path instead. That path streams patches for all
 commits in scope to the same verifier and checks object availability separately.
-Missing objects, incomplete history and timeouts are not clean results.
+Full history uses the same build-time JSON defaults and on-demand expression
+compilation as screened history. It still sends the entire patch stream to
+Gitleaks. Missing objects, incomplete history and timeouts are not clean results.
 
 The image compiles the pinned defaults and a literal database at build time
 with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or

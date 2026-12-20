@@ -1158,7 +1158,11 @@ pub(super) fn detect(
             }
         }
     }
-    let snapshot = advisories::load(requested.keys(), deadline, true)?;
+    let snapshot = if requested.is_empty() {
+        advisories::empty(deadline)?
+    } else {
+        advisories::load(requested.keys(), deadline, true)?
+    };
     let mut results = BTreeMap::new();
     let mut pending = BTreeSet::new();
     let mut budget = 32usize << 20;
@@ -1541,6 +1545,8 @@ mod tests {
         fs::write(&binary, b"\x7fELF\0").unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(files().unwrap().len(), 1);
+        fs::remove_file(root.join("requirements.txt")).unwrap();
+        assert!(files().unwrap().is_empty());
         fs::create_dir(root.join("node_modules")).unwrap();
         assert_eq!(files().err(), Some("installed"));
         fs::remove_dir(root.join("node_modules")).unwrap();

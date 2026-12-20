@@ -241,7 +241,15 @@ with tempfile.TemporaryDirectory() as work:
         (bundles / "link.bundle").symlink_to(bundles / "first.bundle")
         submit(dict(first, id="link"), "failed")
         assert not children(proc)
-        submit(plain, "complete")
+        libc = ctypes.CDLL(None)
+        fd = libc.inotify_init()
+        assert fd >= 0
+        try:
+            assert libc.inotify_add_watch(fd, b"/usr/local/bin/trivy", 0x20) >= 0
+            submit(plain, "complete")
+            assert not select.select([fd], [], [], 0)[0], "Trivy opened for a manifest-free bundle"
+        finally:
+            os.close(fd)
         assert not children(proc)
         compare(root / "plain", reports / "plain")
         start = time.monotonic()

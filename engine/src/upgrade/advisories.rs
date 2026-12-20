@@ -235,6 +235,10 @@ pub(crate) fn os_advisories(
     Some(out)
 }
 
+pub(crate) fn empty(deadline: Instant) -> Option<Lookup> {
+    lookup(&mut open(deadline)?, &BTreeSet::new(), true)
+}
+
 pub(crate) fn load<'a>(
     requested: impl IntoIterator<Item = &'a Release>,
     deadline: Instant,

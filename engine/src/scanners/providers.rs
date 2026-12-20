@@ -136,9 +136,6 @@ pub(crate) fn dependency_manifests(
             return Err("conflicting_locks");
         }
     }
-    if files.is_empty() {
-        return Err("no_manifests");
-    }
     Ok(files)
 }
 

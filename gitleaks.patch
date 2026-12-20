@@ -182,7 +182,7 @@
 @@ -109,4 +114,5 @@
 
  	// Validate individual rules.
-+	lazy := os.Getenv("PAIKATA_SCREENED") == "1"
++	lazy := os.Getenv("PAIKATA_SCREENED") == "1" || os.Getenv("PAIKATA_HISTORY") == "1"
  	for _, vr := range vc.Rules {
  		var (
 @@ -117,6 +123,12 @@
@@ -208,7 +208,7 @@
 @@ -316,4 +329,19 @@
 
  func (c *Config) extendDefault(parent *ViperConfig) error {
-+	if os.Getenv("PAIKATA_SCREENED") == "1" {
++	if os.Getenv("PAIKATA_SCREENED") == "1" || os.Getenv("PAIKATA_HISTORY") == "1" {
 +		var config ViperConfig
 +		if err := json.Unmarshal(defaultJSON, &config); err != nil {
 +			return err
