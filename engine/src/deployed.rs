@@ -156,27 +156,47 @@ impl From<Value> for Pod {
 }
 
 fn inventory(ctx: &Context, report: &mut Report) -> Result<bool> {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct PodList {
-        #[serde(default, rename = "apiVersion")]
-        _api_version: Value,
-        kind: Value,
-        #[serde(default)]
-        metadata: Value,
-        items: Vec<Pod>,
+    use serde::{Deserializer, de};
+
+    struct PodList;
+    impl<'de> de::Visitor<'de> for PodList {
+        type Value = (Value, Value, Option<Vec<Pod>>);
+
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("a PodList")
+        }
+
+        fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+            let (mut kind, mut metadata, mut items) = (Value::Null, Value::Null, None);
+            while let Some(key) = map.next_key::<String>()? {
+                match key.as_str() {
+                    "kind" => kind = map.next_value()?,
+                    "metadata" => metadata = map.next_value()?,
+                    "items" => items = Some(map.next_value()?),
+                    _ if key.starts_with("$serde_json::") => {
+                        return Err(de::Error::custom("reserved JSON key"));
+                    }
+                    _ => {
+                        // IgnoredAny would accept invalid strings in extension fields.
+                        map.next_value::<Value>()?;
+                    }
+                }
+            }
+            Ok((kind, metadata, items))
+        }
     }
 
     let bytes = fs::read(&ctx.input)?;
     let invalid = |_| anyhow::anyhow!("invalid PodList JSON");
-    let (kind, metadata, items) = match serde_json::from_slice::<PodList>(&bytes) {
-        // Serde also accepts positional arrays for structs, but only objects are PodLists.
-        Ok(list) if bytes.trim_ascii_start().starts_with(b"{") => {
-            (list.kind, list.metadata, Some(list.items))
+    let mut input = serde_json::Deserializer::from_slice(&bytes);
+    let (kind, metadata, items) = match input.deserialize_map(PodList) {
+        Ok(list) => {
+            input.end().map_err(invalid)?;
+            list
         }
         Err(error) if !error.is_data() => return Err(invalid(error)),
-        // Preserve last-wins duplicate fields and validate unknown fields, including strings.
-        _ => {
+        // Preserve serde_json's reserved keys and last-wins non-array items fields.
+        Err(_) => {
             let mut list: Value = serde_json::from_slice(&bytes).map_err(invalid)?;
             ensure!(list.is_object(), "expected a PodList");
             let items = list
@@ -291,6 +311,13 @@ fn pod_projection_preserves_list_kinds_and_partial_results() -> Result<()> {
     assert!(read(br#"[null,"PodList",null,[]]"#).is_err());
     assert!(read(br#"{"kind":"PodList","items":[],"other":"\uD800"}"#).is_err());
     assert!(read(br#"{"kind":"List","items":null,"items":[]}"#)?.0);
+    let extended = format!(
+        r#"{{"extra":{{}},"kind":"List","items":{},"metadata":{{"continue":"next"}},"items":[],"metadata":{{}},"more":true}}"#,
+        list["items"]
+    );
+    assert_eq!(read(extended.as_bytes())?, (true, BTreeMap::new()));
+    assert!(read(br#"{"items":[],"kind":"List"}{}"#).is_err());
+    assert!(read(br#"{"$serde_json::private::RawValue":false,"kind":"List","items":[]}"#).is_err());
     Ok(())
 }
 
