@@ -60,7 +60,7 @@ fn path(ctx: &Context) -> std::path::PathBuf {
 }
 
 pub fn read_metadata(path: &Path) -> Result<Value> {
-    Ok(parse_saved(&fs::read(path)?, true)?["metadata"].take())
+    Ok(parse_saved(&fs::read(path)?, Read::Metadata)?["metadata"].take())
 }
 
 fn parse(bytes: &[u8]) -> Result<Value> {
@@ -69,11 +69,13 @@ fn parse(bytes: &[u8]) -> Result<Value> {
     Ok(v)
 }
 
-fn parse_recheck(bytes: &[u8]) -> Result<Value> {
-    parse_saved(bytes, false)
+enum Read<'a> {
+    Metadata,
+    Recheck,
+    Compact(&'a mut Vec<dependency::Link>),
 }
 
-fn parse_saved(bytes: &[u8], metadata_only: bool) -> Result<Value> {
+fn parse_saved(bytes: &[u8], mode: Read<'_>) -> Result<Value> {
     use serde::{Deserialize, Deserializer, de};
 
     // IgnoredAny would accept invalid strings that the full document reader rejects.
@@ -105,10 +107,8 @@ fn parse_saved(bytes: &[u8], metadata_only: bool) -> Result<Value> {
         }
     }
 
-    struct RecheckVisitor {
-        metadata_only: bool,
-    }
-    impl<'de> de::Visitor<'de> for RecheckVisitor {
+    struct RecheckVisitor<'a>(Read<'a>);
+    impl<'de> de::Visitor<'de> for RecheckVisitor<'_> {
         type Value = Value;
 
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -117,16 +117,21 @@ fn parse_saved(bytes: &[u8], metadata_only: bool) -> Result<Value> {
 
         fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
             let mut bom = serde_json::Map::new();
+            let mut links = Vec::new();
             while let Some(key) = map.next_key::<String>()? {
                 if bom.is_empty() && key.starts_with("$serde_json::") {
                     return Err(de::Error::custom("reserved JSON key"));
                 }
-                let value = match key.as_str() {
-                    "components" | "dependencies" if self.metadata_only => {
+                let value = match (key.as_str(), &self.0) {
+                    ("components" | "dependencies", Read::Metadata) => {
                         map.next_value::<Vec<Validated>>()?;
                         Value::Array(Vec::new())
                     }
-                    "components" => {
+                    ("dependencies", Read::Compact(_)) => {
+                        links = map.next_value()?;
+                        continue;
+                    }
+                    ("components", _) => {
                         let rows: Vec<Component> = map.next_value()?;
                         Value::Array(rows.into_iter().map(|row| row.0).collect())
                     }
@@ -134,14 +139,17 @@ fn parse_saved(bytes: &[u8], metadata_only: bool) -> Result<Value> {
                 };
                 bom.insert(key, value);
             }
+            if let Read::Compact(out) = self.0 {
+                *out = links;
+            }
             Ok(Value::Object(bom))
         }
     }
 
     let mut input = serde_json::Deserializer::from_slice(bytes);
-    let bom = match input.deserialize_map(RecheckVisitor { metadata_only }) {
+    let bom = match input.deserialize_map(RecheckVisitor(mode)) {
         Ok(bom) => bom,
-        // Preserve serde_json's reserved keys and last-wins duplicate components fields.
+        // Preserve serde_json's reserved keys and last-wins duplicate fields.
         Err(error) if error.is_data() => return parse(bytes),
         Err(error) => return Err(error.into()),
     };
@@ -150,7 +158,10 @@ fn parse_saved(bytes: &[u8], metadata_only: bool) -> Result<Value> {
     Ok(bom)
 }
 
-fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
+fn read_saved(
+    ctx: &Context,
+    links: &mut Vec<dependency::Link>,
+) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     let path = path(ctx);
     let deployed = matches!(ctx.cli.command, Mode::Deployed { .. });
     let cached = ctx.cli.cached_databases()
@@ -166,14 +177,20 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
                 .map(|bytes| (bytes, staged.json_len))
         }
     });
+    // Native source and licence eligibility compare the full graph with the original bytes.
+    let mode = if cached {
+        Read::Recheck
+    } else {
+        Read::Compact(links)
+    };
     let (bom, bytes) = if let Some((bytes, len)) = &mapped {
         (
-            parse_recheck(&bytes[..*len])?,
+            parse_saved(&bytes[..*len], mode)?,
             cached.then_some(Cow::Borrowed(&bytes[..])),
         )
     } else if cached {
         let bytes = crate::evidence(&path, 16 << 20)?;
-        (parse_recheck(&bytes)?, Some(Cow::Owned(bytes)))
+        (parse_saved(&bytes, mode)?, Some(Cow::Owned(bytes)))
     } else if let Some(staged) = &ctx.cli.staged {
         use std::io::{BufReader, Seek};
         let mut file = staged.file.as_file();
@@ -182,7 +199,7 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
         validate(&bom)?;
         (bom, None)
     } else {
-        (parse_recheck(&fs::read(&path)?)?, None)
+        (parse_saved(&fs::read(&path)?, mode)?, None)
     };
     if deployed || matches!(Recheck::from_bom(&bom), Recheck::Image(_)) {
         let licenses = bytes.and_then(|b| crate::image::saved_licenses(&bom, &b));
@@ -225,9 +242,10 @@ pub fn packages(
     generated: Generated,
 ) -> Result<Option<Value>> {
     let saved = existing(ctx);
+    let mut links = Vec::new();
     let (mut inventory, recheck, native) =
         if saved || matches!(ctx.cli.command, Mode::Deployed { .. }) {
-            match read_saved(ctx) {
+            match read_saved(ctx, &mut links) {
                 Ok((bom, recheck, native)) => (Some(bom), recheck, native),
                 Err(_) if saved => anyhow::bail!("invalid CycloneDX input"),
                 Err(_) => (None, Recheck::Image(None), None),
@@ -237,7 +255,7 @@ pub fn packages(
         };
     let verified = if let Some(scan) = source {
         let scan = ctx.cli.timed("osv_inventory", || {
-            osv::lookup(ctx, Some(scan), inventory.as_mut())
+            osv::lookup(ctx, Some(scan), inventory.as_mut(), &links)
         });
         osv::merge(ctx, report, start, "deps", true, scan)
     } else if saved || matches!(ctx.cli.command, Mode::Image { .. } | Mode::Deployed { .. }) {
@@ -265,7 +283,7 @@ pub fn packages(
                 check(&recheck, ctx, report);
             });
             ctx.cli.timed("osv_inventory", || {
-                osv::lookup(ctx, None, inventory.as_mut())
+                osv::lookup(ctx, None, inventory.as_mut(), &links)
             })
         });
         osv::merge(ctx, report, start, recheck.prefixes()[0], false, scan)
@@ -281,7 +299,7 @@ pub fn packages(
     if let Some(bom) = &inventory {
         ctx.cli.components(bom);
         ctx.cli.timed("dependency_paths", || {
-            dependency::apply(bom, &mut report.findings[start..])
+            dependency::apply(bom, &links, &mut report.findings[start..])
         });
     }
     Ok(inventory)
@@ -476,12 +494,12 @@ fn indexing_validates_graph_rows_without_retaining_them() -> Result<()> {
         assert!(!rows.is_empty());
         rows.clear();
     }
-    assert_eq!(parse_saved(bytes, true)?, expected);
+    assert_eq!(parse_saved(bytes, Read::Metadata)?, expected);
     for key in ["components", "dependencies", "other"] {
         let invalid = format!(
             r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","components":[],"{key}":[{{"value":"\uD800"}}]}}"#
         );
-        assert!(parse_saved(invalid.as_bytes(), true).is_err());
+        assert!(parse_saved(invalid.as_bytes(), Read::Metadata).is_err());
     }
     Ok(())
 }
@@ -499,6 +517,7 @@ fn rechecked_components_release_descriptions_and_external_references() -> Result
     let component = expected["components"][0].as_object_mut().unwrap();
     component.shift_remove("description");
     component.shift_remove("externalReferences");
+    let parse_recheck = |bytes: &[u8]| parse_saved(bytes, Read::Recheck);
     assert_eq!(parse_recheck(bytes)?, expected);
     let duplicate =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":null,"components":[]}"#;
@@ -508,6 +527,36 @@ fn rechecked_components_release_descriptions_and_external_references() -> Result
     assert!(parse_recheck(malformed).is_err());
     let malformed = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"externalReferences":[{"url":"\uD800"}]}]}"#;
     assert!(parse_recheck(malformed).is_err());
+    Ok(())
+}
+
+#[test]
+fn compact_graph_preserves_order_duplicates_and_full_validation() -> Result<()> {
+    let read = |fields: &str| {
+        let bytes =
+            format!(r#"{{"bomFormat":"CycloneDX","specVersion":"1.5","components":[],{fields}}}"#);
+        let mut links = Vec::new();
+        let bom = parse_saved(bytes.as_bytes(), Read::Compact(&mut links))?;
+        Ok::<_, anyhow::Error>((bom, links))
+    };
+    let (bom, links) = read(
+        r#""dependencies":[{"ref":"old"}],"dependencies":[
+        {"ref":"a","dependsOn":["b",false,"a","b"]},{"ref":"a","dependsOn":[]},
+        {"ref":"c"}]"#,
+    )?;
+    assert!(bom.get("dependencies").is_none());
+    let edges: Vec<_> = dependency::links(&[], &links)
+        .map(|(key, children)| (key, children.unwrap().iter().collect::<Vec<_>>()))
+        .collect();
+    assert_eq!(
+        edges,
+        [("a", vec!["b", "a", "b"]), ("a", vec![]), ("c", vec![])]
+    );
+    let (bom, links) =
+        read(r#""dependencies":[{"ref":"old"}],"dependencies":[{"ref":"a","dependsOn":false}]"#)?;
+    assert!(links.is_empty());
+    assert_eq!(bom["dependencies"][0]["dependsOn"], false);
+    assert!(read(r#""dependencies":[{"ref":"a","extra":"\uD800"}]"#).is_err());
     Ok(())
 }
 
@@ -535,9 +584,18 @@ fn standalone_and_staged_rechecks_preserve_input_and_reject_trailing_data() -> R
             input,
             ..crate::fixture()
         };
-        let result = read_saved(&ctx);
+        let mut links = Vec::new();
+        let result = read_saved(&ctx, &mut links);
         assert_eq!(fs::read(&ctx.input)?, bytes);
-        Ok(result?.0)
+        let mut bom = result?.0;
+        if bytes.len() > 16 << 20 {
+            assert!(!links.is_empty());
+        }
+        if !links.is_empty() {
+            assert!(bom.get("dependencies").is_none());
+            bom["dependencies"] = serde_json::to_value(links)?;
+        }
+        Ok(bom)
     };
     for stage in [false, true] {
         let mut bytes = serde_json::to_vec(&bom)?;
