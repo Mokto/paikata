@@ -57,10 +57,16 @@ fn parse_staged(bytes: &[u8]) -> Result<Value> {
         fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
             let mut value = Value::deserialize(input)?;
             // Rechecks pass the original file to external readers, not this in-memory view.
-            if let Some(fields) = value.as_object_mut()
-                && fields.get("description").is_some_and(Value::is_string)
-            {
-                fields.shift_remove("description");
+            if let Some(fields) = value.as_object_mut() {
+                if fields.get("description").is_some_and(Value::is_string) {
+                    fields.shift_remove("description");
+                }
+                if fields
+                    .get("externalReferences")
+                    .is_some_and(Value::is_array)
+                {
+                    fields.shift_remove("externalReferences");
+                }
             }
             Ok(Self(value))
         }
@@ -402,23 +408,26 @@ impl Analysis for Recheck {
 }
 
 #[test]
-fn staged_components_release_only_description_text() -> Result<()> {
+fn staged_components_release_descriptions_and_external_references() -> Result<()> {
     let bytes = br#"{
         "bomFormat":"CycloneDX","specVersion":"1.5","description":"root",
-        "components":[{"description":"a\"b","name":"first","extra":{"description":"nested"}},
-                      {"description":"old","description":42},null]
+        "externalReferences":[],
+        "components":[{"description":"a\"b","name":"first","extra":{"description":"nested","externalReferences":[]},
+                       "externalReferences":[{"type":"documentation","url":"https://example.invalid"}]},
+                      {"description":"old","description":42,"externalReferences":[],"externalReferences":false},null]
     }"#;
     let mut expected = parse(bytes)?;
-    expected["components"][0]
-        .as_object_mut()
-        .unwrap()
-        .shift_remove("description");
+    let component = expected["components"][0].as_object_mut().unwrap();
+    component.shift_remove("description");
+    component.shift_remove("externalReferences");
     assert_eq!(parse_staged(bytes)?, expected);
     let duplicate =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":null,"components":[]}"#;
     assert_eq!(parse_staged(duplicate)?, parse(duplicate)?);
     let malformed =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"description":"\uD800"}]}"#;
+    assert!(parse_staged(malformed).is_err());
+    let malformed = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"externalReferences":[{"url":"\uD800"}]}]}"#;
     assert!(parse_staged(malformed).is_err());
     Ok(())
 }
@@ -430,6 +439,7 @@ fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
     let mut file = tempfile::NamedTempFile::new()?;
     let mut bom = parse(include_bytes!("../../fixtures/json/image.cdx.json"))?;
     bom["components"][0]["description"] = "staged text".into();
+    bom["components"][0]["externalReferences"] = serde_json::json!([{"type":"documentation"}]);
     let bytes = serde_json::to_vec(&bom)?;
     file.write_all(&bytes)?;
     let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
@@ -442,6 +452,11 @@ fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
     };
     let expected = parse_staged(&bytes)?;
     assert!(expected["components"][0].get("description").is_none());
+    assert!(
+        expected["components"][0]
+            .get("externalReferences")
+            .is_none()
+    );
     assert_eq!(read_saved(&ctx)?.0, expected);
     assert_eq!(fs::read(&ctx.input)?, bytes);
     let mut file = cli.staged.as_ref().unwrap().as_file();

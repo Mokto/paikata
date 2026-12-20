@@ -200,9 +200,9 @@ parsing, the child maps that verified copy read-only, falling back to
 file reads if mapping fails. It never maps the submitted file. Up to
 16 MiB, cached rechecks can compare the original JSON bytes without a
 second copy. At all sizes the mapped reader parses each top-level component
-in full, then releases its `description` string. The rest of the
-parsed JSON still occupies memory. External readers get the complete,
-verified copy.
+in full, then releases its `description` string and `externalReferences`
+array. The rest of the parsed JSON still occupies memory. External readers
+get the complete, verified copy.
 
 A mismatch or invalid inventory fails the job. The digest identifies
 bytes, not their origin. Keep the authorized repository, revision,

@@ -430,6 +430,64 @@ The shorter-description case took 25.32 ms longer by median wall time.
 Padding alone did not save memory. The two smallest inputs stayed on
 the unchanged small-file path but also had higher median latency.
 
+## Component external references in worker inventories
+
+Compared with `4b010b9` on Linux arm64, two CPUs, 2 GiB, tmpfs scratch,
+no network and identical read-only snapshots. Each new worker handled
+three sequential jobs with different IDs. One excluded warm-up pair and
+five alternating pairs per input. All 180 timed jobs completed, with
+identical JSON and SARIF bytes per input. Across 30 starts per build,
+median readiness was 2.69 / 2.70 ms and ready worker RSS 9.50 / 9.62 MiB.
+
+The 25,000-library references case is the previous description test's
+control: seven documentation references and one property per library. The
+9,000-library variant takes the first 9,000 entries, below the 16 MiB
+cache threshold. The mapped reader validates each full component, then
+releases its `externalReferences` array. The private file is unchanged.
+The description-only controls have 1,500 or 640 bytes of text per library.
+
+Median **within-pair savings**; negatives are regressions. Wall and cgroup
+CPU are averaged over three requests per worker before subtracting. Peak
+is the entire cgroup including the driver, tmpfs and charged file cache.
+Anonymous memory is the largest of the three sampled per-job peaks.
+
+| Inventory | Wall ms | CPU ms | Peak MiB | Anonymous MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 2 KiB | -0.06 | -0.15 | 0.12 | 0.00 |
+| 9,000 descriptions | -8.70 | -8.97 | -1.70 | -0.61 |
+| 9,000 with references | 9.02 | 12.00 | 36.77 | 40.50 |
+| 25,000 with references | 19.51 | 25.45 | 86.30 | 105.55 |
+| 25,000 descriptions | 9.52 | 9.33 | -0.16 | -0.58 |
+| Padded to 128 MiB | -6.78 | -5.98 | -1.14 | -12.12 |
+
+Both reference cases used less peak memory in every pair. Timings varied:
+for 25,000 libraries with references, the first request took 12.50 ms
+longer and subsequent jobs averaged 26.99 ms less by median paired change.
+The three-job wall delta ranged from 188 ms slower to 182 ms faster per
+job. These runs show a memory improvement, not a consistent speedup.
+
+A separate local timing build measured the worker child command on those
+same inputs, one warm-up then five runs each. Timers covered staging
+(private copy and digest), parsing the verified mapping, and waiting for
+the subprocess after spawn. Only scalar durations and byte counts were
+collected. Medians in milliseconds; the subprocess can overlap other work.
+
+| Inventory | Stage | Parse | Subprocess | Subprocess stdout bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 2 KiB | 0.07 | 0.03 | — | — |
+| 9,000 descriptions | 8.44 | 8.40 | 327.55 | 79 |
+| 9,000 with references | 4.04 | 20.31 | 300.97 | 79 |
+| 25,000 with references | 10.01 | 57.35 | 1,072.21 | 79 |
+| 25,000 descriptions | 9.76 | 15.50 | 1,051.69 | 79 |
+| Padded to 128 MiB | 64.00 | 38.72 | 37.47 | 1,530 |
+
+Trivy gets a path to the verified file, not another serialization of the
+parsed JSON. Wait time includes its own file reads and processing; this is
+not a measure of IPC overhead. In separate uninstrumented `wait4` runs
+with 25,000 libraries and references, median peak process RSS was 272.02 /
+275.08 MiB. This measures the highest process peak, not the concurrent
+memory of the whole cgroup. The timing build is not shipped.
+
 ## Rust Zstandard decoding and verified inventory reads
 
 Compared with `75a47d2`. The Rust `zstd-native` decoder replaces the C
@@ -1432,6 +1490,53 @@ were byte-identical across builds for each case. These measurements cover
 file imports only, not live checks or JVM startup.
 
 ## Headless scanner image
+
+### Native code in the Rust executable
+
+Audit the **packaged** release, not a local debug build. The `build` stage
+has the same executable before stripping, its dependency archives and the
+linker's tools. Run for each platform, for example:
+
+```sh
+docker build --platform linux/arm64 --target build -t paikata-local:link-audit .
+docker run --rm --platform linux/arm64 --network none --read-only \
+  --entrypoint sh paikata-local:link-audit -ec '
+  readelf -d /out/paikata | grep NEEDED
+  stat -c %s /out/paikata
+  find target/release/build -name "*.a" -printf "%f\n" | sort
+  nm -S --defined-only target/release/paikata |
+    grep -E " (ts_(small_)?parse_table|pm_parser_init|hs_scan|aws_lc_.*init|sha256_compress|_?blake3_.*)$"
+  '
+```
+
+On `4b010b9` the stripped Linux binary was 51,197,200 bytes on arm64 and
+61,878,480 on amd64. Both need OpenSSL 3 (`libssl` and `libcrypto`),
+`libgcc_s`, `libm`, `libc` and the platform loader. Removing the OpenSSL
+CLI did not remove the libraries used for signature verification.
+
+- Both builds embed Tree-sitter, Prism, AWS-LC and the Hyperscan (amd64)
+  or Vectorscan (arm64) runtime. `ldd` alone misses these. RE2 in the
+  separate Gitleaks executable is not a Paikata shared library.
+- The 20 `ts_parse_table` and `ts_small_parse_table` symbols total
+  **15,505,306 bytes** on each architecture. That is read-only table data
+  for ten grammars, not resident memory or the cost of a single parser.
+  Concatenating just those ranges in file order from the stripped arm64
+  executable gave 1,042,255 bytes at gzip level 6. This is not a prediction
+  of layer savings: the replacement needs its own parser data.
+- Cargo produced BLAKE3 native archives on both platforms and
+  `libsha256.a` from `sha2-asm` on arm64. Neither BLAKE3 symbols nor that
+  archive's `sha256_compress` entry were present in the linked executable.
+  The arm64 `sha2` implementation has its own Rust symbol. Removing build
+  inputs alone would not demonstrate runtime savings.
+
+Across seven separate Linux arm64 starts of the inventory change, median
+worker RSS at readiness was 9,844 KiB (`/proc/<pid>/smaps`). The executable
+accounted for 6,412 KiB, `libcrypto` for 1,400 KiB and `libssl` for 248 KiB.
+These are resident mappings including shared pages, not additive private
+savings per worker. No helper ran at readiness. The stripped binary stayed
+at 51,197,200 bytes. For startup, measure the cost of loading the signature
+verification libraries before prioritizing grammar rewrites by file size.
+Retain support for all key types. No runtime library was removed here.
 
 ### Comparing transport compression
 
