@@ -54,7 +54,8 @@ objects reachable from both requested commits before checkout. It never installs
 advertised refs or uses host Git configuration, credential helpers or proxies.
 The loader limits bundle headers and HTTP ref advertisements to 16 MiB, input
 and checked-out file data to 8 GiB each, decoded object buffers to 256 MiB and
-expanded tree data to 32 MiB.
+expanded tree data to 32 MiB. Pack indexing, integrity verification and
+worktree checkout each use at most two threads within the worker CPU budget.
 
 The worker verifies the detached checkout, runs the same code, history,
 infrastructure-as-code and inventory checks as `scan`, and removes the private
@@ -198,8 +199,8 @@ the expected length and digest reaches offline `sbom` analysis. For
 parsing, the child maps that verified copy read-only, falling back to
 file reads if mapping fails. It never maps the submitted file. Up to
 16 MiB, cached rechecks can compare the original JSON bytes without a
-second copy. For larger inventories the mapped reader parses each top-level
-component in full, then releases its `description` string. The rest of the
+second copy. At all sizes the mapped reader parses each top-level component
+in full, then releases its `description` string. The rest of the
 parsed JSON still occupies memory. External readers get the complete,
 verified copy.
 

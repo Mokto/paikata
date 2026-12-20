@@ -252,6 +252,57 @@ hashes. JSON and SARIF matched byte for byte within each row. Five synthetic
 gzip archives also matched, including a two-member stream. Those runs lacked
 offline lifecycle data and are excluded from timings.
 
+## Mapped inventories and wide checkouts
+
+To isolate the large-inventory regression, run the same 9,000-library
+inventory with the CLI from `71cdd7e` and the shared Trivy executable from
+`1918011`, each mounted read-only at the same path in each build. Use a
+warm-up then eight rounds rotating the four combinations, three sequential
+requests per worker. On the `1918011` image, switching just the executable
+added a median **22.11 ms** per request within rounds (eight of eight
+slower). On `71cdd7e` it added **17.86 ms** (seven of eight slower, one
+outlier 297 ms faster). JSON and SARIF matched for all 108 requests. This
+isolates a binary effect, not its internal cause. Keep the shared executable
+rather than restoring a second copy.
+
+The Rust reader now releases top-level component description strings as it
+parses verified mappings even within the 16 MiB cache limit. Original bytes
+remain available for exact comparisons and external readers. Checkout now
+uses gitoxide's parallel implementation with a two-worker ceiling. In the
+sorted index, only paths that prefix the next path need a directory search.
+An intervening `a.txt` does not hide a conflict between `a` and `a/b`.
+
+Compared with `7a0de7d` on Linux arm64, two CPUs, 2 GiB, tmpfs scratch,
+no network and identical read-only snapshots. Synthetic bundles contain
+full single-commit histories. One excluded warm-up pair and seven pairs
+alternating build order per input. Each fresh worker took three jobs on
+the same input with distinct IDs. All 294 measured jobs completed with
+byte-identical JSON and SARIF per input. Across 49 starts per build,
+median readiness went from 3.48 to 3.67 ms and worker RSS from 10.14 to
+9.48 MiB. No startup improvement claimed.
+
+Median **within-pair savings**, so negative means a regression. Average
+per-request wall, checkout and cgroup CPU over the three jobs in each
+worker before subtracting. Peak is the whole cgroup including the driver,
+tmpfs and charged file cache, not process RSS.
+
+| Input | Wall ms | Checkout ms | CPU ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| README | 0.16 | -0.11 | -0.21 | -0.73 |
+| 250 lockfiles | 1.22 | 0.31 | 3.08 | -1.41 |
+| 2,504 files | 13.95 | 8.34 | 8.89 | -0.98 |
+| 12,504 files | 25.75 | 24.93 | -27.38 | -0.34 |
+| 2 KiB inventory | -1.28 | — | -2.13 | -0.22 |
+| Same inventory padded to 16 MiB | -0.61 | — | 3.66 | 1.07 |
+| 9,000 libraries, 14.2 MiB | -1.55 | — | -1.45 | 15.22 |
+
+Both wide checkouts improved in all seven pairs. At 12,504 files the
+median paired wall savings were 0.95 ms on the first job and 40.91 ms
+averaging the next two. This trades CPU for latency. The large inventory
+saved 14.66 MiB of sampled peak anonymous memory. Its paired wall changes
+ranged from 68 ms slower to 39 ms faster; the memory change does not
+resolve the CLI latency regression.
+
 ## Parsing verified worker inventories
 
 Compared with `67adb2e` (streamed staging) on Linux arm64 with two CPUs,
@@ -1326,6 +1377,49 @@ were byte-identical across builds for each case. These measurements cover
 file imports only, not live checks or JVM startup.
 
 ## Headless scanner image
+
+### Comparing transport compression
+
+Compare two **local** Buildx OCI exports of the same revision and platform.
+Force both codecs: an ordinary gzip export can reuse cached zstd layers.
+Name the local image so Buildx includes subjects in the in-toto statements.
+`tests/image-compression.py` uses Python 3.14's standard library on the
+build host, not in the runtime image. It checks every compressed digest and
+expanded layer digest, ordered root filesystem and runtime configuration.
+It excludes attestations, configs and manifest metadata from layer sizes.
+
+```sh
+for codec in gzip zstd; do
+  compression=$codec
+  if [ "$codec" = zstd ]; then compression=zstd,compression-level=10; fi
+  docker buildx build --platform linux/arm64 --tag paikata-local:transport --provenance=mode=max \
+    --sbom=generator=docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430 \
+    --output "type=oci,compression=$compression,force-compression=true,dest=/tmp/paikata-$codec.tar" .
+done
+python3.14 tests/image-compression.py /tmp/paikata-gzip.tar /tmp/paikata-zstd.tar
+```
+
+One export pair per platform on the `7a0de7d` base with the inventory and
+checkout changes above. Docker 29.8.2, Buildx 0.37.2, native arm64 and
+emulated amd64. The same 26 uncompressed layers and runtime configuration
+were verified within each pair.
+
+| Linux platform | gzip bytes | Zstandard bytes | Saved bytes |
+| --- | ---: | ---: | ---: |
+| arm64 | 477,592,121 | 411,949,767 | 65,642,354 |
+| amd64 | 484,802,388 | 420,184,166 | 64,618,222 |
+
+A separate loopback registry test checked both SPDX and provenance subjects
+against the runtime manifest digest, assembled both multi-platform indexes
+and pulled and launched all four variants with `--version`. An unnamed
+export left both subject lists empty and was excluded. After a warm-up,
+five alternating download pairs into empty client directories took a median
+720 / 693 ms on arm64 and 375 / 336 ms on amd64 (gzip / Zstandard). This
+includes hashing and saving blobs, not extraction or Docker launch. Warm
+clients downloaded no blobs. No compressed layer was reusable across codecs:
+switching from a gzip-only cache required the full Zstandard layer payload.
+Installed bytes do not change. Keep gzip for releases pending target
+registry, signer, runtime and deployment-cache checks.
 
 ### Java compiler symbols
 

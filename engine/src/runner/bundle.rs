@@ -79,6 +79,24 @@ impl gix::objs::Find for Trees<'_> {
     }
 }
 
+fn verify_paths(state: &index::State, stop: &AtomicBool) -> Result<()> {
+    state.verify_entries()?;
+    for pair in state.entries().windows(2) {
+        ensure!(!stop.load(Ordering::Relaxed), crate::Reason::Timeout);
+        let path = pair[0].path(state);
+        if pair[1].path(state).starts_with(path) {
+            // In the verified sort order, `a.txt` can sit between `a` and `a/b`.
+            let mut prefix = path.to_vec();
+            prefix.push(b'/');
+            ensure!(
+                state.prefixed_entries(prefix.as_slice().into()).is_none(),
+                "file/directory conflict"
+            );
+        }
+    }
+    Ok(())
+}
+
 fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Result<()> {
     let (mut input, fetched) = match source {
         Input::Bundle(path) => {
@@ -101,6 +119,7 @@ fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Res
     )?
     .to_thread_local();
     let git = repo.git_dir();
+    let threads = Some(crate::tool::parallelism().min(2));
     let pack = gix_pack::Bundle::write_to_directory(
         &mut input,
         Some(&git.join("objects/pack")),
@@ -110,7 +129,7 @@ fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Res
         repo.object_hash(),
         gix_pack::bundle::write::Options {
             alloc_limit_bytes: Some(MAX_OBJECT),
-            thread_limit: Some(crate::tool::parallelism()),
+            thread_limit: threads,
             ..Default::default()
         },
     )?;
@@ -125,7 +144,7 @@ fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Res
             stop,
             gix_pack::index::verify::integrity::Options {
                 verify_mode: gix_pack::index::verify::Mode::HashCrc32Decode,
-                thread_limit: Some(crate::tool::parallelism()),
+                thread_limit: threads,
                 ..Default::default()
             },
         )?;
@@ -143,6 +162,7 @@ fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Res
     let tree = repo.find_commit(id)?.tree_id()?;
     let mut options =
         repo.checkout_options(gix::worktree::stack::state::attributes::Source::IdMapping)?;
+    options.thread_limit = threads;
     options.destination_is_initially_empty = true;
     options.fs.symlink = false;
     let trees = Trees {
@@ -151,7 +171,7 @@ fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Res
         interrupted: stop,
     };
     let state = index::State::from_tree(&tree, trees, options.validate)?;
-    state.verify_entries()?;
+    verify_paths(&state, stop)?;
     // gix-worktree-state 0.38 counts files before it writes the deferred symlinks.
     let mut links = 0;
     let mut remaining = MAX_BYTES;
@@ -163,13 +183,6 @@ fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Res
                 .ok_or(crate::Reason::ResourceLimit)?;
         }
         links += usize::from(entry.mode == index::entry::Mode::SYMLINK);
-        let path = entry.path(&state);
-        let mut prefix = path.to_vec();
-        prefix.push(b'/');
-        ensure!(
-            state.prefixed_entries(prefix.as_slice().into()).is_none(),
-            "file/directory conflict"
-        );
     }
     let mut index = index::File::from_state(state, repo.index_path());
     let out = gix::worktree::state::checkout(
@@ -224,6 +237,25 @@ pub(super) fn checkout(dir: &Path, source: Input<'_>, commit: &str, timeout: u64
 }
 
 #[test]
+fn file_conflicts_need_not_be_adjacent() -> Result<()> {
+    let hash = gix::hash::Kind::Sha1;
+    let mut state = index::State::new(hash);
+    let stop = AtomicBool::new(false);
+    for path in ["a", "a.txt", "a/b"] {
+        verify_paths(&state, &stop)?;
+        state.dangerously_push_entry(
+            Default::default(),
+            gix::ObjectId::null(hash),
+            index::entry::Flags::empty(),
+            index::entry::Mode::FILE,
+            path.into(),
+        );
+    }
+    assert!(verify_paths(&state, &stop).is_err());
+    Ok(())
+}
+
+#[test]
 fn detached_checkout_checks_objects_and_materializes_links_as_text() -> Result<()> {
     use std::{
         os::unix::fs::{PermissionsExt, symlink},
@@ -248,6 +280,9 @@ fn detached_checkout_checks_objects_and_materializes_links_as_text() -> Result<(
     fs::write(&file, b"first")?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o755))?;
     symlink("../outside", src.path().join("link"))?;
+    for i in 0..256 {
+        fs::write(src.path().join(format!("sub/file.{i}")), i.to_string())?;
+    }
     git(&["add", "."]);
     git(&["commit", "-qm", "first"]);
     let first = git(&["rev-parse", "HEAD"]);
@@ -270,6 +305,12 @@ fn detached_checkout_checks_objects_and_materializes_links_as_text() -> Result<(
         assert_eq!(fs::read(dst.path().join("link"))?, b"../outside");
         let file = dst.path().join("sub/file");
         assert_eq!(fs::read(&file)?, b"first");
+        for i in 0..256 {
+            assert_eq!(
+                fs::read(dst.path().join(format!("sub/file.{i}")))?,
+                i.to_string().as_bytes()
+            );
+        }
         assert_ne!(file.metadata()?.permissions().mode() & 0o111, 0);
     }
     let dst = tempfile::tempdir()?;
