@@ -215,24 +215,8 @@ fn installed(c: &Value) -> Option<(&'static str, Library<'_>)> {
             ("Node.js", name, group)
         }
         "python-pkg" => {
-            let dist = path
-                .strip_suffix(".dist-info/METADATA")?
-                .rsplit('/')
-                .next()?;
-            let (name, v) = dist.rsplit_once('-')?;
-            if v != version
-                || version.split('.').any(str::is_empty)
-                || !base.starts_with(|c: char| c.is_ascii_alphanumeric())
-                || !base.ends_with(|c: char| c.is_ascii_alphanumeric())
-                || !base
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-                || crate::upgrade::pypi::normalize(name) != crate::upgrade::pypi::normalize(base)
-                || url
-                    != format!(
-                        "pkg:pypi/{}@{version}",
-                        base.to_ascii_lowercase().replace('_', "-")
-                    )
+            if !super::python::matches(path, base, version)
+                || url != super::python::purl(base, version)
             {
                 return None;
             }
@@ -357,7 +341,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
             name: text(os, "version")?.into(),
         },
         packages: Vec::new(),
-        node: BTreeMap::new(),
+        libraries: BTreeMap::new(),
     };
     let root_ref = text(root, "bom-ref")?;
     let os_ref = text(os, "bom-ref")?;
@@ -635,7 +619,7 @@ mod tests {
                 name: "24.04".into(),
             },
             size: 1024,
-            node: BTreeMap::new(),
+            libraries: BTreeMap::new(),
             packages: vec![Package {
                 id: "libfoo@1:2.0-3".into(),
                 name: "libfoo".into(),

@@ -4515,3 +4515,67 @@ from 5.3 ms to 235.5 ms because the baseline stopped at fallback, before
 Trivy did the extraction. Both controls had slower individual runs. Alpine
 used 0.1 ms more median CPU and 0.3 MiB more RSS. Python used 1.7 MiB more
 RSS and 0.3 MiB more at cgroup peak. No runtime dependency was removed.
+
+## Installed Python packages in image archives
+
+The pinned `python:3.12-slim` and `python:3.12-alpine` development images
+each contain just one installed distribution, `pip` 25.0.1. The first
+implementation matched the reports but still ran `trivy image` on all eight
+Docker and OCI variants. Each image also contains six Windows launchers
+under `pip/_vendor/distlib`. Trivy treats `.exe` files as executables even
+without execute bits. Applying the existing streaming build-information
+check, rather than exempting specific files or paths, lets these launchers
+pass. Current and legacy Rust section names and Go build information still
+force a full inventory fallback.
+
+The [image fixtures](images.py) include a Python distribution installed in
+two locations, a Node.js package, a whiteout, a licence change at the same
+version and a declared but absent dependency. Compare the package URL **and**
+path when resolving random component references. Check the digest against
+the entire metadata file, including the body, even though only the headers
+supply package details. Python components have no `PkgID` property.
+
+Splitting licence classifiers from the right incorrectly read
+`License :: A :: :: MIT` as `MIT`. Trivy splits non-overlapping separators
+from the left. The reader now follows that order and the regression check
+retains `:: MIT` before CycloneDX encoding.
+
+Against main `e7fd359` and forced Trivy, all 109 archives matched on exit
+status, incomplete scopes and byte-for-byte JSON and SARIF. All 105 available
+CycloneDX inventories matched after normalizing random references, including
+all component properties and dependency edges. Each Python variant changed
+from `trivy image` plus `trivy sbom` to `trivy sbom` alone. The 85 OS-only
+and eight Node.js variants kept their native inventory paths. Four other
+archives still used Trivy for inventory and the four `nginx:1.27` variants
+without a Java database still returned no inventory. In 33 additional synthetic
+comparisons, all 17 native inventories and 16 fallbacks matched the reference
+reports and normalized inventories. These included a 120-distribution layer,
+reinstalls, multiple classifiers and metadata that requires licence-file review.
+All 210 records in the separate 35-snapshot source audit matched exactly.
+
+Five alternating-order pairs per archive on the same local offline snapshot,
+main → native extraction. Medians for `paikata image --archive` with
+`--offline --metrics`, fresh container per run, excluding container startup.
+Both builds used the same zlib-rs gzip reader. CPU includes child processes.
+RSS is the largest process peak; cgroup peak includes the test-only Python
+harness and charged file cache. All 60 runs had incomplete `eol` coverage.
+These are development measurements, not complete-scan or worker timings.
+
+| Archive | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Python 3.12 slim, Docker gzip | 604.2 → 276.4 | 823.0 → 298.1 | 133.7 → 142.5 | 66.8 → 136.9 |
+| Python 3.12 Alpine, Docker gzip | 338.2 → 130.3 | 416.4 → 137.8 | 131.7 → 109.3 | 65.6 → 65.6 |
+| Python 3.12 slim, OCI zstd | 301.8 → 168.8 | 367.3 → 184.8 | 161.2 → 113.6 | 130.1 → 47.9 |
+| Python 3.12 Alpine, OCI zstd | 203.3 → 101.4 | 240.2 → 108.1 | 145.2 → 107.5 | 96.3 → 43.3 |
+| Alpine 3.21, OS-only control | 26.0 → 23.3 | 20.9 → 20.7 | 24.1 → 25.6 | 20.9 → 21.1 |
+| Node 20 slim, Docker gzip control | 441.3 → 419.5 | 467.5 → 442.9 | 168.3 → 169.9 | 163.8 → 163.6 |
+
+Wall time fell in all 20 Python pairs. The median fell by 327.8 and 207.9 ms
+on Docker and 133.0 and 101.9 ms on OCI. Docker slim used **70.1 MiB more**
+at cgroup peak and 8.8 MiB more RSS. Rust now reaches the base layer instead
+of handing off early. Its 28.8 MiB compressed and 98.4 MiB expanded buffers
+fit within the existing 192 MiB budget. The `image_packages` stage rose from
+58.7 to 212.7 ms there because the old timing excluded Trivy's extraction.
+The streaming OCI variants used 82.2 and 53.0 MiB less at cgroup peak. Both
+controls had slower individual runs and slightly higher median RSS. The
+external recheck remains; no runtime dependency was removed.

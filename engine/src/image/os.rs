@@ -1,6 +1,7 @@
-//! Debian, Ubuntu, Alpine and installed Node.js packages, merged as in `applier.ApplyLayers`.
+//! Debian, Ubuntu, Alpine and installed language packages, merged as in `applier.ApplyLayers`.
 //! Any file another enabled analyzer could read declines the image, so Trivy keeps it.
 use super::{archive, licensing, versions};
+use aws_lc_rs::digest::{SHA1_FOR_LEGACY_USE_ONLY, digest};
 use regex::Regex;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -90,7 +91,7 @@ struct LayerResult {
     os: Os,
     /// File path and packages, as `PackageInfo`.
     packages: Vec<(String, Vec<Package>)>,
-    node: BTreeMap<String, Option<Package>>,
+    libraries: BTreeMap<String, Option<Package>>,
     /// Copyright file path, package directory name and licences.
     licenses: Vec<(String, String, Vec<String>)>,
 }
@@ -187,15 +188,14 @@ fn foreign(path: &str) -> bool {
             | "JuliaManifest.toml"
             | "Project.toml"
             | "JuliaProject.toml"
-    ) || path.contains(".dist-info")
-        || path.contains("egg-info")
+    ) || path.contains("egg-info")
         || path.contains("EGG-INFO")
         || path.ends_with(".egg")
         || path.contains("conda-meta/")
         || path.ends_with(".gemspec")
         || path.ends_with(".deps.json")
         || lower.ends_with("packages.props")
-        || matches!(ext.as_deref(), Some("jar" | "war" | "ear" | "par" | "exe"))
+        || matches!(ext.as_deref(), Some("jar" | "war" | "ear" | "par"))
         || [".spdx", ".spdx.json", ".cdx", ".cdx.json"]
             .iter()
             .any(|s| path.ends_with(s))
@@ -225,7 +225,8 @@ fn foreign(path: &str) -> bool {
 /// Go and Rust binaries that Trivy's binary analyzers would read.
 fn binary_with_packages(data: &[u8]) -> bool {
     memchr::memmem::find(data, b"\xff Go buildinf:").is_some()
-        || memchr::memmem::find(data, b".dep-v0").is_some()
+        || memchr::memmem::find(data, b"dep-v0").is_some()
+        || memchr::memmem::find(data, b"rust-deps-v0").is_some()
 }
 
 /// `textproto.Reader.ReadMIMEHeader` for one dpkg paragraph. `None` declines; `Some(None)` is
@@ -544,10 +545,35 @@ fn binary_stream(r: &mut dyn Read, window: &mut [u8]) -> Option<bool> {
     }
 }
 
+fn manifest(data: &mut dyn Read, path: &str, remaining: &mut usize) -> Option<Option<Package>> {
+    if path.len() > 4096 || path.contains('\\') || path.chars().any(char::is_control) {
+        return None;
+    }
+    *remaining = remaining.checked_sub(path.len() + 1024)?;
+    let limit = (*remaining).min(1 << 20);
+    let mut bytes = Vec::new();
+    data.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() > limit {
+        return None;
+    }
+    *remaining -= bytes.len();
+    let mut pkg = if path.ends_with("/METADATA") {
+        super::python::metadata(path, &bytes)?
+    } else if let Some(pkg) = super::node::manifest(&bytes)? {
+        pkg
+    } else {
+        return Some(None);
+    };
+    let hash = digest(&SHA1_FOR_LEGACY_USE_ONLY, &bytes);
+    let hex = hash.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    pkg.digest = Some(("SHA-1", hex, "file-content"));
+    Some(Some(pkg))
+}
+
 fn analyze(
     r: &mut dyn std::io::BufRead,
     deadline: Instant,
-    node_budget: &mut usize,
+    manifest_budget: &mut usize,
 ) -> Option<LayerResult> {
     let mut result = LayerResult::default();
     let mut window = Vec::new();
@@ -576,9 +602,9 @@ fn analyze(
             result.whiteouts.push(format!("{dir}{name}"));
             return Some(());
         }
-        if file == "package.json"
-            && (header.kind != b'0' || header.name.split('/').any(|p| p == ".."))
-        {
+        let python = file == "METADATA" && path.contains(".dist-info");
+        let metadata = file == "package.json" || python;
+        if metadata && (header.kind != b'0' || header.name.split('/').any(|p| p == "..")) {
             return None;
         }
         if !matches!(header.kind, b'0' | b'5' | b'7') {
@@ -590,13 +616,13 @@ fn analyze(
         if header.kind == b'5' {
             return Some(());
         }
-        let executable = header.mode & 0o111 != 0;
-        if file == "package.json" {
+        let executable = header.mode & 0o111 != 0 || file.ends_with(".exe");
+        if metadata {
             if executable {
                 return None;
             }
-            let pkg = super::node::manifest(data, &path, node_budget)?;
-            return result.node.insert(path, pkg).is_none().then_some(());
+            let pkg = manifest(data, &path, manifest_budget)?;
+            return result.libraries.insert(path, pkg).is_none().then_some(());
         }
         let wanted = matches!(
             path.as_str(),
@@ -706,7 +732,7 @@ fn analyze(
 pub(super) struct Inventory {
     pub os: Os,
     pub packages: Vec<Package>,
-    pub node: BTreeMap<String, Package>,
+    pub libraries: BTreeMap<String, Package>,
     pub size: u64,
 }
 
@@ -723,14 +749,14 @@ pub(super) fn inventory(
     let mut layers = Vec::new();
     layers.resize_with(image.diff_ids.len(), LayerResult::default);
     let mut size = 0u64;
-    let mut node_budget = 16 << 20;
+    let mut manifest_budget = 16 << 20;
     // Small upper layers can rule out the native path before a large inflation. Keep the
     // base last for reading, but apply whiteouts and determine origins in manifest order.
     for index in image.read_order() {
         let (digest, total, mut result) = image.layer(index, EXPANDED - size, deadline, |r| {
-            analyze(r, deadline, &mut node_budget)
+            analyze(r, deadline, &mut manifest_budget)
         })?;
-        if !result.node.is_empty() && image.diff_ids[index].len() > 128 {
+        if !result.libraries.is_empty() && image.diff_ids[index].len() > 128 {
             return Err("inventory");
         }
         result.digest = digest;
@@ -745,31 +771,33 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
     let mut os = Os::default();
     let mut infos: BTreeMap<String, Vec<Package>> = BTreeMap::new();
     let mut licenses: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
-    let mut node: BTreeMap<String, Package> = BTreeMap::new();
+    let mut libraries: BTreeMap<String, Package> = BTreeMap::new();
     let mut origins = HashMap::new();
     for layer in &layers {
         for path in layer.opaque.iter().chain(&layer.whiteouts) {
             infos.retain(|k, _| !deleted(k, path));
             licenses.retain(|k, _| !deleted(k, path));
-            if !node.is_empty() {
-                node.remove(path);
+            if !libraries.is_empty() {
+                libraries.remove(path);
                 let prefix = format!("{path}/");
-                while let Some((key, _)) = node.range(prefix.clone()..).next() {
+                while let Some((key, _)) = libraries.range(prefix.clone()..).next() {
                     if !key.starts_with(&prefix) {
                         break;
                     }
-                    node.remove(&key.clone());
+                    libraries.remove(&key.clone());
                 }
             }
         }
-        for (path, pkg) in &layer.node {
+        for (path, pkg) in &layer.libraries {
             if let Some(pkg) = pkg {
                 // A reinstall keeps its first matching layer but takes the latest file's metadata.
-                let origin = origins.entry((path, &pkg.id)).or_insert(layer);
+                let origin = origins
+                    .entry((path, &pkg.name, &pkg.version))
+                    .or_insert(layer);
                 let mut installed = pkg.clone();
                 installed.layer_digest = origin.digest.clone();
                 installed.layer_diff_id = origin.diff_id.clone();
-                node.insert(path.clone(), installed);
+                libraries.insert(path.clone(), installed);
             }
         }
         os.merge(layer.os.clone());
@@ -816,7 +844,7 @@ fn merge(layers: Vec<LayerResult>, size: u64) -> Option<Inventory> {
     Some(Inventory {
         os,
         packages,
-        node,
+        libraries,
         size,
     })
 }
@@ -860,7 +888,7 @@ mod tests {
         let manifest = br#"{"name":"x","version":"1.0.0","dependencies":{"not-installed":"^2"}}"#;
         let file = (path, &manifest[..], 0o644);
         let parsed = layer(&[file]).unwrap();
-        let pkg = parsed.node[path].as_ref().unwrap();
+        let pkg = parsed.libraries[path].as_ref().unwrap();
         assert_eq!(pkg.id, "x@1.0.0");
         assert!(pkg.depends_on.is_empty());
         assert!(layer(&[file, file]).is_none());
@@ -992,6 +1020,10 @@ mod tests {
         for foreign in [
             ("app/node_modules/x/package.json", &b"{}"[..], 0o644),
             ("usr/bin/app", b"\xff Go buildinf:", 0o755),
+            ("app.exe", b"\xff Go buildinf:", 0o644),
+            ("app.exe", b".dep-v0", 0o644),
+            ("app.exe", b"rdep-v0", 0o644),
+            ("app.exe", b".rust-deps-v0", 0o644),
             (
                 "usr/lib/python3/dist-packages/x.dist-info/METADATA",
                 b"",

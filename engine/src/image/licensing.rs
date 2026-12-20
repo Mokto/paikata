@@ -409,8 +409,12 @@ pub(super) fn dpkg_line(value: &str) -> Option<Vec<String>> {
         .unwrap_or(s);
     s = s.strip_suffix(" license").unwrap_or(s);
     let s = s.trim_matches(|c: char| space(c as u8));
+    Some(split(s))
+}
+
+pub(super) fn split(s: &str) -> Vec<String> {
     if s.is_empty() {
-        return Some(vec![]);
+        return vec![];
     }
     let lower = s.to_ascii_lowercase();
     if [
@@ -429,7 +433,7 @@ pub(super) fn dpkg_line(value: &str) -> Option<Vec<String>> {
     .iter()
     .any(|k| lower.contains(k))
     {
-        return Some(vec![format!("{TEXT}{s}")]);
+        return vec![format!("{TEXT}{s}")];
     }
     let mut licenses: Vec<String> = Vec::new();
     for part in SPLIT.split(s) {
@@ -463,7 +467,7 @@ pub(super) fn dpkg_line(value: &str) -> Option<Vec<String>> {
         }
         licenses.push(part.into());
     }
-    Some(licenses)
+    licenses
 }
 
 /// `licensing.NormalizeLicenses` then `lo.Uniq`.
