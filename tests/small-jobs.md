@@ -669,6 +669,89 @@ The shorter-description case took 25.32 ms longer by median wall time.
 Padding alone did not save memory. The two smallest inputs stayed on
 the unchanged small-file path but also had higher median latency.
 
+## Saved dependency graph memory
+
+On saved-file rechecks that don't need byte comparisons for native
+eligibility, Paikata validates each CycloneDX `dependencies` row as JSON,
+then retains only the parent reference and ordered child strings. The OSV
+inventory reader and dependency paths share those rows. This preserves
+repeated references, cycles and the distinction between an omitted row
+and an explicit empty row. OSV still takes the last row for a repeated
+parent; the path builder still declines ambiguous graphs. A missing or
+non-string parent or a non-array, non-null `dependsOn` falls back to the
+full JSON reader, preserving partial coverage and the original errors.
+
+This applies to standalone files and verified worker mappings, including
+inventories over 16 MiB. The native eligibility checks on smaller cached
+files still use the full graph and original bytes. Generated inventories,
+the worker's non-mapped file fallback and the external readers are unchanged.
+
+Against `277227f` and forced Trivy, all 88 saved-file cases matched on
+JSON, SARIF, fingerprints and failed scopes. Of those, 26 were complete,
+30 retained incomplete `deps`, five incomplete `deps` and `license`, and
+27 incomplete `eol`. Scanner calls and fallback reasons matched main.
+Controls included repeated keys and rows, omitted links, malformed children,
+extra fields and the Express inventory padded with JSON whitespace to
+16 MiB and one byte over. Both padded cases matched the unpadded report
+with 56 findings. Nine successive jobs in one Linux worker per build
+matched standalone reports, status and routing, including the dense graph
+and padded Express. All 54 deployed cases matched main, and the eight
+ordinary and forced `scan` and `sbom` graphs for `brakeman` matched
+after normalization (251 components, 252 rows, 413 edges).
+
+On the [35-snapshot panel](stateless.md#reference-file-coverage), 207 of
+210 JSON and SARIF pairs matched. Both builds reproduced both original
+`marked` variants in the forced scan and both saved rechecks. Dependency
+paths and remediation varied, not fingerprints. All 18 ordinary `marked`
+scan replays matched.
+
+Six alternating pairs per file after one excluded warm-up pair, Linux
+arm64 with two CPUs, 3 GiB, no network and the same read-only snapshots.
+Each `sbom --offline --metrics` ran in a fresh container without source or
+history. All 108 measured reports matched; 96 were complete. Wall excludes
+container startup, CPU includes children, RSS is the largest individual
+process peak and cgroup peak includes the driver and charged file cache.
+Medians before → after:
+
+| Inventory | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic Bundler | 40.6 → 40.4 | 67.5 → 68.3 | 102.3 → 102.8 | 51.5 → 49.5 |
+| `outline` | 40.5 → 39.7 | 47.4 → 46.4 | 37.0 → 37.2 | 33.9 → 33.9 |
+| 9,000 libraries, sparse | 256.4 → 255.5 | 310.2 → 304.1 | 154.8 → 154.0 | 120.7 → 119.6 |
+| 25,000 libraries, sparse | 1027.6 → 1020.5 | 1177.1 → 1167.6 | 240.0 → 245.0 | 270.2 → 275.4 |
+| 25,000 libraries, dense | 1385.2 → 1360.9 | 1652.0 → 1611.6 | 513.0 → 520.1 | 676.9 → 596.7 |
+| Image with extra rows, incomplete | 307.2 → 273.9 | 348.5 → 310.6 | 213.4 → 213.1 | 304.7 → 210.5 |
+| 25,000 with references, no graph | 1100.6 → 1107.0 | 1221.0 → 1225.0 | 278.2 → 278.4 | 302.1 → 295.8 |
+| 9,000 with long descriptions, no graph | 471.5 → 469.2 | 520.1 → 520.3 | 323.7 → 324.5 | 278.6 → 278.3 |
+| Express, padded to 16 MiB + 1 byte | 63.7 → 65.0 | 74.4 → 73.6 | 111.9 → 110.6 | 52.3 → 50.6 |
+
+The synthetic npm graphs have one application pointing at the first library.
+Each library links to the next four (sparse) or 44 (dense), stopping at the
+end. The dense graph (19.44 MiB, 1,099,011 edges) saved 80.2 MiB of median
+cgroup peak, 24.3 ms wall and 40.5 ms CPU. Peak fell in all six pairs,
+though largest-process RSS rose 7.1 MiB. The [image fixture](../fixtures/json/image.cdx.json)
+with 150,000 additional rows of four children saved 94.2 MiB in median
+cgroup peak but retained incomplete offline `eol`. The sparse graphs were
+below 16 MiB and kept their JSON rows. The larger one used 5.2 MiB more
+cgroup peak. The references control took 6.4 ms longer and padded Express
+1.3 ms longer. Bundler took longer in five pairs despite a lower median.
+These synthetic measurements do not establish a general speedup.
+
+To separate Rust memory from the external reader, another six alternating
+pairs per input after warm-up sampled `/proc` RSS about every 5 ms. All
+36 reports matched. These are separate process peaks, not simultaneous
+measurements to add together; sampling can miss brief peaks.
+
+| Inventory | Paikata peak MiB | Trivy peak MiB |
+| --- | ---: | ---: |
+| 25,000 libraries, dense | 242.1 → 146.0 | 515.3 → 529.9 |
+| Image with extra rows, incomplete | 173.6 → 85.1 | 212.4 → 212.2 |
+| 25,000 libraries, sparse | 108.4 → 108.2 | 241.7 → 235.6 |
+
+Paikata's sampled peak fell in all twelve dense and image pairs. Trivy
+still reads the original file and its dense-graph peak varied from
+67.6 MiB lower to 86.8 MiB higher across pairs.
+
 ## Standalone inventory recheck memory
 
 Standalone `sbom` file rechecks now use the same component reader as

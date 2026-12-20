@@ -205,8 +205,10 @@ file reads if mapping fails. It never maps the submitted file. Up to
 second copy. Staging copies and hashes every byte. The mapped parser skips
 only trailing buffers that staging verified contain nothing but JSON
 whitespace. It parses each top-level component in full, then releases its
-`description` string and `externalReferences` array. The rest of the parsed
-JSON still occupies memory. External readers get the complete, verified copy.
+`description` string and `externalReferences` array. Above 16 MiB, the
+mapped reader can keep [dependency links](tests/small-jobs.md#saved-dependency-graph-memory)
+instead of retaining the graph's JSON objects. External readers get the
+complete, verified copy.
 
 A mismatch or invalid inventory fails the job. The digest identifies
 bytes, not their origin. Keep the authorized repository, revision,
@@ -581,8 +583,11 @@ paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out impo
   disabled. Neither needs an advisory database. Rechecking an inventory
   does need the corresponding snapshots. To [reduce memory use](tests/small-jobs.md#standalone-inventory-recheck-memory),
   the file reader parses each top-level component in full, then releases
-  its `description` string and `externalReferences` array. The original
-  file stays intact for external readers and byte comparisons.
+  its `description` string and `externalReferences` array. When the native
+  readers don't need the original bytes for eligibility checks, rechecks
+  can keep the [dependency graph](tests/small-jobs.md#saved-dependency-graph-memory)
+  as ordered references rather than JSON objects. The original file stays
+  intact for external readers and byte comparisons.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. As with Trivy, this scans across namespaces;

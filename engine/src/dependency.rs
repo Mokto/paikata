@@ -110,7 +110,71 @@ fn node(v: &Value) -> Option<Node<'_>> {
     Some(Node { id, name, version })
 }
 
-pub fn apply(bom: &Value, findings: &mut [Finding]) {
+#[cfg_attr(test, derive(Serialize))]
+pub struct Link {
+    #[cfg_attr(test, serde(rename = "ref"))]
+    parent: String,
+    #[cfg_attr(test, serde(rename = "dependsOn"))]
+    children: Box<[String]>,
+}
+
+impl<'de> Deserialize<'de> for Link {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        let mut row = Value::deserialize(input)?;
+        let Some(Value::String(parent)) = row.get_mut("ref").map(Value::take) else {
+            return Err(de::Error::custom("expected dependency reference"));
+        };
+        let children = match row.get_mut("dependsOn").map(Value::take) {
+            None | Some(Value::Null) => Box::default(),
+            Some(Value::Array(values)) => values
+                .into_iter()
+                .filter_map(|v| match v {
+                    Value::String(s) => Some(s),
+                    _ => None,
+                })
+                .collect(),
+            _ => return Err(de::Error::custom("expected dependency array")),
+        };
+        Ok(Self { parent, children })
+    }
+}
+
+pub enum Children<'a> {
+    Json(&'a [Value]),
+    Saved(&'a [String]),
+}
+
+impl<'a> Children<'a> {
+    pub fn iter(&self) -> impl Iterator<Item = &'a str> {
+        let (json, saved): (&[Value], &[String]) = match self {
+            Self::Json(rows) => (rows, &[]),
+            Self::Saved(rows) => (&[], rows),
+        };
+        json.iter()
+            .filter_map(Value::as_str)
+            .chain(saved.iter().map(String::as_str))
+    }
+}
+
+pub fn links<'a>(
+    rows: &'a [Value],
+    saved: &'a [Link],
+) -> impl Iterator<Item = (&'a str, anyhow::Result<Children<'a>>)> {
+    rows.iter()
+        .filter_map(|row| {
+            Some((
+                row["ref"].as_str()?,
+                crate::deps::list(row, "dependsOn").map(Children::Json),
+            ))
+        })
+        .chain(
+            saved
+                .iter()
+                .map(|link| (link.parent.as_str(), Ok(Children::Saved(&link.children)))),
+        )
+}
+
+pub fn apply(bom: &Value, saved: &[Link], findings: &mut [Finding]) {
     let mut groups = HashMap::<_, Vec<_>>::new();
     for finding in findings {
         if finding.dependency.is_some()
@@ -149,15 +213,13 @@ pub fn apply(bom: &Value, findings: &mut [Finding]) {
         }
     }
     let mut graph = HashMap::new();
-    for link in bom["dependencies"].as_array().into_iter().flatten() {
-        let Some(key) = link["ref"].as_str() else {
-            continue;
-        };
-        let mut children: Vec<_> = link["dependsOn"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
+    let rows = bom["dependencies"]
+        .as_array()
+        .map_or(&[][..], Vec::as_slice);
+    for (key, edges) in links(rows, saved) {
+        let mut children: Vec<_> = edges
+            .unwrap_or(Children::Json(&[]))
+            .iter()
             .filter(|k| nodes.contains_key(k))
             .collect();
         children.sort_unstable_by_key(|k| (&nodes[k].name, nodes[k].version));
@@ -302,18 +364,22 @@ mod tests {
                 {"ref":"z","dependsOn":["leaf"]},{"ref":"a","dependsOn":["leaf"]},
                 {"ref":"leaf","dependsOn":["a"]}]
         });
-        let mut rows = [finding(Some("1.0"))];
-        let id = rows[0].fingerprint.clone();
-        apply(&bom, &mut rows);
-        let dep = rows[0].dependency.as_ref().unwrap();
-        assert_eq!(dep.kind, Kind::Transitive);
-        assert_eq!(dep.path, ["a@2", "leaf@1.0"]);
-        rows[0].remediate();
-        assert!(rows[0].remediation.contains("a@2"));
-        assert!(rows[0].remediation.contains("No fixed version"));
+        let id = finding(Some("1.0")).fingerprint;
+        let mut compact = bom.clone();
+        let edges: Vec<Link> = serde_json::from_value(compact["dependencies"].take()).unwrap();
+        for (inventory, saved) in [(&bom, &[][..]), (&compact, edges.as_slice())] {
+            let mut rows = [finding(Some("1.0"))];
+            apply(inventory, saved, &mut rows);
+            let dep = rows[0].dependency.as_ref().unwrap();
+            assert_eq!(dep.kind, Kind::Transitive);
+            assert_eq!(dep.path, ["a@2", "leaf@1.0"]);
+            rows[0].remediate();
+            assert!(rows[0].remediation.contains("a@2"));
+            assert!(rows[0].remediation.contains("No fixed version"));
+        }
         bom["dependencies"][0]["dependsOn"] = json!(["leaf", "a", "z"]);
         let mut rows = [finding(Some("1.0"))];
-        apply(&bom, &mut rows);
+        apply(&bom, &[], &mut rows);
         assert_eq!(rows[0].fingerprint, id);
         assert_eq!(rows[0].dependency.as_ref().unwrap().kind, Kind::Direct);
     }
@@ -326,7 +392,7 @@ mod tests {
             "dependencies":[{"ref":"root","dependsOn":["leaf"]}]
         });
         let mut rows = [finding(Some("1.0"))];
-        apply(&bom, &mut rows);
+        apply(&bom, &[], &mut rows);
         assert_eq!(rows[0].dependency.as_ref().unwrap().kind, Kind::Unknown);
         store(
             &mut bom,
@@ -335,7 +401,7 @@ mod tests {
                 vec![("indirect".into(), "leaf@1.0".into())],
             )]),
         );
-        apply(&bom, &mut rows);
+        apply(&bom, &[], &mut rows);
         let dep = rows[0].dependency.as_ref().unwrap();
         assert_eq!(dep.kind, Kind::Transitive);
         assert!(dep.path.is_empty());
@@ -352,7 +418,7 @@ mod tests {
                 {"ref":"https://SENTINEL","dependsOn":["leaf"]}]
         });
         let mut rows = [finding(Some("1.0")), finding(Some("2")), finding(Some("3"))];
-        apply(&bom, &mut rows);
+        apply(&bom, &[], &mut rows);
         assert_eq!(rows[0].dependency.as_ref().unwrap().kind, Kind::Unknown);
         assert_eq!(rows[1].dependency.as_ref().unwrap().kind, Kind::Direct);
         assert_eq!(rows[2].dependency.as_ref().unwrap().kind, Kind::Unknown);
@@ -360,7 +426,7 @@ mod tests {
         let mut bom = bom;
         bom["dependencies"][0]["dependsOn"] = json!(["other", "leaf"]);
         let mut rows = [finding(None)];
-        apply(&bom, &mut rows);
+        apply(&bom, &[], &mut rows);
         assert_eq!(rows[0].dependency.as_ref().unwrap().kind, Kind::Unknown);
     }
 }

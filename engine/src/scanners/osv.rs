@@ -11,7 +11,7 @@ pub(crate) use lockfiles::yaml;
 pub(crate) use manifests::project;
 
 use crate::{
-    Context, Finding, Reason, Report, Severity,
+    Context, Finding, Reason, Report, Severity, dependency,
     deps::list,
     report::{Source as Attribution, required, write_json},
     tool,
@@ -1064,6 +1064,7 @@ pub(crate) fn source_property(prop: &Value) -> Option<(Package, String)> {
 fn catalog(
     ctx: &Context,
     bom: &Value,
+    saved: &[dependency::Link],
     scan: &mut Scan,
 ) -> Result<BTreeMap<Package, BTreeSet<String>>> {
     let problems = &mut scan.problems;
@@ -1152,10 +1153,8 @@ fn catalog(
         }
     }
     let mut edges = BTreeMap::new();
-    for row in list(bom, "dependencies")? {
-        if let Some(k) = row["ref"].as_str() {
-            edges.insert(k, list(row, "dependsOn")?);
-        }
+    for (key, children) in dependency::links(list(bom, "dependencies")?, saved) {
+        edges.insert(key, children?);
     }
     let mut named = BTreeSet::new();
     let refs_flagged: BTreeSet<_> = flagged.iter().filter_map(|f| f.0).collect();
@@ -1174,7 +1173,7 @@ fn catalog(
                 reached.entry(k).or_default().insert(file.clone());
             }
             if let Some(children) = edges.get(k) {
-                queue.extend(children.iter().filter_map(Value::as_str));
+                queue.extend(children.iter());
             }
         }
     }
@@ -1355,7 +1354,7 @@ pub fn inventory(
         ..Default::default()
     });
     manifests::collect(ctx, &mut scan);
-    let files = catalog(ctx, bom, &mut scan)?;
+    let files = catalog(ctx, bom, &[], &mut scan)?;
     supplement(bom, &scan, &files)?;
     issues.extend(scan.gap_files.iter().map(|(file, reason)| {
         crate::scanners::trivy::ConfigurationIssue::dependency(file, *reason)
@@ -1367,7 +1366,12 @@ pub fn inventory(
     Ok(())
 }
 
-pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> Scan {
+pub fn lookup(
+    ctx: &Context,
+    source: Option<Scan>,
+    bom: Option<&mut Value>,
+    saved: &[dependency::Link],
+) -> Scan {
     let native = source.is_some();
     let mut scan = source.unwrap_or_default();
     let pending_source = scan.alerts.len() < scan.files.len();
@@ -1376,7 +1380,7 @@ pub fn lookup(ctx: &Context, source: Option<Scan>, bom: Option<&mut Value>) -> S
         scan.malware_gaps = scan.gap_files.iter().map(|&(_, r)| r).collect();
     }
     if let Some(bom) = bom {
-        if let Ok(files) = catalog(ctx, bom, &mut scan) {
+        if let Ok(files) = catalog(ctx, bom, saved, &mut scan) {
             if native {
                 scan.supplemental.retain(|pkg| !files.contains_key(pkg));
             }
