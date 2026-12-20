@@ -34,13 +34,14 @@ if want parity; then
     grep -Fq 'français (France)' locales
     java --list-modules | cut -d@ -f1 | sort > modules
     sed -n 's/^MODULES="\(.*\)"$/\1/p' "$jre/release" | tr ' ' '\n' | sort | cmp - modules
-    for module in java.compiler java.management java.rmi java.sql.rowset jdk.crypto.ec jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
+    for module in java.compiler java.instrument java.management java.rmi java.sql.rowset \
+        jdk.crypto.ec jdk.localedata jdk.management jdk.zipfs; do
         grep -Fxq "$module" modules
     done
     if grep -Ex -e 'java\.(management\.rmi|se)' -e 'jdk\.(internal\.vm\..*|naming\.rmi)' \
-        -e 'jdk\.(attach|compiler|internal\.jvmstat|jdi|jdwp\.agent)' \
+        -e 'jdk\.(attach|compiler|internal\.jvmstat|jdi|jdwp\.agent|jfr)' \
         -e 'jdk\.(hotspot\.agent|incubator\..*|javadoc|jlink|jpackage|jshell|management\.agent|sctp)' modules; then exit 1; fi
-    test "$(wc -l < modules)" -eq 35
+    test "$(wc -l < modules)" -eq 34
     java -Xshare:on -version
     java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy

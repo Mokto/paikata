@@ -2000,7 +2000,7 @@ workers.
 
 ### Java runtime modules
 
-Compared with `e0107f7`, the runtime goes from 40 to 35 modules on
+Compared with `e0107f7`, the runtime goes from 40 to 34 modules on
 Debian OpenJDK 17.0.21.1. Drop `java.management.rmi` (remote JMX over
 RMI), `jdk.naming.rmi` (JNDI's RMI provider) and the `java.se` aggregate
 that requires `java.management.rmi`. Remove the standalone `rmiregistry`
@@ -2017,16 +2017,33 @@ that optimized Truffle was unavailable. The same checks matched security
 providers, TLS default cipher suites, character sets, time zones and locale
 tags, and created a cached row set on both builds.
 
+Drop Java Flight Recorder (`jdk.jfr`). The pinned Truffle runtime declares
+it with `requires static`. Its recording provider returned an event factory
+on the baseline and `null` on the candidate as expected on both architectures.
+JFR profiling is no longer available. Keep
+`java.instrument`: in a separate test without it, inspecting the methods
+of `JDOHelper` from the pinned database add-on failed to resolve
+`java.lang.instrument.ClassFileTransformer`.
+
 `jlink --compress=1` shares strings. The second compression option uses ZIP
-only for `jdk.localedata`. On arm64, holding the 35 modules fixed, this
-reduced `lib/modules` from 58,221,263 to 51,712,266 bytes (6,508,997 saved)
-and its `gzip -6` size from 25,417,832 to 25,406,436 bytes. All 20,145
-extracted resources matched byte for byte with and without the ZIP filter.
+for `jdk.localedata`, properties files, color profiles, sound samples and
+Unicode data. Holding the 34 modules fixed on arm64, all 19,823 extracted
+resources matched byte for byte across the following filters. Compressing
+more than locales saves another 1,516,972 installed bytes at a cost of
+51,867 extra gzip bytes on the module file alone, not the whole image.
+
+| ZIP filter after constant sharing | `lib/modules` bytes | `gzip -6` bytes |
+| --- | ---: | ---: |
+| None | 57,550,120 | 25,117,722 |
+| Locales only | 51,041,687 | 25,113,744 |
+| Selected resources | 49,524,715 | 25,165,611 |
 
 Both architectures produced identical display names, currency and full
 date/time formatting for all 1,017 available locales using a fixed amount
-and timestamp. Comparing baseline and candidate `jimage extract` hashes by
-path for retained modules showed only generated module metadata changes:
+and timestamp. The 180 assets selected by file extension matched on each
+architecture, as did a PYCC color profile, Unicode normalization and XML
+parser messages in four locales. Comparing arm64 `jimage extract` hashes
+by path for retained modules showed only generated module metadata changes:
 `SystemModules$all.class` and `SystemModulesMap.class` changed, and the
 separate `SystemModules$default.class` disappeared.
 
@@ -2036,20 +2053,22 @@ gzip bytes from OCI layer descriptors in `docker image save`.
 
 | Bytes | Before | After | Saved |
 | --- | ---: | ---: | ---: |
-| `lib/modules` | 58,812,147 | 51,712,266 | 7,099,881 |
-| `/usr/lib/jvm` regular files | 110,800,551 | 103,500,451 | 7,300,100 |
-| All regular files | 982,866,609 | 975,566,510 | 7,300,099 |
-| Package layer, gzip | 54,956,460 | 54,674,429 | 282,031 |
-| All 28 layers, gzip | 458,225,471 | 457,943,375 | 282,096 |
+| `lib/modules` | 58,812,147 | 49,524,715 | 9,287,432 |
+| `/usr/lib/jvm` regular files | 110,800,551 | 101,312,892 | 9,487,659 |
+| All regular files | 982,866,609 | 973,378,951 | 9,487,658 |
+| Package layer, gzip | 54,956,460 | 54,426,080 | 530,380 |
+| All 28 layers, gzip | 458,225,471 | 457,695,047 | 530,424 |
 
-A cache containing only the baseline would lack 120,894,891 gzip bytes.
+Compared with the 35-module build (`4c699c3`), omitting JFR and expanding
+the compression filter saved 2,187,559 installed bytes and 248,328 gzip
+bytes. A cache containing only `e0107f7` would lack 120,646,563 gzip bytes.
 This does not measure pull latency. All 147 files under `/zap` matched by
 SHA-256. Java and the JVM are still required for live web jobs.
 
 One emulated amd64 pair through the Debian package layer only: JRE files
-fell from 110,179,554 to 102,948,786 bytes (7,230,768 saved), and the package
-layer from 55,774,138 to 55,486,925 gzip bytes (287,213 saved). Both
-architectures kept the same 35 modules, passed `java --validate-modules`
+fell from 110,179,554 to 100,749,169 bytes (9,430,385 saved), and the package
+layer from 55,774,138 to 55,229,354 gzip bytes (544,784 saved). Both
+architectures kept the same 34 modules, passed `java --validate-modules`
 and both class-sharing modes, and matched 148 baseline certificate
 fingerprints. No native amd64 timings.
 
@@ -2061,15 +2080,17 @@ tmpfs and charged file cache).
 
 | Command | Pairs | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `java -Xshare:on -version` | 9 | 19.68 / 21.85 | 17.98 / 17.68 | 32.64 / 32.50 | 23.43 / 23.53 |
-| `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist` | 7 | 12,812 / 12,231 | 8,726 / 7,147 | 411 / 434 | 594 / 604 |
+| `java -Xshare:on -version` | 9 | 20.41 / 16.84 | 15.71 / 15.85 | 32.39 / 32.32 | 23.94 / 23.56 |
+| `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist` | 7 | 11,173 / 11,823 | 6,490 / 6,065 | 463 / 417 | 654 / 706 |
 
-All 49 add-on IDs, versions and statuses matched. Listing was faster in
-four of seven pairs. Median paired changes were −370 ms wall, −867 ms CPU,
-+23 MiB RSS and +8 MiB cgroup peak. JVM startup alone was 0.36 ms slower
-by paired median. Neither command measures live web jobs or idle workers.
-A separate `-Xlog:class+load=info` run listed the same 24 `jrt:` module
-sources on both images. This does not cover every application path.
+All 49 add-on IDs, versions and statuses matched. Listing was slower in
+four of seven pairs. Median paired changes were +227 ms wall, −290 ms CPU,
+−19 MiB RSS and −35 MiB cgroup peak. The cgroup peak rose when comparing
+column medians instead, so there is no consistent memory win. JVM startup
+alone was 1.89 ms faster by paired median. Neither command measures live
+web jobs or idle workers. A separate `-Xlog:class+load=info` run listed 23
+`jrt:` module sources instead of 24, dropping only `jdk.jfr`. This does not
+cover every application path.
 
 ### Earlier 40-module runtime
 

@@ -157,11 +157,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     grep -Ev -e '^java\.(management\.rmi|se)@' \
         -e '^jdk\.(compiler|editpad|hotspot\.agent|javadoc|jcmd|jconsole|jdeps|jlink|jpackage|jshell|jstatd)@' \
         -e '^jdk\.internal\.(ed|le|opt|jvmstat|vm\.ci|vm\.compiler(\.management)?)@' \
-        -e '^jdk\.(accessibility|attach|httpserver|incubator\.(foreign|vector)|jartool|jdi|jdwp\.agent)@' \
+        -e '^jdk\.(accessibility|attach|httpserver|incubator\.(foreign|vector)|jartool|jdi|jdwp\.agent|jfr)@' \
         -e '^jdk\.(jsobject|management\.(agent|jfr)|naming\.rmi|nio\.mapmode|sctp|unsupported\.desktop)@' \
         /tmp/modules > /tmp/runtime-modules && \
     jlink --add-modules "$(cut -d@ -f1 /tmp/runtime-modules | paste -sd,)" \
-        --strip-java-debug-attributes --compress=1 '--compress=2:filter=/jdk.localedata/**' --output /tmp/jre && \
+        --strip-java-debug-attributes --compress=1 \
+        '--compress=2:filter=/jdk.localedata/**,**.properties,**.pf,**.wav,**.icu,**.nrm' --output /tmp/jre && \
     jimage verify /tmp/jre/lib/modules && \
     apt-get purge -y openjdk-17-jdk-headless && \
     cd /usr/lib/jvm/java-17-openjdk-* && \

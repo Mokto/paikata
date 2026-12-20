@@ -2605,10 +2605,11 @@ pinned image**. It does not ship a browser, desktop, Webswing or JDK.
 The image omits `ct.sym`, which `javac --release` uses to compile against
 older Java APIs. At build time `jlink` removes Java debug attributes, so
 JDK stack frames can lack source names and line numbers. It also [shares
-constant strings, compresses locale data and keeps 35 modules](tests/small-jobs.md#java-runtime-modules).
+constant strings, compresses selected resources and keeps 34 modules](tests/small-jobs.md#java-runtime-modules).
 This is a custom runtime, not the full `java.se` aggregate. It omits the
-Java compiler implementation, debugger, JVM Compiler Interface (JVMCI),
-remote JMX agent, RMI connectors for JMX and JNDI, and `rmiregistry`.
+Java compiler implementation, debugger, Java Flight Recorder (JFR), JVM
+Compiler Interface (JVMCI), remote JMX agent, RMI connectors for JMX and
+JNDI, and `rmiregistry`.
 It retains the compiler API, core RMI classes, locales, Debian's Java
 configuration and trust store. The build verifies the module file and
 regenerates both class-sharing archives. ZAP and its add-ons are not
