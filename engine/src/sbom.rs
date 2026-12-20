@@ -49,7 +49,7 @@ fn parse(bytes: &[u8]) -> Result<Value> {
     Ok(v)
 }
 
-fn parse_staged(bytes: &[u8]) -> Result<Value> {
+fn parse_recheck(bytes: &[u8]) -> Result<Value> {
     use serde::{Deserialize, Deserializer, de};
 
     struct Component(Value);
@@ -72,8 +72,8 @@ fn parse_staged(bytes: &[u8]) -> Result<Value> {
         }
     }
 
-    struct Staged;
-    impl<'de> de::Visitor<'de> for Staged {
+    struct RecheckVisitor;
+    impl<'de> de::Visitor<'de> for RecheckVisitor {
         type Value = Value;
 
         fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -99,7 +99,7 @@ fn parse_staged(bytes: &[u8]) -> Result<Value> {
     }
 
     let mut input = serde_json::Deserializer::from_slice(bytes);
-    let bom = match input.deserialize_map(Staged) {
+    let bom = match input.deserialize_map(RecheckVisitor) {
         Ok(bom) => bom,
         // Preserve serde_json's reserved keys and last-wins duplicate components fields.
         Err(error) if error.is_data() => return parse(bytes),
@@ -128,12 +128,12 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     });
     let (bom, bytes) = if let Some((bytes, len)) = &mapped {
         (
-            parse_staged(&bytes[..*len])?,
+            parse_recheck(&bytes[..*len])?,
             cached.then_some(Cow::Borrowed(&bytes[..])),
         )
     } else if cached {
         let bytes = crate::evidence(&path, 16 << 20)?;
-        (parse(&bytes)?, Some(Cow::Owned(bytes)))
+        (parse_recheck(&bytes)?, Some(Cow::Owned(bytes)))
     } else if let Some(staged) = &ctx.cli.staged {
         use std::io::{BufReader, Seek};
         let mut file = staged.file.as_file();
@@ -142,7 +142,7 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
         validate(&bom)?;
         (bom, None)
     } else {
-        (read_file(&path)?, None)
+        (parse_recheck(&fs::read(&path)?)?, None)
     };
     if deployed || matches!(Recheck::from_bom(&bom), Recheck::Image(_)) {
         let licenses = bytes.and_then(|b| crate::image::saved_licenses(&bom, &b));
@@ -415,7 +415,7 @@ impl Analysis for Recheck {
 }
 
 #[test]
-fn staged_components_release_descriptions_and_external_references() -> Result<()> {
+fn rechecked_components_release_descriptions_and_external_references() -> Result<()> {
     let bytes = br#"{
         "bomFormat":"CycloneDX","specVersion":"1.5","description":"root",
         "externalReferences":[],
@@ -427,54 +427,54 @@ fn staged_components_release_descriptions_and_external_references() -> Result<()
     let component = expected["components"][0].as_object_mut().unwrap();
     component.shift_remove("description");
     component.shift_remove("externalReferences");
-    assert_eq!(parse_staged(bytes)?, expected);
+    assert_eq!(parse_recheck(bytes)?, expected);
     let duplicate =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":null,"components":[]}"#;
-    assert_eq!(parse_staged(duplicate)?, parse(duplicate)?);
+    assert_eq!(parse_recheck(duplicate)?, parse(duplicate)?);
     let malformed =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"description":"\uD800"}]}"#;
-    assert!(parse_staged(malformed).is_err());
+    assert!(parse_recheck(malformed).is_err());
     let malformed = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"externalReferences":[{"url":"\uD800"}]}]}"#;
-    assert!(parse_staged(malformed).is_err());
+    assert!(parse_recheck(malformed).is_err());
     Ok(())
 }
 
 #[test]
-fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
+fn standalone_and_staged_rechecks_preserve_input_and_reject_trailing_data() -> Result<()> {
     use clap::Parser;
     use sha2::{Digest, Sha256};
     let file = tempfile::NamedTempFile::new()?;
-    let mut bom = parse(include_bytes!("../../fixtures/json/image.cdx.json"))?;
-    bom["components"][0]["description"] = "staged text".into();
+    let expected = parse(include_bytes!("../../fixtures/json/image.cdx.json"))?;
+    let mut bom = expected.clone();
+    bom["components"][0]["description"] = "saved text".into();
     bom["components"][0]["externalReferences"] = serde_json::json!([{"type":"documentation"}]);
-    let mut bytes = serde_json::to_vec(&bom)?;
-    let read = |bytes: &[u8]| -> Result<Value> {
+    let read = |bytes: &[u8], stage: bool| -> Result<Value> {
         fs::write(file.path(), bytes)?;
-        let digest = format!("{:x}", Sha256::digest(bytes));
-        let staged = crate::worker::stage_inventory(file.path(), &digest)?;
-        let input = staged.file.path().to_str().unwrap().to_owned();
         let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
-        cli.staged = Some(staged);
+        let mut input = file.path().to_str().unwrap().to_owned();
+        if stage {
+            let digest = format!("{:x}", Sha256::digest(bytes));
+            let staged = crate::worker::stage_inventory(file.path(), &digest)?;
+            input = staged.file.path().to_str().unwrap().to_owned();
+            cli.staged = Some(staged);
+        }
         let ctx = Context {
             cli: &cli,
             input,
             ..crate::fixture()
         };
+        let result = read_saved(&ctx);
         assert_eq!(fs::read(&ctx.input)?, bytes);
-        Ok(read_saved(&ctx)?.0)
+        Ok(result?.0)
     };
-    let expected = parse_staged(&bytes)?;
-    assert!(expected["components"][0].get("description").is_none());
-    assert!(
-        expected["components"][0]
-            .get("externalReferences")
-            .is_none()
-    );
-    assert_eq!(read(&bytes)?, expected);
-    bytes.resize((16 << 20) + 1, b' ');
-    assert_eq!(read(&bytes)?, expected);
-    bytes.extend_from_slice(b"{}");
-    assert!(read(&bytes).is_err());
+    for stage in [false, true] {
+        let mut bytes = serde_json::to_vec(&bom)?;
+        assert_eq!(read(&bytes, stage)?, expected);
+        bytes.resize((16 << 20) + 1, b' ');
+        assert_eq!(read(&bytes, stage)?, expected);
+        bytes.extend_from_slice(b"{}");
+        assert!(read(&bytes, stage).is_err());
+    }
     Ok(())
 }
 
