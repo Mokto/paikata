@@ -48,8 +48,7 @@ pub struct Completion {
     pub partial: bool,
     pub changes: bool,
     pub restart: bool,
-    pub metrics: Option<metrics::Stats>,
-    pub metrics_error: bool,
+    pub metrics: Option<(Duration, metrics::Stats)>,
 }
 
 #[derive(Debug)]
@@ -415,30 +414,16 @@ impl Worker {
             fs::remove_dir_all(dest)?;
             return Ok(("failed", req.commit.is_some()));
         };
-        if done.metrics_error {
-            eprintln!("could not write job metrics");
-        }
-        if let Some(mut stats) = done.metrics {
-            if let Some(memory) = memory {
-                stats.memory = Some(memory);
-                if !done.metrics_error
-                    && metrics::write_job_memory(&dest.join("metrics.prom"), memory).is_err()
-                {
-                    eprintln!("could not write job memory metrics");
-                }
+        let status = metrics::job_status(done.partial, done.changes);
+        if let Some((elapsed, mut stats)) = done.metrics {
+            stats.memory = memory;
+            let operation = if req.commit.is_some() { "run" } else { "sbom" };
+            if stats.publish_job(dest, operation, status, elapsed).is_err() {
+                eprintln!("could not write job metrics");
             }
             totals.add(stats);
         }
-        Ok((
-            if done.partial {
-                "partial"
-            } else if done.changes {
-                "changes"
-            } else {
-                "complete"
-            },
-            done.restart,
-        ))
+        Ok((status, done.restart))
     }
 
     pub fn serve(&self, cli: &Cli) -> Result<ExitCode> {

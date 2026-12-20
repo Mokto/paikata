@@ -811,6 +811,46 @@ went from 0.377 to 0.356 ms with two CPUs selected and 0.329 to 0.333 ms
 with one. The two-CPU escaped-path and deployment medians rose slightly
 (6.81 to 6.90 ms and 0.831 to 0.856 ms). Compare only within this run.
 
+### One metrics snapshot per worker job
+
+With `--metrics`, the worker child used to write `metrics.prom` before the
+parent sampled final memory, then the parent read the snapshot and replaced
+it with one including memory peaks. The child now returns its job duration
+alongside the counts and stage times it already sent. Only the parent writes
+the snapshot. Readers no longer see an interim file without memory gauges.
+The cumulative `worker.prom` update is separate.
+
+Compared with `e3f8b8a` on Linux arm64, watching the job directory with
+inotify from its creation until the worker reply. Across ten full one-commit
+README bundles and ten saved 500-component inventories per build, there were
+40 `IN_MOVED_TO` and 20 `IN_OPEN` events for `metrics.prom` before, 20 and
+zero after. The stripped binary grew by 65,536 bytes and the sum of gzip
+layers in `docker image save` grew by 20,622 bytes.
+
+Separate offline run with two CPUs, 2 GiB and identical read-only snapshots.
+Medians of seven alternating pairs of fresh containers per case after one
+warm-up pair. Each worker ran 20 full one-commit README bundles, six
+one-component npm inventory rechecks or five 500-component rechecks. All
+714 measured jobs completed with byte-identical JSON and SARIF per input.
+Job and worker samples matched by label and value except variable durations,
+histogram buckets and memory. Timing excludes worker startup and shutdown.
+CPU includes the driver. `wchar` from `/proc/<worker>/io` counts bytes sent
+to write syscalls, including child I/O and pipes, not physical disk writes.
+
+| Before / after | Wall ms/job | CPU ms/job | `wchar`/job | Idle worker RSS KiB | Container peak KiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| README | 7.53 / 7.74 | 10.23 / 10.56 | 24,990 / 22,801 | 9,648 / 9,388 | 26,104 / 24,128 |
+| One component | 62.66 / 60.20 | 73.95 / 73.30 | 7,894 / 6,274 | 9,700 / 9,392 | 47,596 / 45,732 |
+| 500 components | 66.29 / 62.38 | 84.32 / 77.48 | 67,069 / 65,446 | 9,700 / 9,380 | 45,844 / 45,384 |
+| README without metrics | 6.13 / 5.68 | 7.84 / 7.94 | 15,815 / 15,793 | 8,520 / 8,080 | 25,976 / 25,096 |
+
+Container peak includes setup, the driver and charged file cache. The
+README case with metrics took 0.20 ms longer per job. An earlier run stopped
+on a memory-gauge assertion in the unmodified one-component control. Its
+README wall times were 13.29 / 10.99 ms. The full rerun passed the same
+assertion. The repeatable result is one fewer publication, not a general
+speedup.
+
 ## Where the time goes
 
 Timed the same binaries separately with `GOMAXPROCS=2`, the embedded policy,

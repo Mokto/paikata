@@ -521,7 +521,13 @@ fn fixture() -> Context<'static> {
 pub fn main() -> Result<ExitCode> {
     let mut cli = Cli::parse();
     let started = std::time::Instant::now();
+    let worker_job = match &cli.command {
+        Mode::Run(job) => job.warm_config,
+        Mode::Sbom { worker_sha256, .. } => worker_sha256.is_some(),
+        _ => false,
+    };
     let memory = (cli.metrics
+        && !worker_job
         && !matches!(
             cli.command,
             Mode::Worker(_)
@@ -736,18 +742,27 @@ pub fn main() -> Result<ExitCode> {
     if let Some(monitor) = memory {
         cli.stats.lock().unwrap().memory = Some(monitor.stop());
     }
-    let metrics_error = cli.metrics && cli.publish_metrics(&report, started.elapsed()).is_err();
-    if cli.staged.is_some() || matches!(&cli.command, Mode::Run(job) if job.warm_config) {
+    let partial = !report.failed_scopes.is_empty();
+    let changes = report.changes.is_some();
+    let metrics = cli
+        .metrics
+        .then(|| (started.elapsed(), cli.job_metrics(&report)));
+    if worker_job {
         let done = worker::Completion {
-            partial: !report.failed_scopes.is_empty(),
-            changes: report.changes.is_some(),
+            partial,
+            changes,
             restart: report.failed_scopes.contains(&ctx.scope("iac")),
-            metrics: cli.metrics.then(|| cli.stats.into_inner().unwrap()),
-            metrics_error,
+            metrics,
         };
         serde_json::to_writer(std::io::stdout(), &done)?;
-    } else if metrics_error {
-        eprintln!("could not write job metrics");
+    } else if let Some((elapsed, stats)) = metrics {
+        let status = metrics::job_status(partial, changes);
+        if stats
+            .publish_job(&cli.out, cli.operation(), status, elapsed)
+            .is_err()
+        {
+            eprintln!("could not write job metrics");
+        }
     }
     eprintln!(
         "{} findings, {} incomplete scopes",
