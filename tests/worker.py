@@ -162,6 +162,8 @@ def recheck(inventory):
                                "--bundles", inputs, "--metrics", "--out", out], env=env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
             assert json.loads(worker.stdout.readline()) == {"ready": True}
+            mappings = Path(f"/proc/{worker.pid}/maps").read_text()
+            assert not any(lib in mappings for lib in ("/libssl.so", "/libcrypto.so", "/evp.so"))
             assert not children(worker)
             if name == "after":
                 for case in (dict(req, id="wrong", sbom_sha256="0" * 64),

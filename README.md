@@ -616,10 +616,16 @@ the repository and artifact. Paikata verifies a detached binary
 uses `aws-lc-rs` in process to check PKCS#1 v1.5 signatures. Other public keys,
 including RSA-PSS and EC, use OpenSSL's EVP verifier in process through
 [rust-openssl](https://github.com/rust-openssl/rust-openssl)
-([Apache-2.0](engine/src/openssl.LICENSE)). Supply a single key. The image
-retains the OpenSSL libraries but not the `openssl` executable. Setting
-`OPENSSL_BIN` explicitly selects a caller-supplied executable instead.
-A signature mismatch never triggers a retry.
+([Apache-2.0](engine/src/openssl.LICENSE)). Supply a single key.
+
+The image loads the Rust EVP verifier from `/usr/local/lib/paikata/evp.so`
+only when needed, using [libloading](https://github.com/nagisa/rust_libloading)
+([ISC](engine/src/libloading.LICENSE)). Keep this library with the packaged
+binary. A missing or incompatible library makes checks requiring EVP
+incomplete. Standalone Cargo builds link the same verifier directly.
+The image retains the OpenSSL libraries but not the `openssl` executable.
+Setting `OPENSSL_BIN` explicitly selects a caller-supplied executable
+instead. A signature mismatch never triggers a retry.
 Paikata then checks the builder ID, requires a build type and streams the artifact
 through SHA-256. At least one signed subject must match its bytes.
 Use immutable input files; don't substitute a different artifact after verification.

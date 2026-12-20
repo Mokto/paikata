@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -242,7 +243,7 @@ def hetzner():
     print("Hetzner Cloud: eight paired controls, numeric identities, partial settings and pagination")
 
 
-def provenance():
+def provenance(*, missing_evp=False):
     reference = shutil.which("openssl") or "/test-python/bin/openssl"
 
     def openssl(*args):
@@ -273,6 +274,12 @@ def provenance():
     Path("paikata").symlink_to(Path(shutil.which("paikata")).resolve())
     native = {"PATH": str(Path.cwd())}
     verify(**native)
+    if missing_evp:
+        assert not Path("/usr/local/lib/paikata/evp.so").exists()
+        openssl("rsa", "-in", "private.pem", "-pubout", "-outform", "DER", "-out", "public.pem")
+        verify(incomplete=True, **native)
+        verify(OPENSSL_BIN=reference)
+        return
     public = Path("public.pem").read_bytes()
     Path("public.pem").write_bytes(public.replace(b"\n", b"\r\n"))
     verify(**native)
@@ -317,6 +324,9 @@ def provenance():
 
 with tempfile.TemporaryDirectory() as work:
     os.chdir(work)
-    exports()
-    hetzner()
-    provenance()
+    if sys.argv[1:] == ["--missing-evp"]:
+        provenance(missing_evp=True)
+    else:
+        exports()
+        hetzner()
+        provenance()
