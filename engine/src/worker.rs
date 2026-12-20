@@ -52,22 +52,63 @@ pub struct Completion {
     pub metrics_error: bool,
 }
 
-pub fn stage_inventory(path: &Path, digest: &str) -> Result<tempfile::NamedTempFile> {
+#[derive(Debug)]
+pub(crate) struct Staged {
+    pub file: tempfile::NamedTempFile,
+    pub json_len: usize,
+}
+
+fn json_whitespace(bytes: &[u8]) -> bool {
+    let other = |&b: &u8| !matches!(b, b' ' | b'\t' | b'\r' | b'\n');
+    let (blocks, tail) = bytes.as_chunks::<64>();
+    blocks
+        .iter()
+        .all(|block| block.iter().fold(0u8, |bad, b| bad | u8::from(other(b))) == 0)
+        && !tail.iter().any(other)
+}
+
+pub(crate) fn stage_inventory(path: &Path, digest: &str) -> Result<Staged> {
     use sha2::{Digest, Sha256};
     let (source, size) = crate::file_size(path)?;
     ensure!(size > 0, crate::Reason::ExtractionFailed);
     ensure!(size <= 128 << 20, crate::Reason::ResourceLimit);
-    let mut input = crate::Hashed(source.take(size + 1), Sha256::new());
+    let mut input = BufReader::with_capacity(256 << 10, source.take(size + 1));
     let mut file = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
-    let copied = io::copy(
-        &mut BufReader::with_capacity(256 << 10, &mut input),
-        &mut file,
-    )?;
+    let mut hash = Sha256::new();
+    let mut copied = 0;
+    let mut json_len = 0;
+    loop {
+        let bytes = match input.fill_buf() {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Ok([]) => break,
+            result => result?,
+        };
+        let n = bytes.len();
+        file.write_all(bytes)?;
+        hash.update(bytes);
+        copied += n;
+        // Only the parser can skip trailing JSON whitespace. Exact comparisons need every byte.
+        if !json_whitespace(bytes) {
+            json_len = copied;
+        }
+        input.consume(n);
+    }
     ensure!(
-        copied == size && format!("{:x}", input.1.finalize()) == digest,
+        copied as u64 == size && format!("{:x}", hash.finalize()) == digest,
         "inventory digest mismatch"
     );
-    Ok(file)
+    Ok(Staged { file, json_len })
+}
+
+#[test]
+fn only_json_whitespace_can_be_skipped() {
+    for i in [0, 63, 64, 128] {
+        let mut bytes = [b' '; 129];
+        for b in 0..=255 {
+            bytes[i] = b;
+            assert_eq!(json_whitespace(&bytes), matches!(b, 9 | 10 | 13 | 32));
+        }
+    }
 }
 
 #[test]
@@ -75,7 +116,10 @@ fn inventory_staging_verifies_the_private_copy() -> Result<()> {
     use sha2::{Digest, Sha256};
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("inventory");
-    let bytes = vec![b' '; (256 << 10) + 1];
+    let mut bytes = vec![b' '; (512 << 10) + 1];
+    bytes[..2].copy_from_slice(b"{}");
+    let boundary = 256 << 10;
+    bytes[boundary..boundary + 3].copy_from_slice(b"\t\r\n");
     let digest = format!("{:x}", Sha256::digest(&bytes));
     fs::write(&path, &bytes)?;
     let copy = stage_inventory(&path, &digest)?;
@@ -83,7 +127,9 @@ fn inventory_staging_verifies_the_private_copy() -> Result<()> {
     std::os::unix::fs::symlink(&path, &link)?;
     assert!(stage_inventory(&link, &digest).is_err());
     fs::write(&path, b"{}")?;
-    assert_eq!(fs::read(copy.path())?, bytes);
+    assert_eq!(fs::read(copy.file.path())?, bytes);
+    assert!(copy.json_len < bytes.len());
+    assert_eq!(bytes[..copy.json_len].trim_ascii_end(), b"{}");
     assert!(stage_inventory(&path, &digest).is_err());
     let file = fs::File::create(&path)?;
     for (size, reason) in [

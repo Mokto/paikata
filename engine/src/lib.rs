@@ -61,7 +61,7 @@ struct Cli {
     #[arg(skip)]
     feeds: std::sync::OnceLock<Result<ureq::Agent, Reason>>,
     #[arg(skip)]
-    staged: Option<tempfile::NamedTempFile>,
+    staged: Option<worker::Staged>,
     #[arg(long, global = true, conflicts_with = "offline")]
     enrich: bool,
 }
@@ -568,13 +568,14 @@ pub fn main() -> Result<ExitCode> {
             path,
             worker_sha256: Some(digest),
         } => {
-            let file = worker::stage_inventory(path, digest)?;
-            let input = file
+            let staged = worker::stage_inventory(path, digest)?;
+            let input = staged
+                .file
                 .path()
                 .to_str()
                 .context("expected UTF-8 path")?
                 .to_owned();
-            cli.staged = Some(file);
+            cli.staged = Some(staged);
             (input, String::new())
         }
         Mode::Scan { path }

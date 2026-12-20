@@ -199,10 +199,11 @@ the expected length and digest reaches offline `sbom` analysis. For
 parsing, the child maps that verified copy read-only, falling back to
 file reads if mapping fails. It never maps the submitted file. Up to
 16 MiB, cached rechecks can compare the original JSON bytes without a
-second copy. At all sizes the mapped reader parses each top-level component
-in full, then releases its `description` string and `externalReferences`
-array. The rest of the parsed JSON still occupies memory. External readers
-get the complete, verified copy.
+second copy. Staging copies and hashes every byte. The mapped parser skips
+only trailing buffers that staging verified contain nothing but JSON
+whitespace. It parses each top-level component in full, then releases its
+`description` string and `externalReferences` array. The rest of the parsed
+JSON still occupies memory. External readers get the complete, verified copy.
 
 A mismatch or invalid inventory fails the job. The digest identifies
 bytes, not their origin. Keep the authorized repository, revision,
@@ -444,6 +445,9 @@ image, `/usr/lib/jvm` and `/zap` on each architecture. It also counts `java`
 and `zap.sh` executables and `libjvm.so` files anywhere in the image. These
 counts can reveal a relocated runtime, but zero counts alone do not prove
 Java independence. The sizes exclude symlinks and do not measure download size.
+For a local [gzip and Zstandard comparison](tests/small-jobs.md#comparing-transport-compression),
+check the expanded layer digests and the SPDX and provenance subjects for
+both exports. This does not verify a release signature.
 
 - `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
   The workflow refuses to move commit or version tags to another digest.

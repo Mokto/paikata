@@ -488,6 +488,51 @@ with 25,000 libraries and references, median peak process RSS was 272.02 /
 275.08 MiB. This measures the highest process peak, not the concurrent
 memory of the whole cgroup. The timing build is not shipped.
 
+## Verified inventory padding
+
+Compared with `cd3bcad`, Linux arm64, two CPUs, 2 GiB, tmpfs scratch,
+no network and identical read-only snapshots. Each worker handled three
+sequential jobs with different IDs. One excluded warm-up pair and seven
+alternating pairs per input. All 294 measured jobs completed with identical
+JSON and SARIF bytes per input. Median readiness across 49 starts per
+build was 2.46 / 2.48 ms. Between-job anonymous memory was 8.74 / 8.73 MiB.
+
+Staging records the end of the last buffer containing anything other than
+JSON whitespace. This avoids a second pass over trailing padding by the
+mapped parser, not by external readers or exact comparisons. It does not
+skip whitespace between tokens. The 16 and 128 MiB cases pad the 2 KiB
+fixture with spaces. The mixed case appends 50 MiB of space, tab, CR and
+LF sequences. The remaining cases are unpadded library inventories.
+
+Median **within-pair savings**; negatives are regressions. Wall and cgroup
+CPU are averaged over three requests before subtracting. Peak is the whole
+cgroup including the driver, tmpfs and charged file cache.
+
+| Inventory | Wall ms | CPU ms | Peak MiB |
+| --- | ---: | ---: | ---: |
+| 2 KiB | 0.30 | 0.29 | -0.11 |
+| 16 MiB | 6.32 | 4.78 | 0.57 |
+| Mixed 50 MiB | 12.89 | 12.56 | 0.58 |
+| 128 MiB | 36.35 | 39.51 | 0.89 |
+| 9,000 libraries, 1,500-byte descriptions | -1.56 | -0.60 | 0.17 |
+| 25,000 libraries, seven references each | 16.17 | 18.40 | 0.48 |
+| 9,000 libraries, 6,000-byte descriptions | 3.71 | 6.78 | 4.28 |
+
+All padded cases improved wall and CPU time in every pair. At 128 MiB the
+median paired wall saving was 33.37 ms on the first request and 35.78 ms
+averaging requests two and three. There is no consistent speedup on
+unpadded inventories and no general cgroup memory saving. An earlier run
+before restoring interrupted-read retries saved just 1.94 ms wall on the
+25,000-library input and cost 2.39 ms on the long descriptions. Separate
+worker child runs (one warm-up, five alternating pairs, `wait4`) at 128 MiB
+had median peak process RSS of 142.70 / 142.74 MiB, wall time of 149.20 /
+109.15 ms and CPU of 150.81 / 113.24 ms.
+
+In a separate I/O harness, overlapping hashing and copying with two 4 MiB
+buffers saved 13.37 ms wall at 128 MiB but added 5.89 ms CPU and 7.73 MiB
+peak process RSS (nine runs per variant). The worker keeps one 256 KiB
+buffer.
+
 ## Rust Zstandard decoding and verified inventory reads
 
 Compared with `75a47d2`. The Rust `zstd-native` decoder replaces the C
@@ -1546,7 +1591,9 @@ Name the local image so Buildx includes subjects in the in-toto statements.
 `tests/image-compression.py` uses Python 3.14's standard library on the
 build host, not in the runtime image. It checks every compressed digest and
 expanded layer digest, ordered root filesystem and runtime configuration.
-It excludes attestations, configs and manifest metadata from layer sizes.
+Each export must bind both its SPDX SBOM and SLSA provenance to its own
+runtime manifest digest. This checks attachments, not the signer's
+identity. It excludes attestations, configs and metadata from layer sizes.
 
 ```sh
 for codec in gzip zstd; do
@@ -1580,6 +1627,28 @@ clients downloaded no blobs. No compressed layer was reusable across codecs:
 switching from a gzip-only cache required the full Zstandard layer payload.
 Installed bytes do not change. Keep gzip for releases pending target
 registry, signer, runtime and deployment-cache checks.
+
+Repeating with the inventory changes on `cd3bcad`, one pair per platform,
+produced 26 matching expanded layers per pair and no shared compressed
+blobs. The [index step](../scripts/publish.sh) assembled each pair of
+platforms in a loopback registry. For both codecs the returned digest
+matched the downloaded index bytes, Buildx reported SBOM and provenance
+for both platforms, and Docker pulled by digest and ran `--version` on
+both. This exercised index assembly, not signing or tag promotion.
+
+| Linux platform | gzip bytes | Zstandard bytes | Saved bytes |
+| --- | ---: | ---: | ---: |
+| arm64 | 477,601,724 | 411,900,876 | 65,700,848 |
+| amd64 | 484,796,625 | 420,177,031 | 64,619,594 |
+
+Read-only GHCR control: `v0.20.0`, `0.20.0` and
+`sha-45bf6a66c097a53403e16252b04a49e264ecc602` resolved to the same
+index, `sha256:b6c070402b749fd3bc3f5e8e5ee569f7acba02cd13fa85a2656e8c16ee379196`.
+The [release verification command](../README.md#published-scanner-images)
+verified the signed index against that full source revision, workflow and
+`refs/heads/main`. Both architectures had 23 gzip layers. This establishes
+the existing release path, not acceptance of Zstandard by GHCR or deployed
+workers.
 
 ### Java compiler symbols
 
