@@ -1502,8 +1502,8 @@ SARIF matched main `7a0de7d` and forced Trivy byte for byte. All four
 inventories matched after normalizing producer, timestamp, serial number,
 references and ordering: 1,877 libraries, one application and 3,535 edges.
 Eight reachable packages have no dependency row because Trivy drops their
-unresolved keys. Saved rechecks still use Trivy rather than assume those
-packages are leaves.
+unresolved keys. At that point saved rechecks still used Trivy. See
+[rechecks with omitted dependency rows](#rechecks-with-omitted-dependency-rows).
 
 On the 35-snapshot [development panel](#reference-file-coverage), 16 instead
 of 15 snapshots skipped both Trivy calls for `scan` and source `sbom`. The
@@ -1568,6 +1568,72 @@ packages natively still runs `trivy convert`, and every JSON and SARIF pair
 matched the previous image's except `marked`'s forced runs and the recheck of
 their Trivy-made inventory. `jasmine` and `marked` keep OSV extraction for
 their Git and tarball dependencies.
+
+## Rechecks with omitted dependency rows
+
+A package can appear as a child in CycloneDX without having a row of its
+own. Both writers do this when all its dependency keys were dropped.
+Trivy 0.77.0’s `pkg/sbom/io/decode.go` collects the package through the
+incoming edge before it looks for outgoing edges. The saved source reader
+now follows that order for npm and Yarn. It consumes only rows that exist,
+without writing `dependsOn: []` or guessing a missing child. Dependency
+paths and OSV still read the original graph. A missing component, orphan,
+ambiguous owner, unused row or missing root or manifest row still declines.
+
+The [npm unit test](../engine/src/deps/cyclonedx.rs) keeps a package whose
+only dependency key was an alias. The [Yarn 4 fixture](ecosystems.py)
+checks the exact omission, the incoming path and both writers’ reports
+against forced Trivy. On the pinned `outline` snapshot both writers retained
+1,877 libraries, 3,535 edges and 1,871 dependency rows. Eight reachable
+libraries had no row. Rechecking either file skipped the one `trivy sbom`
+call and preserved all 11 findings.
+
+We compared eight saved files (Paikata and Trivy for `outline`, `express`,
+`composer` and `redux`) and 14 variations against main `cd3bcad` and forced
+Trivy. All 22 matched on JSON and SARIF bytes, fingerprints and failed
+scopes. Explicit empty rows still worked. An added manifest gap kept `deps`
+incomplete. Twelve unsupported or malformed cases still used Trivy,
+including an extra row substituted for an omitted one, invalid or oversized
+references, an omitted Composer row and noncanonical JSON.
+
+Both writers’ normalized graphs matched on the first three snapshots.
+For `redux`, the [duplicate npm rule](#duplicate-npm-installations) applied:
+all Trivy package edges were present and all 17,882 npm package edges were
+backed by the six locks. Five extra package edges gave one previously
+parentless library a parent, removing its synthetic application edge.
+Both files produced identical reports. Repeating native generation on all
+four snapshots gave identical normalized graphs.
+
+On the [35-snapshot development panel](#reference-file-coverage), saved
+inventory fallbacks fell from three to two (`brakeman` and `hono`). The
+same 17 rechecks reported incomplete `deps`. Across six modes per snapshot,
+207 of 210 JSON and SARIF pairs matched. Only `marked`’s forced scan and
+both rechecks of that scan differed. Both builds reproduced both original
+variants, with the same fingerprints and only dependency paths and
+remediation changing. All 21 ordinary `marked` scan replays matched.
+
+Eight alternating-order pairs per saved file, medians on Linux arm64,
+main → candidate. We ran `sbom --offline --metrics` on identical files with
+read-only snapshots and no call tracing. Each invocation used a fresh
+container with two CPUs and 3 GiB. Wall time excludes container startup;
+CPU includes children. RSS is the largest process peak, not their sum.
+Cgroup peak includes the test harness and charged cache. All 80 runs were
+complete and matched the baseline reports. No source or history was read.
+
+| Snapshot and writer | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| outline, Paikata | 90.2 → 43.1 | 112.3 → 47.3 | 122.3 → 39.0 | 65.1 → 34.7 |
+| outline, Trivy | 90.4 → 44.4 | 114.9 → 48.0 | 121.9 → 39.0 | 67.3 → 34.6 |
+| composer, Paikata | 4.3 → 4.2 | 3.5 → 3.8 | 16.9 → 16.0 | 10.4 → 10.5 |
+| express, Paikata | 21.0 → 21.7 | 23.3 → 23.9 | 35.3 → 34.3 | 28.5 → 28.7 |
+| redux, Paikata | 162.1 → 164.5 | 187.3 → 188.1 | 100.3 → 99.2 | 99.1 → 98.8 |
+
+Both `outline` files were faster in every pair. Median savings were
+46.0–47.1 ms wall, 65.0–66.9 ms CPU, 82.9–83.3 MiB peak process RSS and
+30.4–32.7 MiB cgroup peak. These are two encodings of one snapshot, not
+independent workloads. `express` and `redux` controls regressed by 0.7 and
+2.4 ms wall respectively; `composer` used 0.3 ms more CPU. This removes one
+call for eligible rechecks, not a runtime dependency.
 
 ## Uppercase npm names and the package budget
 

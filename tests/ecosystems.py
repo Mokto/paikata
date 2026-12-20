@@ -235,7 +235,7 @@ def normalized_inventory(folder, fallback):
                 assert refs[child] == key
                 continue
             refs[child] = key
-            todo.extend(edges[child])
+            todo.extend(edges.get(child, []))
     assert len(set(refs.values())) == len(refs) == len(by_ref) + 1 == len(bom["components"]) - len(flat) + 1
     for item in [bom["metadata"]["component"], *by_ref.values()]:
         item["bom-ref"] = refs.get(item["bom-ref"], item["bom-ref"])
@@ -523,6 +523,8 @@ wrapper@^1.0.0:
 "lodash@npm:^4.0.0, lodash@npm:^4.17.0":
   version: 4.17.10
   resolution: "lodash@npm:4.17.10"
+  dependencies:
+    minimist: "npm:1.2.0"
   languageName: node
   linkType: hard
 
@@ -762,8 +764,11 @@ source = {{ registry = "https://pypi.org/simple" }}
                           if r.get("file") == "berry4/yarn.lock" and r["scope"].startswith("deps:")}
                 # The dev dependency `lodash` is also reached from production, so it stays, as transitive.
                 assert berry4 == {("lodash", "transitive"), ("minimist", "unknown")}, berry4
-            outputs.append((normalized_inventory(out, fallback), (out / "findings.json").read_bytes(),
-                            (out / "findings.sarif").read_bytes()))
+            bom = normalized_inventory(out, fallback)
+            omitted = "manifest:berry4/yarn.lock:pkg:npm/lodash@4.17.10"
+            children = {ref for row in bom["dependencies"] for ref in row["dependsOn"]}
+            assert children - {row["ref"] for row in bom["dependencies"]} == {omitted}
+            outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], f"native {args} differs from Trivy"
     rechecks = []
     for generated_by_trivy in (False, True):
@@ -785,6 +790,9 @@ source = {{ registry = "https://pypi.org/simple" }}
             assert not report["failed_scopes"] and report["findings"]
             assert any(row["rule_id"] == "license/MIT OR GPL-2.0-or-later" for row in report["findings"])
             assert any(row["rule_id"] == "license/Business-Source-License-1.1" for row in report["findings"])
+            assert any(row.get("file") == "berry4/yarn.lock" and row.get("package") == "lodash"
+                       and row["dependency"].get("path") == ["wrapper@1.0.0", "lodash@4.17.10"]
+                       for row in report["findings"])
             assert all("reachability" not in row for row in report["findings"])
             rechecks.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
     assert all(r == rechecks[0] for r in rechecks), "rechecking native and Trivy inventories differed"
