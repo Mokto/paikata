@@ -2000,8 +2000,81 @@ workers.
 
 ### Java runtime modules
 
+Compared with `e0107f7`, the runtime goes from 40 to 35 modules on
+Debian OpenJDK 17.0.21.1. Drop `java.management.rmi` (remote JMX over
+RMI), `jdk.naming.rmi` (JNDI's RMI provider) and the `java.se` aggregate
+that requires `java.management.rmi`. Remove the standalone `rmiregistry`
+launcher and its Debian registration. Keep `java.rmi` and `java.sql.rowset`:
+the bundled Log4j Core and SQLite JDBC module descriptors require them.
+
+Drop `jdk.internal.vm.ci` and `jdk.internal.vm.compiler`. This removes the
+experimental JVMCI modules, not HotSpot's standard JIT. JVMCI was off by
+default. The pinned Truffle libraries reference JVMCI, so separate arm64
+and emulated amd64 checks used the JARs in `graaljs-alpha-0.14.0.zap` to
+evaluate a sum of squares. Both builds used `DefaultTruffleRuntime` and
+returned 38 for 2, 3 and 5. The arm64 baseline and candidate both warned
+that optimized Truffle was unavailable. The same checks matched security
+providers, TLS default cipher suites, character sets, time zones and locale
+tags, and created a cached row set on both builds.
+
+`jlink --compress=1` shares strings. The second compression option uses ZIP
+only for `jdk.localedata`. On arm64, holding the 35 modules fixed, this
+reduced `lib/modules` from 58,221,263 to 51,712,266 bytes (6,508,997 saved)
+and its `gzip -6` size from 25,417,832 to 25,406,436 bytes. All 20,145
+extracted resources matched byte for byte with and without the ZIP filter.
+
+Both architectures produced identical display names, currency and full
+date/time formatting for all 1,017 available locales using a fixed amount
+and timestamp. Comparing baseline and candidate `jimage extract` hashes by
+path for retained modules showed only generated module metadata changes:
+`SystemModules$all.class` and `SystemModulesMap.class` changed, and the
+separate `SystemModules$default.class` disappeared.
+
+One local arm64 image pair, same inputs apart from the packaging change.
+Installed regular-file bytes from `docker export` and `tests/runtime-footprint.py`;
+gzip bytes from OCI layer descriptors in `docker image save`.
+
+| Bytes | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| `lib/modules` | 58,812,147 | 51,712,266 | 7,099,881 |
+| `/usr/lib/jvm` regular files | 110,800,551 | 103,500,451 | 7,300,100 |
+| All regular files | 982,866,609 | 975,566,510 | 7,300,099 |
+| Package layer, gzip | 54,956,460 | 54,674,429 | 282,031 |
+| All 28 layers, gzip | 458,225,471 | 457,943,375 | 282,096 |
+
+A cache containing only the baseline would lack 120,894,891 gzip bytes.
+This does not measure pull latency. All 147 files under `/zap` matched by
+SHA-256. Java and the JVM are still required for live web jobs.
+
+One emulated amd64 pair through the Debian package layer only: JRE files
+fell from 110,179,554 to 102,948,786 bytes (7,230,768 saved), and the package
+layer from 55,774,138 to 55,486,925 gzip bytes (287,213 saved). Both
+architectures kept the same 35 modules, passed `java --validate-modules`
+and both class-sharing modes, and matched 148 baseline certificate
+fingerprints. No native amd64 timings.
+
+Fresh arm64 containers with two CPUs, 2 GiB, no network, read-only root
+and a temporary home. Alternate order after one excluded warm-up pair per
+command. Medians before / after, from command launch to exit, `cpu.stat`,
+largest child RSS from `getrusage` and `memory.peak` (includes the driver,
+tmpfs and charged file cache).
+
+| Command | Pairs | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `java -Xshare:on -version` | 9 | 19.68 / 21.85 | 17.98 / 17.68 | 32.64 / 32.50 | 23.43 / 23.53 |
+| `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist` | 7 | 12,812 / 12,231 | 8,726 / 7,147 | 411 / 434 | 594 / 604 |
+
+All 49 add-on IDs, versions and statuses matched. Listing was faster in
+four of seven pairs. Median paired changes were −370 ms wall, −867 ms CPU,
++23 MiB RSS and +8 MiB cgroup peak. JVM startup alone was 0.36 ms slower
+by paired median. Neither command measures live web jobs or idle workers.
+A separate `-Xlog:class+load=info` run listed the same 24 `jrt:` module
+sources on both images. This does not cover every application path.
+
+### Earlier 40-module runtime
+
 Compared with `7a17924` after debug stripping, OpenJDK 17.0.21.1. The
-runtime keeps 40 modules and drops these 30 JDK modules:
+runtime kept 40 modules and dropped these 30 JDK modules:
 
 - Tools: `jdk.compiler`, `jdk.editpad`, `jdk.hotspot.agent`, `jdk.internal.ed`,
   `jdk.internal.le`, `jdk.internal.opt`, `jdk.javadoc`, `jdk.jcmd`,
@@ -2038,11 +2111,11 @@ not support compiling Java source or joint Java/Groovy compilation. Without
 `GroovyShell` from `soap-beta-32.zap` (Groovy 4.0.27) evaluated
 `[2, 3, 5].collect { it * it }.sum()` to 38 with and without the provider.
 
-Truffle uses JVMCI, checks for `jdk.internal.vm.compiler` dynamically and
-references Flight Recorder. Keep those, `jdk.management` and `jdk.jfr`, not the remote JMX
-agent or the JFR management interface. A Netty string comparison against
-an SCTP class name and Commons Lang lookups of HTTP server properties do
-not load those modules. Missing optional dependencies, split XML packages
+The 40-module build kept JVMCI because Truffle references it and checks
+for `jdk.internal.vm.compiler` dynamically. It also kept `jdk.management`
+and `jdk.jfr`, not the remote JMX agent or the JFR management interface.
+A Netty string comparison against an SCTP class name and Commons Lang
+lookups of HTTP server properties do not load those modules. Missing optional dependencies, split XML packages
 and dynamic loading mean `jdeps` alone cannot define a minimal runtime.
 Keep Java SE, locale, charset, security and filesystem providers. The
 image is not a general-purpose JDK.
@@ -2054,7 +2127,7 @@ MXBean. That management interface is no longer available. This trace does
 not include classes loaded from the shared archive or prove which modules
 all application paths require.
 
-#### Shipped configuration
+#### 40-module configuration
 
 One local arm64 image pair, including both module selection and constant
 sharing. Regular files from `docker export` through `tests/runtime-footprint.py`;
