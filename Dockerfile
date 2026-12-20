@@ -154,7 +154,9 @@ FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates openjdk-17-jre-headless openjdk-17-jdk-headless && \
     java --list-modules > /tmp/modules && \
-    grep -Ev '^jdk\.(editpad|hotspot\.agent|internal\.(ed|le|opt)|javadoc|jcmd|jconsole|jdeps|jlink|jpackage|jshell|jstatd)@' \
+    grep -Ev -e '^jdk\.(editpad|hotspot\.agent|internal\.(ed|le|opt)|javadoc|jcmd|jconsole|jdeps|jlink|jpackage|jshell|jstatd)@' \
+        -e '^jdk\.(accessibility|httpserver|incubator\.(foreign|vector)|internal\.vm\.compiler\.management|jartool)@' \
+        -e '^jdk\.(jsobject|management\.(agent|jfr)|nio\.mapmode|sctp|unsupported\.desktop)@' \
         /tmp/modules > /tmp/runtime-modules && \
     jlink --add-modules "$(cut -d@ -f1 /tmp/runtime-modules | paste -sd,)" \
         --strip-java-debug-attributes --compress=1 --output /tmp/jre && \
@@ -163,7 +165,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     cd /usr/lib/jvm/java-17-openjdk-* && \
     update-alternatives --remove jpackage "$PWD/bin/jpackage" && \
     sed -i '/^hl jpackage /d' ../.java-*.jinfo && \
-    rm bin/jpackage man/man1/jpackage.1.gz lib/libsaproc.so && \
+    rm bin/jpackage man/man1/jpackage.1.gz lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so && \
     mv /tmp/jre/lib/modules lib/modules && \
     sed -i '/^MODULES=/d' release && grep '^MODULES=' /tmp/jre/release >> release && \
     java --list-modules | cmp - /tmp/runtime-modules && \

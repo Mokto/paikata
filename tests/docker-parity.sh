@@ -21,19 +21,21 @@ want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
 for tool in curl git openssl python python3 javac jlink jimage jpackage; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
-for file in /usr/lib/jvm/*/lib/ct.sym /usr/lib/jvm/*/lib/libsaproc.so /usr/lib/jvm/*/bin/jpackage; do
-    if [ -e "$file" ]; then echo "unexpected JDK file: $file" >&2; exit 1; fi
+jre=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)
+for file in bin/jpackage lib/ct.sym lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so; do
+    if [ -e "$jre/$file" ]; then echo "unexpected JDK file: $file" >&2; exit 1; fi
 done
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 if want parity; then
     java -Xshare:off --validate-modules
     java --list-modules | cut -d@ -f1 | sort > modules
-    sed -n 's/^MODULES="\(.*\)"$/\1/p' /usr/lib/jvm/java-17-openjdk-*/release | tr ' ' '\n' | sort | cmp - modules
-    for module in java.se jdk.compiler jdk.crypto.ec jdk.jdi jdk.localedata jdk.zipfs; do
+    sed -n 's/^MODULES="\(.*\)"$/\1/p' "$jre/release" | tr ' ' '\n' | sort | cmp - modules
+    for module in java.se jdk.compiler jdk.crypto.ec jdk.jdi jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
         grep -Fxq "$module" modules
     done
-    if grep -Ex 'jdk\.(hotspot\.agent|javadoc|jlink|jpackage|jshell)' modules; then exit 1; fi
+    test "$(wc -l < modules)" -eq 45
+    if grep -Ex 'jdk\.(hotspot\.agent|incubator\..*|javadoc|jlink|jpackage|jshell|management\.agent|sctp)' modules; then exit 1; fi
     java -Xshare:on -version
     java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy
