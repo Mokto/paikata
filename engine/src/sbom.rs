@@ -119,14 +119,11 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
                 .ok()
         }
     });
-    let (bom, bytes) = if cached {
-        let bytes = match mapped.as_deref() {
-            Some(bytes) => Cow::Borrowed(bytes),
-            None => Cow::Owned(crate::evidence(&path, 16 << 20)?),
-        };
-        (parse(&bytes)?, Some(bytes))
-    } else if let Some(bytes) = mapped.as_deref() {
-        (parse_staged(bytes)?, None)
+    let (bom, bytes) = if let Some(bytes) = mapped.as_deref() {
+        (parse_staged(bytes)?, cached.then_some(Cow::Borrowed(bytes)))
+    } else if cached {
+        let bytes = crate::evidence(&path, 16 << 20)?;
+        (parse(&bytes)?, Some(Cow::Owned(bytes)))
     } else if let Some(file) = &ctx.cli.staged {
         use std::io::{BufReader, Seek};
         let mut file = file.as_file();
@@ -431,8 +428,10 @@ fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
     use clap::Parser;
     use std::io::{Read, Write};
     let mut file = tempfile::NamedTempFile::new()?;
-    let bytes = include_bytes!("../../fixtures/json/image.cdx.json");
-    file.write_all(bytes)?;
+    let mut bom = parse(include_bytes!("../../fixtures/json/image.cdx.json"))?;
+    bom["components"][0]["description"] = "staged text".into();
+    let bytes = serde_json::to_vec(&bom)?;
+    file.write_all(&bytes)?;
     let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
     let input = file.path().to_str().unwrap().to_owned();
     cli.staged = Some(file);
@@ -441,10 +440,13 @@ fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
         input,
         ..crate::fixture()
     };
-    assert_eq!(read_saved(&ctx)?.0, parse(bytes)?);
+    let expected = parse_staged(&bytes)?;
+    assert!(expected["components"][0].get("description").is_none());
+    assert_eq!(read_saved(&ctx)?.0, expected);
+    assert_eq!(fs::read(&ctx.input)?, bytes);
     let mut file = cli.staged.as_ref().unwrap().as_file();
     std::io::copy(&mut std::io::repeat(b' ').take(16 << 20), &mut file)?;
-    assert_eq!(read_saved(&ctx)?.0, parse(bytes)?);
+    assert_eq!(read_saved(&ctx)?.0, expected);
     file.write_all(b"{}")?;
     assert!(read_saved(&ctx).is_err());
     Ok(())
