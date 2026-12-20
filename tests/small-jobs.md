@@ -1222,7 +1222,65 @@ saved inventory recheck. The image archive reports also matched, including
 the incomplete offline lifecycle check. The CLI now shares the helper's
 patched Terraform packages; it isn't a stock Terraform reference.
 
+## Offline ZAP report imports
+
+Compared with `ae3ca46`, which collected a reference for every alert in
+all sites before checking the selected site's 4,096-entry limit. The
+bounded reader borrows each site's JSON array and only collects references
+for the selected site, up to that limit. It still reads the entire file
+(up to 16 MiB) and stores site metadata. A large selected array now costs
+an additional parsing pass.
+
+Linux arm64, two CPUs, 256 MiB, network disabled, Java and ZAP directories
+masked. One warm-up pair and seven measured pairs, alternating build order.
+Each container ran `paikata web http://127.0.0.1:8081 --zap-report FILE`
+in a fresh process for each input with output on tmpfs. Medians before /
+after, wall from fork to exit, process CPU and peak RSS from `wait4`:
+
+| Input | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| `fixtures/json/web.json` | 1.66 / 1.60 | 1.54 / 1.53 | 12.23 / 10.35 |
+| Same with 9,500 synthetic instances in the first alert (10.12 MB) | 6.74 / 9.09 | 6.69 / 9.00 | 20.33 / 19.07 |
+| Same small fixture with an unrelated site's oversized array (11.00 MB) | 90.81 / 45.79 | 90.69 / 45.65 | 104.66 / 19.91 |
+
+The oversized array contains 5,500,001 zeros to stress allocation, not
+representative alert records. It saved 84.75 MiB peak RSS to skip indexing
+that array. The instance-heavy import took 2.35 ms longer. As a rejection
+control, using the oversized array on the selected site marked the scope
+incomplete on both builds (104.72 / 19.36 MiB peak RSS). JSON and SARIF
+were byte-identical across builds for each case. These measurements cover
+file imports only, not live checks or JVM startup.
+
 ## Headless scanner image
+
+### Java compiler symbols
+
+Compared with `71cdd7e`, omitting `lib/ct.sym` during Debian's JRE install
+removed 8,264,052 regular-file bytes on each architecture. On Linux arm64,
+`docker export` through `tests/runtime-footprint.py` measured `/usr/lib/jvm`
+at 193,283,780 → 185,019,728 bytes. All 147 files in `/zap` and all remaining
+JRE files matched by SHA-256. `java --validate-modules` passed, the same
+70 modules were listed and `java -Xshare:on -version` worked with and
+without compressed object pointers.
+
+BuildKit gzip layer bytes, one local build pair per architecture, same
+Debian base and OpenJDK 17.0.21.1. The package layer includes the JRE and
+its dependencies. Regenerating logs, caches and the Java trust store also
+changes layer contents; all 148 public trust certificates matched.
+
+| Linux platform | Package layer before | After | Saved |
+| --- | ---: | ---: | ---: |
+| arm64 | 80,262,414 | 74,493,295 | 5,769,119 |
+| amd64 | 81,064,324 | 75,281,143 | 5,783,181 |
+
+For the full arm64 image the 26 compressed layers in `docker save` totaled
+529,296,788 → 523,527,607 bytes. The base and ZAP layers were reusable,
+but 23 compressed digests changed. A cache containing only the baseline
+would lack 249,439,278 bytes of candidate blobs. This measures neither
+registry latency nor runtime memory. The amd64 comparison stops at the
+package layer.
+
+### Headless packaging
 
 Local Linux arm64 builds against `31dd08a`, same scanner and grammar
 versions. Docker's `image ls --tree` reports **4.49 → 2.02 GB** disk usage.
@@ -4710,3 +4768,70 @@ fit within the existing 192 MiB budget. The `image_packages` stage rose from
 The streaming OCI variants used 82.2 and 53.0 MiB less at cgroup peak. Both
 controls had slower individual runs and slightly higher median RSS. The
 external recheck remains; no runtime dependency was removed.
+
+## Go binaries in image archives
+
+The pinned `postgres:16-alpine` development image contains one Go application,
+`usr/local/bin/gosu`. Its main module is `github.com/tianon/gosu` v1.20.0.
+Trivy 0.77.0 connects it to `stdlib` v1.24.6, `github.com/moby/sys/user`
+v0.4.1 and `golang.org/x/sys` v0.1.0. Only the latter two carry `h1:` sums.
+Both decoded SHA-256 values matched the inline build record. All four modules
+had the original layer digest and diff ID. Searching the file for module names
+alone would find the same strings twice. The reader uses the mapped ELF
+section and never executes the binary.
+
+The [image fixtures](images.py) use inert ELF records. Compare repeated module
+URLs within the owning application, not by random component reference or URL
+alone. On replacement, compare the first layer for each path, module and
+version: the main module can change while the standard library stays put.
+An early comparison preserved mixed case in the package URL. Trivy preserves
+it in the component name and package ID but lowercases the module path for
+the URL. Only the URL path now changes case.
+
+We compared against main and forced Trivy at `75a47d2`, the 0.21.0 release
+(`8316706`) and the Rust Zstandard decoder change (`71cdd7e`). In each
+comparison all 109 archives matched on exit status, incomplete scopes and
+byte-for-byte JSON and SARIF. All 105 available CycloneDX inventories matched
+after normalizing serial numbers, timestamps, generator metadata and random
+references. Paikata identifies itself as the producer instead of Trivy.
+The four PostgreSQL variants (Docker and OCI, gzip and zstd) dropped
+`trivy image` and retained `trivy sbom`. The 85 OS-only, eight Node.js and
+eight Python archives kept their native inventory paths. Four `nginx:1.27`
+variants still returned no inventory without the offline Java database.
+An additional 34 synthetic comparisons with forced Trivy matched on reports
+and graphs. Thirteen took the native path, including a non-executable control,
+and 21 used fallback, including truncated records, duplicate modules,
+replacements and unsupported ELF layouts.
+
+The 35-source audit against `71cdd7e` matched 207 of 210 records exactly.
+Only the forced `marked` scan and its two saved rechecks differed. Both
+builds reproduced all five observed report variants. Only dependency paths
+and remediation differed; fingerprints matched. All 15 ordinary replay scans
+were identical. No such variation was accepted for image archives.
+
+Five alternating-order pairs per archive, main `71cdd7e` → Rust extraction.
+Medians for `paikata image --archive --offline --metrics`, fresh container
+per run, excluding startup. CPU includes child processes. RSS is the largest
+process peak. Cgroup peak includes the test harness and charged file cache.
+All 60 runs had incomplete `eol` coverage. These are development measurements
+on one Go image in three formats, not complete-scan or worker timings.
+
+| Archive | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| PostgreSQL 16 Alpine, Docker gzip | 1857.7 → 835.6 | 2129.4 → 928.4 | 135.1 → 110.3 | 215.8 → 65.2 |
+| PostgreSQL 16 Alpine, OCI gzip | 1678.0 → 701.9 | 1896.1 → 786.5 | 134.6 → 109.4 | 330.8 → 63.8 |
+| PostgreSQL 16 Alpine, OCI zstd | 698.1 → 447.1 | 849.4 → 535.2 | 156.6 → 110.6 | 367.8 → 67.7 |
+| Alpine 3.21, OS-only control | 28.5 → 25.9 | 27.0 → 24.0 | 23.9 → 24.1 | 21.0 → 20.9 |
+| Node 20 slim, Docker gzip control | 565.1 → 554.4 | 600.8 → 587.3 | 167.9 → 168.3 | 163.7 → 163.6 |
+| Python 3.12 slim, Docker gzip control | 371.3 → 356.7 | 387.2 → 384.0 | 140.7 → 141.0 | 136.8 → 136.8 |
+
+Wall time fell in all 15 PostgreSQL pairs. Median savings were 1022.1 ms on
+Docker and 976.1 and 251.0 ms on OCI. Cgroup peaks fell by 150.6, 267.0 and
+300.1 MiB respectively. The old `image_packages` stage excluded the external
+extraction, so its increase from 5.3 to 659.4 ms on Docker reflects where
+that work runs. No runtime dependency was removed.
+
+All three controls had slower individual runs and 0.2–0.4 MiB higher median
+RSS. In an earlier five-pair comparison against `75a47d2` the Node and Python
+control medians rose by 29.1 and 13.6 ms. PostgreSQL wall medians fell by
+961.3, 881.7 and 208.9 ms in that run.

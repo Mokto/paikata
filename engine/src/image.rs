@@ -1,8 +1,9 @@
 //! Native inventory and check of Docker and OCI archives of Debian, Ubuntu and Alpine images,
-//! with an external SBOM recheck when installed Node.js or Python packages are present.
+//! with an external SBOM recheck when language packages are present.
 mod archive;
 mod detect;
 mod encode;
+mod go;
 mod licence_data;
 mod licensing;
 mod node;
@@ -15,6 +16,12 @@ use crate::Context;
 pub(crate) use saved::{SavedLicenses, saved_licenses};
 use serde_json::Value;
 use std::time::{Duration, Instant};
+
+fn relative(path: &str) -> bool {
+    !path.contains('\\')
+        && !path.chars().any(char::is_control)
+        && !path.split('/').any(|p| matches!(p, "" | "." | ".."))
+}
 
 pub(crate) fn oci_layout(ctx: &Context) -> Option<tempfile::TempDir> {
     let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));

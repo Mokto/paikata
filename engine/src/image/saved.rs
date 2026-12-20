@@ -1,7 +1,7 @@
 use super::{
     encode, licensing,
     os::{Inventory, Os, Package},
-    versions,
+    relative, versions,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -164,12 +164,6 @@ struct Library<'a> {
     licenses: Vec<String>,
 }
 
-fn relative(path: &str) -> bool {
-    !path.contains('\\')
-        && !path.chars().any(char::is_control)
-        && !path.split('/').any(|p| matches!(p, "" | "." | ".."))
-}
-
 fn library_hash(c: &Value, source: &str, alg: &str, prefix: &str, len: usize) -> Option<()> {
     let [hash] = c["hashes"].as_array()?.as_slice() else {
         return None;
@@ -259,12 +253,7 @@ fn go_module(c: &Value) -> Option<Library<'_>> {
     let id = text(c, "bom-ref")?;
     if c["type"] != "library"
         || props.remove("PkgType")? != "gobinary"
-        || !relative(name)
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b))
-        || semver::Version::parse(version.strip_prefix('v')?).is_err()
-        || version.contains('+')
+        || !super::go::valid(name, version)
         || props.remove("PkgID")? != format!("{name}@{version}")
         || url != format!("pkg:golang/{name}@{version}")
         || (id != url && !uuid_ref(id))

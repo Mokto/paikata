@@ -212,6 +212,41 @@ fn deployed_images(root: &Path) {
     );
 }
 
+fn imported_web(root: &Path, web: &[Value]) {
+    fs::remove_file(root.join("zap.sh")).unwrap();
+    let mut saved = read(Path::new("fixtures/json/web.json"));
+    saved["site"][0]["alerts"][0]["instances"] =
+        json!([{"uri":"/?token=SENTINEL","evidence":"SENTINEL"}]);
+    saved["site"].as_array_mut().unwrap().insert(
+        0,
+        json!({
+            "@name":"https://other.invalid", "alerts":[{"alert":"SENTINEL"}]
+        }),
+    );
+    let file = root.join("zap.json");
+    fs::write(&file, saved.to_string()).unwrap();
+    let import = ["web", "http://127.0.0.1:8081/", "--zap-report", "zap.json"];
+    assert_eq!(replay(root, "import", &import, &[]), web);
+    for name in ["findings.json", "findings.sarif"] {
+        assert_eq!(
+            fs::read(root.join("web").join(name)).unwrap(),
+            fs::read(root.join("import").join(name)).unwrap()
+        );
+    }
+    saved["site"][1]["alerts"][0]["alertRef"] = json!("SENTINEL");
+    fs::write(&file, saved.to_string()).unwrap();
+    let partial = replay(root, "partial-web", &import, &["web:fixture"]);
+    assert_eq!(partial.len(), 1);
+    assert!(web.contains(&partial[0]));
+    saved["site"][0]["@name"] = saved["site"][1]["@name"].clone();
+    fs::write(&file, saved.to_string()).unwrap();
+    assert!(replay(root, "ambiguous-web", &import, &["web:fixture"]).is_empty());
+    fs::remove_file(&file).unwrap();
+    assert!(replay(root, "missing-web", &import, &["web:fixture"]).is_empty());
+    std::os::unix::fs::symlink(fs::canonicalize("fixtures/json/web.json").unwrap(), &file).unwrap();
+    assert!(replay(root, "linked-web", &import, &["web:fixture"]).is_empty());
+}
+
 #[test]
 fn recorded_findings_survive_job_boundaries() {
     let dir = tempfile::tempdir().unwrap();
@@ -403,6 +438,7 @@ fn recorded_findings_survive_job_boundaries() {
         &[],
     );
     let web = replay(root, "web", &["web", "http://127.0.0.1:8081"], &[]);
+    imported_web(root, &web);
     let mut baseline: Vec<_> = [scan, image, cluster, web]
         .into_iter()
         .flatten()

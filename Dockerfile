@@ -151,7 +151,7 @@ COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
 FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates openjdk-17-jre-headless && \
-    rm /usr/bin/openssl && \
+    rm /usr/bin/openssl /usr/lib/jvm/java-17-openjdk-*/lib/ct.sym && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
 ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"

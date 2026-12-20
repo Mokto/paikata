@@ -549,6 +549,7 @@ paikata cluster --kubeconfig ./read-only.config --target staging --out cluster-r
 paikata psa ./rendered --level restricted --minor 34 --offline --out policy-results
 paikata deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
 paikata web http://127.0.0.1:8081 --out web-results
+paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out imported
 ```
 
 - `scan` runs all source checks, including git history and SBOM generation.
@@ -575,12 +576,24 @@ paikata web http://127.0.0.1:8081 --out web-results
   credentials and fallback. Trusted kubeconfigs can invoke credential helpers
   through Trivy.
 - `web` accepts a bare HTTP(S) origin with optional port, not credentials,
-  paths, queries or fragments. Use a disposable test site. A single-thread
-  spider issues real requests for up to one minute, depth 3, at most 15
-  children per node. No form submission, authentication or active scan.
+  paths, queries or fragments. Without `--zap-report`, use a disposable
+  test site. A single-thread spider issues real requests for up to one
+  minute, depth 3, at most 15 children per node. No form submission,
+  authentication or active scan.
   Unsafe GET handlers can still change state. Only the matching site's rule
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
+- `web ORIGIN --zap-report FILE` imports an existing ZAP JSON report in
+  Rust. It needs no ZAP or Java installation, makes no network requests and
+  conflicts with `--enrich`. The file must be a regular file, not a symlink,
+  at most 16 MiB. Exactly one `site` entry must have `@name` equal to the
+  normalized origin. The shared web report reader accepts up to 4,096
+  alerts for that site. Each needs a numeric, optionally hyphenated
+  `alertRef` (up to 64 bytes), an `alert` title (up to 512 bytes, no
+  control characters) and a string `riskcode` from `0` to `3`.
+  Use exports with non-sensitive titles, which appear in both outputs.
+  An import does not verify how or when the site was checked.
+  Missing, ambiguous or malformed input never triggers a live check.
 
 ### Signed build provenance
 
@@ -844,6 +857,9 @@ The default directory is `paikata-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
 web, PSA, deployed, cloud, verify and inventory rechecks do not create an inventory.
+A saved ZAP report uses the same `web` scope, rule IDs and fingerprints as
+live output. Invalid alerts leave that scope incomplete in JSON and SARIF;
+valid alerts from the matching site are retained.
 
 ```json
 {
@@ -1614,11 +1630,11 @@ With cached databases, `paikata image --archive` reads supported single-image
 Docker and OCI tar archives of Debian, Ubuntu and Alpine [in Rust](engine/src/image.rs).
 For OS-only images it builds the CycloneDX inventory and checks the same
 package records without running `trivy image` or `trivy sbom`. For supported
-images with installed Node.js or Python packages, Rust builds the whole
-inventory without `trivy image` and keeps the `trivy sbom` recheck. Rust reads
-smaller upper layers first and the base layer last, so a small layer can
-trigger fallback before a large one is decompressed. It applies the results
-in manifest order.
+images with installed Node.js packages, Python distributions or Go binaries,
+Rust builds the inventory without `trivy image` and keeps the `trivy sbom`
+recheck. Rust reads smaller upper layers first and the base layer last, so a
+small layer can trigger fallback before a large one is decompressed. It
+applies the results in manifest order.
 
 The reader follows Trivy 0.77.0 for whiteouts and opaque directories,
 `/etc/debian_version`, `lsb-release`, `alpine-release` and `os-release`, the
@@ -1656,14 +1672,30 @@ manifest SHA-1 (for CycloneDX compatibility only) and first matching layer
 for that path, name and version. The latest matching manifest supplies the
 hash and licence. Repeated package URLs keep distinct component references.
 
-Each manifest is limited to 1 MiB. Both languages share a 16 MiB archive
-budget for manifest bytes, paths and 1 KiB per entry, including overwritten files.
+The [Go reader](engine/src/image/go.rs) accepts little-endian 64-bit x86 and
+Arm ELF executables with inline Go build information. It verifies that the
+`.go.buildinfo` section and its mapped address point to the same bytes. Each
+binary is an application named by its path. Its main module links to the
+standard library and all listed dependencies. Build information does not
+establish which dependencies were direct. Module checksums come from `h1:`
+records, not the executable. Each module keeps its own layer of origin.
+
+Rust streams each executable, retaining the first 4 KiB for ELF headers and
+at most 8 MiB from the build marker through the section names and end of file.
+Unsupported layouts, unversioned or pseudo-version main modules, replacements,
+quoted build settings and ambiguous module identities require Trivy. Rust
+does not try to recover versions from linker flags or symbols.
+
+Each manifest or Go build information section is limited to 1 MiB. All three
+readers share a 16 MiB archive budget for metadata bytes, paths and 1 KiB per
+manifest or Go module, including overwritten files.
 Unsupported or ambiguous metadata, duplicate manifest paths within a layer
 and limit overruns send the entire inventory to Trivy. Paikata checks `.exe`
 files such as pip's bundled Windows launchers for Go and Rust build information
 even without a Unix execute bit. It never runs those files. See
-[Node.js archive checks](tests/small-jobs.md#installed-nodejs-packages-in-image-archives)
-and [Python archive checks](tests/small-jobs.md#installed-python-packages-in-image-archives).
+[Node.js](tests/small-jobs.md#installed-nodejs-packages-in-image-archives),
+[Python](tests/small-jobs.md#installed-python-packages-in-image-archives)
+and [Go archive checks](tests/small-jobs.md#go-binaries-in-image-archives).
 
 For a `docker save` tar, `manifest.json` takes precedence even if the tar also
 contains an OCI index. For an OCI-only tar, Paikata follows one image through
@@ -1685,7 +1717,7 @@ metric records why Rust handed inventory generation to Trivy, not whether
 `trivy sbom` ran. Examples include duplicate outer file names, other
 distributions, files another analyzer would read (unsupported `package.json`
 or Python metadata, Java archives, SBOM files, RPM databases),
-an executable with Go or Rust build information, Ubuntu ESM status,
+unsupported Go binaries, Rust build information, Ubuntu ESM status,
 distroless `status.d`, a malformed dpkg file list, text outside ASCII in a
 licence or version, and advisory fields it doesn't know.
 
@@ -2477,6 +2509,8 @@ multi-architecture images by digest. The [runtime image](tests/small-jobs.md#hea
 uses Debian Bookworm slim with headless OpenJDK 17. It copies ZAP's launcher,
 libraries, data, licences and the latest version of each add-on **in the
 pinned image**. It does not ship a browser, desktop, Webswing or JDK.
+The image omits `ct.sym`, which `javac --release` uses to compile against
+older Java APIs. It keeps all JRE modules and both class-sharing archives.
 The `web` check uses the traditional spider and passive rules, not browser
 automation. [Docker parity](tests/docker-parity.sh) runs it against a
 loopback fixture with external networking disabled.
@@ -3026,8 +3060,8 @@ matching or product telemetry. Standalone scans can refresh Trivy databases
 and OSV ecosystem dumps unless `--offline` is set. Hosted `run` always uses
 cached databases. Lifecycle requests use fixed product names; `--enrich`
 sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
-references may contact registries; cluster and web contact their supplied
-targets. Only provide trusted tools and scanner settings.
+references may contact registries; cluster and live web checks contact their
+supplied targets. Only provide trusted tools and scanner settings.
 
 Lifecycle and enrichment feeds share a Rust `ureq` client within each job.
 Requests require HTTPS and HTTP 200, do not follow redirects, and stream
@@ -3047,8 +3081,9 @@ with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
 `TRIVY_CACHE_DIR` and `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` to persistent
 mounts). Missing data or a required lifecycle lookup marks the scope
 incomplete. For network isolation, run source scans or image archives with
-Docker `--network none`; the flag is not an OS-level firewall. Cluster and web
-checks still need connectivity to their target.
+Docker `--network none`; the flag is not an OS-level firewall. Cluster and live
+web checks still need connectivity to their target. Use `--zap-report` for an
+offline web import; `--offline` alone does not select file input.
 
 Advisory data includes [OSV](https://osv.dev/) and the
 [GitHub Advisory Database](https://github.com/github/advisory-database)
