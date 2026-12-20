@@ -35,6 +35,61 @@ upstream. Interleaving the two builds in ten-job blocks (200 jobs each)
 reproduced the difference again: 185 ms upstream vs 215 ms native. The exact
 wall-time gap is sensitive to host load.
 
+## Building CLI arguments on demand
+
+Compared with `7a17924`, using the same locked Clap 4.6.10. Clap registers
+all 14 commands for top-level help but builds the arguments only for the
+selected command. For example, `worker` no longer sets up `cluster`'s
+`KUBECONFIG` option. The two arm64 binaries returned identical exit codes,
+stdout and stderr in 110 CLI checks covering help, global options and errors.
+The stripped executable shrank by 65,536 bytes (51,197,192 to 51,131,656).
+The gzip layers in `docker image save` shrank by 17,633 bytes (466,955,478
+to 466,937,845). No linker or release profile changes.
+
+Linux arm64, two CPUs, 2 GiB, no network, identical read-only snapshots and
+`--metrics`. Medians of nine alternating pairs of fresh containers after
+one warm-up pair. Each startup container ran 24 workers, closing stdin after
+readiness. Within-container medians for time and `/proc/<pid>/smaps_rollup`.
+Cgroup CPU includes the driver. Cgroup peak includes charged file cache.
+
+| At readiness | Before | After |
+| --- | ---: | ---: |
+| Wall (ms) | 2.605 | 2.673 |
+| CPU (ms) | 2.827 | 2.925 |
+| Private dirty (KiB) | 1,304 | 1,184 |
+| Anonymous (KiB) | 1,304 | 1,184 |
+| RSS (KiB) | 7,678 | 11,844 |
+| Container peak across starts (KiB) | 12,188 | 10,920 |
+
+The packaged RSS increase was repeatable (7,676 to 11,848 KiB on a second
+run), but a spot check of `smaps` showed extra clean executable pages, not
+more private dirty memory. With fresh copies of both executables mounted
+read-only under `/usr/local/bin` in the same container, RSS went from 7,676
+to 7,620 KiB. That control alternated 48 measured starts per binary after
+two warm-ups each in ten fresh containers. Private dirty memory fell by
+116–120 KiB across the three comparisons. Readiness went from 3.201 to
+3.137 ms on the repeat and 2.968 to 2.904 ms with fresh copies. Don't
+assume lower total RSS or faster startup from the private memory saving.
+
+Separately, each worker processed three full one-commit bundles with distinct
+job IDs. Same inputs as [manifest-free jobs](#manifest-free-bundle-jobs).
+All jobs completed with byte-identical JSON and SARIF and equivalent
+inventories after accounting for generated IDs, paths, timestamps and
+dependency row order. Wall excludes startup; CPU covers startup through
+retirement. Idle RSS is from `/proc/<pid>/status` after the second job.
+
+| Before / after | README | 513 files | npm |
+| --- | ---: | ---: | ---: |
+| Three requests (ms) | 28.04 / 25.94 | 80.43 / 82.29 | 327.38 / 312.45 |
+| Total CPU (ms) | 41.99 / 40.90 | 132.43 / 134.55 | 392.47 / 374.25 |
+| Idle RSS (MiB) | 9.52 / 15.22 | 9.53 / 14.66 | 9.71 / 14.91 |
+| Container peak (MiB) | 17.92 / 16.57 | 21.13 / 21.04 | 61.39 / 61.25 |
+
+The 513-file case took 1.86 ms longer. `tests/performance.py --iac` matched
+reports over five runs per binary. Median wall went from 262 to 264 ms for
+250 manifests, 38 to 35 ms for the saved inventory and 150 to 147 ms for
+5,000 distinct names. These samples don't establish a throughput gain.
+
 ## Starting the worker helper on demand
 
 Compared with `c4d91b9`, including its one-time idle memory reclamation.
