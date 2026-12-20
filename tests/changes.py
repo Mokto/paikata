@@ -207,6 +207,7 @@ with tempfile.TemporaryDirectory() as work:
                                        '--out', root / 'reports'], input=json.dumps(request) + '\n', text=True)
     assert list(map(json.loads, replies.splitlines())) == [{'ready': True}, {'id': 'pr', 'status': 'changes'}]
     assert json.loads((root / 'reports/pr/findings.json').read_bytes()) == result
+    assert 'paikata_job_info{operation="run",status="changes"} 1' in (root / 'reports/pr/metrics.prom').read_text()
     assert 'paikata_worker_jobs_total{status="changes"} 1' in (root / 'reports/worker.prom').read_text()
     (root / 'ranges.bundle').rename(bundles / 'range.bundle')
     jobs = [dict(id='range', repository='acme/repo', commit=tip, history_base=second),
@@ -216,3 +217,4 @@ with tempfile.TemporaryDirectory() as work:
     assert list(map(json.loads, replies.splitlines())) == [
         {'ready': True}, {'id': 'range', 'status': 'partial'}, {'id': 'both', 'status': 'failed'}], replies
     assert json.loads((root / 'range-reports/range/findings.json').read_bytes())['history'] == {'base': second}
+    assert not list((root / 'range-reports').rglob('*.prom'))

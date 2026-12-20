@@ -158,6 +158,14 @@ def recheck(inventory):
         target = "git.example.org/acme/first"
         subprocess.run(["paikata", "sbom", source, "--offline", "--target", target, "--metrics",
                         "--out", root / "standalone"], env=env, check=True, stderr=subprocess.DEVNULL)
+        if name == "before":
+            child = root / "child"
+            completion = subprocess.check_output(
+                ["paikata", "sbom", source, "--offline", "--target", target, "--metrics", "--out", child,
+                 "--worker-sha256", req["sbom_sha256"]], env=env, stderr=subprocess.DEVNULL)
+            assert json.loads(completion)["metrics"]
+            compare(root / "standalone", child)
+            assert not (child / "metrics.prom").exists(), "child published a premature job snapshot"
         with subprocess.Popen(["paikata", "worker", "acme", "--github-host", "git.example.org",
                                "--bundles", inputs, "--metrics", "--out", out], env=env,
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as worker:
@@ -189,6 +197,8 @@ def recheck(inventory):
         snapshot = samples(out / name / "metrics.prom")
         assert snapshot[f'paikata_job_info{{operation="sbom",status="{status}"}}'] == 1
         for job in (snapshot, samples(root / "standalone/metrics.prom")):
+            assert job["paikata_job_report_findings"] == len(rows)
+            assert job["paikata_job_duration_seconds"] > 0
             assert 0 < job["paikata_job_anonymous_memory_peak_bytes"] <= job["paikata_job_memory_peak_bytes"]
         totals = samples(out / "worker.prom")
         assert totals["paikata_worker_memory_peak_bytes"] == snapshot["paikata_job_memory_peak_bytes"]

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Read, Write},
+    io::Write,
     path::Path,
     sync::{
         Arc, Mutex,
@@ -153,8 +153,8 @@ impl Cli {
         }
     }
 
-    pub fn publish_metrics(&self, report: &Report, elapsed: Duration) -> Result<()> {
-        let operation = match &self.command {
+    pub fn operation(&self) -> &'static str {
+        match &self.command {
             Mode::Run(_) => "run",
             Mode::Scan { .. } => "scan",
             Mode::Sbom { .. } => "sbom",
@@ -169,8 +169,11 @@ impl Cli {
             | Mode::PrepareOsvCache { .. }
             | Mode::MavenMirror { .. }
             | Mode::ScalaSyntax { .. } => unreachable!(),
-        };
-        let mut stats = self.stats.lock().unwrap();
+        }
+    }
+
+    pub fn job_metrics(&self, report: &Report) -> Stats {
+        let mut stats = std::mem::take(&mut *self.stats.lock().unwrap());
         for f in &report.findings {
             let counts = stats.findings.entry(scope(&f.scope).into()).or_default();
             *counts.entry(f.severity).or_default() += 1;
@@ -178,14 +181,29 @@ impl Cli {
         for failed in &report.failed_scopes {
             *stats.incomplete.entry(scope(failed).into()).or_default() += 1;
         }
-        let status = if !report.failed_scopes.is_empty() {
-            "partial"
-        } else if report.changes.is_some() {
-            "changes"
-        } else {
-            "complete"
-        };
-        write(&self.out.join("metrics.prom"), |file| {
+        stats
+    }
+}
+
+pub fn job_status(partial: bool, changes: bool) -> &'static str {
+    if partial {
+        "partial"
+    } else if changes {
+        "changes"
+    } else {
+        "complete"
+    }
+}
+
+impl Stats {
+    pub fn publish_job(
+        &self,
+        out: &Path,
+        operation: &'static str,
+        status: &'static str,
+        elapsed: Duration,
+    ) -> Result<()> {
+        write(&out.join("metrics.prom"), |file| {
             metric(
                 file,
                 "paikata_job_info",
@@ -213,12 +231,13 @@ impl Cli {
                 "gauge",
                 "Number of findings in the report, including partial results.",
             )?;
-            writeln!(
-                file,
-                "paikata_job_report_findings {}",
-                report.findings.len()
-            )?;
-            stats.render(file, false)
+            let count: u64 = self
+                .findings
+                .values()
+                .flat_map(|counts| counts.values())
+                .sum();
+            writeln!(file, "paikata_job_report_findings {count}")?;
+            self.render(file, false)
         })
     }
 }
@@ -253,18 +272,6 @@ fn render_memory(file: &mut impl Write, prefix: &str, memory: Memory) -> std::io
         "Sampled maximum cgroup anonymous memory during one job, excluding file cache.",
     )?;
     writeln!(file, "{name} {}", memory.anonymous_bytes)
-}
-
-pub fn write_job_memory(path: &Path, memory: Memory) -> Result<()> {
-    let mut existing = Vec::new();
-    fs::File::open(path)?
-        .take(1_000_001)
-        .read_to_end(&mut existing)?;
-    anyhow::ensure!(existing.len() <= 1_000_000, "job metrics too large");
-    write(path, |file| {
-        file.write_all(&existing)?;
-        render_memory(file, "paikata_job", memory)
-    })
 }
 
 impl Stats {
@@ -479,20 +486,22 @@ mod tests {
     }
 
     #[test]
-    fn job_memory_is_appended_atomically() {
+    fn job_snapshot_includes_report_and_memory() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("metrics.prom");
-        fs::write(&path, "paikata_job_duration_seconds 1.5\n").unwrap();
-        write_job_memory(
-            &path,
-            Memory {
+        let stats = Stats {
+            findings: BTreeMap::from([("deps".into(), BTreeMap::from([(Severity::High, 3)]))]),
+            memory: Some(Memory {
                 bytes: 1234,
                 anonymous_bytes: 987,
-            },
-        )
-        .unwrap();
-        let text = fs::read_to_string(path).unwrap();
-        assert!(text.starts_with("paikata_job_duration_seconds 1.5\n"));
+            }),
+            ..Stats::default()
+        };
+        stats
+            .publish_job(dir.path(), "run", "complete", Duration::from_millis(1500))
+            .unwrap();
+        let text = fs::read_to_string(dir.path().join("metrics.prom")).unwrap();
+        assert!(text.contains("paikata_job_duration_seconds 1.5\n"));
+        assert!(text.contains("paikata_job_report_findings 3\n"));
         assert!(text.contains("paikata_job_memory_peak_bytes 1234\n"));
         assert!(text.contains("paikata_job_anonymous_memory_peak_bytes 987\n"));
     }

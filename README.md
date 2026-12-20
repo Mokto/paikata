@@ -272,6 +272,9 @@ for each job and a separate output root per worker process.
   The first includes file cache and scratch space; the second excludes file
   cache. They cover the worker and its scanner subprocesses, not fetchers.
   Sampling can miss shorter spikes and is not an exact `memory.peak` reset.
+  The worker publishes the job snapshot once, after the child exits and
+  the worker takes its final memory sample. Job duration still measures
+  the child's scan through report writing.
   These gauges describe one report. A severity gate can fail a complete
   scan. A partial scan still counts its findings. A rejected or failed job
   without a report has no snapshot.
