@@ -73,7 +73,7 @@ fn repack(source: &Path, target: &Path) -> Result<()> {
     let mut archive = ZipArchive::new(BufReader::new(input))?;
     ensure!(archive.len() <= 1_000_000, "too many OSV entries");
     let file = File::create(target.join("all.zip"))?;
-    let mut out = ZipWriter::new(&file);
+    let mut out = ZipWriter::new(BufWriter::new(&file));
     let mut rows = Vec::new();
     let mut data = Vec::new();
     let mut found = false;
@@ -98,6 +98,7 @@ fn repack(source: &Path, target: &Path) -> Result<()> {
         );
         let name = entry.name()?;
         out.start_file(&name, stored())?;
+        out.flush()?;
         let offset = (&file).stream_position()?;
         out.write_all(&data)?;
         if !name.ends_with(".json") {
@@ -132,7 +133,7 @@ fn repack(source: &Path, target: &Path) -> Result<()> {
     let index = rows.as_flattened();
     fs::write(target.join("all.idx"), index)?;
     out.set_comment(format!("paikata-v1:{:x}", Sha256::digest(index)))?;
-    out.finish()?;
+    out.finish()?.flush()?;
     Ok(())
 }
 
@@ -298,7 +299,7 @@ fn snapshot_publishes_only_complete_archives_and_never_replaces_one() -> Result<
     let write = |data: &[u8]| -> Result<()> {
         let mut zip = ZipWriter::new(File::create(src.join("all.zip"))?);
         zip.start_file("metadata", stored())?;
-        zip.write_all(b"keep")?;
+        zip.write_all(&[b'x'; 8193])?;
         zip.start_file(
             "entry.json",
             stored().compression_method(CompressionMethod::Deflated),
@@ -316,7 +317,16 @@ fn snapshot_publishes_only_complete_archives_and_never_replaces_one() -> Result<
     assert!(dest.join("osv-scalibr/paikata-v1").is_file());
     assert!(prepare(root.path(), &dest).is_err());
     let snapshot = dest.join("osv-scalibr/test");
-    assert_eq!(fs::metadata(snapshot.join("all.idx"))?.len(), 64);
+    let mut archive = ZipArchive::new(File::open(snapshot.join("all.zip"))?)?;
+    let mut metadata = Vec::new();
+    archive.by_name("metadata")?.read_to_end(&mut metadata)?;
+    assert_eq!(metadata, [b'x'; 8193]);
+    let offset = archive.by_name("entry.json")?.data_start().unwrap();
+    let index = fs::read(snapshot.join("all.idx"))?;
+    assert_eq!(index.len(), 64);
+    for row in index.as_chunks::<32>().0 {
+        assert_eq!(row[8..16], offset.to_le_bytes());
+    }
     for name in [key("one"), [0; 8]] {
         let mut count = 0;
         assert!(records(&snapshot, BTreeSet::from([name]), |_, bytes| {
