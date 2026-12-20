@@ -22,7 +22,8 @@ for tool in curl git openssl python python3 javac jlink jimage jpackage; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
 jre=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)
-for file in bin/jpackage lib/ct.sym lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so; do
+for file in bin/jpackage lib/ct.sym lib/libattach.so lib/libdt_socket.so lib/libjdwp.so \
+    lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so; do
     if [ -e "$jre/$file" ]; then echo "unexpected JDK file: $file" >&2; exit 1; fi
 done
 python3() { /test-python/bin/python3 "$@"; }
@@ -31,11 +32,12 @@ if want parity; then
     java -Xshare:off --validate-modules
     java --list-modules | cut -d@ -f1 | sort > modules
     sed -n 's/^MODULES="\(.*\)"$/\1/p' "$jre/release" | tr ' ' '\n' | sort | cmp - modules
-    for module in java.se jdk.compiler jdk.crypto.ec jdk.jdi jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
+    for module in java.se jdk.compiler jdk.crypto.ec jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
         grep -Fxq "$module" modules
     done
-    test "$(wc -l < modules)" -eq 45
-    if grep -Ex 'jdk\.(hotspot\.agent|incubator\..*|javadoc|jlink|jpackage|jshell|management\.agent|sctp)' modules; then exit 1; fi
+    test "$(wc -l < modules)" -eq 41
+    if grep -Ex -e 'jdk\.(attach|internal\.jvmstat|jdi|jdwp\.agent)' \
+        -e 'jdk\.(hotspot\.agent|incubator\..*|javadoc|jlink|jpackage|jshell|management\.agent|sctp)' modules; then exit 1; fi
     java -Xshare:on -version
     java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy
