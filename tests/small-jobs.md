@@ -1759,6 +1759,94 @@ verified the signed index against that full source revision, workflow and
 the existing release path, not acceptance of Zstandard by GHCR or deployed
 workers.
 
+### Java runtime modules
+
+Compared with `7a17924` after debug stripping, OpenJDK 17.0.21.1. The
+runtime drops 13 JDK tooling modules: `jdk.editpad`, `jdk.hotspot.agent`,
+`jdk.internal.ed`, `jdk.internal.le`, `jdk.internal.opt`, `jdk.javadoc`,
+`jdk.jcmd`, `jdk.jconsole`, `jdk.jdeps`, `jdk.jlink`, `jdk.jpackage`,
+`jdk.jshell` and `jdk.jstatd`. It also removes the `jpackage` launcher and
+its Debian registration, and the serviceability agent's `libsaproc.so`.
+The build verifies the linked image with `jimage verify` before purging
+the JDK, checks the exact module list and regenerates both class-sharing
+archives. Live web jobs still require Java.
+
+For the dependency review, inspect the pinned JARs, add-ons and nested
+JARs on the Java 17 class path. `jdeps --list-deps` on temporary copies
+without module descriptors identified `jdk.jdi` and `jdk.attach`, used by
+Javassist. Groovy also references `javax.tools.ToolProvider`, so keep the
+`jdk.compiler` provider as well as `java.compiler`. Missing optional
+dependencies, split XML packages and dynamic loading mean `jdeps` alone
+cannot define a minimal runtime. Keep Java SE, locale, charset, security
+and filesystem providers. The image is not a general-purpose JDK.
+
+#### Shipped configuration
+
+One local arm64 image pair, including both module selection and constant
+sharing. Regular files from `docker export` through `tests/runtime-footprint.py`;
+gzip layer sizes from the OCI manifest in `docker image save`. These are
+neither pull times nor peak RAM.
+
+| Bytes | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| `lib/modules` | 105,405,320 | 65,343,252 | 40,062,068 |
+| `/usr/lib/jvm` regular files | 158,337,149 | 117,991,662 | 40,345,487 |
+| All regular files | 1,030,468,740 | 990,123,256 | 40,345,484 |
+| Package layer, gzip | 63,675,963 | 57,898,986 | 5,776,977 |
+| All 28 layers, gzip | 466,955,478 | 461,178,493 | 5,776,985 |
+
+An existing cache containing only the baseline would lack 172,032,285
+bytes of compressed blobs in this build. All 147 files under `/zap`,
+Java configuration files and 148 trust certificate fingerprints matched.
+Of 23,412 retained resources from `jimage extract`, only the generated
+`SystemModules$all.class` and `SystemModules$default.class` differed.
+
+One emulated amd64 pair through the Debian package layer only: JRE files
+fell from 157,446,872 to 117,201,549 bytes (40,245,323 saved), and the
+package layer from 64,465,407 to 58,707,993 gzip bytes (5,757,414 saved).
+Both architectures retained the same 57 modules, matched their baseline
+certificate sets and passed module validation and `-Xshare:on` with and
+without compressed object pointers. No amd64 application or timing results.
+
+Fresh arm64 containers, two CPUs, 2 GiB, no network, read-only root and
+temporary home. Alternate build order and exclude one warm-up pair per
+command. Medians before / after, from command launch to exit, `cpu.stat`,
+largest child RSS from `getrusage` and `memory.peak` (includes the driver,
+tmpfs and charged file cache). All 49 add-on IDs, versions and statuses
+matched for `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist`.
+
+| Command | Pairs | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `java -Xshare:on -version` | 9 | 31.52 / 34.77 | 29.44 / 31.08 | 32.13 / 33.84 | 23.80 / 23.97 |
+| Add-on list | 7 | 13,925 / 15,204 | 11,619 / 15,105 | 383 / 401 | 698 / 631 |
+
+The add-on list was slower in five pairs. Median paired changes were
++740 ms wall, +2,762 ms CPU, +41 MiB RSS and −37 MiB cgroup peak. This is
+a size reduction, not a startup or memory improvement. Neither command
+measures a web job or idle worker.
+
+#### Constant sharing in isolation
+
+`jlink --compress=1` stores repeated constant strings once. It does not
+change OCI compression. Measure this separately before removing modules.
+
+One local arm64 trial per `jlink` level, all 70 modules, same debug strip.
+The last column is `gzip -6c` on the module file alone, not an image layer.
+ZIP saved more installed bytes but increased the gzip payload. Extracting
+each module file with `jimage extract` and comparing SHA-256 by relative
+path matched all 27,292 files against the packaged baseline.
+
+| `jlink` compression | `lib/modules` bytes | gzip bytes |
+| --- | ---: | ---: |
+| 0 (baseline) | 105,405,320 | 34,259,395 |
+| 1 (constant sharing) | 73,046,811 | 31,646,514 |
+| 2 (ZIP) | 46,950,167 | 44,489,637 |
+
+With constant sharing alone, `/usr/lib/jvm` shrank by 32,358,509 bytes
+and the full arm64 image by 2,449,389 gzip bytes. Removing the 13 modules
+and associated files saved another 7,986,978 installed JRE bytes and
+3,327,596 gzip bytes.
+
 ### Java module debug attributes
 
 Compared with `dccb055` on Linux arm64, one local build pair with the same
