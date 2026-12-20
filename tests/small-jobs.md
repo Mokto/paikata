@@ -173,6 +173,44 @@ Compared both verifier binaries on the five synthetic histories from
 [the history test](secret_history.py). All 1,546 records matched across
 packed screening, full history with loose objects and Git-generated patches.
 
+### Small full-history patches
+
+On Linux arm64 (OrbStack), fast consecutive local scans could charge the
+next process to the cgroup before the previous process's anonymous memory
+had dropped out of the counters. Across 70 containers comparing the two
+Gitleaks builds above on `d5d3f7d`, anonymous memory was within 0.04 MiB of
+its starting value 150 ms after the final exit. A separate control with
+three sequential Python children touching 20 MiB each reproduced the spike
+without either scanner. This is not evidence of a retained worker heap.
+
+Compared with `7a0de7d` on the same host, two CPUs, 2 GiB, no network,
+identical read-only advisory snapshots. Each fresh container ran three
+back-to-back `scan --offline --metrics` commands unless noted. Seven
+alternating pairs after one warm-up pair per input. Wall and cgroup CPU are
+medians of the per-container means per scan. Maximum child RSS includes
+fixture setup and measures one process. Cgroup peak includes the driver,
+setup, all launches and charged file cache. All 420 measured scans completed
+with byte-identical JSON and SARIF across repetitions and builds per input.
+
+| Before / after | Wall ms | CPU ms | Max child RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| README | 12.24 / 11.46 | 12.05 / 12.29 | 30.57 / 30.30 | 50.26 / 30.04 |
+| Go, one requirement | 12.64 / 11.56 | 16.16 / 15.77 | 30.69 / 30.51 | 53.68 / 29.99 |
+| 12,155-byte patch | 12.92 / 12.08 | 13.20 / 12.46 | 30.93 / 30.41 | 51.40 / 30.05 |
+| 21,395-byte patch | 13.52 / 14.65 | 13.76 / 13.88 | 30.85 / 30.83 | 51.23 / 50.84 |
+| 2,133,387-byte patch | 25.00 / 22.57 | 22.24 / 21.51 | 38.25 / 38.65 | 41.66 / 41.28 |
+| Packed README | 6.15 / 7.13 | 6.60 / 7.66 | 19.12 / 18.29 | 16.45 / 17.04 |
+| README, 12 launches | 16.45 / 18.98 | 17.41 / 20.10 | 30.82 / 30.35 | 61.48 / 32.58 |
+
+The README and Go fixtures are the loose one-commit trees above. The
+patch-size controls added one commit of 180 or 320 lines, or 32 commits
+replacing 512 lines each. A separate probe confirmed `GOMAXPROCS=1` for
+the 141-, 390- and 12,155-byte full patches, 2 above 16 KiB and no verifier
+launch for the packed control. The threshold limits the change to small
+inputs; it is not a memory cap. The longer README burst cost 2.53 ms more
+per scan. The packed and 21,395-byte controls also took 0.98 and 1.13 ms
+longer on unchanged paths. These timings do not establish a general speedup.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

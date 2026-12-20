@@ -141,6 +141,27 @@ compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
 fi
 if want parity; then
+(
+    unset GOMAXPROCS
+    export PAIKATA_WORKER_CPUS=3 GITLEAKS_BIN="$PWD/history-probe" CALLS="$PWD/history-cpus"
+    printf '%s\n' '#!/bin/sh' 'set -eu' \
+        'if [ "${PAIKATA_HISTORY:-}" = 1 ]; then echo "$GOMAXPROCS" >> "$CALLS"; fi' \
+        'exec /usr/local/bin/gitleaks "$@"' > "$GITLEAKS_BIN"
+    chmod +x "$GITLEAKS_BIN"
+    mkdir checkout
+    fixture_git init -q --template=
+    echo fixture > checkout/README.md
+    fixture_git add README.md
+    fixture_git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+    paikata scan checkout --offline --out history-small
+    GOMAXPROCS=2 paikata scan checkout --offline --out history-override
+    cmp history-small/findings.json history-override/findings.json
+    cmp history-small/findings.sarif history-override/findings.sarif
+    yes fixture | head -n 4096 > checkout/README.md
+    fixture_git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qam fixture
+    paikata scan checkout --offline --out history-large
+    printf '1\n2\n3\n' | cmp - "$CALLS"
+)
 FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
 python3 /tests/managers.py
 python3 /tests/images.py
