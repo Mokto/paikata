@@ -154,7 +154,7 @@ FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates openjdk-17-jre-headless openjdk-17-jdk-headless && \
     java --list-modules > /tmp/modules && \
-    grep -Ev -e '^jdk\.(editpad|hotspot\.agent|internal\.(ed|le|opt)|javadoc|jcmd|jconsole|jdeps|jlink|jpackage|jshell|jstatd)@' \
+    grep -Ev -e '^jdk\.(compiler|editpad|hotspot\.agent|internal\.(ed|le|opt)|javadoc|jcmd|jconsole|jdeps|jlink|jpackage|jshell|jstatd)@' \
         -e '^jdk\.(attach|internal\.jvmstat|jdi|jdwp\.agent)@' \
         -e '^jdk\.(accessibility|httpserver|incubator\.(foreign|vector)|internal\.vm\.compiler\.management|jartool)@' \
         -e '^jdk\.(jsobject|management\.(agent|jfr)|nio\.mapmode|sctp|unsupported\.desktop)@' \

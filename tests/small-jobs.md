@@ -1762,9 +1762,9 @@ workers.
 ### Java runtime modules
 
 Compared with `7a17924` after debug stripping, OpenJDK 17.0.21.1. The
-runtime keeps 41 modules and drops these 29 JDK modules:
+runtime keeps 40 modules and drops these 30 JDK modules:
 
-- Tools: `jdk.editpad`, `jdk.hotspot.agent`, `jdk.internal.ed`,
+- Tools: `jdk.compiler`, `jdk.editpad`, `jdk.hotspot.agent`, `jdk.internal.ed`,
   `jdk.internal.le`, `jdk.internal.opt`, `jdk.javadoc`, `jdk.jcmd`,
   `jdk.jconsole`, `jdk.jdeps`, `jdk.jlink`, `jdk.jpackage`, `jdk.jshell`,
   `jdk.jstatd` and `jdk.jartool`.
@@ -1791,10 +1791,16 @@ these helpers by name. Paikata does not use debugger attachment or class
 hot swapping. They are unavailable in this runtime. The shipped JARs are
 unchanged.
 
-Groovy references `javax.tools.ToolProvider`, so keep the
-`jdk.compiler` provider as well as `java.compiler`. Truffle uses JVMCI,
-checks for `jdk.internal.vm.compiler` dynamically and references Flight
-Recorder. Keep those, `jdk.management` and `jdk.jfr`, not the remote JMX
+Keep `java.compiler` for the standard APIs used by bundled classes.
+Only Groovy's `JavaShell` and `JavacJavaCompiler` referenced
+`ToolProvider.getSystemJavaCompiler()` in these archives. The image does
+not support compiling Java source or joint Java/Groovy compilation. Without
+`jdk.compiler`, that lookup returns `null`. A local arm64 check using
+`GroovyShell` from `soap-beta-32.zap` (Groovy 4.0.27) evaluated
+`[2, 3, 5].collect { it * it }.sum()` to 38 with and without the provider.
+
+Truffle uses JVMCI, checks for `jdk.internal.vm.compiler` dynamically and
+references Flight Recorder. Keep those, `jdk.management` and `jdk.jfr`, not the remote JMX
 agent or the JFR management interface. A Netty string comparison against
 an SCTP class name and Commons Lang lookups of HTTP server properties do
 not load those modules. Missing optional dependencies, split XML packages
@@ -1818,29 +1824,29 @@ neither pull times nor peak RAM.
 
 | Bytes | Before | After | Saved |
 | --- | ---: | ---: | ---: |
-| `lib/modules` | 105,405,320 | 62,451,233 | 42,954,087 |
-| `/usr/lib/jvm` regular files | 158,337,149 | 114,439,650 | 43,897,499 |
-| All regular files | 1,030,468,740 | 986,571,244 | 43,897,496 |
-| Package layer, gzip | 63,675,963 | 56,675,677 | 7,000,286 |
-| All 28 layers, gzip | 466,955,478 | 459,955,141 | 7,000,337 |
+| `lib/modules` | 105,405,320 | 58,812,147 | 46,593,173 |
+| `/usr/lib/jvm` regular files | 158,337,149 | 110,800,551 | 47,536,598 |
+| All regular files | 1,030,468,740 | 982,932,145 | 47,536,595 |
+| Package layer, gzip | 63,675,963 | 54,956,460 | 8,719,503 |
+| All 28 layers, gzip | 466,955,478 | 458,235,965 | 8,719,513 |
 
-An existing cache containing only the baseline would lack 170,808,933
+An existing cache containing only the baseline would lack 169,089,757
 bytes of compressed blobs in this build. All 147 files under `/zap`,
 Java configuration files and 148 trust certificate fingerprints matched.
-Of 22,137 retained resources from `jimage extract`, only the generated
+Of 20,482 retained resources from `jimage extract`, only the generated
 `SystemModules$all.class` and `SystemModules$default.class` differed.
 
-The five largest retained modules account for 42,615,286 of 48,453,843
-stored resource bytes: `jdk.localedata`, `java.base`, `java.desktop`,
-`java.xml` and `jdk.compiler`. Sum the compressed size when nonzero and
+The four largest retained modules account for 39,635,698 of 45,473,121
+stored resource bytes: `jdk.localedata`, `java.base`, `java.desktop`
+and `java.xml`. Sum the compressed size when nonzero and
 otherwise the uncompressed size in `jimage list --verbose`. This excludes
 shared strings and indexes and is not a prediction of removable bytes.
 The headless application still uses desktop classes and locale data.
 
 One emulated amd64 pair through the Debian package layer only: JRE files
-fell from 157,446,872 to 113,839,133 bytes (43,607,739 saved), and the
-package layer from 64,465,407 to 57,475,101 gzip bytes (6,990,306 saved).
-Both architectures retained the same 41 modules, matched their baseline
+fell from 157,446,872 to 110,179,554 bytes (47,267,318 saved), and the
+package layer from 64,465,407 to 55,774,138 gzip bytes (8,691,269 saved).
+Both architectures retained the same 40 modules, matched their baseline
 certificate sets and passed module validation and `-Xshare:on` with and
 without compressed object pointers. No amd64 application or timing results.
 
@@ -1853,14 +1859,15 @@ matched for `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist`.
 
 | Command | Pairs | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `java -Xshare:on -version` | 9 | 16.96 / 15.90 | 14.46 / 14.51 | 32.02 / 32.46 | 23.85 / 23.54 |
-| Add-on list | 7 | 11,697 / 11,960 | 6,948 / 6,452 | 437 / 429 | 700 / 640 |
+| `java -Xshare:on -version` | 9 | 31.23 / 32.64 | 26.65 / 27.68 | 31.86 / 32.46 | 23.63 / 23.58 |
+| Add-on list | 7 | 13,290 / 13,521 | 9,673 / 10,273 | 398 / 387 | 708 / 644 |
 
-The add-on list was slower in four pairs. Median paired changes were
-+144 ms wall, −67 ms CPU, −18 MiB RSS and −46 MiB cgroup peak. The earlier
-45-module trial was faster but used more memory than its baseline, and
-baseline times varied between batches. Do not infer a general startup or
-memory improvement. Neither command measures a web job or idle worker.
+The add-on list was faster in five pairs. Median paired changes were
+−211 ms wall, −374 ms CPU, +8 MiB RSS and −45 MiB cgroup peak. Those
+are medians of differences within pairs, not differences between the
+column medians above. JVM startup alone was 2.45 ms slower by the same
+measure. Neither command measures a web job or idle worker. These results
+do not establish a general startup or memory improvement.
 
 #### Constant sharing in isolation
 
@@ -1880,11 +1887,11 @@ path matched all 27,292 files against the packaged baseline.
 | 2 (ZIP) | 46,950,167 | 44,489,637 |
 
 With constant sharing alone, `/usr/lib/jvm` shrank by 32,358,509 bytes
-and the full arm64 image by 2,449,389 gzip bytes. Removing 29 modules
-and associated files saved another 11,538,990 installed JRE bytes and
-4,550,948 gzip bytes. Of that, dropping the four debugger modules from
-the 45-module build (`319d7b5`) saved 1,420,583 installed JRE bytes and
-532,876 gzip bytes.
+and the full arm64 image by 2,449,389 gzip bytes. Removing 30 modules
+and associated files saved another 15,178,089 installed JRE bytes and
+6,270,124 gzip bytes. Of that, dropping `jdk.compiler` from the 41-module
+build (`bcc687d`) saved 3,639,099 installed JRE bytes and 1,719,176 gzip
+bytes.
 
 ### Java module debug attributes
 

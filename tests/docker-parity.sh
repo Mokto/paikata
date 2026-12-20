@@ -32,12 +32,12 @@ if want parity; then
     java -Xshare:off --validate-modules
     java --list-modules | cut -d@ -f1 | sort > modules
     sed -n 's/^MODULES="\(.*\)"$/\1/p' "$jre/release" | tr ' ' '\n' | sort | cmp - modules
-    for module in java.se jdk.compiler jdk.crypto.ec jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
+    for module in java.se java.compiler jdk.crypto.ec jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
         grep -Fxq "$module" modules
     done
-    test "$(wc -l < modules)" -eq 41
-    if grep -Ex -e 'jdk\.(attach|internal\.jvmstat|jdi|jdwp\.agent)' \
+    if grep -Ex -e 'jdk\.(attach|compiler|internal\.jvmstat|jdi|jdwp\.agent)' \
         -e 'jdk\.(hotspot\.agent|incubator\..*|javadoc|jlink|jpackage|jshell|management\.agent|sctp)' modules; then exit 1; fi
+    test "$(wc -l < modules)" -eq 40
     java -Xshare:on -version
     java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy

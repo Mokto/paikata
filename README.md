@@ -2582,13 +2582,14 @@ pinned image**. It does not ship a browser, desktop, Webswing or JDK.
 The image omits `ct.sym`, which `javac --release` uses to compile against
 older Java APIs. At build time `jlink` removes Java debug attributes, so
 JDK stack frames can lack source names and line numbers. It also [shares
-constant strings and omits 29 JDK modules](tests/small-jobs.md#java-runtime-modules),
-including JShell, Javadoc, packaging tools, debugger and attach APIs,
-incubator APIs, the remote JMX agent and desktop integration modules.
-The runtime keeps Java SE, compiler services, locales, Debian's Java
-configuration and trust store. The build verifies the module file and
-regenerates both class-sharing archives. ZAP and its add-ons are not
-relinked.
+constant strings and omits 30 JDK modules](tests/small-jobs.md#java-runtime-modules),
+including the Java compiler, JShell, Javadoc, packaging tools, debugger
+and attach APIs, incubator APIs, the remote JMX agent and desktop integration
+modules. The runtime keeps the Java SE compiler API (`java.compiler`), but
+not the compiler implementation (`jdk.compiler`). It retains locales,
+Debian's Java configuration and the trust store. The build verifies the
+module file and regenerates both class-sharing archives. ZAP and its
+add-ons are not relinked.
 The `web` check uses the traditional spider and passive rules, not browser
 automation. [Docker parity](tests/docker-parity.sh) runs it against a
 loopback fixture with external networking disabled.
