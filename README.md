@@ -1598,14 +1598,20 @@ assuming it has no dependencies. The root and each manifest still need a row.
 Unresolved references and rows without a component fall back to Trivy.
 See [rechecks with omitted dependency rows](tests/stateless.md#rechecks-with-omitted-dependency-rows).
 
-Flat Cargo additions must pair with matching OSV package properties for
-that lock. They are checked as flat packages, not assigned a dependency
-path. Trivy skips a package without a version, so flat npm and PyPI
-components without one, written for unresolved `package.json` ranges and
-unpinned requirements, add no Trivy package; neither do
-`paikata:manifest:incomplete` properties, which Trivy
-doesn't read. OSV's lookup still reports both as incomplete coverage. An
-inventory with no manifests has nothing for Trivy to match. OSV package
+A saved `bun.lock` application keeps its Bun package IDs and npm package
+URLs. It needs a complete graph, including a row for each library. A
+`deno.lock` can instead supply flat npm packages, even without an application
+in the graph. Each versioned addition must match one OSV package property
+for that lock and must not duplicate a graph package. Trivy groups those
+packages under `Node.js`; OSV keeps the lock path. Neither adds a dependency
+path. [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories)
+don't change source extraction or add support for binary `bun.lockb` files.
+
+Flat Cargo additions must likewise pair with matching OSV package properties
+for that lock. Trivy skips packages without a version, so flat npm and PyPI
+components for unresolved `package.json` ranges and unpinned requirements
+add no Trivy package. Trivy also ignores `paikata:manifest:incomplete`
+properties. OSV's lookup still reports both as incomplete coverage. OSV package
 properties for an npm, Yarn or pnpm lock in the inventory, such as platform
 binaries Trivy leaves out, are OSV's alone too. A pnpm package installed with
 several peer sets is checked once per set, as Trivy checks each ID; a peer

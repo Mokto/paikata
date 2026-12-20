@@ -215,7 +215,7 @@ pub(super) fn extra(file: &str) -> bool {
         || Path::new(file).ends_with("composer/installed.json")
 }
 
-pub(super) fn component(pkg: &Package) -> Result<Value> {
+pub(crate) fn component(pkg: &Package) -> Result<Value> {
     let kind = pkg.kind().context(Reason::UnsupportedInput)?;
     let path = pkg.name.replace('@', "%40").replace(':', "/");
     let version = pkg.version.replace('+', "%2B");

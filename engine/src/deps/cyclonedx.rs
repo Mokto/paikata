@@ -1,6 +1,7 @@
 use super::{Package, Row, Source, license, native, take_findings};
 use crate::{
     Context, Finding,
+    scanners::osv,
     upgrade::{self, advisories},
 };
 use serde_json::{Value, json};
@@ -39,7 +40,7 @@ fn library(kind: &str, pkg: &Package, purl: &str, id: &str) -> Option<Value> {
     let mut c = json!({"type":"library", "bom-ref":id, "purl":purl, "name":name});
     let split = match kind {
         "gradle" | "pom" => Some(name.split_once(':')?),
-        "npm" | "yarn" | "pnpm" => name.split_once('/'),
+        "npm" | "yarn" | "pnpm" | "bun" => name.split_once('/'),
         _ => None,
     };
     if let Some((group, artifact)) = split {
@@ -86,18 +87,21 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         {
             format!("{}:{name}", group.as_str()?)
         }
-        ("npm" | "pnpm" | "yarn", Some(group))
+        ("npm" | "pnpm" | "yarn" | "bun", Some(group))
             if native::plain(group.as_str()?.strip_prefix('@')?) && native::plain(name) =>
         {
             format!("{}/{name}", group.as_str()?)
         }
         (
-            "npm" | "yarn" | "pnpm" | "pip" | "poetry" | "uv" | "cargo" | "nuget"
+            "npm" | "yarn" | "pnpm" | "bun" | "pip" | "poetry" | "uv" | "cargo" | "nuget"
             | "packages-props" | "bundler" | "pub",
             None,
         ) if native::plain(name) => name.into(),
         _ => return None,
     };
+    if kind == "bun" && !super::node::valid_name(&name) {
+        return None;
+    }
     let (version, relation) = match c.get("version") {
         None if kind == "gomod" => ("", Some("root")),
         Some(v) if v.as_str()?.len() <= 64 => (v.as_str()?, None),
@@ -210,6 +214,7 @@ fn manifest(c: &Value) -> Option<(&str, &'static str)> {
         "package-lock.json" => "npm",
         "pnpm-lock.yaml" => "pnpm",
         "yarn.lock" => "yarn",
+        "bun.lock" => "bun",
         "gradle.lockfile" => "gradle",
         "pom.xml" => "pom",
         "packages.lock.json" | "packages.config" => "nuget",
@@ -331,7 +336,7 @@ impl Saved {
         let properties: Vec<_> = properties
             .iter()
             .filter(|p| {
-                p["name"] != crate::scanners::osv::GAP
+                p["name"] != osv::GAP
                     || !(p["value"].is_string() && p.as_object().is_some_and(|o| o.len() == 2))
             })
             .collect();
@@ -398,6 +403,14 @@ impl Saved {
         if apps.len() > 512 {
             return None;
         }
+        let row = |target: &str, kind: &str, packages| Row {
+            target: target.into(),
+            package_type: Some(kind.into()),
+            class: Some("lang-pkgs".into()),
+            packages: Some(packages),
+            vulnerabilities: None,
+            licenses: None,
+        };
         let mut rows = BTreeMap::new();
         let mut libraries = 50_000usize.checked_sub(unversioned.len())?;
         for app in apps {
@@ -442,20 +455,9 @@ impl Saved {
             {
                 return None;
             }
-            rows.insert(
-                target,
-                Row {
-                    target: target.into(),
-                    package_type: Some(kind.into()),
-                    class: Some("lang-pkgs".into()),
-                    packages: Some(packages.into_values().collect()),
-                    vulnerabilities: None,
-                    licenses: None,
-                },
-            );
+            rows.insert(target, row(target, kind, packages.into_values().collect()));
         }
-        if !flat.is_empty() {
-            use crate::scanners::osv;
+        if !flat.is_empty() && rows.contains_key("Cargo.lock") {
             if rows.len() != 1 || flat.len() > libraries || flat.len() != properties.len() {
                 return None;
             }
@@ -486,24 +488,14 @@ impl Saved {
                 packages.push(pkg);
             }
             // Trivy checks unreferenced crates as a separate flat result, without a manifest target.
-            rows.insert(
-                "",
-                Row {
-                    target: String::new(),
-                    package_type: Some("cargo".into()),
-                    class: Some("lang-pkgs".into()),
-                    packages: Some(packages),
-                    vulnerabilities: None,
-                    licenses: None,
-                },
-            );
-        }
-        if flat.is_empty() {
-            // OSV-only scopes and project references have source properties, not Trivy components.
+            rows.insert("", row("", "cargo", packages));
+        } else {
+            let mut deno = BTreeSet::new();
             for prop in properties {
                 libraries = libraries.checked_sub(1)?;
-                let (eco, target) = crate::scanners::osv::source_property(prop)?;
-                let owner = match eco.as_str() {
+                let (pkg, target) = osv::source_property(prop)?;
+                let owner = match pkg.ecosystem.as_str() {
+                    "npm" if target.rsplit('/').next()? == "deno.lock" => deno.insert(pkg),
                     "Maven" => rows.get(target.as_str())?.package_type.as_deref()? == "pom",
                     // OSV's spelling of a name Trivy lowercases, or a platform package the lock
                     // lists but Trivy leaves out.
@@ -511,7 +503,7 @@ impl Saved {
                         rows.get(target.as_str())?.package_type.as_deref()?,
                         "npm" | "yarn" | "pnpm"
                     ),
-                    "NuGet" if crate::scanners::osv::project(&target) => {
+                    "NuGet" if osv::project(&target) => {
                         let path = std::path::Path::new(&target);
                         ["packages.lock.json", "packages.config"]
                             .iter()
@@ -529,6 +521,35 @@ impl Saved {
                 if !owner {
                     return None;
                 }
+            }
+            if deno.len() != flat.len() {
+                return None;
+            }
+            if !flat.is_empty() {
+                // OSV owns the lock mapping. Trivy groups unreferenced npm packages under Node.js.
+                let mut packages = Vec::with_capacity(flat.len());
+                let mut urls = BTreeSet::new();
+                for (key, c) in deno.into_iter().zip(flat) {
+                    if !super::node::valid_name(&key.name)
+                        || key.version.len() > 64
+                        || osv::component(&key).ok()? != *c
+                    {
+                        return None;
+                    }
+                    let pkg = native::package("npm", &key.name, &key.version, None, vec![])?;
+                    if pkg.metadata["Identifier"]["PURL"] != c["purl"] {
+                        return None;
+                    }
+                    urls.insert(c["purl"].as_str()?);
+                    packages.push(pkg);
+                }
+                if components
+                    .iter()
+                    .any(|c| c["purl"].as_str().is_some_and(|url| urls.contains(url)))
+                {
+                    return None;
+                }
+                rows.insert("Node.js", row("Node.js", "node-pkg", packages));
             }
         }
         if !remaining.is_empty() || !edges.is_empty() || !exact_json(bom, bytes) {
@@ -857,7 +878,7 @@ fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
     let decode = |b: &Value| {
         Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).map(|saved| saved.0.len())
     };
-    let gap = json!({"name":crate::scanners::osv::GAP,"value":"unresolved_dependency"});
+    let gap = json!({"name":osv::GAP,"value":"unresolved_dependency"});
     let unversioned = [
         json!({"type":"library","name":"vite","purl":"pkg:npm/vite"}),
         json!({"type":"library","group":"@types","name":"node","purl":"pkg:npm/%40types/node"}),
@@ -887,7 +908,47 @@ fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
     let mut bad = bom.clone();
     bad["components"][last - 1]["group"] = json!("types");
     assert!(decode(&bad).is_none());
-    bom["metadata"]["properties"] = json!([{"name":crate::scanners::osv::GAP,"value":1}]);
+    bom["metadata"]["properties"] = json!([{"name":osv::GAP,"value":1}]);
+    assert!(decode(&bom).is_none());
+}
+
+#[test]
+fn flat_npm_components_require_a_unique_matching_deno_property() {
+    let mut bom = Source {
+        native: true,
+        labels: Default::default(),
+        snapshot: None,
+        inventory: super::TrivyReport {
+            schema_version: 2,
+            results: Some(vec![]),
+            metadata: BTreeMap::from([("ArtifactName".into(), json!("fixture"))]),
+        },
+    }
+    .cyclonedx()
+    .unwrap();
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let key = osv::Package::new("npm", "@demo/flat", "1.2.3").unwrap();
+    let prop = |file: &str| json!({"name":osv::EXTRA,"value":json!([key,file]).to_string()});
+    bom["components"] = json!([osv::component(&key).unwrap()]);
+    assert!(decode(&bom).is_none());
+    bom["metadata"]["properties"] = json!([prop("app/deno.lock")]);
+    let saved = decode(&bom).unwrap();
+    let row = &saved.0[0];
+    assert_eq!(row.target, "Node.js");
+    assert_eq!(row.package_type.as_deref(), Some("node-pkg"));
+    assert_eq!(
+        row.packages.as_ref().unwrap()[0].id.as_deref(),
+        Some("@demo/flat@1.2.3")
+    );
+    for path in ["../deno.lock", "deno.json", "bun.lock"] {
+        let mut bad = bom.clone();
+        bad["metadata"]["properties"][0] = prop(path);
+        assert!(decode(&bad).is_none());
+    }
+    let mut bad = bom.clone();
+    bad["components"][0]["version"] = json!("1.2.4");
+    assert!(decode(&bad).is_none());
+    bom["metadata"]["properties"] = json!([prop("app/deno.lock"), prop("deno.lock")]);
     assert!(decode(&bom).is_none());
 }
 
