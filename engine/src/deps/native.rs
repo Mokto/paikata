@@ -1142,14 +1142,7 @@ pub(super) fn detect(
     for row in &*rows {
         let licenses = licenses(row.packages.as_deref()?)?;
         if !licenses.is_empty() {
-            license_rows.push(Row {
-                target: row.target.clone(),
-                class: Some("license".into()),
-                package_type: None,
-                packages: None,
-                vulnerabilities: None,
-                licenses: Some(licenses),
-            });
+            license_rows.push((row.package_type.clone()?, row.target.clone(), licenses));
         }
         let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
         for pkg in row.packages.as_ref()? {
@@ -1214,7 +1207,16 @@ pub(super) fn detect(
                 .then_with(|| a.id.cmp(&b.id))
         });
     }
-    rows.extend(license_rows);
+    // Trivy preserves application order (type, then path) for licences, not the path order of package results.
+    license_rows.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
+    rows.extend(license_rows.into_iter().map(|(_, target, licenses)| Row {
+        target,
+        class: Some("license".into()),
+        package_type: None,
+        packages: None,
+        vulnerabilities: None,
+        licenses: Some(licenses),
+    }));
     Some(snapshot.rows)
 }
 

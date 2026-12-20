@@ -333,12 +333,12 @@ def check_recheck_gaps(root):
 
 
 def check_free_text_license(root):
-    """A licence name that isn't an SPDX expression uses Trivy, and the metric says why."""
+    """An expression containing a non-SPDX name still needs Trivy."""
     repo = root / "free-license"
     repo.mkdir()
     (repo / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
         "": {"dependencies": {"a": "1"}},
-        "node_modules/a": {"version": "1.0.0", "license": "Business Source License 1.1"}}}))
+        "node_modules/a": {"version": "1.0.0", "license": "Business Source License 1.1 OR MIT"}}}))
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
     out = root / "free-license-out"
@@ -506,6 +506,7 @@ wrapper@^1.0.0:
     (repo / "berry4").mkdir()
     (repo / "berry4/package.json").write_text(json.dumps({
         "name": "berry4", "version": "1.0.0", "browserslist": ["defaults"],
+        "license": "Business Source License 1.1",
         "resolutions": {"minimist@npm:1.2.0": "1.2.5"},
         "dependencies": {"wrapper": "^1.0.0"}, "devDependencies": {"lodash": "^4.17.0"}}))
     # Yarn 4: a built-in patch, a pattern left behind by `resolutions` and fields Trivy ignores.
@@ -721,7 +722,7 @@ source = {{ registry = "https://pypi.org/simple" }}
             if args[0] == "scan":
                 assert {r["rule_id"] for r in report["findings"] if r["scope"].startswith("license:")} == {
                     "license/MIT", "license/ISC", "license/Apache-2.0", "license/GPL-3.0-only",
-                    "license/(MIT OR GPL-2.0+)", "license/UNLICENSED"}
+                    "license/(MIT OR GPL-2.0+)", "license/UNLICENSED", "license/Business Source License 1.1"}
                 nuget = {f["file"]: f for f in report["findings"]
                          if f.get("file", "").startswith("dotnet/") and f["scope"].startswith("deps:")}
                 assert nuget["dotnet/packages.lock.json"]["dependency"] == {
@@ -783,6 +784,7 @@ source = {{ registry = "https://pypi.org/simple" }}
             report = json.loads((out / "findings.json").read_bytes())
             assert not report["failed_scopes"] and report["findings"]
             assert any(row["rule_id"] == "license/MIT OR GPL-2.0-or-later" for row in report["findings"])
+            assert any(row["rule_id"] == "license/Business-Source-License-1.1" for row in report["findings"])
             assert all("reachability" not in row for row in report["findings"])
             rechecks.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
     assert all(r == rechecks[0] for r in rechecks), "rechecking native and Trivy inventories differed"
