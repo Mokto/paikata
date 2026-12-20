@@ -1,4 +1,4 @@
-"""Compare two local, single-platform Buildx OCI exports without extracting them (Python 3.14+)."""
+"""Compare two local Buildx OCI exports with SPDX SBOMs and provenance (Python 3.14+)."""
 
 import argparse
 import gzip
@@ -25,12 +25,30 @@ def inspect(path, codec):
         index = json.load(archive.extractfile('index.json'))
         if len(index['manifests']) == 1 and index['manifests'][0]['mediaType'].endswith('index.v1+json'):
             index = metadata(index['manifests'][0])
-        ref, = (m for m in index['manifests'] if m.get('platform', {}).get('os') != 'unknown')
+        ref, = (m for m in index['manifests'] if m['platform']['os'] == 'linux')
+        attestation, = (m for m in index['manifests'] if m['platform']['os'] != 'linux')
         manifest = metadata(ref)
         config = metadata(manifest['config'])
         layers = manifest['layers']
-        if not layers or config['os'] != 'linux':
-            raise ValueError('expected a Linux runtime image')
+        if not layers or config['os'] != 'linux' or ref['platform']['architecture'] != config['architecture']:
+            raise ValueError('expected a matching Linux runtime image')
+        annotations = attestation['annotations']
+        if (attestation['platform']['os'] != 'unknown' or
+                annotations['vnd.docker.reference.type'] != 'attestation-manifest' or
+                annotations['vnd.docker.reference.digest'] != ref['digest']):
+            raise ValueError('attestation does not reference the runtime image')
+        predicates = set()
+        for descriptor in metadata(attestation)['layers']:
+            statement = metadata(descriptor)
+            subjects = {'sha256:' + s['digest']['sha256'] for s in statement['subject']}
+            if (descriptor['mediaType'] != 'application/vnd.in-toto+json' or
+                    statement['_type'] != 'https://in-toto.io/Statement/v1' or
+                    descriptor['annotations']['in-toto.io/predicate-type'] != statement['predicateType'] or
+                    not statement['predicate'] or subjects != {ref['digest']}):
+                raise ValueError('expected an in-toto statement for the runtime digest')
+            predicates.add(statement['predicateType'])
+        if not {'https://spdx.dev/Document', 'https://slsa.dev/provenance/v1'} <= predicates:
+            raise ValueError('missing SPDX SBOM or SLSA provenance')
         decompress = gzip.open if codec == 'gzip' else zstd.open
         for layer, expected in zip(layers, config['rootfs']['diff_ids'], strict=True):
             if layer['mediaType'] != 'application/vnd.oci.image.layer.v1.tar+' + codec:
@@ -40,7 +58,7 @@ def inspect(path, codec):
             with decompress(blob(layer), 'rb') as stream:
                 if 'sha256:' + hashlib.file_digest(stream, 'sha256').hexdigest() != expected:
                     raise ValueError('uncompressed layer digest mismatch')
-        return (config['architecture'], config['config'], config['rootfs']), layers
+        return (ref['platform'], config['config'], config['rootfs']), layers
 
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -54,5 +72,5 @@ if left != right:
 gzip_bytes = sum(layer['size'] for layer in before)
 zstd_bytes = sum(layer['size'] for layer in after)
 shared = {layer['digest'] for layer in before} & {layer['digest'] for layer in after}
-print(f'linux/{left[0]}: {len(before)} layers, {gzip_bytes:,} gzip bytes, {zstd_bytes:,} zstd bytes, '
+print(f"linux/{left[0]['architecture']}: {len(before)} layers, {gzip_bytes:,} gzip bytes, {zstd_bytes:,} zstd bytes, "
       f'{gzip_bytes - zstd_bytes:,} saved, {len(shared)} reusable compressed blobs')

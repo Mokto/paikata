@@ -199,10 +199,11 @@ the expected length and digest reaches offline `sbom` analysis. For
 parsing, the child maps that verified copy read-only, falling back to
 file reads if mapping fails. It never maps the submitted file. Up to
 16 MiB, cached rechecks can compare the original JSON bytes without a
-second copy. At all sizes the mapped reader parses each top-level component
-in full, then releases its `description` string. The rest of the
-parsed JSON still occupies memory. External readers get the complete,
-verified copy.
+second copy. Staging copies and hashes every byte. The mapped parser skips
+only trailing buffers that staging verified contain nothing but JSON
+whitespace. It parses each top-level component in full, then releases its
+`description` string and `externalReferences` array. The rest of the parsed
+JSON still occupies memory. External readers get the complete, verified copy.
 
 A mismatch or invalid inventory fails the job. The digest identifies
 bytes, not their origin. Keep the authorized repository, revision,
@@ -444,6 +445,9 @@ image, `/usr/lib/jvm` and `/zap` on each architecture. It also counts `java`
 and `zap.sh` executables and `libjvm.so` files anywhere in the image. These
 counts can reveal a relocated runtime, but zero counts alone do not prove
 Java independence. The sizes exclude symlinks and do not measure download size.
+For a local [gzip and Zstandard comparison](tests/small-jobs.md#comparing-transport-compression),
+check the expanded layer digests and the SPDX and provenance subjects for
+both exports. This does not verify a release signature.
 
 - `ghcr.io/mokto/paikata:sha-<full-commit>` identifies the verified index.
   The workflow refuses to move commit or version tags to another digest.
@@ -1587,12 +1591,19 @@ licence rules on saved source inventories. The reader accepts Paikata's
 JSON serialization of CycloneDX 1.7 from either writer, up to 16 MiB,
 512 manifests, 50,000 libraries and 100,000 edges. It checks each component
 against its package URL, version and properties and requires every library
-reference to belong to exactly one manifest. Flat Cargo additions must pair
-with matching OSV package properties for that lock. They are checked as
-flat packages, not assigned a dependency path. Trivy skips a package without
-a version, so flat npm and PyPI components without one, written for
-unresolved `package.json` ranges and unpinned requirements, add no Trivy
-package; neither do `paikata:manifest:incomplete` properties, which Trivy
+reference to belong to exactly one manifest. A reachable npm or Yarn library
+can lack its own `dependencies` row when none of its child keys resolved.
+The reader keeps the library and its incoming paths without adding edges or
+assuming it has no dependencies. The root and each manifest still need a row.
+Unresolved references and rows without a component fall back to Trivy.
+See [rechecks with omitted dependency rows](tests/stateless.md#rechecks-with-omitted-dependency-rows).
+
+Flat Cargo additions must pair with matching OSV package properties for
+that lock. They are checked as flat packages, not assigned a dependency
+path. Trivy skips a package without a version, so flat npm and PyPI
+components without one, written for unresolved `package.json` ranges and
+unpinned requirements, add no Trivy package; neither do
+`paikata:manifest:incomplete` properties, which Trivy
 doesn't read. OSV's lookup still reports both as incomplete coverage. An
 inventory with no manifests has nothing for Trivy to match. OSV package
 properties for an npm, Yarn or pnpm lock in the inventory, such as platform

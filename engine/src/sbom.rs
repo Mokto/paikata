@@ -57,10 +57,16 @@ fn parse_staged(bytes: &[u8]) -> Result<Value> {
         fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
             let mut value = Value::deserialize(input)?;
             // Rechecks pass the original file to external readers, not this in-memory view.
-            if let Some(fields) = value.as_object_mut()
-                && fields.get("description").is_some_and(Value::is_string)
-            {
-                fields.shift_remove("description");
+            if let Some(fields) = value.as_object_mut() {
+                if fields.get("description").is_some_and(Value::is_string) {
+                    fields.shift_remove("description");
+                }
+                if fields
+                    .get("externalReferences")
+                    .is_some_and(Value::is_array)
+                {
+                    fields.shift_remove("externalReferences");
+                }
             }
             Ok(Self(value))
         }
@@ -110,23 +116,27 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     let cached = ctx.cli.cached_databases()
         && !crate::upgrade::advisories::custom_settings()
         && path.metadata()?.len() <= 16 << 20;
-    let mapped = ctx.cli.staged.as_ref().and_then(|file| {
+    let mapped = ctx.cli.staged.as_ref().and_then(|staged| {
         // SAFETY: only the verified private copy is mapped. No writer or subprocess runs
         // until read_saved returns and the mapping has been dropped.
         unsafe {
             memmap2::MmapOptions::new()
-                .map_copy_read_only(file.as_file())
+                .map_copy_read_only(staged.file.as_file())
                 .ok()
+                .map(|bytes| (bytes, staged.json_len))
         }
     });
-    let (bom, bytes) = if let Some(bytes) = mapped.as_deref() {
-        (parse_staged(bytes)?, cached.then_some(Cow::Borrowed(bytes)))
+    let (bom, bytes) = if let Some((bytes, len)) = &mapped {
+        (
+            parse_staged(&bytes[..*len])?,
+            cached.then_some(Cow::Borrowed(&bytes[..])),
+        )
     } else if cached {
         let bytes = crate::evidence(&path, 16 << 20)?;
         (parse(&bytes)?, Some(Cow::Owned(bytes)))
-    } else if let Some(file) = &ctx.cli.staged {
+    } else if let Some(staged) = &ctx.cli.staged {
         use std::io::{BufReader, Seek};
-        let mut file = file.as_file();
+        let mut file = staged.file.as_file();
         file.rewind()?;
         let bom = serde_json::from_reader(BufReader::new(file))?;
         validate(&bom)?;
@@ -402,17 +412,18 @@ impl Analysis for Recheck {
 }
 
 #[test]
-fn staged_components_release_only_description_text() -> Result<()> {
+fn staged_components_release_descriptions_and_external_references() -> Result<()> {
     let bytes = br#"{
         "bomFormat":"CycloneDX","specVersion":"1.5","description":"root",
-        "components":[{"description":"a\"b","name":"first","extra":{"description":"nested"}},
-                      {"description":"old","description":42},null]
+        "externalReferences":[],
+        "components":[{"description":"a\"b","name":"first","extra":{"description":"nested","externalReferences":[]},
+                       "externalReferences":[{"type":"documentation","url":"https://example.invalid"}]},
+                      {"description":"old","description":42,"externalReferences":[],"externalReferences":false},null]
     }"#;
     let mut expected = parse(bytes)?;
-    expected["components"][0]
-        .as_object_mut()
-        .unwrap()
-        .shift_remove("description");
+    let component = expected["components"][0].as_object_mut().unwrap();
+    component.shift_remove("description");
+    component.shift_remove("externalReferences");
     assert_eq!(parse_staged(bytes)?, expected);
     let duplicate =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":null,"components":[]}"#;
@@ -420,35 +431,47 @@ fn staged_components_release_only_description_text() -> Result<()> {
     let malformed =
         br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"description":"\uD800"}]}"#;
     assert!(parse_staged(malformed).is_err());
+    let malformed = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"externalReferences":[{"url":"\uD800"}]}]}"#;
+    assert!(parse_staged(malformed).is_err());
     Ok(())
 }
 
 #[test]
 fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
     use clap::Parser;
-    use std::io::{Read, Write};
-    let mut file = tempfile::NamedTempFile::new()?;
+    use sha2::{Digest, Sha256};
+    let file = tempfile::NamedTempFile::new()?;
     let mut bom = parse(include_bytes!("../../fixtures/json/image.cdx.json"))?;
     bom["components"][0]["description"] = "staged text".into();
-    let bytes = serde_json::to_vec(&bom)?;
-    file.write_all(&bytes)?;
-    let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
-    let input = file.path().to_str().unwrap().to_owned();
-    cli.staged = Some(file);
-    let ctx = Context {
-        cli: &cli,
-        input,
-        ..crate::fixture()
+    bom["components"][0]["externalReferences"] = serde_json::json!([{"type":"documentation"}]);
+    let mut bytes = serde_json::to_vec(&bom)?;
+    let read = |bytes: &[u8]| -> Result<Value> {
+        fs::write(file.path(), bytes)?;
+        let digest = format!("{:x}", Sha256::digest(bytes));
+        let staged = crate::worker::stage_inventory(file.path(), &digest)?;
+        let input = staged.file.path().to_str().unwrap().to_owned();
+        let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
+        cli.staged = Some(staged);
+        let ctx = Context {
+            cli: &cli,
+            input,
+            ..crate::fixture()
+        };
+        assert_eq!(fs::read(&ctx.input)?, bytes);
+        Ok(read_saved(&ctx)?.0)
     };
     let expected = parse_staged(&bytes)?;
     assert!(expected["components"][0].get("description").is_none());
-    assert_eq!(read_saved(&ctx)?.0, expected);
-    assert_eq!(fs::read(&ctx.input)?, bytes);
-    let mut file = cli.staged.as_ref().unwrap().as_file();
-    std::io::copy(&mut std::io::repeat(b' ').take(16 << 20), &mut file)?;
-    assert_eq!(read_saved(&ctx)?.0, expected);
-    file.write_all(b"{}")?;
-    assert!(read_saved(&ctx).is_err());
+    assert!(
+        expected["components"][0]
+            .get("externalReferences")
+            .is_none()
+    );
+    assert_eq!(read(&bytes)?, expected);
+    bytes.resize((16 << 20) + 1, b' ');
+    assert_eq!(read(&bytes)?, expected);
+    bytes.extend_from_slice(b"{}");
+    assert!(read(&bytes).is_err());
     Ok(())
 }
 
