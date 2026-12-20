@@ -1,6 +1,6 @@
 use crate::{Analysis, Context, Finding, Reason, Severity, tool};
 use anyhow::{Context as _, Result, ensure};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de};
 use serde_json::{json, value::RawValue};
 use std::{fs, path::Path};
 
@@ -90,7 +90,29 @@ struct Site<'a> {
     #[serde(rename = "@name")]
     name: String,
     #[serde(borrow)]
-    alerts: Option<Vec<&'a RawValue>>,
+    alerts: Option<&'a RawValue>,
+}
+
+struct Alerts;
+
+impl<'de> de::Visitor<'de> for Alerts {
+    type Value = Option<Vec<&'de RawValue>>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an array of ZAP alerts")
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut rows = Vec::new();
+        while let Some(row) = seq.next_element()? {
+            if rows.len() == 4096 {
+                while seq.next_element::<de::IgnoredAny>()?.is_some() {}
+                return Ok(None);
+            }
+            rows.push(row);
+        }
+        Ok(Some(rows))
+    }
 }
 
 #[derive(Deserialize)]
@@ -109,7 +131,9 @@ fn parse(ctx: &Context, bytes: &[u8], findings: &mut Vec<Finding>) -> Result<()>
         .and_then(|s| s.alerts)
         .ok_or(Reason::ExtractionFailed)?;
     ensure!(sites.next().is_none(), Reason::ExtractionFailed);
-    ensure!(alerts.len() <= 4096, Reason::ResourceLimit);
+    let alerts = serde_json::Deserializer::from_str(alerts.get())
+        .deserialize_seq(Alerts)?
+        .ok_or(Reason::ResourceLimit)?;
     let mut complete = true;
     for raw in alerts {
         let Ok(row) = serde_json::from_str::<Alert>(raw.get()) else {
@@ -153,6 +177,22 @@ fn parse(ctx: &Context, bytes: &[u8], findings: &mut Vec<Finding>) -> Result<()>
     }
     ensure!(complete, Reason::ExtractionFailed);
     Ok(())
+}
+
+#[test]
+fn only_the_selected_site_has_an_alert_budget() {
+    let mut ctx = crate::fixture();
+    ctx.input = "https://example.org".into();
+    let mut report = json!({"site": [
+        {"@name": "https://other.invalid", "alerts": vec![0; 4097]},
+        {"@name": ctx.input, "alerts": []}
+    ]});
+    let mut findings = Vec::new();
+    parse(&ctx, &serde_json::to_vec(&report).unwrap(), &mut findings).unwrap();
+    report["site"][1]["alerts"] = json!(vec![0; 4098]);
+    let err = parse(&ctx, &serde_json::to_vec(&report).unwrap(), &mut findings).unwrap_err();
+    assert!(matches!(Reason::classify(&err), Reason::ResourceLimit));
+    assert!(findings.is_empty());
 }
 
 #[test]

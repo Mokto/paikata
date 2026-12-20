@@ -181,6 +181,22 @@ fi
 SH
 
 if [ "$shard" = all ] || [ "$shard" = parity ]; then
+    ./tests/docker-test.sh -i --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
+        --tmpfs /tmp:rw,noexec,nosuid,nodev --tmpfs /zap --tmpfs /usr/lib/jvm \
+        -v "$PWD/fixtures/json/web.json:/report.json:ro" "$image" - <<'PY'
+import json
+import subprocess
+from pathlib import Path
+
+assert not Path('/usr/bin/java').exists() and not Path('/zap/zap.sh').exists()
+subprocess.run(['/usr/local/bin/paikata', 'web', 'http://127.0.0.1:8081',
+                '--zap-report', '/report.json', '--out', '/tmp/import'],
+               env={'PATH': '/nonexistent'}, check=True, timeout=15)
+report = json.loads(Path('/tmp/import/findings.json').read_bytes())
+run = json.loads(Path('/tmp/import/findings.sarif').read_bytes())['runs'][0]
+assert report['failed_scopes'] == run['properties']['failed_scopes'] == []
+assert len(report['findings']) == len(run['results']) == 2
+PY
     ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
         -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" "$image" /tests/feeds.py
     ./tests/docker-test.sh --network none --add-host git.example.org:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
