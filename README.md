@@ -830,6 +830,11 @@ images aren't evidence of what ran. Image config, platform manifest and
 multi-platform index digests aren't interchangeable. Supply inventories from
 a trusted source for the deployed platform; this is not signature verification.
 
+When indexing [inventories over 16 MiB](tests/small-jobs.md#large-deployed-inventory-indexes),
+Paikata validates the JSON and releases component and dependency rows as it
+reads them. A digest match still triggers a separate recheck of the original
+file. Indexing alone does not establish package coverage.
+
 The optional `deployments` map in JSON and SARIF run properties associates
 `<target>/sha256:<hash>` with sorted `namespace/pod/container` names. Use that
 same target for a standalone `sbom` recheck to preserve image, licence and

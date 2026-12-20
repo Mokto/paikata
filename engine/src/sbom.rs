@@ -39,8 +39,12 @@ fn path(ctx: &Context) -> std::path::PathBuf {
     }
 }
 
-pub fn read_file(path: &Path) -> Result<Value> {
+fn read_file(path: &Path) -> Result<Value> {
     parse(&fs::read(path)?)
+}
+
+pub fn read_metadata(path: &Path) -> Result<Value> {
+    Ok(parse_saved(&fs::read(path)?, true)?["metadata"].take())
 }
 
 fn parse(bytes: &[u8]) -> Result<Value> {
@@ -50,7 +54,20 @@ fn parse(bytes: &[u8]) -> Result<Value> {
 }
 
 fn parse_recheck(bytes: &[u8]) -> Result<Value> {
+    parse_saved(bytes, false)
+}
+
+fn parse_saved(bytes: &[u8], metadata_only: bool) -> Result<Value> {
     use serde::{Deserialize, Deserializer, de};
+
+    // IgnoredAny would accept invalid strings that the full document reader rejects.
+    struct Validated;
+    impl<'de> Deserialize<'de> for Validated {
+        fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+            Value::deserialize(input)?;
+            Ok(Self)
+        }
+    }
 
     struct Component(Value);
     impl<'de> Deserialize<'de> for Component {
@@ -72,7 +89,9 @@ fn parse_recheck(bytes: &[u8]) -> Result<Value> {
         }
     }
 
-    struct RecheckVisitor;
+    struct RecheckVisitor {
+        metadata_only: bool,
+    }
     impl<'de> de::Visitor<'de> for RecheckVisitor {
         type Value = Value;
 
@@ -86,11 +105,16 @@ fn parse_recheck(bytes: &[u8]) -> Result<Value> {
                 if bom.is_empty() && key.starts_with("$serde_json::") {
                     return Err(de::Error::custom("reserved JSON key"));
                 }
-                let value = if key == "components" {
-                    let rows: Vec<Component> = map.next_value()?;
-                    Value::Array(rows.into_iter().map(|row| row.0).collect())
-                } else {
-                    map.next_value()?
+                let value = match key.as_str() {
+                    "components" | "dependencies" if self.metadata_only => {
+                        map.next_value::<Vec<Validated>>()?;
+                        Value::Array(Vec::new())
+                    }
+                    "components" => {
+                        let rows: Vec<Component> = map.next_value()?;
+                        Value::Array(rows.into_iter().map(|row| row.0).collect())
+                    }
+                    _ => map.next_value()?,
                 };
                 bom.insert(key, value);
             }
@@ -99,7 +123,7 @@ fn parse_recheck(bytes: &[u8]) -> Result<Value> {
     }
 
     let mut input = serde_json::Deserializer::from_slice(bytes);
-    let bom = match input.deserialize_map(RecheckVisitor) {
+    let bom = match input.deserialize_map(RecheckVisitor { metadata_only }) {
         Ok(bom) => bom,
         // Preserve serde_json's reserved keys and last-wins duplicate components fields.
         Err(error) if error.is_data() => return parse(bytes),
@@ -412,6 +436,25 @@ impl Analysis for Recheck {
         )?);
         Ok(())
     }
+}
+
+#[test]
+fn indexing_validates_graph_rows_without_retaining_them() -> Result<()> {
+    let bytes = include_bytes!("../../fixtures/json/image.cdx.json");
+    let mut expected = parse(bytes)?;
+    for key in ["components", "dependencies"] {
+        let rows = expected[key].as_array_mut().unwrap();
+        assert!(!rows.is_empty());
+        rows.clear();
+    }
+    assert_eq!(parse_saved(bytes, true)?, expected);
+    for key in ["components", "dependencies", "other"] {
+        let invalid = format!(
+            r#"{{"bomFormat":"CycloneDX","specVersion":"1.7","components":[],"{key}":[{{"value":"\uD800"}}]}}"#
+        );
+        assert!(parse_saved(invalid.as_bytes(), true).is_err());
+    }
+    Ok(())
 }
 
 #[test]
