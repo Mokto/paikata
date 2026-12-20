@@ -1476,6 +1476,52 @@ switching from a gzip-only cache required the full Zstandard layer payload.
 Installed bytes do not change. Keep gzip for releases pending target
 registry, signer, runtime and deployment-cache checks.
 
+### Java module debug attributes
+
+Compared with `dccb055` on Linux arm64, one local build pair with the same
+Debian base and OpenJDK 17.0.21.1. The build downloads an additional 71.1 MB
+headless JDK package, runs `jlink` with `--add-modules ALL-MODULE-PATH`
+and `--strip-java-debug-attributes`, then purges the JDK in that layer. Only
+`lib/modules` comes from the linked image. Regenerating both class-sharing
+archives keeps them usable with the replacement module file. JDK stack
+traces can lose source names and line numbers. No JVM dependency was retired.
+
+| Bytes | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| `lib/modules` | 129,204,315 | 105,405,320 | 23,798,995 |
+| `/usr/lib/jvm` regular files | 185,019,728 | 158,337,149 | 26,682,579 |
+| All regular files | 1,056,766,387 | 1,030,135,596 | 26,630,791 |
+| Package layer, gzip | 74,493,295 | 63,675,963 | 10,817,332 |
+| All 26 layers, gzip | 477,595,188 | 466,777,805 | 10,817,383 |
+
+Regular files measured with `docker export` and `tests/runtime-footprint.py`;
+gzip totals from the manifest in `docker image save`. A cache with only the
+old image would lack 23 new compressed blobs totaling 192,689,476 bytes.
+This is not a measurement of actual pull times or incremental downloads.
+
+Both images had identical installed package versions, 70 Java modules and
+148 trust certificate fingerprints. The `jimage list` entries matched. All
+147 files under `/zap`, the Java configuration and the remaining JRE files
+matched by SHA-256. `java --validate-modules` and `java -Xshare:on -version`
+with and without compressed object pointers passed.
+
+Measured `zap.sh -cmd -silent -notel -addonlist` in fresh containers with two
+CPUs, 2 GiB and no network. All 49 add-on IDs, versions and statuses matched.
+Each batch excluded one warm-up pair and alternated build order for seven
+measured pairs. Medians before / after, wall from launch to exit, CPU from
+`cpu.stat`, largest child RSS from `getrusage` and peak from `memory.peak`
+(includes the driver and charged file cache):
+
+| Batch | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Overlap with other checks | 9,444 / 10,303 | 6,326 / 6,166 | 430 / 437 | 655 / 621 |
+| Run separately | 9,148 / 9,052 | 5,825 / 5,662 | 438 / 439 | 656 / 612 |
+
+The candidate was slower in five pairs in the first batch and two in the
+second. The median paired wall-time changes were +105 and −55 ms. This
+measures add-on listing, not a live web job. The repeat did not establish
+a consistent latency or memory improvement. The saving is in image size.
+
 ### Java compiler symbols
 
 Compared with `71cdd7e`, omitting `lib/ct.sym` during Debian's JRE install
