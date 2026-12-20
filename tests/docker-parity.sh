@@ -234,6 +234,9 @@ run = json.loads(Path('/tmp/import/findings.sarif').read_bytes())['runs'][0]
 assert report['failed_scopes'] == run['properties']['failed_scopes'] == []
 assert len(report['findings']) == len(run['results']) == 2
 PY
+    ./tests/docker-test.sh --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
+        --tmpfs /tmp:rw,noexec,nosuid,nodev --tmpfs /usr/local/lib/paikata \
+        -v "$PWD/tests:/tests:ro" "$image" /tests/evidence.py --missing-evp
     ./tests/docker-test.sh --network none --add-host endoflife.date:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \
         -v "$PWD/fixtures:/fixtures:ro" -v "$PWD/tests:/tests:ro" "$image" /tests/feeds.py
     ./tests/docker-test.sh --network none --add-host git.example.org:127.0.0.1 --cap-drop ALL --security-opt=no-new-privileges \

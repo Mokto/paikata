@@ -1583,6 +1583,55 @@ at 51,197,200 bytes. For startup, measure the cost of loading the signature
 verification libraries before prioritizing grammar rewrites by file size.
 Retain support for all key types. No runtime library was removed here.
 
+### Loading the OpenSSL verifier on demand
+
+Compared with `52f890b`, Linux arm64, two CPUs, 2 GiB, no network, identical
+read-only advisory snapshots. One warm-up pair and nine alternating measured
+pairs of fresh containers per experiment. Medians of per-container medians.
+
+Each container started 12 fresh workers and closed stdin after readiness
+(108 measured starts per image, no jobs). Wall time and cgroup CPU include
+launch and reading the ready message. Memory from `/proc/<pid>/smaps_rollup`
+at readiness, before retirement. The cgroup peak includes all launches,
+the driver and charged file cache.
+
+| Worker | Before | After |
+| --- | ---: | ---: |
+| Ready (ms) | 2.779 | 1.897 |
+| CPU (ms) | 2.919 | 2.015 |
+| RSS (KiB) | 9,392 | 7,608 |
+| Private dirty (KiB) | 1,744 | 1,304 |
+| Anonymous (KiB) | 1,744 | 1,304 |
+| Container peak (KiB) | 11,916 | 11,508 |
+
+Neither `libcrypto` nor `libssl` appeared in the candidate's worker mappings.
+The 1,784 KiB RSS difference includes shared pages; only 440 KiB was private
+dirty memory. This measures startup, not job latency or capacity.
+
+A separate run launched `verify` ten times per key type per container (90
+measured invocations per image and key type). The artifact was seven bytes.
+Fresh test keys and valid signatures were generated outside the timed region.
+Wall time and cgroup CPU are per command. Peak RSS is from `wait4`.
+
+| Before / after | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| RSA 2048 | 1.542 / 1.040 | 1.587 / 1.148 | 15.76 / 15.75 |
+| P-256 | 2.343 / 2.410 | 2.437 / 2.502 | 15.76 / 15.75 |
+| RSA-PSS 2048 | 2.388 / 2.163 | 2.495 / 2.240 | 15.77 / 15.76 |
+
+P-256 cost an additional 0.067 ms per invocation. With identical inputs,
+JSON and SARIF matched for all three key types on valid statements, changed
+statements and empty signatures. Hiding the packaged EVP library left
+standard RSA PEM verification working and correctly made RSA DER verification
+incomplete. An explicit `OPENSSL_BIN` still worked.
+
+The stripped binary grew by 65,528 bytes and `evp.so` adds 332,416 bytes.
+Gzip layer totals in `docker image save` increased from 466,789,894 to
+466,962,113 bytes (+172,219). Both images still ship OpenSSL. The package
+loads the Rust EVP library in the calling process instead of linking OpenSSL
+into every command. This does not retire a library or change the signature
+algorithms.
+
 ### Comparing transport compression
 
 Compare two **local** Buildx OCI exports of the same revision and platform.

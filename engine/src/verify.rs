@@ -6,6 +6,8 @@ use aws_lc_rs::{
     signature::{RSA_PKCS1_2048_8192_SHA256, VerificationAlgorithm},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+#[cfg(not(packaged_evp))]
+use paikata_evp::verify as verify_evp;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -86,25 +88,41 @@ fn rsa_key(pem: &[u8]) -> Option<PublicKey> {
     (2048..=8192).contains(&bits).then_some(key)
 }
 
+#[cfg(packaged_evp)]
+fn verify_evp(data: &[u8], pem: &[u8], signature: &[u8]) -> Result<bool> {
+    use libloading::os::unix::Library;
+    type VerifyFn =
+        unsafe extern "C" fn(*const u8, usize, *const u8, usize, *const u8, usize) -> i32;
+
+    // The image builds this private ABI and installs it at a fixed, root-owned path.
+    let status = unsafe {
+        let lib = Library::open(Some("/usr/local/lib/paikata/evp.so"), libc::RTLD_NOW)?;
+        let verify = lib.get::<VerifyFn>(b"paikata_evp_verify_v1")?;
+        verify(
+            data.as_ptr(),
+            data.len(),
+            pem.as_ptr(),
+            pem.len(),
+            signature.as_ptr(),
+            signature.len(),
+        )
+    };
+    match status {
+        1 => Ok(true),
+        0 => Ok(false),
+        _ => anyhow::bail!("verification unavailable"),
+    }
+}
+
 fn verify_signature(data: &[u8], pem: &[u8], signature: &[u8], timeout: u64) -> Result<bool> {
     if std::env::var_os("OPENSSL_BIN").is_none() {
-        use openssl::{hash::MessageDigest, pkey::PKey, sign::Verifier};
-
         ensure!(!signature.is_empty(), "verification unavailable");
         if let Some(key) = rsa_key(pem) {
             return Ok(RSA_PKCS1_2048_8192_SHA256
                 .verify_sig(key.as_ref(), data, signature)
                 .is_ok());
         }
-        let key = match memchr::memmem::find_iter(pem, b"-----BEGIN ").count() {
-            0 => PKey::public_key_from_der(pem)
-                .or_else(|_| PKey::from_rsa(openssl::rsa::Rsa::public_key_from_der_pkcs1(pem)?))?,
-            1 => PKey::public_key_from_pem_callback(pem, |_| Ok(0))?,
-            _ => anyhow::bail!("expected one public key"),
-        };
-        let mut verifier = Verifier::new(MessageDigest::sha256(), &key)?;
-        verifier.update(data)?;
-        return Ok(verifier.verify(signature)?);
+        return verify_evp(data, pem, signature);
     }
     let mut key = tempfile::NamedTempFile::new()?;
     key.write_all(pem)?;

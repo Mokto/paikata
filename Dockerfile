@@ -48,8 +48,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-
 WORKDIR /build
 COPY Cargo.toml Cargo.lock ./
 COPY engine/Cargo.toml ./engine/
+COPY engine/evp ./engine/evp
 RUN mkdir -p src/bin engine/src && echo 'fn main() {}' > src/bin/paikata.rs && touch engine/src/lib.rs && \
-    cargo build --locked --release
+    cargo build --locked --release --workspace && \
+    strip -o evp.so target/release/libpaikata_evp.so
 
 FROM deps AS build
 COPY --from=gitleaks /gitleaks-src/config/default.json /gitleaks-src/keywords.hs /libhs_runtime.a ./
@@ -180,6 +182,7 @@ COPY --from=warm /tmp/trivy/LICENSE /tmp/trivy/NOTICE /usr/share/doc/trivy/
 COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
+COPY --from=deps /build/evp.so /usr/local/lib/paikata/
 COPY engine/src/scanners/trivy/terraform/squealer.LICENSE /usr/share/doc/squealer/copyright
 COPY engine/src/parsers/py/ruff.LICENSE /usr/share/doc/ruff/copyright
 COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
@@ -189,5 +192,6 @@ COPY engine/src/parsers/scala.LICENSE /usr/share/doc/tree-sitter-scala/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
 COPY engine/src/runner/gitoxide.LICENSE /usr/share/doc/paikata-gitoxide/copyright
 COPY engine/src/openssl.LICENSE /usr/share/doc/paikata-rust-openssl/copyright
+COPY engine/src/libloading.LICENSE /usr/share/doc/paikata-libloading/copyright
 WORKDIR /home/zap
 ENTRYPOINT ["/usr/local/bin/paikata"]

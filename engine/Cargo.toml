@@ -27,7 +27,7 @@ mago-syntax = "=1.66.3"
 mago-syntax-core = "=1.66.3"
 memchr = "2"
 memmap2 = "0.9"
-openssl = "0.10"
+paikata-evp = { path = "evp" }
 oxc_allocator = "=0.163.0"
 oxc_parser = { version = "=0.163.0", default-features = false }
 oxc_span = "=0.163.0"
@@ -68,3 +68,4 @@ sha2 = { version = "0.10", features = ["asm"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = "0.4.8"
+libloading = "0.8.9"

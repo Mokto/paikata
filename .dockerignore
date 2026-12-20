@@ -11,6 +11,8 @@
 !engine
 !scripts/secret-policy.py
 !engine/Cargo.toml
+!engine/evp/Cargo.toml
+!engine/evp/src/lib.rs
 !engine/build.rs
 !engine/src
 !engine/src/**
