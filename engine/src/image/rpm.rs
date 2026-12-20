@@ -12,6 +12,30 @@ pub(super) fn family(name: &str) -> bool {
     matches!(name, "fedora" | "rocky" | "alma")
 }
 
+pub(super) fn package_id(name: &str, version: &str, release: &str, arch: &str) -> Option<String> {
+    if arch.is_empty() != (name == "gpg-pubkey")
+        || [name, version, release, arch].iter().any(|s| {
+            s.len() > 128
+                || !s
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._+~-".contains(&b))
+        })
+        || name.is_empty()
+        || version.is_empty()
+        || release.is_empty()
+    {
+        return None;
+    }
+    Some(format!("{name}@{version}-{release}.{arch}"))
+}
+
+pub(super) fn official(vendor: &str) -> bool {
+    matches!(
+        vendor,
+        "Fedora Project" | "Rocky Enterprise Software Foundation" | "AlmaLinux"
+    )
+}
+
 pub(super) fn release(path: &str, data: &[u8]) -> Option<Os> {
     let (family, prefix) = match path {
         "etc/rocky-release" => ("rocky", "Rocky Linux release "),
@@ -198,20 +222,7 @@ pub(super) fn packages(
             ""
         };
         let key = name == "gpg-pubkey";
-        if arch.is_empty() != key
-            || [name, version, release, arch].iter().any(|s| {
-                s.len() > 128
-                    || !s
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"._+~-".contains(&b))
-            })
-            || name.is_empty()
-            || version.is_empty()
-            || release.is_empty()
-        {
-            return None;
-        }
-        let id = format!("{name}@{version}-{release}.{arch}");
+        let id = package_id(name, version, release, arch)?;
         if !seen.insert(id.clone()) {
             return None;
         }
@@ -254,10 +265,7 @@ pub(super) fn packages(
             }
         } else {
             let vendor = text(1011)?;
-            if !matches!(
-                vendor,
-                "Fedora Project" | "Rocky Enterprise Software Foundation" | "AlmaLinux"
-            ) {
+            if !official(vendor) {
                 return None;
             }
             pkg.maintainer = vendor.into();

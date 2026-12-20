@@ -1768,8 +1768,9 @@ and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives), including
 ### Saved image inventories
 
 `sbom` and `deployed` can read CycloneDX 1.7 inventories written by Paikata
-and Trivy for Debian, Ubuntu and Alpine, including installed Node.js packages,
-installed Python distributions or Go binaries alongside OS packages. The
+and Trivy for Debian, Ubuntu, Alpine, Fedora, Rocky Linux and AlmaLinux,
+including installed Node.js packages, installed Python distributions or Go
+binaries alongside OS packages. The
 [Rust decoder](engine/src/image/saved.rs) rebuilds the same OS package
 records as the archive reader, including source
 versions, epochs, layer attribution, licences and dependency edges. It checks
@@ -1782,7 +1783,14 @@ licences in Rust for supported saved images. They use the archive reader's
 licence classifier, preserving the original licence spelling and ordering
 packages by name. `trivy sbom` still reads the original file for advisories.
 If that call fails, the image and licence scopes remain incomplete.
-Saved RPM inventories still use Trivy for both licences and advisories.
+
+For RPMs, the decoder checks the component version against the source epoch,
+the package ID without the epoch and the package URL with its architecture
+and epoch qualifiers. It expects one licence choice per package. Official
+packages need a supported vendor, source package and matching `rpm-sigmd5`
+metadata. A `gpg-pubkey` record instead has `arch=None`, an empty architecture
+in its ID and no supplier or signature digest. Inconsistent records keep the
+combined Trivy check for the entire inventory. See [saved RPM checks](tests/small-jobs.md#saved-rpm-licence-rechecks).
 
 The native image licence check accepts compact or indented JSON, including
 trailing newlines. It ignores whitespace between tokens, not inside strings.

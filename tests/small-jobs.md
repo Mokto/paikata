@@ -4978,3 +4978,53 @@ stage on Docker rose from 52.7 to 259.0 ms because the baseline excluded
 Trivy's extraction from that stage. The Python control took 2.5 ms longer
 by median wall time and its cgroup peak rose by 0.2 MiB. Peak RSS rose by
 0.1 MiB for Alpine and 2.2 MiB for PostgreSQL.
+
+## Saved RPM licence rechecks
+
+The [three pinned RPM images](#sqlite-rpm-image-inventories) supplied 48
+saved inventories: Docker and OCI, gzip and Zstandard, Paikata and Trivy
+producers, original and compact JSON. These are development fixtures, not
+48 independent images. Decoding and re-encoding preserved every component
+and dependency edge after sorting. The combined Trivy 0.77.0 invocation and
+Rust agreed on all 7,168 licence rows in order, including the package name,
+licence spelling, category and severity.
+
+We ran `sbom` and `deployed` with a matching pod image ID on those 48 files
+and 104 previous saved-image controls. All 304 checks matched main `1918011`
+and forced Trivy on exit status, incomplete scopes and byte-identical JSON
+and SARIF. Each RPM check still ran `trivy sbom` once, with `vuln` instead
+of `vuln,license`. A forced subprocess failure on Fedora produced identical
+reports with incomplete image and licence scopes and no licence findings.
+The [Docker fixture](images.py) changes the source epoch independently of
+the component version and checks that Trivy handles both scopes.
+
+The separate 35-snapshot source audit matched 207 of 210 records exactly.
+Only the forced `marked` scan and its two saved checks differed. Seven
+replays per build reproduced both original JSON and SARIF variants on both
+builds, with the same fingerprints. Differences were confined to dependency
+paths and remediation. All ordinary source scans matched.
+
+Five alternating-order pairs per command and image on Linux arm64, median
+main → Rust licence check. Each run used the same saved Paikata inventory,
+read-only snapshots, `--offline --metrics` and a fresh container without
+call tracing. Wall time excludes container startup. CPU includes children;
+RSS is the largest process peak, not the sum. Cgroup peak includes the
+harness and charged file cache. Only the 20 Fedora runs were complete; the
+other 60 lacked `eol`.
+
+| Image | Command | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fedora 43 | `sbom` | 49.2 → 48.2 | 60.0 → 56.0 | 126.2 → 123.4 | 41.7 → 40.0 |
+| Fedora 43 | `deployed` | 50.6 → 43.3 | 57.6 → 54.5 | 124.7 → 123.7 | 42.0 → 41.2 |
+| Rocky 9 | `sbom` | 56.0 → 46.0 | 62.7 → 59.1 | 128.6 → 130.6 | 45.0 → 46.7 |
+| Rocky 9 | `deployed` | 48.7 → 45.6 | 60.9 → 57.3 | 129.6 → 127.4 | 46.2 → 43.9 |
+| AlmaLinux 9 | `sbom` | 51.2 → 50.0 | 61.7 → 58.6 | 130.2 → 126.4 | 45.8 → 42.4 |
+| AlmaLinux 9 | `deployed` | 51.4 → 50.7 | 62.8 → 62.5 | 129.5 → 126.6 | 46.7 → 43.4 |
+| Alpine 3.21 control | `sbom` | 39.3 → 41.6 | 45.6 → 46.8 | 125.1 → 124.0 | 40.1 → 38.5 |
+| Alpine 3.21 control | `deployed` | 41.3 → 43.1 | 49.0 → 53.0 | 124.9 → 123.1 | 39.6 → 38.5 |
+
+Fedora median wall time fell by 1.0 ms for `sbom` and 7.3 ms for `deployed`.
+The Rust path was slower in one `sbom` pair and two `deployed` pairs. Alpine
+control medians rose by 2.3 and 1.8 ms. Rocky `sbom` peak RSS rose by 2.0 MiB
+and its cgroup peak by 1.7 MiB. Moving licence classification into Rust did
+not consistently reduce latency or remove a runtime dependency.

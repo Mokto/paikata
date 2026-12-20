@@ -421,12 +421,19 @@ def main():
                 components = bom(a / 'sbom.cdx.json')[0]
                 assert sorted((c['name'], c['version']) for c in components if c.get('purl', '').startswith('pkg:npm/')) == [
                     ('app', '1.0.0'), ('app', '1.0.0'), ('other', '2.0.0')]
-            if name in ('debian', 'alpine', 'node'):
+            if name in ('debian', 'alpine', 'node', 'rpm'):
                 licenses = saved_licenses(tmp, a / 'sbom.cdx.json', True)
                 compact = b / 'compact.json'
                 data = json.loads((b / 'sbom.cdx.json').read_bytes())
                 compact.write_text(json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n')
                 saved_licenses(tmp, compact, True)
+                if name == 'rpm':
+                    assert {f['package'] for f in licenses} == {'app', 'lib++'}
+                    app = next(c for c in data['components'] if c['name'] == 'app')
+                    epoch = next(p for p in app['properties'] if p['name'].endswith(':SrcEpoch'))
+                    epoch['value'] = '1'
+                    compact.write_text(json.dumps(data))
+                    saved_licenses(tmp, compact, False)
                 if name == 'debian':
                     saved_python_and_go(tmp, a / 'sbom.cdx.json')
                 if name == 'node':
