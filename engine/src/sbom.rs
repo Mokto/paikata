@@ -4,7 +4,12 @@ use crate::{
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
-use std::{borrow::Cow, cell::RefCell, fs, path::Path};
+use std::{
+    borrow::Cow,
+    cell::{Cell, RefCell},
+    fs,
+    path::Path,
+};
 
 #[derive(Default)]
 pub struct Generated {
@@ -13,15 +18,15 @@ pub struct Generated {
 }
 
 #[derive(Default)]
-struct Inventory<'a> {
-    source: Option<&'a deps::Source>,
+struct Inventory {
+    source: Cell<Option<deps::Source>>,
     issues: RefCell<Vec<crate::scanners::trivy::ConfigurationIssue>>,
     generated: RefCell<Generated>,
 }
 
-pub fn create(ctx: &Context, report: &mut Report, source: Option<&deps::Source>) -> Generated {
+pub fn create(ctx: &Context, report: &mut Report, source: Option<deps::Source>) -> Generated {
     let inventory = Inventory {
-        source,
+        source: Cell::new(source),
         ..Default::default()
     };
     check(&inventory, ctx, report);
@@ -290,28 +295,9 @@ pub fn lifecycle(ctx: &Context, report: &mut Report, inventory: Option<Value>) {
     }
 }
 
-fn convert(ctx: &Context, source: &deps::Source) -> Result<Value> {
-    if let Some(bom) = source.cyclonedx() {
-        return Ok(bom);
-    }
+fn convert(ctx: &Context, inventory: deps::TrivyReport) -> Result<Value> {
     let input = tempfile::NamedTempFile::new()?;
-    let mut inventory = serde_json::to_value(&source.inventory)?;
-    // Trivy's anonymous root, as in a virtual Cargo workspace, makes `trivy sbom` drop the lockfile path.
-    // uv omits the version of a workspace member with a dynamic version; it is project code.
-    for row in inventory["Results"].as_array_mut().into_iter().flatten() {
-        let uv = row["Type"] == "uv";
-        if let Some(packages) = row["Packages"].as_array_mut() {
-            packages.retain(|p| {
-                let filled = |key: &str| p[key].as_str().is_some_and(|s| !s.is_empty());
-                match p["Relationship"].as_str() {
-                    Some("root") => filled("Name") && (!uv || filled("Version")),
-                    Some("workspace") if uv => filled("Version"),
-                    _ => true,
-                }
-            });
-        }
-    }
-    tool::write_input(&input, &inventory)?;
+    inventory.write_conversion_input(&input)?;
     let v = tool::json(
         tool::binary("trivy")
             .args([
@@ -364,7 +350,7 @@ fn generate(ctx: &Context) -> Result<Value> {
     Ok(v)
 }
 
-impl Analysis for Inventory<'_> {
+impl Analysis for Inventory {
     fn name(&self) -> &'static str {
         "CycloneDX inventory"
     }
@@ -377,16 +363,19 @@ impl Analysis for Inventory<'_> {
     fn run(&self, ctx: &Context, _: &mut Vec<Finding>) -> Result<()> {
         let directory = matches!(ctx.cli.command, Mode::Sbom { .. });
         let mut extracted = None;
-        let standalone = if directory {
+        let source = if directory {
             let mut prepared = deps::prepare(ctx);
             extracted = prepared.as_mut().and_then(|p| p.osv.take());
             deps::source(ctx, None, prepared).ok()
         } else {
-            None
+            self.source.take()
         };
-        let source = self.source.or(standalone.as_ref());
+        let has_source = source.is_some();
         let mut v = if let Some(source) = source {
-            let mut bom = convert(ctx, source).or_else(|_| generate(ctx))?;
+            let mut bom = match source.cyclonedx() {
+                Some(bom) => bom,
+                None => convert(ctx, source.inventory).or_else(|_| generate(ctx))?,
+            };
             dependency::store(&mut bom, &source.labels);
             bom
         } else if matches!(ctx.cli.command, Mode::Image { archive: true, .. }) {
@@ -412,10 +401,7 @@ impl Analysis for Inventory<'_> {
             let issues = &mut self.issues.borrow_mut();
             metadata =
                 crate::scanners::osv::inventory(ctx, &mut v, extracted, issues).and_then(|_| {
-                    ensure!(
-                        standalone.is_some() || !needs_labels,
-                        crate::Reason::ExtractionFailed
-                    );
+                    ensure!(has_source || !needs_labels, crate::Reason::ExtractionFailed);
                     Ok(())
                 });
         }

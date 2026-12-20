@@ -392,7 +392,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 check(&agent::Agent, ctx, &mut code);
             }
         });
-        let inventory = dependencies
+        let mut inventory = dependencies
             .then(|| {
                 ctx.cli
                     .timed("deps", || {
@@ -415,10 +415,11 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 .canonicalize()
                 .is_ok_and(|out| !out.starts_with(&ctx.input));
         let failures = report.failed_scopes.len();
+        let snapshot = inventory.as_mut().and_then(|s| s.snapshot.take());
         let mut generated = sbom::Generated::default();
         let mut generate = || {
             if dependencies {
-                generated = sbom::create(ctx, report, inventory.as_ref());
+                generated = sbom::create(ctx, report, inventory.take());
             }
         };
         if outside {
@@ -434,14 +435,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let Some(scan) = scan else {
             return (failures, Ok(None));
         };
-        let bom = sbom::packages(
-            ctx,
-            report,
-            0,
-            Some(scan),
-            inventory.and_then(|s| s.snapshot),
-            generated,
-        );
+        let bom = sbom::packages(ctx, report, 0, Some(scan), snapshot, generated);
         ctx.cli.timed("remediation", || {
             upgrade::check_manifests(ctx, &mut report.findings)
         });

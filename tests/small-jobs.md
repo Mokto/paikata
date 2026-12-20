@@ -427,6 +427,46 @@ All 120 additional measured jobs matched reports and normalized inventories.
 The reliable saving is the avoided read and parse, not a general reduction
 in worker latency or peak memory.
 
+### Serializing Trivy conversion input once
+
+When the native CycloneDX writer declines a report, the engine now filters
+the owned package rows in place and serializes them directly to the private
+input file. It releases that report before launching `trivy convert`. The
+previous version kept both the typed report and a second JSON tree while
+Trivy ran. Native generation also releases the source report once its labels
+are stored. The advisory snapshot stays available for later verification.
+
+Compared with `06fccca` on Linux arm64. A separate offline check replayed
+identical `trivy fs` output into both builds and compared the converter's
+input file byte for byte. It matched for directory `sbom` on one transitive
+lock, 250 locks and the large lock above, and for `scan` on the large lock.
+The large input was 1,381,981 bytes. JSON, SARIF and normalized inventories
+also matched. The stripped binary shrank by 65,536 bytes and gzip image
+layers by 19,722 bytes versus `06fccca`.
+
+Same container limits, fixtures and seven-pair protocol as above. For
+`sbom` and `scan`, `TRIVY_BIN` selected a wrapper which copied the parent’s
+`/proc` status at conversion and then executed the packaged Trivy. For
+the large worker input, a README inside `node_modules` exercised the
+installed-package fallback without an override. The README-only control
+used ten requests per worker, without Trivy. All 210 measured jobs matched
+JSON, SARIF and normalized inventories. Medians before / after:
+
+| Job | Wall ms/job | CPU ms/job | Rust anon at conversion MiB | Largest child peak RSS MiB | Container peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Directory `sbom`, large lock | 900.19 / 894.81 | 951.65 / 943.96 | 41.74 / 26.54 | 170.58 / 166.35 | 139.65 / 125.29 |
+| `scan`, large lock | 875.63 / 856.37 | 1,388.59 / 1,415.16 | 38.16 / 33.02 | 177.05 / 177.34 | 230.81 / 227.96 |
+| Worker, large lock | 840.55 / 862.39 | 1,354.58 / 1,355.67 | — | 170.85 / 183.77 | 244.47 / 243.18 |
+| Directory `sbom`, transitive lock | 127.58 / 144.95 | 140.70 / 152.30 | 1.18 / 1.18 | 102.93 / 103.12 | 40.43 / 38.50 |
+| Worker, README | 11.42 / 10.34 | 12.54 / 12.09 | — | 17.88 / 23.56 | 20.00 / 20.23 |
+
+Rust anonymous RSS at conversion fell in every large `sbom` and `scan`
+pair. The large directory job also had a lower container peak in all seven
+pairs. This does not imply a lower peak across modes: the large worker's
+largest process RSS rose by 12.92 MiB. The small directory case took
+17.36 ms longer by difference of medians. These timings include the
+external tools and are not measurements of serialization alone.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
