@@ -1998,6 +1998,140 @@ verified the signed index against that full source revision, workflow and
 the existing release path, not acceptance of Zstandard by GHCR or deployed
 workers.
 
+### Java runtime modules
+
+Compared with `7a17924` after debug stripping, OpenJDK 17.0.21.1. The
+runtime keeps 40 modules and drops these 30 JDK modules:
+
+- Tools: `jdk.compiler`, `jdk.editpad`, `jdk.hotspot.agent`, `jdk.internal.ed`,
+  `jdk.internal.le`, `jdk.internal.opt`, `jdk.javadoc`, `jdk.jcmd`,
+  `jdk.jconsole`, `jdk.jdeps`, `jdk.jlink`, `jdk.jpackage`, `jdk.jshell`,
+  `jdk.jstatd` and `jdk.jartool`.
+- Debugging: `jdk.attach`, `jdk.internal.jvmstat`, `jdk.jdi` and `jdk.jdwp.agent`.
+- Optional APIs: `jdk.accessibility`, `jdk.httpserver`, `jdk.incubator.foreign`,
+  `jdk.incubator.vector`, `jdk.jsobject`, `jdk.nio.mapmode`, `jdk.sctp`
+  and `jdk.unsupported.desktop`.
+- Management extensions: `jdk.internal.vm.compiler.management`,
+  `jdk.management.agent` and `jdk.management.jfr`.
+
+Also remove the `jpackage` launcher and its Debian registration, plus
+`libattach.so`, `libdt_socket.so`, `libjdwp.so`, `libsaproc.so`,
+`libmanagement_agent.so`, `libsctp.so` and `libsyslookup.so`.
+The build verifies the linked image with `jimage verify` before purging
+the JDK, checks the exact module list and regenerates both class-sharing
+archives. Live web jobs still require Java.
+
+For the dependency review, `jdeps --multi-release 17 --ignore-missing-deps
+--list-deps` on class-path copies of 171 pinned archives (including nested
+JARs, omitting module descriptors) identified `jdk.jdi` and `jdk.attach`.
+Repeating without Javassist's `HotSwapAgent`, `HotSwapper` and `HotSwapper$1`
+removed exactly those two dependencies. No other bundled class referenced
+these helpers by name. Paikata does not use debugger attachment or class
+hot swapping. They are unavailable in this runtime. The shipped JARs are
+unchanged.
+
+Keep `java.compiler` for the standard APIs used by bundled classes.
+Only Groovy's `JavaShell` and `JavacJavaCompiler` referenced
+`ToolProvider.getSystemJavaCompiler()` in these archives. The image does
+not support compiling Java source or joint Java/Groovy compilation. Without
+`jdk.compiler`, that lookup returns `null`. A local arm64 check using
+`GroovyShell` from `soap-beta-32.zap` (Groovy 4.0.27) evaluated
+`[2, 3, 5].collect { it * it }.sum()` to 38 with and without the provider.
+
+Truffle uses JVMCI, checks for `jdk.internal.vm.compiler` dynamically and
+references Flight Recorder. Keep those, `jdk.management` and `jdk.jfr`, not the remote JMX
+agent or the JFR management interface. A Netty string comparison against
+an SCTP class name and Commons Lang lookups of HTTP server properties do
+not load those modules. Missing optional dependencies, split XML packages
+and dynamic loading mean `jdeps` alone cannot define a minimal runtime.
+Keep Java SE, locale, charset, security and filesystem providers. The
+image is not a general-purpose JDK.
+
+A separate arm64 add-on listing with `-Xlog:class+load=info` showed 25
+baseline modules as `jrt:` sources, versus 24 after trimming. The only
+missing source was `jdk.management.jfr`, which exposes the Flight Recorder
+MXBean. That management interface is no longer available. This trace does
+not include classes loaded from the shared archive or prove which modules
+all application paths require.
+
+#### Shipped configuration
+
+One local arm64 image pair, including both module selection and constant
+sharing. Regular files from `docker export` through `tests/runtime-footprint.py`;
+gzip layer sizes from the OCI manifest in `docker image save`. These are
+neither pull times nor peak RAM.
+
+| Bytes | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| `lib/modules` | 105,405,320 | 58,812,147 | 46,593,173 |
+| `/usr/lib/jvm` regular files | 158,337,149 | 110,800,551 | 47,536,598 |
+| All regular files | 1,030,468,740 | 982,932,145 | 47,536,595 |
+| Package layer, gzip | 63,675,963 | 54,956,460 | 8,719,503 |
+| All 28 layers, gzip | 466,955,478 | 458,235,965 | 8,719,513 |
+
+An existing cache containing only the baseline would lack 169,089,757
+bytes of compressed blobs in this build. All 147 files under `/zap`,
+Java configuration files and 148 trust certificate fingerprints matched.
+Of 20,482 retained resources from `jimage extract`, only the generated
+`SystemModules$all.class` and `SystemModules$default.class` differed.
+
+The four largest retained modules account for 39,635,698 of 45,473,121
+stored resource bytes: `jdk.localedata`, `java.base`, `java.desktop`
+and `java.xml`. Sum the compressed size when nonzero and
+otherwise the uncompressed size in `jimage list --verbose`. This excludes
+shared strings and indexes and is not a prediction of removable bytes.
+The headless application still uses desktop classes and locale data.
+
+One emulated amd64 pair through the Debian package layer only: JRE files
+fell from 157,446,872 to 110,179,554 bytes (47,267,318 saved), and the
+package layer from 64,465,407 to 55,774,138 gzip bytes (8,691,269 saved).
+Both architectures retained the same 40 modules, matched their baseline
+certificate sets and passed module validation and `-Xshare:on` with and
+without compressed object pointers. No amd64 application or timing results.
+
+Fresh arm64 containers, two CPUs, 2 GiB, no network, read-only root and
+temporary home. Alternate build order and exclude one warm-up pair per
+command. Medians before / after, from command launch to exit, `cpu.stat`,
+largest child RSS from `getrusage` and `memory.peak` (includes the driver,
+tmpfs and charged file cache). All 49 add-on IDs, versions and statuses
+matched for `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist`.
+
+| Command | Pairs | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `java -Xshare:on -version` | 9 | 31.23 / 32.64 | 26.65 / 27.68 | 31.86 / 32.46 | 23.63 / 23.58 |
+| Add-on list | 7 | 13,290 / 13,521 | 9,673 / 10,273 | 398 / 387 | 708 / 644 |
+
+The add-on list was faster in five pairs. Median paired changes were
+−211 ms wall, −374 ms CPU, +8 MiB RSS and −45 MiB cgroup peak. Those
+are medians of differences within pairs, not differences between the
+column medians above. JVM startup alone was 2.45 ms slower by the same
+measure. Neither command measures a web job or idle worker. These results
+do not establish a general startup or memory improvement.
+
+#### Constant sharing in isolation
+
+`jlink --compress=1` stores repeated constant strings once. It does not
+change OCI compression. Measure this separately before removing modules.
+
+One local arm64 trial per `jlink` level, all 70 modules, same debug strip.
+The last column is `gzip -6c` on the module file alone, not an image layer.
+ZIP saved more installed bytes but increased the gzip payload. Extracting
+each module file with `jimage extract` and comparing SHA-256 by relative
+path matched all 27,292 files against the packaged baseline.
+
+| `jlink` compression | `lib/modules` bytes | gzip bytes |
+| --- | ---: | ---: |
+| 0 (baseline) | 105,405,320 | 34,259,395 |
+| 1 (constant sharing) | 73,046,811 | 31,646,514 |
+| 2 (ZIP) | 46,950,167 | 44,489,637 |
+
+With constant sharing alone, `/usr/lib/jvm` shrank by 32,358,509 bytes
+and the full arm64 image by 2,449,389 gzip bytes. Removing 30 modules
+and associated files saved another 15,178,089 installed JRE bytes and
+6,270,124 gzip bytes. Of that, dropping `jdk.compiler` from the 41-module
+build (`bcc687d`) saved 3,639,099 installed JRE bytes and 1,719,176 gzip
+bytes.
+
 ### Java module debug attributes
 
 Compared with `dccb055` on Linux arm64, one local build pair with the same

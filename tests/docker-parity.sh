@@ -18,16 +18,26 @@ fi
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-for tool in curl git openssl python python3 javac jlink; do
+for tool in curl git openssl python python3 javac jlink jimage jpackage; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
-for symbols in /usr/lib/jvm/*/lib/ct.sym; do
-    if [ -e "$symbols" ]; then echo "unexpected Java compiler symbols in runtime image" >&2; exit 1; fi
+jre=/usr/lib/jvm/java-17-openjdk-$(dpkg --print-architecture)
+for file in bin/jpackage lib/ct.sym lib/libattach.so lib/libdt_socket.so lib/libjdwp.so \
+    lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so; do
+    if [ -e "$jre/$file" ]; then echo "unexpected JDK file: $file" >&2; exit 1; fi
 done
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 if want parity; then
-    java --validate-modules
+    java -Xshare:off --validate-modules
+    java --list-modules | cut -d@ -f1 | sort > modules
+    sed -n 's/^MODULES="\(.*\)"$/\1/p' "$jre/release" | tr ' ' '\n' | sort | cmp - modules
+    for module in java.se java.compiler jdk.crypto.ec jdk.jfr jdk.localedata jdk.management jdk.zipfs; do
+        grep -Fxq "$module" modules
+    done
+    if grep -Ex -e 'jdk\.(attach|compiler|internal\.jvmstat|jdi|jdwp\.agent)' \
+        -e 'jdk\.(hotspot\.agent|incubator\..*|javadoc|jlink|jpackage|jshell|management\.agent|sctp)' modules; then exit 1; fi
+    test "$(wc -l < modules)" -eq 40
     java -Xshare:on -version
     java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy
