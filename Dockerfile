@@ -153,25 +153,27 @@ COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
 FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates openjdk-17-jre-headless openjdk-17-jdk-headless && \
-    java --list-modules > /tmp/modules && \
-    grep -Ev -e '^jdk\.(compiler|editpad|hotspot\.agent|internal\.(ed|le|opt)|javadoc|jcmd|jconsole|jdeps|jlink|jpackage|jshell|jstatd)@' \
-        -e '^jdk\.(attach|internal\.jvmstat|jdi|jdwp\.agent)@' \
-        -e '^jdk\.(accessibility|httpserver|incubator\.(foreign|vector)|internal\.vm\.compiler\.management|jartool)@' \
-        -e '^jdk\.(jsobject|management\.(agent|jfr)|nio\.mapmode|sctp|unsupported\.desktop)@' \
-        /tmp/modules > /tmp/runtime-modules && \
-    jlink --add-modules "$(cut -d@ -f1 /tmp/runtime-modules | paste -sd,)" \
-        --strip-java-debug-attributes --compress=1 --output /tmp/jre && \
+    printf '%s\n' java.base java.compiler java.datatransfer java.desktop java.instrument \
+        java.logging java.management java.naming java.net.http java.prefs java.rmi java.scripting \
+        java.security.jgss java.security.sasl java.sql java.sql.rowset java.transaction.xa java.xml \
+        jdk.charsets jdk.crypto.ec jdk.dynalink jdk.localedata jdk.management jdk.net jdk.unsupported \
+        > /tmp/runtime-modules && \
+    jlink --add-modules "$(paste -sd, /tmp/runtime-modules)" \
+        --strip-java-debug-attributes --compress=1 \
+        '--compress=2:filter=/jdk.localedata/**,**.properties,**.pf,**.wav,**.icu,**.nrm' --output /tmp/jre && \
     jimage verify /tmp/jre/lib/modules && \
     apt-get purge -y openjdk-17-jdk-headless && \
     cd /usr/lib/jvm/java-17-openjdk-* && \
     update-alternatives --remove jpackage "$PWD/bin/jpackage" && \
-    sed -i '/^hl jpackage /d' ../.java-*.jinfo && \
-    rm bin/jpackage man/man1/jpackage.1.gz lib/libattach.so lib/libdt_socket.so lib/libjdwp.so \
-        lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so && \
+    update-alternatives --remove rmiregistry "$PWD/bin/rmiregistry" && \
+    sed -i -E '/^hl (jpackage|rmiregistry) /d' ../.java-*.jinfo && \
+    rm bin/jpackage man/man1/jpackage.1.gz bin/rmiregistry man/man1/rmiregistry.1.gz \
+        lib/libattach.so lib/libdt_socket.so lib/libj2pcsc.so lib/libj2pkcs11.so lib/libjaas.so \
+        lib/libjdwp.so lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so && \
     mv /tmp/jre/lib/modules lib/modules && \
     sed -i '/^MODULES=/d' release && grep '^MODULES=' /tmp/jre/release >> release && \
-    java --list-modules | cmp - /tmp/runtime-modules && \
-    rm -rf /tmp/jre /tmp/modules /tmp/runtime-modules && \
+    java --list-modules | cut -d@ -f1 | cmp - /tmp/runtime-modules && \
+    rm -rf /tmp/jre /tmp/runtime-modules && \
     java -Xshare:dump && java -XX:-UseCompressedOops -Xshare:dump && \
     rm /usr/bin/openssl lib/ct.sym && \
     rm -rf /var/lib/apt/lists/* && \

@@ -2099,8 +2099,131 @@ workers.
 
 ### Java runtime modules
 
+Compared with `e0107f7`, the runtime goes from 40 to 25 modules on
+Debian OpenJDK 17.0.21.1. The build lists the modules to keep and checks
+that `jlink` did not pull in any others. Drop `java.management.rmi` (remote JMX over
+RMI), `jdk.naming.rmi` (JNDI's RMI provider) and the `java.se` aggregate
+that requires `java.management.rmi`. Remove the standalone `rmiregistry`
+launcher and its Debian registration. Keep `java.rmi` and `java.sql.rowset`:
+the bundled Log4j Core and SQLite JDBC module descriptors require them.
+
+Drop `jdk.internal.vm.ci` and `jdk.internal.vm.compiler`. This removes the
+experimental JVMCI modules, not HotSpot's standard JIT. JVMCI was off by
+default. The pinned Truffle libraries reference JVMCI, so separate arm64
+and emulated amd64 checks used the JARs in `graaljs-alpha-0.14.0.zap` to
+evaluate a sum of squares. Both builds used `DefaultTruffleRuntime` and
+returned 38 for 2, 3 and 5. The arm64 baseline and candidate both warned
+that optimized Truffle was unavailable. Both builds also evaluated the same
+expression with Groovy, matched character sets, time zones and locale tags,
+and created a cached row set.
+
+Drop Java Flight Recorder (`jdk.jfr`). The pinned Truffle runtime declares
+it with `requires static`. Its recording provider returned an event factory
+on the baseline and `null` on the candidate as expected on both architectures.
+JFR profiling is no longer available. Keep
+`java.instrument`: in a separate test without it, inspecting the methods
+of `JDOHelper` from the pinned database add-on failed to resolve
+`java.lang.instrument.ClassFileTransformer`.
+
+#### Compatibility limits of the 25-module image
+
+The last nine removals narrow Java's service and API coverage. They are
+not equivalent to lossless compression:
+
+- `java.smartcardio`, `java.xml.crypto`, `jdk.crypto.cryptoki` and
+  `jdk.security.jgss` supplied SunPCSC, XMLDSig, SunPKCS11 and JdkSASL.
+  Those four providers are absent. On arm64 and emulated amd64, the default
+  SSL context still reported the same enabled and supported TLS protocols
+  and cipher suites, and the same 148 accepted issuer fingerprints. This
+  does not test external devices, login mechanisms or a live TLS connection.
+- `jdk.security.auth` and `jdk.naming.dns` provided extra login modules
+  (including `Krb5LoginModule`) and the JNDI DNS provider. These are
+  distinct from core GSS and hostname lookup. Keep `jdk.net`: the bundled
+  Apache HTTP client initializes extended socket options through it.
+- `jdk.random` supplied the implementation of `RandomGenerator.getDefault()`.
+  This factory now throws. `SecureRandom` and `getInstanceStrong()` still
+  selected the same algorithms. Without `jdk.zipfs`, Java cannot mount a
+  JAR as a filesystem. Ordinary class loading and ZIP reads are separate.
+- `jdk.xml.dom` supplied extended browser DOM interfaces. The bundled
+  reports and AJAX add-ons each contain HTML, CSS, XPath and stylesheet
+  interfaces. Four representative interfaces loaded from each archive
+  in isolation. This does not replace the module for other class loaders:
+  the Selenium add-on's HtmlUnit and Neko descriptors explicitly require it.
+  Browser automation is not part of the headless command.
+
+#### Resource compression and image size
+
+`jlink --compress=1` shares strings. The second compression option uses ZIP
+for `jdk.localedata`, properties files, color profiles, sound samples and
+Unicode data. Holding the 25 modules fixed on arm64, all 19,042 extracted
+resources matched byte for byte across the following filters. Compressing
+more than locales saves another 1,494,686 installed bytes at a cost of
+49,979 extra gzip bytes on the module file alone, not the whole image.
+
+| ZIP filter after constant sharing | `lib/modules` bytes | `gzip -6` bytes |
+| --- | ---: | ---: |
+| None | 56,172,179 | 24,498,395 |
+| Locales only | 49,662,572 | 24,489,893 |
+| Selected resources | 48,167,886 | 24,539,872 |
+
+Both architectures produced identical display names, currency and full
+date/time formatting for all 1,017 available locales using a fixed amount
+and timestamp. The 178 retained assets selected by extension matched on each
+architecture, as did a PYCC color profile, Unicode normalization and XML
+parser messages in four locales. Comparing arm64 `jimage extract` hashes
+by path for retained modules showed only generated module metadata changes:
+`SystemModules$all.class` and `SystemModulesMap.class` changed, and the
+separate `SystemModules$default.class` disappeared.
+
+One local arm64 image pair, same inputs apart from the packaging change.
+Installed regular-file bytes from `docker export` and `tests/runtime-footprint.py`;
+gzip bytes from OCI layer descriptors in `docker image save`.
+
+| Bytes | Before | After | Saved |
+| --- | ---: | ---: | ---: |
+| `lib/modules` | 58,812,147 | 48,167,886 | 10,644,261 |
+| `/usr/lib/jvm` regular files | 110,800,551 | 99,470,142 | 11,330,409 |
+| All regular files | 982,866,609 | 971,536,201 | 11,330,408 |
+| Package layer, gzip | 54,956,460 | 53,724,228 | 1,232,232 |
+| All 28 layers, gzip | 458,225,471 | 456,993,167 | 1,232,304 |
+
+Compared with the 34-module build (`cf4cb26`), dropping nine modules and
+three native libraries saved 1,842,750 installed bytes and 701,880 gzip
+bytes. A cache containing only `e0107f7` would lack 119,944,683 gzip bytes.
+This does not measure pull latency. All 147 files under `/zap` matched by
+SHA-256. Java and the JVM are still required for live web jobs.
+
+One emulated amd64 pair through the Debian package layer only: JRE files
+fell from 110,179,554 to 99,221,450 bytes (10,958,104 saved), and the package
+layer from 55,774,138 to 54,536,064 gzip bytes (1,238,074 saved). Both
+architectures kept the same 25 modules, passed `java --validate-modules`
+and both class-sharing modes, and matched 148 baseline certificate
+fingerprints. No native amd64 timings.
+
+Fresh arm64 containers with two CPUs, 2 GiB, no network, read-only root
+and a temporary home. Alternate order after one excluded warm-up pair per
+command. Medians before / after, from command launch to exit, `cpu.stat`,
+largest child RSS from `getrusage` and `memory.peak` (includes the driver,
+tmpfs and charged file cache).
+
+| Command | Pairs | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `java -Xshare:on -version` | 9 | 15.76 / 16.19 | 13.11 / 13.29 | 32.34 / 31.93 | 24.13 / 23.78 |
+| `zap.sh -cmd -silent -notel -dir <fresh-dir> -addonlist` | 7 | 10,377 / 10,420 | 5,142 / 5,403 | 432 / 442 | 600 / 654 |
+
+All 49 add-on IDs, versions and statuses matched. Listing was slower in
+four of seven pairs. Median paired changes were +74 ms wall, +282 ms CPU,
++38 MiB RSS and +20 MiB cgroup peak. JVM startup alone was 1.01 ms slower
+by paired median. Neither command measures live web jobs or idle workers.
+A separate `-Xlog:class+load=info` run listed 19 `jrt:` module sources
+instead of 24, dropping `jdk.jfr` and the four security provider modules
+listed above. Registration does not exercise every add-on or application
+path.
+
+### Earlier 40-module runtime
+
 Compared with `7a17924` after debug stripping, OpenJDK 17.0.21.1. The
-runtime keeps 40 modules and drops these 30 JDK modules:
+runtime kept 40 modules and dropped these 30 JDK modules:
 
 - Tools: `jdk.compiler`, `jdk.editpad`, `jdk.hotspot.agent`, `jdk.internal.ed`,
   `jdk.internal.le`, `jdk.internal.opt`, `jdk.javadoc`, `jdk.jcmd`,
@@ -2137,11 +2260,11 @@ not support compiling Java source or joint Java/Groovy compilation. Without
 `GroovyShell` from `soap-beta-32.zap` (Groovy 4.0.27) evaluated
 `[2, 3, 5].collect { it * it }.sum()` to 38 with and without the provider.
 
-Truffle uses JVMCI, checks for `jdk.internal.vm.compiler` dynamically and
-references Flight Recorder. Keep those, `jdk.management` and `jdk.jfr`, not the remote JMX
-agent or the JFR management interface. A Netty string comparison against
-an SCTP class name and Commons Lang lookups of HTTP server properties do
-not load those modules. Missing optional dependencies, split XML packages
+The 40-module build kept JVMCI because Truffle references it and checks
+for `jdk.internal.vm.compiler` dynamically. It also kept `jdk.management`
+and `jdk.jfr`, not the remote JMX agent or the JFR management interface.
+A Netty string comparison against an SCTP class name and Commons Lang
+lookups of HTTP server properties do not load those modules. Missing optional dependencies, split XML packages
 and dynamic loading mean `jdeps` alone cannot define a minimal runtime.
 Keep Java SE, locale, charset, security and filesystem providers. The
 image is not a general-purpose JDK.
@@ -2153,7 +2276,7 @@ MXBean. That management interface is no longer available. This trace does
 not include classes loaded from the shared archive or prove which modules
 all application paths require.
 
-#### Shipped configuration
+#### 40-module configuration
 
 One local arm64 image pair, including both module selection and constant
 sharing. Regular files from `docker export` through `tests/runtime-footprint.py`;
