@@ -97,6 +97,14 @@ fn run(
     timeout: u64,
 ) -> Result<Vec<Finding>> {
     let mut cmd = tool::binary("gitleaks");
+    if std::env::var_os("GOMAXPROCS").is_none() {
+        let cpus = match &input {
+            #[cfg(packaged_gitleaks)]
+            Input::Full(patch) if patch.metadata().is_ok_and(|m| m.len() <= 64 * 1024) => 1,
+            _ => tool::parallelism(),
+        };
+        cmd.env("GOMAXPROCS", cpus.to_string());
+    }
     cmd.env_remove("PAIKATA_SCREENED")
         .env_remove("PAIKATA_HISTORY");
     match input {
@@ -115,9 +123,6 @@ fn run(
                 .env("PAIKATA_HISTORY", "1")
                 .stdin(patch);
         }
-    }
-    if std::env::var_os("GOMAXPROCS").is_none() {
-        cmd.env("GOMAXPROCS", tool::parallelism().to_string());
     }
     if let Some(base) = base {
         cmd.arg(format!("--log-opts={base}..HEAD"));

@@ -173,6 +173,61 @@ Compared both verifier binaries on the five synthetic histories from
 [the history test](secret_history.py). All 1,546 records matched across
 packed screening, full history with loose objects and Git-generated patches.
 
+### Small full-history patches
+
+On Linux arm64 (OrbStack), fast consecutive local scans could charge the
+next process to the cgroup before the previous process's anonymous memory
+had dropped out of the counters. Across 70 containers comparing the two
+Gitleaks builds above on `d5d3f7d`, anonymous memory was within 0.04 MiB of
+its starting value 150 ms after the final exit. A separate control with
+three sequential Python children touching 20 MiB each reproduced the spike
+without either scanner. This is not evidence of a retained worker heap.
+
+Compared with `7a0de7d` on the same host, two CPUs, 2 GiB, no network,
+identical read-only advisory snapshots. Each fresh container ran three
+back-to-back `scan --offline --metrics` commands unless noted. Seven
+alternating pairs after one warm-up pair per input. Wall and cgroup CPU are
+medians of the per-container means per scan. Maximum child RSS includes
+fixture setup and measures one process. Cgroup peak includes the driver,
+setup, all launches and charged file cache. All 588 measured scans completed
+with byte-identical JSON and SARIF across repetitions and builds per input.
+
+| Before / after | Wall ms | CPU ms | Max child RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| README | 11.66 / 12.50 | 11.94 / 11.51 | 30.41 / 29.97 | 50.66 / 30.34 |
+| Go, one requirement | 12.15 / 11.23 | 15.93 / 15.39 | 30.65 / 30.01 | 56.38 / 30.26 |
+| 12,155 bytes | 13.18 / 12.03 | 14.34 / 11.84 | 30.50 / 30.02 | 65.52 / 30.24 |
+| 21,395 bytes | 13.17 / 12.26 | 12.99 / 12.61 | 30.41 / 30.08 | 50.84 / 30.29 |
+| 60,990 bytes, 64 files | 14.34 / 15.12 | 14.87 / 14.95 | 30.95 / 30.32 | 51.73 / 31.07 |
+| 64,636 bytes, eight changes | 14.13 / 15.32 | 13.55 / 14.56 | 30.75 / 30.21 | 48.84 / 30.45 |
+| 65,623 bytes | 13.11 / 12.95 | 13.11 / 12.97 | 30.98 / 30.91 | 52.09 / 51.54 |
+| 128,984 bytes | 13.56 / 13.81 | 14.79 / 14.05 | 31.28 / 31.26 | 55.10 / 52.47 |
+| 2,133,387 bytes | 25.41 / 28.25 | 26.93 / 29.06 | 37.87 / 38.00 | 40.96 / 40.36 |
+| Packed README | 6.74 / 6.27 | 6.96 / 6.60 | 19.30 / 18.40 | 16.64 / 18.73 |
+| README, 12 launches | 12.94 / 11.41 | 12.11 / 11.69 | 30.69 / 30.35 | 73.71 / 35.68 |
+
+The README and Go fixtures are the loose one-commit trees above. The
+single-file controls added 180, 320, 990 or 1,950 lines in one commit,
+or replaced 512 lines in each of 32 commits for the largest patch. The
+64-file case added 13 lines per file; the eight-change case rewrote 64
+lines per commit. Inotify recorded Gitleaks opens on every loose scan
+and none on the packed control. The parity test measures patch size at
+the verifier's stdin and checks the default at 65,536 and 65,537 bytes.
+
+The initial 16 KiB limit left the 21,395-byte case at 50.84 MiB. A separate
+comparison on `7ee2d8d` with explicit `GOMAXPROCS=2` and `1` reduced the
+64-file peak from 51.50 to 31.23 MiB and the eight-change peak from 51.87
+to 30.39 MiB. The 64 KiB limit covers both without changing defaults for
+larger histories. It is not a memory cap or a measured break-even point.
+
+The 64-file and eight-change inputs saved 20.66 and 18.39 MiB of peak
+memory at a cost of 0.78 and 1.19 ms per scan. The three-scan README
+case took 0.84 ms longer. The 12-scan README burst previously cost 2.53 ms
+more per scan with the 16 KiB limit; that slowdown did not repeat here.
+On unchanged paths the largest input took 2.84 ms longer and the packed
+control peaked 2.09 MiB higher. These timings do not establish a general
+speedup.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
