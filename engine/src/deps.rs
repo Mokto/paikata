@@ -636,6 +636,32 @@ pub struct TrivyReport {
     metadata: BTreeMap<String, Value>,
 }
 
+impl TrivyReport {
+    pub fn write_conversion_input(mut self, file: impl std::io::Write) -> Result<()> {
+        // Anonymous Cargo roots lose the lockfile path on recheck. Unversioned uv workspace
+        // members are project code, not installed packages.
+        for row in self.results.iter_mut().flatten() {
+            let uv = row.package_type.as_deref() == Some("uv");
+            if let Some(packages) = &mut row.packages {
+                packages.retain(|p| {
+                    let filled = |key: &str| {
+                        p.metadata
+                            .get(key)
+                            .and_then(Value::as_str)
+                            .is_some_and(|s| !s.is_empty())
+                    };
+                    match p.relationship.as_deref() {
+                        Some("root") => filled("Name") && (!uv || filled("Version")),
+                        Some("workspace") if uv => filled("Version"),
+                        _ => true,
+                    }
+                });
+            }
+        }
+        tool::write_input(file, &self)
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Row {
@@ -791,6 +817,39 @@ fn includes_low_risk_licenses_and_fixes() {
     assert_eq!(f[1].severity, Severity::Low);
     assert_eq!(f[1].scope, "license:repo");
     assert!(serde_json::from_str::<TrivyReport>("null").is_err());
+}
+
+#[test]
+fn conversion_input_preserves_metadata_and_only_omits_project_rows() -> Result<()> {
+    let report: TrivyReport = serde_json::from_value(
+        serde_json::json!({"SchemaVersion":2,"ArtifactName":"fixture","Results":[
+            {"Target":"Cargo.lock","Type":"cargo","Class":"lang-pkgs","Packages":[
+                {"Relationship":"root","Name":""},
+                {"ID":"demo","Relationship":"root","Name":"demo"},
+                {"Name":"dep","DependsOn":["other"],"Version":"1"}
+            ]},
+            {"Target":"uv.lock","Type":"uv","Class":"lang-pkgs","Packages":[
+                {"Relationship":"root","Name":"dynamic"},
+                {"Relationship":"workspace","Version":""},
+                {"Relationship":"workspace","Name":"member","Version":"1"},
+                {"Relationship":"direct","Name":"other"}
+            ]},
+            {"Target":"empty","Type":null,"Class":null,"Packages":null}
+        ]}),
+    )?;
+    let mut data = serde_json::to_value(&report)?;
+    let mut bytes = Vec::new();
+    report.write_conversion_input(&mut bytes)?;
+    data["Results"][0]["Packages"]
+        .as_array_mut()
+        .unwrap()
+        .remove(0);
+    data["Results"][1]["Packages"]
+        .as_array_mut()
+        .unwrap()
+        .drain(..2);
+    assert_eq!(bytes, serde_json::to_vec(&data)?);
+    Ok(())
 }
 
 #[test]

@@ -392,7 +392,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 check(&agent::Agent, ctx, &mut code);
             }
         });
-        let inventory = dependencies
+        let mut inventory = dependencies
             .then(|| {
                 ctx.cli
                     .timed("deps", || {
@@ -415,13 +415,11 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
                 .canonicalize()
                 .is_ok_and(|out| !out.starts_with(&ctx.input));
         let failures = report.failed_scopes.len();
+        let snapshot = inventory.as_mut().and_then(|s| s.snapshot.take());
+        let mut generated = sbom::Generated::default();
         let mut generate = || {
             if dependencies {
-                check(
-                    &sbom::Inventory(inventory.as_ref(), Default::default(), Default::default()),
-                    ctx,
-                    report,
-                )
+                generated = sbom::create(ctx, report, inventory.take());
             }
         };
         if outside {
@@ -437,14 +435,7 @@ fn check_source(ctx: &Context, report: &mut Report) -> Result<Option<serde_json:
         let Some(scan) = scan else {
             return (failures, Ok(None));
         };
-        let bom = sbom::packages(
-            ctx,
-            report,
-            0,
-            Some(scan),
-            inventory.and_then(|s| s.snapshot),
-            None,
-        );
+        let bom = sbom::packages(ctx, report, 0, Some(scan), snapshot, generated);
         ctx.cli.timed("remediation", || {
             upgrade::check_manifests(ctx, &mut report.findings)
         });
@@ -699,11 +690,12 @@ pub fn main() -> Result<ExitCode> {
             }
         }
         Mode::Sbom { .. } | Mode::Image { .. } => {
-            let inventory = sbom::Inventory(None, Default::default(), Default::default());
-            if !sbom::existing(&ctx) {
-                check(&inventory, &ctx, &mut report);
-            }
-            sbom::analyze(&ctx, &mut report, 0, inventory.2.into_inner().unwrap())?;
+            let generated = if sbom::existing(&ctx) {
+                sbom::Generated::default()
+            } else {
+                sbom::create(&ctx, &mut report, None)
+            };
+            sbom::analyze(&ctx, &mut report, 0, generated)?;
         }
         Mode::Cloud { kind, .. } => cli.timed("cloud", || cloud::check(&ctx, kind, &mut report)),
         Mode::Verify(ref verification) => check(verification, &ctx, &mut report),
