@@ -141,9 +141,10 @@ request and SBOMs never start it. The first request compiles Trivy 0.77.0's
 Rego policies. Later bundle jobs reuse the helper. An SBOM job on a mixed
 worker leaves any existing helper running but does not inherit its socket.
 
-If the helper is still waiting for its first configuration request one
-second after **helper** readiness, it asks Go to return unused startup
-memory to the OS once. Each job gets a fresh Rust child, scratch space, home,
+After one second waiting for a configuration request, the helper asks Go
+to return unused memory to the OS once. This applies after startup and
+after each response. A new request cancels the pending timer. The helper
+keeps its compiled policies. Each job gets a fresh Rust child, scratch space, home,
 report directory and Trivy artifact cache.
 Only a bundle job gets a checkout. [Native package checks](#native-package-checks)
 keep advisory records in that child only. Trivy handles unsupported trees
@@ -533,7 +534,9 @@ build stage, not part of the image; set `PAIKATA_DECODE_BIN` to compare
 against it.
 `PAIKATA_TRIVY_BIN` supplies the download-disabled `config` fallback;
 `TRIVY_BIN` supplies the other Trivy commands and takes precedence for
-package checks when set.
+package checks when set. The image installs one binary under both names.
+Keep the `trivy` and `paikata-trivy` names when copying it: the invocation
+name selects the CLI or the helper.
 
 ```sh
 paikata scan . --target my-project --out reports --fail-on high
@@ -2526,6 +2529,14 @@ finish, the scanner retries the directory within the remaining budget or
 reports incomplete coverage. A standalone Cargo build without these artifacts
 uses the full Gitleaks directory scan. The default rules and the YAML check
 are pinned together: review the screen before updating either.
+
+The image builds one Trivy executable from the checksum-pinned Go module.
+`trivy` runs the upstream CLI entry point, including its SQLite driver,
+error handling and exit codes. `paikata-trivy` is a relative symlink used
+for the worker protocol, rule metadata, manifest review and `config`.
+Both names share the patched Terraform packages. The unmodified upstream
+image is a separate `trivy` build target for reference comparisons only.
+The runtime includes Trivy's licence and notice in `/usr/share/doc/trivy/`.
 
 The [Terraform fallback patch](trivy/roots.patch) lets the pinned Trivy
 helper parse and evaluate at most two roots concurrently, bounded by

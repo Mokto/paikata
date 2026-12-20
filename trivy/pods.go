@@ -359,6 +359,7 @@ var rules json.RawMessage
 
 // Runs in the per-job sandbox, never inside the persistent Rego process.
 func main() {
+	disableBufferedLogging()
 	if len(os.Args) != 2 || !decodeConfigs(os.Args[1]) {
 		os.Exit(1)
 	}

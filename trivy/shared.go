@@ -8,7 +8,7 @@ import (
 	"github.com/hashicorp/hcl/v2/hclsyntax"
 )
 
-func init() {
+func disableBufferedLogging() {
 	// Trivy's pre-CLI logger buffers records indefinitely and is not safe for concurrent parsers.
 	slog.SetDefault(slog.New(slog.DiscardHandler))
 }

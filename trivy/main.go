@@ -131,6 +131,11 @@ func metadata() bool {
 }
 
 func main() {
+	if filepath.Base(os.Args[0]) == "trivy" {
+		trivyMain()
+		return
+	}
+	disableBufferedLogging()
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		err := commands.Run(commands.NotifyContext(context.Background()))
 		commands.Cleanup()
@@ -171,11 +176,13 @@ func serve(r io.Reader, w io.Writer, scan func(string, []string) (types.Report, 
 	}
 	in := bufio.NewScanner(r)
 	in.Buffer(nil, 256<<10)
-	// Return startup scratch pages only if the helper is still waiting for its first request.
-	trim := time.AfterFunc(time.Second, debug.FreeOSMemory)
-	more := in.Scan()
-	trim.Stop()
-	for ; more; more = in.Scan() {
+	for {
+		trim := time.AfterFunc(time.Second, debug.FreeOSMemory)
+		more := in.Scan()
+		trim.Stop()
+		if !more {
+			return true
+		}
 		var request struct {
 			Root string
 			Skip []string
@@ -197,7 +204,6 @@ func serve(r io.Reader, w io.Writer, scan func(string, []string) (types.Report, 
 			return false
 		}
 	}
-	return true
 }
 
 func loadPolicies() (*rego.Scanner, error) {

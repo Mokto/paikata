@@ -1154,6 +1154,74 @@ on Query. The first table includes that cost. These snapshots exercise
 large files containing `Function` in types, call arguments and longer
 identifiers. The results don't predict gains on other source mixes.
 
+## Returning idle Trivy memory after a request
+
+On Linux arm64 with two CPUs, 2 GiB and no network, compared the previous
+helper (`71cdd7e`), the shared executable with a one-shot memory trim after
+one second idle, and closing the shared helper at the start of the idle gap
+and restarting it on demand. Each fresh container sent two requests, paused
+1.7 seconds, then sent two more. All four replies matched byte for byte
+across runs on the `bucket.tf` input from the first [worker fixture](worker.py).
+The direct helper used the worker's Go settings and the same read-only Trivy
+snapshot. Medians of six runs per strategy in rotating order after one
+warm-up each:
+
+| Direct helper | Previous | Trim | Retire |
+| --- | ---: | ---: | ---: |
+| Idle helper RSS (MiB) | 179.42 | 154.01 | 0 |
+| Idle cgroup (MiB) | 115.75 | 98.16 | 8.67 |
+| Peak cgroup (MiB) | 115.75 | 118.33 | 115.69 |
+| First request after gap, including any restart (ms) | 10.18 | 11.47 | 478.01 |
+| Total CPU (ms) | 731.84 | 746.84 | 1191.74 |
+
+Retirement gave back more memory but added 467.83 ms to the next request.
+The worker keeps the compiled policies and trims once per idle period.
+
+For the end-to-end comparison, each fresh container ran three `--metrics`
+worker jobs with distinct IDs, the same full one-commit README and `bucket.tf`
+bundle, identical read-only Trivy and OSV snapshots and the same gap after
+job two. All jobs completed with byte-identical JSON and SARIF. Medians of
+seven alternating pairs after one warm-up pair:
+
+| Worker | Previous | Shared executable + trim |
+| --- | ---: | ---: |
+| Worker ready (ms) | 2.48 | 2.50 |
+| First request (ms) | 352.42 | 330.87 |
+| Second request (ms) | 77.12 | 69.76 |
+| Request after gap (ms) | 69.09 | 72.30 |
+| Idle interval CPU (ms) | 0.80 | 29.55 |
+| Total CPU (ms) | 933.26 | 944.00 |
+| Idle worker RSS (MiB) | 12.94 | 12.88 |
+| Idle helper RSS (MiB) | 180.89 | 154.76 |
+| Idle anonymous memory (MiB) | 109.05 | 81.77 |
+| Idle cgroup (MiB) | 112.76 | 97.84 |
+| Peak cgroup (MiB) | 191.16 | 189.85 |
+
+CPU covers launch through retirement, including the driver. Request wall
+time excludes worker readiness. Idle samples are at the end of the gap.
+RSS includes shared mappings. Cgroup memory includes the driver and charged
+file cache. The tradeoff is less idle memory for more CPU, not a general
+speedup or a reliable reduction in peak memory.
+
+## Sharing the Trivy CLI and worker executable
+
+Compared Linux arm64 images against `71cdd7e` with the same base images,
+Go module and Terraform patches. The old CLI and helper were 164,036,768
+and 160,039,072 bytes. The shared executable is 163,840,160 bytes, saving
+160,235,680 bytes before compression. The sum of gzip layer sizes in the
+OCI manifest from `docker image save` fell from 529,296,784 to 483,128,979
+bytes (46,167,805 fewer bytes). This is not a pull-time measurement.
+
+The shared executable included all dependency module versions from both
+old binaries. Compared with the pinned CLI, `--version`, help for `fs`,
+`convert`, `sbom`, `image`, `config` and `k8s`, and the configured nonzero
+exit code matched. The generated rule metadata matched the old helper.
+Forcing the previous and new binaries on the same offline fixtures gave
+byte-identical JSON and SARIF for `scan`, `run`, directory `sbom` and the
+saved inventory recheck. The image archive reports also matched, including
+the incomplete offline lifecycle check. The CLI now shares the helper's
+patched Terraform packages; it isn't a stock Terraform reference.
+
 ## Headless scanner image
 
 Local Linux arm64 builds against `31dd08a`, same scanner and grammar

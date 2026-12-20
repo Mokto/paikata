@@ -13,30 +13,35 @@ import (
 	"github.com/aquasecurity/trivy/pkg/types"
 )
 
-func TestReleaseStartupMemory(t *testing.T) {
-	for _, first := range []string{"idle", "busy"} {
-		t.Run(first, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				r, w := io.Pipe()
-				defer w.Close()
-				go serve(r, io.Discard, func(string, []string) (types.Report, error) {
-					return types.Report{}, nil
-				})
-				synctest.Wait()
-				var before, after runtime.MemStats
-				runtime.ReadMemStats(&before)
-				if first == "busy" {
-					io.WriteString(w, "{\"Root\":\"/fixture\"}\n")
-				}
-				time.Sleep(2 * time.Second)
-				synctest.Wait()
-				runtime.ReadMemStats(&after)
-				if (after.NumForcedGC > before.NumForcedGC) != (first == "idle") {
-					t.Fatalf("forced collections: %d", after.NumForcedGC-before.NumForcedGC)
-				}
-			})
+func TestReleaseIdleMemory(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, w := io.Pipe()
+		defer w.Close()
+		go serve(r, io.Discard, func(string, []string) (types.Report, error) {
+			time.Sleep(2 * time.Second)
+			return types.Report{}, nil
 		})
-	}
+		collections := func() uint32 {
+			synctest.Wait()
+			var stats runtime.MemStats
+			runtime.ReadMemStats(&stats)
+			return stats.NumForcedGC
+		}
+		before := collections()
+		for i := range 3 {
+			time.Sleep(2 * time.Second)
+			if got := collections() - before; got != uint32(i+1) {
+				t.Fatalf("idle: %d forced collections", got)
+			}
+			for range 2 {
+				io.WriteString(w, "{\"Root\":\"/fixture\"}\n")
+				time.Sleep(2500 * time.Millisecond)
+				if got := collections() - before; got != uint32(i+1) {
+					t.Fatalf("busy: %d forced collections", got)
+				}
+			}
+		}
+	})
 }
 
 func TestServeSurvivesAPanic(t *testing.T) {
