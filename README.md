@@ -1632,6 +1632,15 @@ unsupported package shapes use the existing Trivy recheck. The exact JSON
 check prevents duplicate keys from being silently collapsed. A failed
 native lookup retries the complete inventory with Trivy.
 
+For saved `Gemfile.lock` applications the reader also preserves three-part
+versions ending in `.alpha`, `.beta` or `.rc`, optionally followed by digits.
+These are not stable releases. Trivy still checks the original file for
+advisories. If the validated inventory contains only Bundler applications
+and no licence evidence, Rust can establish that there are no licence rows,
+so the fallback requests only advisories. A licence declaration or an
+unsupported shape keeps the combined Trivy check. See the [Brakeman
+comparison](tests/stateless.md#saved-bundler-prereleases).
+
 This path requires the **entire tree** to be accounted for. A file either
 reference tool reads that the readers don't support, local caches that may
 supply licences or edges, installed modules, links and ambiguous syntax leave

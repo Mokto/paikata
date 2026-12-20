@@ -107,10 +107,10 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         Some(v) if v.as_str()?.len() <= 64 => (v.as_str()?, None),
         _ => return None,
     };
-    let mut pkg = if matches!(kind, "poetry" | "uv") {
-        super::python::package(&name, version, relation, vec![])?
-    } else {
-        native::package(upgrade::ecosystem(kind)?, &name, version, relation, vec![])?
+    let mut pkg = match kind {
+        "poetry" | "uv" => super::python::package(&name, version, relation, vec![])?,
+        "bundler" => native::saved_gem(&name, version)?,
+        _ => native::package(upgrade::ecosystem(kind)?, &name, version, relation, vec![])?,
     };
     if kind == "nuget" && target.ends_with("packages.config") {
         pkg.id = None;
@@ -558,6 +558,18 @@ impl Saved {
         Some(Self(rows.into_values().collect()))
     }
 
+    pub(crate) fn bundler_without_license_evidence(&self) -> bool {
+        !self.0.is_empty()
+            && self.0.iter().all(|row| {
+                row.package_type.as_deref() == Some("bundler")
+                    && row.packages.as_ref().is_some_and(|packages| {
+                        packages
+                            .iter()
+                            .all(|p| !p.metadata.contains_key("Licenses"))
+                    })
+            })
+    }
+
     pub(crate) fn check(mut self, ctx: &Context) -> Option<(Vec<Finding>, advisories::Snapshot)> {
         if self.0.is_empty() {
             return Some((Vec::new(), advisories::Snapshot::new()));
@@ -910,6 +922,33 @@ fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
     assert!(decode(&bad).is_none());
     bom["metadata"]["properties"] = json!([{"name":osv::GAP,"value":1}]);
     assert!(decode(&bom).is_none());
+}
+
+#[test]
+fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
+    let read = |version: &str| {
+        let c = json!({
+            "type":"library", "bom-ref":"gem", "name":"demo", "version":version,
+            "purl":format!("pkg:gem/demo@{version}"),
+            "properties":[property("PkgID", &format!("demo@{version}")), property("PkgType", "bundler")]
+        });
+        read_library(&c, "bundler", "Gemfile.lock")
+    };
+    for version in ["2.0.0.alpha", "5.2.0.beta2", "3.2.9.rc2"] {
+        let pkg = read(version).unwrap();
+        assert_eq!(pkg.metadata["Version"], version);
+        assert_eq!(pkg.id.unwrap(), format!("demo@{version}"));
+        assert!(native::package("gem", "demo", version, None, vec![]).is_none());
+    }
+    for version in [
+        "5.2.beta2",
+        "5.2.0.beta2.1",
+        "5.2.0.rcx",
+        "5.2.0.dev",
+        "5.2.0-rc2",
+    ] {
+        assert!(read(version).is_none(), "{version}");
+    }
 }
 
 #[test]

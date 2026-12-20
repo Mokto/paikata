@@ -14,7 +14,7 @@ pub struct Inventory<'a>(
     pub std::sync::Mutex<Option<Value>>,
 );
 enum Recheck {
-    Source,
+    Source(Option<crate::image::SavedLicenses>),
     Image(Option<crate::image::SavedLicenses>),
 }
 impl Recheck {
@@ -22,7 +22,7 @@ impl Recheck {
         if bom["metadata"]["component"]["type"] == "container" {
             Self::Image(None)
         } else {
-            Self::Source
+            Self::Source(None)
         }
     }
 }
@@ -149,7 +149,11 @@ fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
         Ok((bom, Recheck::Image(licenses), None))
     } else {
         let native = bytes.and_then(|b| ctx.cli.timed("deps", || deps::Saved::decode(&bom, &b)));
-        Ok((bom, Recheck::Source, native))
+        let licenses = native
+            .as_ref()
+            .is_some_and(deps::Saved::bundler_without_license_evidence)
+            .then(crate::image::SavedLicenses::default);
+        Ok((bom, Recheck::Source(licenses), native))
     }
 }
 
@@ -215,7 +219,7 @@ pub fn packages(
                     None if !ctx.cli.cached_databases() => "online",
                     None => "inventory",
                 };
-                if saved && matches!(recheck, Recheck::Source) {
+                if saved && matches!(recheck, Recheck::Source(_)) {
                     ctx.cli.fallback("recheck", reason);
                 }
                 check(&recheck, ctx, report);
@@ -393,7 +397,7 @@ impl Analysis for Recheck {
     fn prefixes(&self) -> &'static [&'static str] {
         match self {
             Self::Image(_) => &["image", "license"],
-            Self::Source => &["deps", "license"],
+            Self::Source(_) => &["deps", "license"],
         }
     }
     fn run(&self, ctx: &Context, findings: &mut Vec<Finding>) -> Result<()> {
@@ -403,8 +407,7 @@ impl Analysis for Recheck {
             path.to_str().context("invalid path")?,
             self.prefixes()[0],
             match self {
-                Self::Image(licenses) => licenses.as_ref(),
-                Self::Source => None,
+                Self::Image(licenses) | Self::Source(licenses) => licenses.as_ref(),
             },
         )?);
         Ok(())
