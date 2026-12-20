@@ -98,14 +98,15 @@ fn verify_paths(state: &index::State, stop: &AtomicBool) -> Result<()> {
 }
 
 fn unpack(dir: &Path, source: Input<'_>, commit: &str, stop: &AtomicBool) -> Result<()> {
-    let (mut input, fetched) = match source {
+    let (file, limit, fetched) = match source {
         Input::Bundle(path) => {
             let (file, size) = crate::file_size(path)?;
             ensure!(size <= MAX_BYTES, "bundle too large");
-            (BufReader::new(file.take(size)), None)
+            (file, size, None)
         }
-        Input::Fetch(file, base) => (BufReader::new(file.take(MAX_BYTES)), Some(base)),
+        Input::Fetch(file, base) => (file, MAX_BYTES, Some(base)),
     };
+    let mut input = BufReader::with_capacity(limit.min(256 << 10) as usize, file.take(limit));
     let shallow = if fetched.is_none() {
         header(&mut input, stop)?
     } else {

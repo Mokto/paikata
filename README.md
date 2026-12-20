@@ -220,10 +220,12 @@ inventory exists or extraction changed, schedule a full scan instead.
 Wait for `{"id":"job-42","status":"complete"}` before collecting
 `reports/job-42/`. **Complete means all scopes ran, not zero findings.**
 `changes` means the changed-file checks succeeded, not a complete scan.
-`partial` preserves successful results alongside `failed_scopes` in either mode. A stalled
-or broken Trivy helper, or a compact helper response over 64 MiB, leaves
-IaC incomplete. The worker discards the broken helper and starts a fresh
-one when a job next needs it. If helper initialization fails,
+`partial` preserves successful results alongside `failed_scopes` in either mode.
+Before starting a job, the worker reaps any Trivy helper that exited while
+idle. It starts a replacement only if configuration is requested. A helper
+that stalls or breaks during the job, or a compact response over 64 MiB,
+leaves IaC incomplete. The worker discards that helper without retrying
+the request. If helper initialization fails,
 that request returns `failed` and the worker can still process SBOMs or
 retry initialization on another bundle. `failed` means no new report;
 never reuse an old one. Invalid messages can return a null ID. A lost

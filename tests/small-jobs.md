@@ -99,6 +99,66 @@ shared mappings; cgroup memory includes the driver and charged file cache.
 The savings are in skipped startup, not faster warm jobs. The third tiny
 request took 1.96 ms longer and the helper case used 9 MiB more between jobs.
 
+### Helper exit between jobs and bundle I/O
+
+Compared with `52f890b` on Linux arm64 with two CPUs, 2 GiB, no network,
+read-only snapshots and tmpfs scratch. The [worker test](worker.py) stops
+one helper between jobs and waits for its exit using a pidfd. The next
+configuration request was `partial` on the baseline. It now completes and
+matches the standalone reports. A stalled helper during a request still
+produces a partial report. Neither case retries a running job.
+
+A separate timing build on the 12,504-file bundle measured 66.32 ms for
+reading and indexing the pack, 29.48 ms for worktree materialization,
+2.10 ms for object header checks and 19.81 ms for cleanup. Medians of nine
+requests after one excluded three-request worker. Cleanup is outside the
+checkout timer. The worker keeps the same verification and cleanup steps.
+
+The production builds used the same full one-commit bundles as in
+[wide checkouts](#mapped-inventories-and-wide-checkouts), with
+`--offline --metrics`, one excluded warm-up pair and seven pairs alternating
+build order. The input buffer grew from 8 to 256 KiB, capped at the bundle
+length. For `run`, stage the bundle in tmpfs or use a read-only Docker
+Desktop bind mount. Read `syscr` from `/proc/<pid>/io` after `waitid` with
+`WNOWAIT` and before `wait4`. These are whole-command read calls, not
+physical disk operations. CPU and peak process RSS come from `wait4`.
+
+Median **within-pair savings** for 84 measured `run` jobs. Negative means
+a regression. Write counts were unchanged. Read calls fell in every pair
+for both larger inputs, but wall time and CPU did not consistently improve.
+
+| Bundle | Input | Read calls | Checkout ms | Wall ms | CPU ms | RSS MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| README | tmpfs | 0 | -0.03 | -0.40 | -0.63 | 0.73 |
+| README | bind | 0 | -0.18 | -0.06 | -0.80 | 1.02 |
+| 2,504 files | tmpfs | 1,222 | 0.19 | -3.38 | -2.34 | 0.04 |
+| 2,504 files | bind | 1,222 | 1.38 | 1.45 | -0.55 | -0.18 |
+| 12,504 files | tmpfs | 6,113 | 10.08 | 6.39 | 19.50 | 0.10 |
+| 12,504 files | bind | 6,112 | -0.42 | -6.85 | -3.87 | -0.05 |
+
+Separately, each worker handled three requests on tmpfs with distinct IDs.
+Median savings below use each worker's mean wall and cgroup CPU per request
+and its whole cgroup peak including driver, tmpfs and charged file cache.
+All 252 requests completed. JSON and SARIF were byte-identical across
+builds, repeats and the corresponding standalone runs.
+
+| Input | Wall ms | CPU ms | Peak MiB |
+| --- | ---: | ---: | ---: |
+| README | 0.08 | -0.17 | -0.82 |
+| Configuration | 2.01 | -4.18 | 3.14 |
+| 250 lockfiles | -0.97 | 3.20 | -0.21 |
+| 2,504 files | -0.54 | -1.65 | -1.04 |
+| 12,504 files | 1.33 | 2.15 | -1.09 |
+| 2 KiB inventory | -0.04 | 0.03 | 0.44 |
+
+Median readiness was 2.61 ms on both builds (42 starts each). On the
+configuration bundle the first job took 322.56 / 317.18 ms, the second
+63.32 / 65.95 ms and the third, after a 1.7 s gap, 82.67 / 86.77 ms.
+Idle CPU during the gap was 61.13 / 64.47 ms and helper RSS at its end
+153.56 / 153.34 MiB. The healthy helper kept its PID. There is no idle
+memory or CPU improvement here; the change recovers from an exited helper
+without retiring healthy ones or giving up their compiled policies.
+
 ## Manifest-free bundle jobs
 
 Compared with `75a47d2` on Linux arm64 with two CPUs, 2 GiB, no network,
