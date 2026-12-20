@@ -1154,6 +1154,35 @@ on Query. The first table includes that cost. These snapshots exercise
 large files containing `Function` in types, call arguments and longer
 identifiers. The results don't predict gains on other source mixes.
 
+## Offline ZAP report imports
+
+Compared with `ae3ca46`, which collected a reference for every alert in
+all sites before checking the selected site's 4,096-entry limit. The
+bounded reader borrows each site's JSON array and only collects references
+for the selected site, up to that limit. It still reads the entire file
+(up to 16 MiB) and stores site metadata. A large selected array now costs
+an additional parsing pass.
+
+Linux arm64, two CPUs, 256 MiB, network disabled, Java and ZAP directories
+masked. One warm-up pair and seven measured pairs, alternating build order.
+Each container ran `paikata web http://127.0.0.1:8081 --zap-report FILE`
+in a fresh process for each input with output on tmpfs. Medians before /
+after, wall from fork to exit, process CPU and peak RSS from `wait4`:
+
+| Input | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| `fixtures/json/web.json` | 1.66 / 1.60 | 1.54 / 1.53 | 12.23 / 10.35 |
+| Same with 9,500 synthetic instances in the first alert (10.12 MB) | 6.74 / 9.09 | 6.69 / 9.00 | 20.33 / 19.07 |
+| Same small fixture with an unrelated site's oversized array (11.00 MB) | 90.81 / 45.79 | 90.69 / 45.65 | 104.66 / 19.91 |
+
+The oversized array contains 5,500,001 zeros to stress allocation, not
+representative alert records. It saved 84.75 MiB peak RSS to skip indexing
+that array. The instance-heavy import took 2.35 ms longer. As a rejection
+control, using the oversized array on the selected site marked the scope
+incomplete on both builds (104.72 / 19.36 MiB peak RSS). JSON and SARIF
+were byte-identical across builds for each case. These measurements cover
+file imports only, not live checks or JVM startup.
+
 ## Headless scanner image
 
 ### Java compiler symbols
