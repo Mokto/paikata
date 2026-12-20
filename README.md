@@ -451,10 +451,25 @@ signs build provenance for that digest using Sigstore. No advisory databases
 are baked into the image; [refresh snapshots separately](#offline-worker-snapshots).
 
 The parity job summary reports installed regular-file bytes for the whole
-image, `/usr/lib/jvm` and `/zap` on each architecture. It also counts `java`
-and `zap.sh` executables and `libjvm.so` files anywhere in the image. These
-counts can reveal a relocated runtime, but zero counts alone do not prove
-Java independence. The sizes exclude symlinks and do not measure download size.
+image, `/usr/lib/jvm` and `/zap` on each architecture, not download size.
+It counts `java` and `zap.sh` executables, JVM libraries, Java archives,
+class files, shared class archives, module images and ZAP add-ons. To fail
+on these artifacts in a flattened Linux image, run:
+
+```sh
+(
+    id=$(docker create --network none paikata:test) || exit 1
+    trap 'docker rm -v "$id" >/dev/null' EXIT
+    docker export "$id" | python3 tests/runtime-footprint.py --require-java-free
+)
+```
+
+This check **fails on the current image**: live web jobs still need ZAP.
+It checks paths, not embedded runtimes or remote services. Passing it alone
+would not establish Java independence. Docker parity also compares the JSON
+and SARIF from saved web report imports with and without Java and ZAP,
+including a missing report after a successful import.
+
 For a local [gzip and Zstandard comparison](tests/small-jobs.md#comparing-transport-compression),
 check the expanded layer digests and the SPDX and provenance subjects for
 both exports. This does not verify a release signature.
