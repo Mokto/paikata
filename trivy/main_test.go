@@ -28,17 +28,29 @@ func TestReleaseIdleMemory(t *testing.T) {
 			return stats.NumForcedGC
 		}
 		before := collections()
-		for i := range 3 {
-			time.Sleep(2 * time.Second)
-			if got := collections() - before; got != uint32(i+1) {
-				t.Fatalf("idle: %d forced collections", got)
-			}
+		time.Sleep(2 * time.Second)
+		if got := collections() - before; got != 1 {
+			t.Fatalf("startup: %d forced collections", got)
+		}
+		want := uint32(1)
+		for _, tc := range []struct {
+			mib  int
+			trim bool
+		}{{0, false}, {2, false}, {3, true}, {0, false}, {8, true}} {
 			for range 2 {
 				io.WriteString(w, "{\"Root\":\"/fixture\"}\n")
 				time.Sleep(2500 * time.Millisecond)
-				if got := collections() - before; got != uint32(i+1) {
-					t.Fatalf("busy: %d forced collections", got)
+				if got := collections() - before; got != want {
+					t.Fatalf("busy: %d forced collections, want %d", got, want)
 				}
+			}
+			runtime.KeepAlive(make([]byte, tc.mib<<20))
+			time.Sleep(2 * time.Second)
+			if tc.trim {
+				want++
+			}
+			if got := collections() - before; got != want {
+				t.Fatalf("idle after %d MiB: %d forced collections, want %d", tc.mib, got, want)
 			}
 		}
 	})

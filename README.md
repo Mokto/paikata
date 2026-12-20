@@ -142,11 +142,14 @@ request and SBOMs never start it. The first request compiles Trivy 0.77.0's
 Rego policies. Later bundle jobs reuse the helper. An SBOM job on a mixed
 worker leaves any existing helper running but does not inherit its socket.
 
-After one second waiting for a configuration request, the helper asks Go
-to return unused memory to the OS once. This applies after startup and
-after each response. A new request cancels the pending timer. The helper
-keeps its compiled policies. Each job gets a fresh Rust child, scratch space, home,
-report directory and Trivy artifact cache.
+The first time the helper waits one second for a request, it asks Go to
+return unused memory to the OS. On later idle gaps it does this only after
+at least 4 MiB of cumulative Go heap allocations since the previous trim.
+Small requests count toward the next trim. This is not a memory cap and
+does not change Go's automatic garbage collection. A new request cancels
+the pending timer. The helper keeps its compiled policies. Each job gets a
+fresh Rust child, scratch space, home, report directory and Trivy artifact
+cache.
 Only a bundle job gets a checkout. [Native package checks](#native-package-checks)
 keep advisory records in that child only. Trivy handles unsupported trees
 and inventories. There is no scanner server port or shared verdict cache.
