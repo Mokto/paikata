@@ -21,6 +21,9 @@ want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
 for tool in curl git openssl python python3; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
+for symbols in /usr/lib/jvm/*/lib/ct.sym; do
+    if [ -e "$symbols" ]; then echo "unexpected Java compiler symbols in runtime image" >&2; exit 1; fi
+done
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 want parity && python3 /tests/changes.py
