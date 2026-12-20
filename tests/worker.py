@@ -263,7 +263,15 @@ with tempfile.TemporaryDirectory() as work:
         complete = json.loads((reports / "first/findings.json").read_bytes())["findings"]
         scopes = [r["scope"].split(":")[0] for r in complete]
         assert list(dict.fromkeys(s for s in scopes if s in order)) == order
+        fd = os.pidfd_open(pid)
+        try:
+            os.kill(pid, signal.SIGKILL)
+            assert select.select([fd], [], [], 5)[0]
+        finally:
+            os.close(fd)
         submit(second, "complete")
+        assert helper() != pid
+        pid = helper()
         compare(root / "second", reports / "second")
         local = root / "local"
         hosted = reports / "second"

@@ -239,6 +239,11 @@ impl Engine {
         bundle: bool,
         timeout: u64,
     ) -> Result<Option<Completion>> {
+        if let Some(helper) = &mut self.helper
+            && helper.child.try_wait()?.is_some()
+        {
+            self.helper = None;
+        }
         let mut pending = None;
         if bundle {
             let socket = if let Some(helper) = &self.helper {
