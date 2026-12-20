@@ -194,9 +194,10 @@ printf '{"id":"job-43","repository":"acme/demo","sbom_sha256":"%s"}\n' "$digest"
 The sandboxed child hashes the inventory as it streams it into a private
 copy with a 256 KiB buffer. Only a regular file of at most 128 MiB with
 the expected length and digest reaches offline `sbom` analysis. For
-inventories larger than 16 MiB the child parses a read-only mapping of
-that verified copy, falling back to buffered reads if mapping fails.
-It never maps the submitted file. The mapped reader parses each top-level
+parsing, the child maps that verified copy read-only, falling back to
+file reads if mapping fails. It never maps the submitted file. Up to
+16 MiB, cached rechecks can compare the original JSON bytes without a
+second copy. For larger inventories the mapped reader parses each top-level
 component in full, then releases its `description` string. The rest of the
 parsed JSON still occupies memory. External readers get the complete,
 verified copy.
@@ -1694,8 +1695,8 @@ It buffers a single gzip member when its compressed and expanded buffers
 limit. A gzip blob of at least 16 MiB streams instead if its compressed size
 is at least 75% of the size in its trailer. Larger layers and multi-member
 gzip streams also use the streaming decoder. Uncompressed
-layers stream directly. Zstandard layers stream through [zstd-rs](https://github.com/gyscos/zstd-rs)
-and [Zstandard](https://github.com/facebook/zstd) ([BSD-3-Clause](engine/src/image/zstd.LICENSE))
+layers stream directly. Zstandard layers stream through the Rust decoder
+[zstd-native](https://github.com/zcsizmadia/zstd-native) ([BSD-3-Clause](engine/src/image/zstd.LICENSE))
 with a maximum 64 MiB decoder window. OCI layer blobs are also limited to
 2 GiB in total before expansion. See [archive measurements](tests/small-jobs.md#native-image-archives)
 and [OCI and zstd parity](tests/small-jobs.md#oci-and-zstd-archives), including

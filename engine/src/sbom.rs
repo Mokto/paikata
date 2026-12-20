@@ -4,7 +4,7 @@ use crate::{
 };
 use anyhow::{Context as _, Result, ensure};
 use serde_json::Value;
-use std::{fs, path::Path};
+use std::{borrow::Cow, fs, path::Path};
 
 /// The source inventory, and the files behind an incomplete directory inventory.
 pub struct Inventory<'a>(
@@ -104,50 +104,36 @@ fn parse_staged(bytes: &[u8]) -> Result<Value> {
     Ok(bom)
 }
 
-fn read_staged(file: &tempfile::NamedTempFile) -> Result<Value> {
-    use std::{
-        io::{BufReader, Seek},
-        os::fd::AsRawFd,
-    };
-    let mut file = file.as_file();
-    let len = usize::try_from(file.metadata()?.len())?;
-    // SAFETY: this is the worker's private, verified file, never the supplied path.
-    // No writers or child processes run until the owned Value is parsed and unmapped.
-    unsafe {
-        let data = libc::mmap(
-            std::ptr::null_mut(),
-            len,
-            libc::PROT_READ,
-            libc::MAP_PRIVATE,
-            file.as_raw_fd(),
-            0,
-        );
-        if data != libc::MAP_FAILED {
-            let result = (!data.is_null())
-                .then(|| parse_staged(std::slice::from_raw_parts(data.cast(), len)));
-            libc::munmap(data, len);
-            if let Some(result) = result {
-                return result;
-            }
-        }
-    }
-    file.rewind()?;
-    let bom = serde_json::from_reader(BufReader::new(file))?;
-    validate(&bom)?;
-    Ok(bom)
-}
-
 fn read_saved(ctx: &Context) -> Result<(Value, Recheck, Option<deps::Saved>)> {
     let path = path(ctx);
     let deployed = matches!(ctx.cli.command, Mode::Deployed { .. });
-    let (bom, bytes) = if ctx.cli.cached_databases()
+    let cached = ctx.cli.cached_databases()
         && !crate::upgrade::advisories::custom_settings()
-        && path.metadata()?.len() <= 16 << 20
-    {
-        let bytes = crate::evidence(&path, 16 << 20)?;
+        && path.metadata()?.len() <= 16 << 20;
+    let mapped = ctx.cli.staged.as_ref().and_then(|file| {
+        // SAFETY: only the verified private copy is mapped. No writer or subprocess runs
+        // until read_saved returns and the mapping has been dropped.
+        unsafe {
+            memmap2::MmapOptions::new()
+                .map_copy_read_only(file.as_file())
+                .ok()
+        }
+    });
+    let (bom, bytes) = if cached {
+        let bytes = match mapped.as_deref() {
+            Some(bytes) => Cow::Borrowed(bytes),
+            None => Cow::Owned(crate::evidence(&path, 16 << 20)?),
+        };
         (parse(&bytes)?, Some(bytes))
+    } else if let Some(bytes) = mapped.as_deref() {
+        (parse_staged(bytes)?, None)
     } else if let Some(file) = &ctx.cli.staged {
-        (read_staged(file)?, None)
+        use std::io::{BufReader, Seek};
+        let mut file = file.as_file();
+        file.rewind()?;
+        let bom = serde_json::from_reader(BufReader::new(file))?;
+        validate(&bom)?;
+        (bom, None)
     } else {
         (read_file(&path)?, None)
     };
@@ -442,14 +428,25 @@ fn staged_components_release_only_description_text() -> Result<()> {
 
 #[test]
 fn staged_inventory_preserves_json_and_rejects_trailing_data() -> Result<()> {
+    use clap::Parser;
     use std::io::{Read, Write};
     let mut file = tempfile::NamedTempFile::new()?;
     let bytes = include_bytes!("../../fixtures/json/image.cdx.json");
     file.write_all(bytes)?;
+    let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
+    let input = file.path().to_str().unwrap().to_owned();
+    cli.staged = Some(file);
+    let ctx = Context {
+        cli: &cli,
+        input,
+        ..crate::fixture()
+    };
+    assert_eq!(read_saved(&ctx)?.0, parse(bytes)?);
+    let mut file = cli.staged.as_ref().unwrap().as_file();
     std::io::copy(&mut std::io::repeat(b' ').take(16 << 20), &mut file)?;
-    assert_eq!(read_staged(&file)?, parse(bytes)?);
+    assert_eq!(read_saved(&ctx)?.0, parse(bytes)?);
     file.write_all(b"{}")?;
-    assert!(read_staged(&file).is_err());
+    assert!(read_saved(&ctx).is_err());
     Ok(())
 }
 

@@ -512,9 +512,8 @@ impl Image {
             Encoding::Tar => Box::new(buffered),
             Encoding::Gzip => Box::new(flate2::bufread::MultiGzDecoder::new(buffered)),
             Encoding::Zstd => {
-                let mut zstd =
-                    zstd::stream::Decoder::with_buffer(buffered).map_err(|_| "archive")?;
-                zstd.window_log_max(26).map_err(|_| "archive")?;
+                let mut zstd = zstd_native::Decoder::with_buffer(buffered);
+                zstd.set_window_log_max(26);
                 Box::new(zstd)
             }
         };
@@ -636,10 +635,10 @@ mod tests {
         let (a, b) = tar.split_at(150_000);
         let single = gzip(&tar);
         let multi = [gzip(a), gzip(b)].concat();
-        let zstd = zstd::encode_all(tar.as_slice(), 1).unwrap();
+        let zstd = zstd_native::compress(&tar, 1).unwrap();
         let frames = [
-            zstd::encode_all(a, 1).unwrap(),
-            zstd::encode_all(b, 1).unwrap(),
+            zstd_native::compress(a, 1).unwrap(),
+            zstd_native::compress(b, 1).unwrap(),
         ]
         .concat();
         let blobs = [&single, &multi, &tar, &zstd, &frames];
@@ -698,5 +697,25 @@ mod tests {
         }
         image.outer.entries.get_mut("4").unwrap().1 -= 1;
         assert!(image.layer(4, budget, deadline, read).is_err());
+
+        // Produced by libzstd with a checksum and no declared content size.
+        let mut frame = *b"\x28\xb5\x2f\xfd\x04\x58\x39\x00\x00archive\xed\x1d\xd8\x25";
+        let mut decode = |bytes: &[u8]| {
+            image.outer.file.rewind().unwrap();
+            image.outer.file.write_all(bytes).unwrap();
+            image
+                .outer
+                .entries
+                .insert("3".into(), (0, bytes.len() as u64));
+            image.layer(3, budget, deadline, |_| Some(()))
+        };
+        assert_eq!(decode(&frame), Ok((sha256(&frame), 7, ())));
+        frame[5] = (26 - 10) << 3;
+        assert!(decode(&frame).is_ok());
+        frame[5] = (27 - 10) << 3;
+        assert!(decode(&frame).is_err());
+        frame[5] = 0x58;
+        frame[19] ^= 1;
+        assert!(decode(&frame).is_err());
     }
 }

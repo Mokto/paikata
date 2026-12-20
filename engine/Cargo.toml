@@ -26,6 +26,7 @@ mago-span = "=1.66.3"
 mago-syntax = "=1.66.3"
 mago-syntax-core = "=1.66.3"
 memchr = "2"
+memmap2 = "0.9"
 openssl = "0.10"
 oxc_allocator = "=0.163.0"
 oxc_parser = { version = "=0.163.0", default-features = false }
@@ -59,7 +60,7 @@ ts-parser-perl = "2.1.3"
 ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 walkdir = "2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-zstd = { version = "0.14", default-features = false }
+zstd-native = { version = "0.2.2", features = ["portable"] }
 time = { version = "0.3", features = ["parsing", "macros"] }
 
 [target.'cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))'.dependencies]

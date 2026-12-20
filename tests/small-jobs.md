@@ -250,6 +250,69 @@ The shorter-description case took 25.32 ms longer by median wall time.
 Padding alone did not save memory. The two smallest inputs stayed on
 the unchanged small-file path but also had higher median latency.
 
+## Rust Zstandard decoding and verified inventory reads
+
+Compared with `75a47d2`. The Rust `zstd-native` decoder replaces the C
+codec linked into `paikata`, not Debian's `libzstd1` package. This does not
+change how the scanner image is published. With both changes the local
+Linux arm64 image had 529,302,555 bytes of gzip layers, down 12,711 bytes.
+The stripped executable stayed at 50,672,896 bytes.
+
+The first table isolates streaming decompression on macOS arm64, not a
+scan. BuildKit compressed the baseline's Linux arm64 layers with Zstandard
+level 10. Both decoders reproduced each layer's uncompressed SHA-256.
+Separate release harness runs read each file through a 256 KiB buffer,
+limited the decoder window to 64 MiB and drained the output through another
+256 KiB buffer to a sink. Wall time covers the read; `wait4` CPU and peak
+RSS cover the process. One warm-up pair and seven alternating measured
+pairs per layer. Medians before / after:
+
+| Layer | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| Paikata | 23.63 / 23.25 | 25.66 / 25.42 | 11.17 / 11.61 |
+| Debian | 47.09 / 43.65 | 49.19 / 46.21 | 11.14 / 11.39 |
+| OS packages | 124.91 / 120.38 | 126.94 / 122.49 | 11.17 / 11.47 |
+| ZAP | 40.86 / 41.13 | 42.72 / 43.18 | 11.14 / 11.20 |
+
+Four synthetic Docker and OCI archives (one or two checksummed frames)
+produced byte-identical JSON and SARIF. Offline lifecycle coverage was
+incomplete, so these jobs are excluded from timings.
+
+For worker rechecks up to 16 MiB, the child can now use a read-only mapping
+of its verified file for both parsing and original-byte comparisons. The
+50 MiB control already used a mapping. Linux arm64, two CPUs, 2 GiB,
+no network, identical read-only snapshots, one warm-up pair then seven
+alternating pairs per input. The padded inputs use the inventory from the
+[staging benchmark](#streaming-worker-inventories-and-archive-layers).
+The 14.17 MiB input uses the [component fixture](#parsing-verified-worker-inventories)
+with 9,000 libraries and 1,500-byte descriptions. The table excludes an
+interrupted run with a different 90,000-library fixture. Every measured
+job completed with byte-identical JSON and SARIF across builds.
+
+| Inventory | Request ms | CPU ms | Cgroup peak MiB | Separate child run peak RSS MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 1 MiB | 48.06 / 47.99 | 55.26 / 56.54 | 45.23 / 50.70 | 101.73 / 102.51 |
+| 10 MiB | 64.02 / 63.24 | 75.83 / 74.66 | 53.82 / 47.02 | 102.16 / 102.16 |
+| 16 MiB | 75.32 / 77.90 | 83.32 / 85.02 | 53.17 / 52.77 | 102.42 / 101.94 |
+| 9,000 libraries | 350.39 / 371.18 | 414.73 / 447.28 | 181.98 / 176.16 | 180.87 / 180.05 |
+| 50 MiB | 97.04 / 95.35 | 105.70 / 102.11 | 100.16 / 99.05 | 102.48 / 101.98 |
+
+Each fresh container handled one request after worker readiness. CPU covers
+submission to reply. Cgroup peak includes startup, driver, tmpfs and charged
+file cache. The last column uses `wait4` in a separate worker child command
+run. Removing an allocation doesn't guarantee a lower whole-job peak or
+faster jobs: the smallest case used 5.47 MiB more cgroup memory, and the
+9,000-library case took 20.79 ms longer comparing medians (7.93 ms median
+within-pair increase).
+
+A separate seven-pair run measured Linux `/proc/<pid>/io` `rchar` at child
+exit. Read volume fell by exactly one input length for the four eligible
+cases: 1, 10, 16 and 14.17 MiB, respectively, and was unchanged at 50 MiB.
+This counts bytes returned by read calls, not page faults or physical disk
+traffic. At 16 MiB, median read calls dropped from 257 to 237 and the
+child's sampled peak `RssAnon` from 18.04 to 16.25 MiB (1 ms sampling).
+For 9,000 libraries it rose from 43.14 to 44.13 MiB.
+
 ## JSON and SARIF output
 
 These benchmarks only write synthetic reports to a temporary directory.
