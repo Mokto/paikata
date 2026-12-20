@@ -546,6 +546,7 @@ paikata cluster --kubeconfig ./read-only.config --target staging --out cluster-r
 paikata psa ./rendered --level restricted --minor 34 --offline --out policy-results
 paikata deployed pods.json --sbom image-results/sbom.cdx.json --target staging --out deployed-results
 paikata web http://127.0.0.1:8081 --out web-results
+paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out imported
 ```
 
 - `scan` runs all source checks, including git history and SBOM generation.
@@ -572,12 +573,24 @@ paikata web http://127.0.0.1:8081 --out web-results
   credentials and fallback. Trusted kubeconfigs can invoke credential helpers
   through Trivy.
 - `web` accepts a bare HTTP(S) origin with optional port, not credentials,
-  paths, queries or fragments. Use a disposable test site. A single-thread
-  spider issues real requests for up to one minute, depth 3, at most 15
-  children per node. No form submission, authentication or active scan.
+  paths, queries or fragments. Without `--zap-report`, use a disposable
+  test site. A single-thread spider issues real requests for up to one
+  minute, depth 3, at most 15 children per node. No form submission,
+  authentication or active scan.
   Unsafe GET handlers can still change state. Only the matching site's rule
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
+- `web ORIGIN --zap-report FILE` imports an existing ZAP JSON report in
+  Rust. It needs no ZAP or Java installation, makes no network requests and
+  conflicts with `--enrich`. The file must be a regular file, not a symlink,
+  at most 16 MiB. Exactly one `site` entry must have `@name` equal to the
+  normalized origin. The shared web report reader accepts up to 4,096
+  alerts for that site. Each needs a numeric, optionally hyphenated
+  `alertRef` (up to 64 bytes), an `alert` title (up to 512 bytes, no
+  control characters) and a string `riskcode` from `0` to `3`.
+  Use exports with non-sensitive titles, which appear in both outputs.
+  An import does not verify how or when the site was checked.
+  Missing, ambiguous or malformed input never triggers a live check.
 
 ### Signed build provenance
 
@@ -841,6 +854,9 @@ The default directory is `paikata-results/`. Each command writes
 `findings.json` and `findings.sarif` (SARIF 2.1.0). Source, directory inventory
 and image runs also write `sbom.cdx.json` when inventory succeeds. Cluster,
 web, PSA, deployed, cloud, verify and inventory rechecks do not create an inventory.
+A saved ZAP report uses the same `web` scope, rule IDs and fingerprints as
+live output. Invalid alerts leave that scope incomplete in JSON and SARIF;
+valid alerts from the matching site are retained.
 
 ```json
 {
@@ -3015,8 +3031,8 @@ matching or product telemetry. Standalone scans can refresh Trivy databases
 and OSV ecosystem dumps unless `--offline` is set. Hosted `run` always uses
 cached databases. Lifecycle requests use fixed product names; `--enrich`
 sends validated CVE IDs to FIRST and downloads the CISA catalogue. Image
-references may contact registries; cluster and web contact their supplied
-targets. Only provide trusted tools and scanner settings.
+references may contact registries; cluster and live web checks contact their
+supplied targets. Only provide trusted tools and scanner settings.
 
 Lifecycle and enrichment feeds share a Rust `ureq` client within each job.
 Requests require HTTPS and HTTP 200, do not follow redirects, and stream
@@ -3036,8 +3052,9 @@ with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
 `TRIVY_CACHE_DIR` and `OSV_SCANNER_LOCAL_DB_CACHE_DIRECTORY` to persistent
 mounts). Missing data or a required lifecycle lookup marks the scope
 incomplete. For network isolation, run source scans or image archives with
-Docker `--network none`; the flag is not an OS-level firewall. Cluster and web
-checks still need connectivity to their target.
+Docker `--network none`; the flag is not an OS-level firewall. Cluster and live
+web checks still need connectivity to their target. Use `--zap-report` for an
+offline web import; `--offline` alone does not select file input.
 
 Advisory data includes [OSV](https://osv.dev/) and the
 [GitHub Advisory Database](https://github.com/github/advisory-database)

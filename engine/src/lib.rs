@@ -114,8 +114,13 @@ enum Mode {
         #[arg(long = "sbom", required = true)]
         sboms: Vec<PathBuf>,
     },
-    /// Run a passive baseline against an authorized HTTP(S) origin.
-    Web { url: String },
+    /// Run a passive baseline or import a saved report for an HTTP(S) origin.
+    Web {
+        url: String,
+        /// Read ZAP JSON locally instead of starting ZAP or contacting the origin.
+        #[arg(long, value_name = "FILE", conflicts_with = "enrich")]
+        zap_report: Option<PathBuf>,
+    },
     /// Generate from a directory or recheck an existing CycloneDX file.
     Sbom {
         path: PathBuf,
@@ -632,7 +637,7 @@ pub fn main() -> Result<ExitCode> {
             );
             (reference.clone(), reference.clone())
         }
-        Mode::Web { url } => {
+        Mode::Web { url, .. } => {
             let origin = web::origin(url)?;
             (origin.clone(), origin)
         }
@@ -689,7 +694,20 @@ pub fn main() -> Result<ExitCode> {
         Mode::Deployed { ref sboms, .. } => {
             cli.timed("deployed", || deployed::recheck(&ctx, sboms, &mut report))?
         }
-        Mode::Web { .. } => check(&web::Passive, &ctx, &mut report),
+        Mode::Web { ref zap_report, .. } => {
+            if let Some(path) = zap_report
+                && let Ok(input) = path.canonicalize()
+            {
+                let out = cli.out.canonicalize()?;
+                ensure!(
+                    input != out.join("findings.json")
+                        && input != out.join("findings.sarif")
+                        && (!cli.metrics || input != out.join("metrics.prom")),
+                    "choose a separate output directory for the ZAP report"
+                );
+            }
+            check(&web::Passive(zap_report.as_deref()), &ctx, &mut report)
+        }
     }
     if cli.enrich {
         cli.timed("enrichment", || enrich::apply(&ctx, &mut report));
