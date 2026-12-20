@@ -31,7 +31,7 @@ pub fn tune_go(cmd: &mut Command) {
 }
 
 pub fn trivy(ctx: &Context, mode: &str) -> Command {
-    // Only the helper's config command disables Terraform module downloads.
+    // Native installs may have stock Trivy on PATH. Only the helper guarantees no module downloads.
     let mut cmd = tool::binary(if mode == "config" {
         "paikata-trivy"
     } else {

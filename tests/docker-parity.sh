@@ -26,7 +26,12 @@ for symbols in /usr/lib/jvm/*/lib/ct.sym; do
 done
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
-want parity && python3 /tests/changes.py
+if want parity; then
+    test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy
+    trivy --version | grep -Fx 'Version: 0.77.0'
+    paikata-trivy metadata | cmp - /usr/share/paikata/trivy-rules.json
+    python3 /tests/changes.py
+fi
 cp -R /fixtures/repo checkout
 cp /fixtures/malware/package-lock.json checkout/
 mkdir checkout/nested

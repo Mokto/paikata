@@ -100,9 +100,12 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     parser=pkg/iac/scanners/terraform/parser/parser.go && \
     sed -i '/^func New(moduleFS fs.FS, moduleSource string, opts ...Option) /a\        opts = append(opts, OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata"))' "$parser" && \
     grep -Fq 'OptionWithDownloads(false), OptionWithSkipCachedModules(true), OptionWithWorkingDirectoryPath("/.paikata")' "$parser" && \
-    go test -mod=readonly /main.go /shared.go /manifests.go /main_test.go && \
-    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /shared.go /manifests.go && \
-    /paikata-trivy metadata > /rules.json
+    sed 's/^func main() {/func trivyMain() {/' cmd/trivy/main.go > /cli.go && \
+    go test -mod=readonly /main.go /shared.go /manifests.go /cli.go /main_test.go && \
+    go build -mod=readonly -trimpath -ldflags="-s -w -X github.com/aquasecurity/trivy/pkg/version/app.ver=0.77.0" -o /paikata-trivy /main.go /shared.go /manifests.go /cli.go && \
+    /paikata-trivy metadata > /rules.json && \
+    mkdir /bin-trivy && ln /paikata-trivy /bin-trivy/trivy && ln -s trivy /bin-trivy/paikata-trivy && \
+    /bin-trivy/trivy --version | grep -Fx 'Version: 0.77.0'
 
 # Go reference decoder for tests; the scanner image doesn't contain it.
 FROM warm AS decode
@@ -156,7 +159,6 @@ COPY --from=headless /tmp/zap/ /zap/
 USER zap
 LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"
-COPY --from=trivy /usr/local/bin/trivy /usr/local/bin/
 COPY --from=gitleaks /gitleaks /usr/local/bin/
 COPY --from=gitleaks /hs.copyright /usr/share/doc/hs/copyright
 COPY --from=gitleaks /gitleaks.LICENSE /usr/share/doc/gitleaks/copyright
@@ -165,7 +167,8 @@ COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright
 COPY --from=osv /build/scalibr/LICENSE /usr/share/doc/osv-scalibr/copyright
-COPY --from=warm /paikata-trivy /usr/local/bin/
+COPY --from=warm /bin-trivy/ /usr/local/bin/
+COPY --from=warm /tmp/trivy/LICENSE /tmp/trivy/NOTICE /usr/share/doc/trivy/
 COPY --from=warm /rules.json /usr/share/paikata/trivy-rules.json
 COPY --from=cpansa /db/ /usr/share/cpansa/
 COPY --from=build /out/ /usr/local/bin/
