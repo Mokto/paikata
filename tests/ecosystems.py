@@ -247,6 +247,34 @@ def normalized_inventory(folder, fallback):
     return bom
 
 
+def check_no_manifests(root, probe):
+    repo = root / "plain"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    (repo / "README.md").write_text("fixture\n")
+    commit(repo)
+    for command, missing in [("scan", False), ("sbom", False), ("scan", True)]:
+        outputs = []
+        for forced in (False, True):
+            out = root / f"plain-{command}-{missing}-{forced}"
+            markers = root / (out.name + "-markers")
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if forced:
+                env["TRIVY_BIN"] = str(probe)
+            if missing:
+                env["TRIVY_CACHE_DIR"] = str(root / "absent-trivy")
+            subprocess.run(["paikata", command, repo, "--offline", "--target", "plain", "--out", out],
+                           env=env, check=True, timeout=90)
+            assert (markers / "fs").exists() == (forced or missing)
+            assert (markers / "convert").exists() == (forced and not missing)
+            report = (out / "findings.json").read_bytes()
+            assert json.loads(report)["failed_scopes"] == (["deps:plain", "license:plain"] if missing else [])
+            bom = normalized_inventory(out, forced or missing)
+            assert bom["components"] == [] and bom["dependencies"] == [{"ref": "root", "dependsOn": []}]
+            outputs.append((bom, report, (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], (command, missing)
+
+
 def check_recheck_gaps(root):
     """Manifest gaps and version-less components are OSV's to report, so a recheck needs no Trivy."""
     shims = root / "gaps-bin"
@@ -1046,6 +1074,7 @@ fi
 exec /usr/local/bin/trivy "$@"
 ''')
     probe.chmod(0o700)
+    check_no_manifests(root, probe)
     check_native_source(root, probe)
     check_uppercase_npm(root)
     check_unpinned_requirement(root)

@@ -260,10 +260,15 @@ pub(super) fn source(
     for row in rows.iter() {
         licenses(row.packages.as_deref().ok_or("advisories")?).ok_or("license")?;
     }
-    let snapshot = if check {
-        Some(detect(ctx, rows, input.deadline).ok_or("advisories")?)
-    } else {
+    let snapshot = if !check {
         None
+    } else if rows.is_empty() {
+        if !advisories::available(input.deadline) {
+            return Err("advisories");
+        }
+        None
+    } else {
+        Some(detect(ctx, rows, input.deadline).ok_or("advisories")?)
     };
     Ok((input.report, snapshot))
 }
@@ -1541,6 +1546,8 @@ mod tests {
         fs::write(&binary, b"\x7fELF\0").unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(files().unwrap().len(), 1);
+        fs::remove_file(root.join("requirements.txt")).unwrap();
+        assert!(files().unwrap().is_empty());
         fs::create_dir(root.join("node_modules")).unwrap();
         assert_eq!(files().err(), Some("installed"));
         fs::remove_dir(root.join("node_modules")).unwrap();

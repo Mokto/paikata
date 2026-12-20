@@ -99,6 +99,39 @@ shared mappings; cgroup memory includes the driver and charged file cache.
 The savings are in skipped startup, not faster warm jobs. The third tiny
 request took 1.96 ms longer and the helper case used 9 MiB more between jobs.
 
+## Manifest-free bundle jobs
+
+Compared with `75a47d2` on Linux arm64 with two CPUs, 2 GiB, no network,
+`--metrics` and identical read-only Trivy and OSV snapshots. Each fresh
+container ran three worker jobs with the same full one-commit bundle under
+distinct IDs. The inputs were a README alone, the README plus 512 short text
+files, and the README plus `fixtures/transitive/package-lock.json`. One
+warm-up pair per input was excluded. Measured pairs alternated build order.
+
+All jobs completed with byte-identical JSON and SARIF per input. Linux
+inotify observed the Trivy executable open for both manifest-free inputs
+before the change and neither afterward. The npm control used neither
+build's Trivy CLI. The empty CycloneDX graph retained its root and no
+packages; its generator changed from Trivy to Paikata.
+
+Medians before / after. Request times exclude worker readiness. CPU covers
+worker launch through retirement, including the driver. Worker RSS was
+sampled after the second response. Cgroup peak includes the driver and
+charged file cache, not just resident worker pages.
+
+| Metric | README (9 pairs) | 513 files (7 pairs) | npm control (7 pairs) |
+| --- | ---: | ---: | ---: |
+| Ready (ms) | 7.54 / 6.53 | 3.48 / 3.47 | 3.73 / 3.68 |
+| First request (ms) | 143.77 / 16.71 | 103.90 / 20.16 | 86.51 / 90.53 |
+| Three requests, wall (ms) | 453.62 / 69.01 | 308.10 / 59.92 | 268.01 / 253.39 |
+| Total CPU (ms) | 558.87 / 44.35 | 477.66 / 79.98 | 318.75 / 302.43 |
+| Idle worker RSS (MiB) | 11.32 / 11.31 | 11.32 / 11.32 | 11.62 / 11.62 |
+| Cgroup peak (MiB) | 58.22 / 15.75 | 66.00 / 21.46 | 62.09 / 62.45 |
+
+The npm control's first request took 4.02 ms longer and its peak rose by
+0.36 MiB. The control used the same package path on both builds; these
+samples don't establish a throughput change for repositories with packages.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
