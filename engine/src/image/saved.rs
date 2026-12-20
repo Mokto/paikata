@@ -1,7 +1,7 @@
 use super::{
     encode, licensing,
     os::{Inventory, Os, Package},
-    relative, versions,
+    relative, rpm, versions,
 };
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -23,15 +23,54 @@ fn properties(component: &Value) -> Option<HashMap<&str, &str>> {
     Some(fields)
 }
 
+fn rpm_version(pkg: &mut Package, version: &str, epoch: Option<&str>) -> Option<()> {
+    let key = pkg.name == "gpg-pubkey";
+    if pkg.third_party != Some(key) || (pkg.arch == "None") != key {
+        return None;
+    }
+    if key {
+        if !pkg.src_name.is_empty()
+            || !pkg.src_release.is_empty()
+            || pkg.src_epoch != 0
+            || pkg.digest.is_some()
+            || !pkg.maintainer.is_empty()
+        {
+            return None;
+        }
+    } else if pkg.src_name.is_empty()
+        || pkg.src_release.is_empty()
+        || pkg.digest.is_none()
+        || !rpm::official(&pkg.maintainer)
+        || pkg.src_epoch > i32::MAX as u64
+    {
+        return None;
+    }
+    // The component includes the epoch, the RPM ID omits it, and the URL carries it as a qualifier.
+    let version = match epoch {
+        Some(e) => version.strip_prefix(e)?.strip_prefix(':')?,
+        None => version,
+    };
+    let (upstream, release) = version.split_once('-')?;
+    let arch = if key { "" } else { &pkg.arch };
+    if release.contains('-') || pkg.id != rpm::package_id(&pkg.name, upstream, release, arch)? {
+        return None;
+    }
+    pkg.epoch = pkg.src_epoch;
+    pkg.version = upstream.into();
+    pkg.release = release.into();
+    Some(())
+}
+
 fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
     let mut props = properties(c)?;
     let name = text(c, "name")?;
     let version = text(c, "version")?;
     let id = props.remove("PkgID")?;
     let url = text(c, "purl")?;
+    let is_rpm = rpm::family(&inventory.os.family);
     if c["type"] != "library"
         || text(c, "bom-ref")? != url
-        || id != format!("{name}@{version}")
+        || (!is_rpm && id != format!("{name}@{version}"))
         || props.remove("PkgType")? != inventory.os.family
         || c.as_object()?.keys().any(|key| {
             !matches!(
@@ -52,6 +91,7 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
     }
     let (src_name, src_version) = match (props.remove("SrcName"), props.remove("SrcVersion")) {
         (Some(n), Some(v)) => (n, v),
+        (None, None) if is_rpm && name == "gpg-pubkey" => ("", ""),
         (None, None)
             if inventory.os.family == "alpine"
                 && name.starts_with('.')
@@ -63,6 +103,7 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
         }
         _ => return None,
     };
+    let epoch = props.remove("SrcEpoch");
     let mut pkg = Package {
         id: id.into(),
         name: name.into(),
@@ -76,30 +117,11 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
         src_name: src_name.into(),
         src_version: src_version.into(),
         src_release: props.remove("SrcRelease").unwrap_or_default().into(),
-        src_epoch: props.remove("SrcEpoch").unwrap_or("0").parse().ok()?,
+        src_epoch: epoch.unwrap_or("0").parse().ok()?,
         layer_digest: props.remove("LayerDigest").unwrap_or_default().into(),
         layer_diff_id: props.remove("LayerDiffID")?.into(),
         ..Default::default()
     };
-    if inventory.os.family == "alpine" {
-        pkg.version = version.into();
-    } else {
-        let v = versions::Deb::parse(version)??;
-        pkg.version = v.upstream;
-        pkg.epoch = v.epoch;
-        pkg.release = v.revision;
-        pkg.third_party = Some(match props.remove("RepositoryClass")? {
-            "official" => false,
-            "third-party" => true,
-            _ => return None,
-        });
-    }
-    if (pkg.src_name.is_empty() && pkg.arch != "noarch")
-        || pkg.full_version() != version
-        || encode::purl(inventory, &pkg) != url
-    {
-        return None;
-    }
     if let Some(supplier) = c.get("supplier") {
         if supplier.as_object()?.len() != 1 {
             return None;
@@ -113,19 +135,44 @@ fn package(c: &Value, inventory: &Inventory) -> Option<Package> {
         let (alg, prefix, source) = match (inventory.os.family.as_str(), text(hash, "alg")?) {
             ("alpine", "SHA-1") => ("SHA-1", "sha1", "apk-installed-db"),
             ("alpine", "MD5") => ("MD5", "md5", "apk-installed-db"),
+            (_, "MD5") if is_rpm => ("MD5", "md5", "rpm-sigmd5"),
             ("debian" | "ubuntu", "SHA-256") => ("SHA-256", "sha256", "dpkg-available-sha256"),
             _ => return None,
         };
         let value = text(hash, "content")?;
         if hash.as_object()?.len() != 2
+            || (is_rpm && (value.len() != 32 || !value.bytes().all(|b| b.is_ascii_hexdigit())))
             || props.remove("SourcedDigest")? != format!("{source}:{prefix}:{value}")
         {
             return None;
         }
         pkg.digest = Some((alg, value.into(), source));
     }
+    if inventory.os.family == "alpine" {
+        if pkg.src_name.is_empty() && pkg.arch != "noarch" {
+            return None;
+        }
+        pkg.version = version.into();
+    } else {
+        pkg.third_party = Some(match props.remove("RepositoryClass")? {
+            "official" => false,
+            "third-party" => true,
+            _ => return None,
+        });
+        if is_rpm {
+            rpm_version(&mut pkg, version, epoch)?;
+        } else {
+            let v = versions::Deb::parse(version)??;
+            pkg.version = v.upstream;
+            pkg.epoch = v.epoch;
+            pkg.release = v.revision;
+        }
+    }
+    if !props.is_empty() || pkg.full_version() != version || encode::purl(inventory, &pkg) != url {
+        return None;
+    }
     pkg.licenses = choices(c)?;
-    props.is_empty().then_some(pkg)
+    (!is_rpm || pkg.licenses.len() == 1).then_some(pkg)
 }
 
 fn choices(c: &Value) -> Option<Vec<String>> {
@@ -313,7 +360,7 @@ fn decode(bom: &Value) -> Option<(Inventory, Applications<'_>)> {
     let fields = properties(os)?;
     if os.as_object()?.len() != 5
         || fields.len() != 2
-        || !matches!(family, "debian" | "ubuntu" | "alpine")
+        || !(matches!(family, "debian" | "ubuntu" | "alpine") || rpm::family(family))
         || fields.get("Type")? != &family
         || fields.get("Class")? != &"os-pkgs"
     {
@@ -634,9 +681,13 @@ mod tests {
         parent.id = "foo@1:2.0-3".into();
         parent.depends_on.push(inv.packages[0].id.clone());
         inv.packages.push(parent);
-        let (choices, _) = encode::licenses(&inv).unwrap();
+        inventory_bom(&inv)
+    }
+
+    fn inventory_bom(inv: &Inventory) -> Value {
+        let (choices, _) = encode::licenses(inv).unwrap();
         let (components, edges) =
-            encode::graph(&inv, &choices, "root", "os", &mut std::io::empty()).unwrap();
+            encode::graph(inv, &choices, "root", "os", &mut std::io::empty()).unwrap();
         let mut b = json!({"bomFormat":"CycloneDX", "specVersion":"1.7", "metadata":{"component":{
             "type":"container", "bom-ref":"root", "properties":[crate::deps::property("Size", "1024")] }},
             "components":components, "dependencies":edges});
@@ -652,6 +703,68 @@ mod tests {
 
     fn licenses(bom: &Value) -> Option<SavedLicenses> {
         saved_licenses(bom, &serde_json::to_vec_pretty(bom).unwrap())
+    }
+
+    #[test]
+    fn rpm_epoch_arch_and_signing_key_must_round_trip() {
+        let key = Package {
+            id: "gpg-pubkey@b86b3716-61e69f29.".into(),
+            name: "gpg-pubkey".into(),
+            version: "b86b3716".into(),
+            release: "61e69f29".into(),
+            arch: "None".into(),
+            licenses: vec!["pubkey".into()],
+            third_party: Some(true),
+            layer_diff_id: "layer".into(),
+            ..Default::default()
+        };
+        let lib = Package {
+            id: "lib++@1.2-3.aarch64".into(),
+            name: "lib++".into(),
+            version: "1.2".into(),
+            release: "3".into(),
+            epoch: 2,
+            arch: "aarch64".into(),
+            src_name: "lib".into(),
+            src_version: "1.2".into(),
+            src_release: "3".into(),
+            src_epoch: 2,
+            digest: Some(("MD5", "ab".repeat(16), "rpm-sigmd5")),
+            maintainer: "AlmaLinux".into(),
+            third_party: Some(false),
+            licenses: vec!["MIT".into()],
+            layer_diff_id: "layer".into(),
+            ..Default::default()
+        };
+        let mut inv = Inventory {
+            os: Os {
+                family: "alma".into(),
+                name: "9.9".into(),
+            },
+            size: 1024,
+            libraries: BTreeMap::new(),
+            packages: vec![lib, key],
+        };
+        let mut b = inventory_bom(&inv);
+        b["components"].as_array_mut().unwrap().reverse();
+        round_trip(&b);
+        let rows = licenses(&b).unwrap().os;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["Name"], "pubkey");
+        assert_eq!(rows[1]["PkgName"], "lib++");
+        let mut reject = |i: usize, change: fn(&mut Package)| {
+            let original = inv.packages[i].clone();
+            change(&mut inv.packages[i]);
+            assert!(licenses(&inventory_bom(&inv)).is_none());
+            inv.packages[i] = original;
+        };
+        reject(0, |p| p.src_epoch = 1);
+        reject(0, |p| p.id = "lib++@2:1.2-3.aarch64".into());
+        reject(0, |p| p.digest = None);
+        reject(0, |p| p.maintainer = "Other".into());
+        reject(0, |p| p.licenses.clear());
+        reject(1, |p| p.arch = "noarch".into());
+        reject(1, |p| p.third_party = Some(false));
     }
 
     #[test]
