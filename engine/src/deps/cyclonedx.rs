@@ -581,12 +581,106 @@ impl Saved {
     }
 }
 
-impl Source {
-    pub(crate) fn cyclonedx(&self) -> Option<Value> {
-        if !self.native {
+fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
+    let data = &pkg.metadata;
+    let name = data.get("Name")?.as_str()?;
+    let version = data.get("Version")?.as_str()?;
+    let identifier = data.get("Identifier")?.as_object()?;
+    let url = identifier.get("PURL")?.as_str()?;
+    let fields = [
+        "Name",
+        "Version",
+        "Identifier",
+        "AnalyzedBy",
+        "Locations",
+        "Indirect",
+        "DependsOn",
+        "Licenses",
+    ];
+    if data.get("AnalyzedBy")?.as_str()? != kind
+        || data.keys().any(|k| !fields.contains(&k.as_str()))
+        || identifier
+            .keys()
+            .any(|k| !matches!(k.as_str(), "PURL" | "UID"))
+        || version.len() > 64
+        || !native::plain(version)
+    {
+        return None;
+    }
+    let eco = match kind {
+        "npm"
+            if super::node::valid_name(name)
+                && matches!(pkg.relationship.as_deref(), Some("direct" | "indirect"))
+                && pkg.id.as_deref()?.rsplit_once('@')? == (name, version) =>
+        {
+            "npm"
+        }
+        "pip"
+            if native::plain(name)
+                && pkg.id.is_none()
+                && pkg.relationship.is_none()
+                && !data.contains_key("DependsOn")
+                && !data.contains_key("Licenses") =>
+        {
+            "pypi"
+        }
+        _ => return None,
+    };
+    (url == native::package_url(eco, name, version)).then_some(url)
+}
+
+fn trivy_packages(rows: &[Row]) -> Option<()> {
+    let mut targets = BTreeSet::new();
+    let mut remaining = native::PACKAGES;
+    let mut edges = 100_000usize;
+    for row in rows {
+        if row.class.as_deref() == Some("license") && row.packages.is_none() {
+            continue;
+        }
+        let kind = row.package_type.as_deref()?;
+        let packages = row.packages.as_ref()?;
+        if row.class.as_deref() != Some("lang-pkgs")
+            || !matches!(
+                (kind, row.target.rsplit('/').next()?),
+                ("npm", "package-lock.json") | ("pip", "requirements.txt")
+            )
+            || packages.is_empty()
+            || !targets.insert(&row.target)
+            || targets.len() > 512
+        {
             return None;
         }
+        remaining = remaining.checked_sub(packages.len())?;
+        let mut urls = BTreeSet::new();
+        for pkg in packages {
+            if !urls.insert(trivy_url(kind, pkg)?) {
+                return None;
+            }
+            if let Some(deps) = pkg.metadata.get("DependsOn") {
+                edges = edges.checked_sub(deps.as_array()?.len())?;
+            }
+        }
+    }
+    (!targets.is_empty()).then_some(())
+}
+
+impl Source {
+    pub(crate) fn cyclonedx(&self) -> Option<Value> {
         let rows = self.inventory.results.as_ref()?;
+        if !self.native {
+            let meta = &self.inventory.metadata;
+            if advisories::custom_settings()
+                || !matches!(
+                    meta.get("ArtifactType")?.as_str()?,
+                    "filesystem" | "repository"
+                )
+                || meta.get("Trivy")?["Version"] != native::TRIVY_VERSION
+                || !meta.get("ArtifactName")?.is_string()
+            {
+                return None;
+            }
+            trivy_packages(rows)?;
+        }
         fn purl(pkg: &Package) -> Option<&str> {
             pkg.metadata.get("Identifier")?.get("PURL")?.as_str()
         }
@@ -631,6 +725,9 @@ impl Source {
                     }
                 }
                 refs.push(id);
+            }
+            if !self.native && children.iter().any(|key| !ids.contains_key(key)) {
+                return None;
             }
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
@@ -691,6 +788,30 @@ impl Source {
         bom["dependencies"] = Value::Array(edges);
         bom["vulnerabilities"] = json!([]);
         Some(bom)
+    }
+}
+
+#[test]
+fn trivy_conversion_requires_supported_package_evidence() {
+    let pkg = json!({"ID":"a@1.2.3", "Name":"a", "Version":"1.2.3", "AnalyzedBy":"npm",
+        "Relationship":"direct", "Identifier":{"PURL":"pkg:npm/a@1.2.3"}});
+    let accepts = |packages: Value| {
+        let row = serde_json::from_value(json!({"Target":"package-lock.json", "Class":"lang-pkgs",
+            "Type":"npm", "Packages":packages}))
+        .unwrap();
+        trivy_packages(&[row]).is_some()
+    };
+    assert!(accepts(json!([pkg])));
+    assert!(!accepts(json!([pkg, pkg])));
+    for (field, value) in [
+        ("FilePath", json!("extra")),
+        ("Relationship", json!("root")),
+        ("Identifier", json!({"PURL":"pkg:npm/b@1.2.3"})),
+        ("ID", json!("a@2.0.0")),
+    ] {
+        let mut other = pkg.clone();
+        other[field] = value;
+        assert!(!accepts(json!([other])), "{field}");
     }
 }
 

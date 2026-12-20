@@ -247,6 +247,52 @@ def normalized_inventory(folder, fallback):
     return bom
 
 
+def check_trivy_conversion(root, probe):
+    repo = root / "conversion"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    (repo / "node_modules").mkdir()
+    (repo / "node_modules/README").write_text("installed tree\n")
+    (repo / "requirements.txt").write_text("demo_pkg==1.0.0\n")
+    for sub in ("one", "two"):
+        (repo / sub).mkdir()
+        (repo / sub / "package-lock.json").write_text(json.dumps({"lockfileVersion": 3, "packages": {
+            "": {"dependencies": {"@fixture/parent": "1.0.0"}},
+            "node_modules/@fixture/parent": {"version": "1.0.0", "dependencies": {"child": "2.0.0"}},
+            "node_modules/child": {"version": "2.0.0", "license": "MIT"}}}))
+    commit(repo)
+    for mode in ("scan", "sbom", "mixed"):
+        if mode == "mixed":
+            (repo / "go.mod").write_text("module example.org/demo\n\ngo 1.22\nrequire example.org/dep v1.0.0\n")
+            commit(repo)
+        outputs = []
+        for forced in (False, True):
+            out = root / f"conversion-{mode}-{forced}"
+            markers = root / (out.name + "-markers")
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if forced:
+                env["TRIVY_BIN"] = str(probe)
+            subprocess.run(["paikata", "scan" if mode == "scan" else "sbom", repo, "--offline", "--out", out],
+                           env=env, check=True, timeout=90)
+            converted = forced or mode == "mixed"
+            assert (markers / "fs").exists()
+            assert (markers / "convert").exists() == converted, (mode, forced)
+            report = (out / "findings.json").read_bytes()
+            assert not json.loads(report)["failed_scopes"]
+            bom = normalized_inventory(out, converted)
+            assert sum(c.get("purl") == "pkg:npm/child@2.0.0" for c in bom["components"]) == 2
+            assert any(c.get("purl") == "pkg:pypi/demo-pkg@1.0.0" for c in bom["components"])
+            recheck = None
+            if mode == "scan":
+                saved = root / (out.name + "-recheck")
+                subprocess.run(["paikata", "sbom", out / "sbom.cdx.json", "--offline", "--target", "conversion",
+                                "--out", saved], check=True, timeout=90)
+                recheck = (saved / "findings.json").read_bytes(), (saved / "findings.sarif").read_bytes()
+                assert not json.loads(recheck[0])["failed_scopes"]
+            outputs.append((bom, report, (out / "findings.sarif").read_bytes(), recheck))
+        assert outputs[0] == outputs[1], mode
+
+
 def check_empty_graph(root, probe, name):
     repo = root / name
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
@@ -1155,6 +1201,7 @@ fi
 exec /usr/local/bin/trivy "$@"
 ''')
     probe.chmod(0o700)
+    check_trivy_conversion(root, probe)
     check_empty_graph(root, probe, "plain")
     check_empty_graph(root, probe, "root-only")
     check_native_source(root, probe)

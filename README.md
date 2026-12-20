@@ -1382,10 +1382,15 @@ independent findings. Run `tests/kubernetes.py` in the scanner image to
 compare JSON and SARIF byte for byte with forced full Trivy.
 
 Paikata builds CycloneDX from the package report without rescanning the
-source tree. Unsupported inventories use `trivy convert`. If conversion
-fails, Paikata requests a fresh inventory instead. Rechecks that need
-`trivy sbom` use a fixed output template to avoid writing unused advisory
-fields.
+source tree. Even when `trivy fs` reads the packages, the Rust writer can
+serialize reports containing only supported `package-lock.json` and
+`requirements.txt` rows from the pinned Trivy version. This skips
+`trivy convert`, not `trivy fs`. `metadata.tools` identifies Paikata as
+the writer. Custom Trivy settings, unsupported package metadata, unresolved
+npm edges or another manifest type in the report keep the whole report on
+`trivy convert`. If conversion fails, Paikata requests a fresh inventory
+instead. Rechecks that need `trivy sbom` use a fixed output template to
+avoid writing unused advisory fields.
 
 ### Native package checks
 

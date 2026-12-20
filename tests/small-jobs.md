@@ -467,6 +467,48 @@ largest process RSS rose by 12.92 MiB. The small directory case took
 17.36 ms longer by difference of medians. These timings include the
 external tools and are not measurements of serialization alone.
 
+### Using the Rust writer after `trivy fs`
+
+Compared with `277227f` on Linux arm64. A README in `node_modules`
+selects external package extraction even for a supported lock. The new
+path still runs `trivy fs` and keeps its results, but passes compatible
+package rows directly to the Rust CycloneDX writer. It skips both the
+private conversion input file and `trivy convert`. The published inventory
+names Paikata as the writer. Trivy is still installed and required.
+
+In a separate process audit, sampling `/proc` showed `trivy fs` followed
+by `trivy convert` on the baseline and only `trivy fs` on the candidate
+for npm, Python and their combination in directory `sbom`, `scan`, `run`
+and a one-job bundle worker. The Go control still ran both commands in
+all four modes. Sampling can miss short calls, so `tests/ecosystems.py`
+also records actual invocations through `PATH`. It compares a mixed npm
+and Python inventory with repeated package URLs against forced conversion,
+then adds a Go manifest and requires the converter again.
+
+Same container limits, snapshots, full single-commit history, large npm
+lock and seven alternating pairs as above. The small lock is the transitive
+fixture. Worker runs used two requests for the large lock, three for the
+small lock and ten for the README-only control. All 266 measured jobs
+completed with byte-identical JSON and SARIF. Inventories matched after
+checking the expected writer and normalizing tool metadata, generated
+IDs, checkout name, timestamp and graph order. Medians before / after:
+
+| Job | Wall ms/job | CPU ms/job | Largest process RSS MiB | Container peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Directory `sbom`, large lock | 981.56 / 882.90 | 1,033.71 / 920.55 | 160.38 / 173.64 | 122.66 / 114.22 |
+| Worker, large lock | 731.10 / 713.00 | 1,163.48 / 1,092.25 | 175.75 / 175.90 | 237.60 / 221.98 |
+| `scan`, large lock | 725.08 / 710.06 | 1,181.36 / 1,099.18 | 165.73 / 164.92 | 222.24 / 195.66 |
+| Directory `sbom`, small lock | 93.29 / 63.42 | 95.09 / 65.53 | 103.27 / 103.58 | 43.64 / 44.34 |
+| `run`, small lock | 84.52 / 69.85 | 198.85 / 158.35 | 104.04 / 104.09 | 80.97 / 76.37 |
+| Worker, small lock | 91.56 / 76.50 | 190.71 / 152.62 | 104.84 / 104.80 | 85.37 / 83.22 |
+| Worker, README | 5.59 / 4.74 | 7.16 / 6.80 | 17.91 / 24.11 | 25.09 / 30.10 |
+
+Both lockfile workers were faster in all seven pairs. Memory varied:
+the large directory job's largest process RSS rose by 13.26 MiB despite
+a lower container peak. Even the README control, which does not call
+Trivy, showed 6.20 MiB higher RSS. The stripped binary stayed at
+51,197,192 bytes and gzip image layers shrank by 23,980 bytes locally.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

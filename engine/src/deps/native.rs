@@ -49,8 +49,10 @@ fn reader(manifest: &str) -> &'static str {
     }
 }
 
+pub(super) const TRIVY_VERSION: &str = "0.77.0";
+
 /// Package records across the tree, before merging. Each reader is also limited to this many.
-const PACKAGES: usize = 50_000;
+pub(super) const PACKAGES: usize = 50_000;
 
 fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     if !ctx.cli.cached_databases() {
@@ -244,7 +246,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
             metadata: BTreeMap::from([
                 ("ArtifactName".into(), json!(ctx.input)),
                 ("ArtifactType".into(), json!("filesystem")),
-                ("Trivy".into(), json!({"Version":"0.77.0"})),
+                ("Trivy".into(), json!({"Version":TRIVY_VERSION})),
             ]),
         },
     })
@@ -353,13 +355,7 @@ pub(super) fn saved_gem(name: &str, version: &str) -> Option<Package> {
     package("gem", name, version, None, vec![])
 }
 
-fn package_metadata(
-    eco: &str,
-    name: &str,
-    version: &str,
-    relation: Option<&str>,
-    deps: Vec<String>,
-) -> Package {
+pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
     let mut purl = format!(
         "pkg:{eco}/{}",
         match eco {
@@ -377,6 +373,17 @@ fn package_metadata(
             purl.push_str(version);
         }
     }
+    purl
+}
+
+fn package_metadata(
+    eco: &str,
+    name: &str,
+    version: &str,
+    relation: Option<&str>,
+    deps: Vec<String>,
+) -> Package {
+    let purl = package_url(eco, name, version);
     let id = match eco {
         "pypi" => None,
         "maven" => Some(format!("{name}:{version}")),
