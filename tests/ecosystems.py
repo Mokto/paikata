@@ -350,6 +350,39 @@ def check_recheck_gaps(root):
                        and r["dependency"] == {"kind": "unknown"} for r in report["findings"])
 
 
+def check_saved_gem_prereleases(root, probe):
+    repo = root / "saved-gems"
+    repo.mkdir()
+    (repo / "Gemfile.lock").write_text(
+        "GEM\n  remote: https://rubygems.org/\n  specs:\n    demo (5.2.0.beta2)\n      rack\n    rack (2.2.3)\n"
+        "\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  demo\n")
+    out = root / "saved-gems-out"
+    subprocess.run(["paikata", "sbom", repo, "--offline", "--out", out], check=True, timeout=90)
+    saved = out / "sbom.cdx.json"
+    bom = json.loads(saved.read_bytes())
+    gem = next(c for c in bom["components"] if c.get("purl") == "pkg:gem/demo@5.2.0.beta2")
+    for label, scanners in [("plain", "vuln"), ("licensed", "vuln,license")]:
+        if label == "licensed":
+            gem["licenses"] = [{"license": {"id": "MIT"}}]
+            saved.write_text(json.dumps(bom, indent=2))
+        reports = []
+        for forced in (False, True):
+            dest = root / f"gem-{label}-{forced}"
+            markers = root / f"markers-{label}-{forced}"
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if forced:
+                env["TRIVY_BIN"] = str(probe)
+            subprocess.run(["paikata", "sbom", saved, "--offline", "--target", "gems", "--out", dest],
+                           check=True, env=env, timeout=90)
+            assert (markers / "recheck").read_text().strip() == ("vuln,license" if forced else scanners)
+            reports.append([(dest / f).read_bytes() for f in ("findings.json", "findings.sarif")])
+        assert reports[0] == reports[1]
+        report = json.loads(reports[0][0])
+        assert not report["failed_scopes"] and report["findings"]
+        assert any(f["rule_id"] == "license/MIT" for f in report["findings"]) == (label == "licensed")
+
+
 def check_free_text_license(root):
     """An expression containing a non-SPDX name still needs Trivy."""
     repo = root / "free-license"
@@ -1105,7 +1138,13 @@ with tempfile.TemporaryDirectory() as working:
 set -eu
 if [ "$1" = fs ] || [ "$1" = convert ]; then touch "$MARKERS/$1"; fi
 if [ "$1" = sbom ]; then
-    case " $* " in *" --list-all-pkgs=false "*) touch "$MARKERS/recheck" ;; esac
+    case " $* " in *" --list-all-pkgs=false "*)
+        prev=
+        for arg in "$@"; do
+            if [ "$prev" = --scanners ]; then echo "$arg" > "$MARKERS/recheck"; break; fi
+            prev=$arg
+        done ;;
+    esac
     case " $* " in *" --list-all-pkgs=true "*)
         for last do :; done
         for name in npm/lodash pypi/requests golang/github.com/golang-jwt/jwt/v4 maven/org.apache.logging.log4j/log4j-core; do
@@ -1123,6 +1162,7 @@ exec /usr/local/bin/trivy "$@"
     check_unpinned_requirement(root)
     check_package_budget(root)
     check_recheck_gaps(root)
+    check_saved_gem_prereleases(root, probe)
     check_free_text_license(root)
     check_native_cargo(root)
     for mode in ("external", "fallback"):

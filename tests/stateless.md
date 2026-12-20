@@ -1704,6 +1704,72 @@ All reports matched main. `hono` is a partial recheck, not evidence of a
 complete-scan speedup. This change removes a subprocess call, not a runtime
 dependency.
 
+## Saved Bundler prereleases
+
+The pinned `brakeman` inventory contains five `Gemfile.lock` applications,
+246 libraries and 413 edges. None of the 252 dependency rows are missing.
+Three manifests contain 20 prerelease packages: one `2.0.0.alpha`, eleven
+`5.2.0.beta2` and eight `3.2.9.rc2`. The other two manifests already worked
+in isolation. A shared package constructor required a version the native
+advisory checker could compare before it built the inventory metadata.
+
+The saved reader now preserves the exact prerelease text, package ID and
+package URL without turning a prerelease into a stable version. It still
+checks the whole graph and the original JSON bytes. Trivy checks the
+original file for advisories. For a validated Bundler-only file with no
+licence evidence, Rust supplies the empty licence result. This changes the
+fallback reason from `inventory` to `advisories` and the scanner selection
+from `vuln,license` to `vuln`. It does **not** remove a process. Source
+lock parsing, OSV extraction and upgrade eligibility are unchanged.
+
+Against main `7fb77eb` and forced Trivy, all 34 saved files and controls
+matched on JSON, SARIF, fingerprints and failed scopes. Seven used the
+narrower fallback, five already ran in Rust and 22 kept the combined check.
+These included inconsistent IDs, versions and URLs, unsupported qualifiers,
+missing rows and licence evidence. The [Docker fixture](ecosystems.py)
+checks the actual scanner arguments and both reports before and after adding
+an MIT licence. Both saved `brakeman` inputs kept 830 findings and the
+incomplete `deps` scope. The eight ordinary and forced `scan` and `sbom`
+graphs across the two builds matched after normalization. On each build,
+six consecutive jobs in one Linux worker matched standalone rechecks on
+both report files, status and fallback reason, including a repeat of the
+first file after the licence and partial-coverage controls.
+
+The [35-snapshot development panel](#reference-file-coverage) now has no
+saved rechecks declining on inventory shape. `brakeman` still calls Trivy
+for advisories. The same 17 saved rechecks reported incomplete `deps`.
+Across six modes, 207 of 210 JSON and SARIF pairs matched. Both builds
+reproduced both original `marked` variants in the forced scan and its two
+saved rechecks. Dependency paths and remediation varied, but fingerprints
+matched. All 13 ordinary `marked` scan replays matched.
+
+Eight alternating-order pairs per input (128 runs), medians on Linux arm64,
+main → candidate. We ran `sbom --offline --metrics` without tracing on the
+same saved bytes and read-only snapshots, in fresh two-CPU, 3 GiB containers.
+Wall excludes container startup. CPU includes children. RSS is the largest
+process peak, not their sum. Cgroup peak includes the harness and charged
+cache. No source or history was read. The two single-manifest subsets and
+the MIT variation retain `brakeman`’s gap marker.
+
+| Saved input | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic prerelease | 48.2 → 49.6 | 84.2 → 85.8 | 102.2 → 102.1 | 51.1 → 50.1 |
+| Synthetic with MIT | 51.3 → 50.3 | 95.0 → 89.7 | 102.6 → 102.9 | 50.7 → 51.8 |
+| composer | 6.3 → 7.3 | 4.0 → 4.2 | 14.1 → 14.1 | 10.1 → 9.8 |
+| outline | 53.9 → 52.0 | 62.3 → 61.7 | 37.6 → 37.1 | 34.0 → 34.0 |
+| brakeman, incomplete | 119.4 → 113.3 | 214.7 → 205.0 | 114.1 → 114.1 | 72.6 → 72.4 |
+| With MIT, incomplete | 113.7 → 108.9 | 206.0 → 202.5 | 114.5 → 114.3 | 71.9 → 70.4 |
+| 75 gems including beta, incomplete | 77.3 → 80.0 | 143.9 → 146.3 | 108.6 → 108.5 | 60.9 → 63.5 |
+| 42 numeric versions, incomplete | 23.0 → 21.9 | 25.3 → 25.9 | 16.3 → 16.6 | 12.1 → 11.9 |
+
+All timed reports matched. This is a compatibility change, not a measured
+speedup. The complete prerelease fixture took 1.4 ms longer and used 1.6 ms
+more CPU. `composer` regressed by 1.0 ms wall. The incomplete beta subset
+regressed by 2.7 ms wall and 2.6 MiB cgroup peak. `brakeman` took 6.1 ms
+less at the median with unchanged peak RSS, but paired differences ranged
+from 29.8 ms slower to 32.3 ms faster. The earlier eight pairs before the
+runtime change on main `c92f7a5` showed a 0.6 ms wall regression instead.
+
 ## Uppercase npm names and the package budget
 
 `axios` and `nyc` declined on `JSONStream`: the npm reader rejected uppercase

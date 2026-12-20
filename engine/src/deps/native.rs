@@ -329,9 +329,37 @@ pub(super) fn package(
     relation: Option<&str>,
     deps: Vec<String>,
 ) -> Option<Package> {
-    if version.is_empty() && relation != Some("root") {
-        return None;
+    if version.is_empty() {
+        if relation != Some("root") {
+            return None;
+        }
+    } else {
+        advisories::key(&Release::installed(eco, name, version)?)?;
     }
+    Some(package_metadata(eco, name, version, relation, deps))
+}
+
+pub(super) fn saved_gem(name: &str, version: &str) -> Option<Package> {
+    if let Some((base, label)) = version.rsplit_once('.')
+        && let Some(number) = ["alpha", "beta", "rc"]
+            .iter()
+            .find_map(|s| label.strip_prefix(s))
+        && number.bytes().all(|b| b.is_ascii_digit())
+    {
+        Release::numeric_parts(base, 3..=3)?;
+        // Only the saved inventory can carry this spelling. The advisory check still needs Trivy.
+        return Some(package_metadata("gem", name, version, None, vec![]));
+    }
+    package("gem", name, version, None, vec![])
+}
+
+fn package_metadata(
+    eco: &str,
+    name: &str,
+    version: &str,
+    relation: Option<&str>,
+    deps: Vec<String>,
+) -> Package {
     let mut purl = format!(
         "pkg:{eco}/{}",
         match eco {
@@ -342,7 +370,6 @@ pub(super) fn package(
         }
     );
     if !version.is_empty() {
-        advisories::key(&Release::installed(eco, name, version)?)?;
         purl.push('@');
         if eco == "pub" && version.contains('+') {
             purl.push_str(&version.replace('+', "%2B"));
@@ -369,11 +396,11 @@ pub(super) fn package(
     if relation == Some("indirect") {
         metadata.insert("Indirect".into(), json!(true));
     }
-    Some(Package {
+    Package {
         id,
         relationship: relation.map(String::from),
         metadata,
-    })
+    }
 }
 
 pub(super) fn xml(text: &str) -> Option<roxmltree::Document<'_>> {
