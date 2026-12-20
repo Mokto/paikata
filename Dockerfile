@@ -150,8 +150,16 @@ COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
 
 FROM debian-base AS fast
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates openjdk-17-jre-headless && \
-    rm /usr/bin/openssl /usr/lib/jvm/java-17-openjdk-*/lib/ct.sym && \
+        ca-certificates openjdk-17-jre-headless openjdk-17-jdk-headless && \
+    jlink --add-modules ALL-MODULE-PATH --strip-java-debug-attributes --output /tmp/jre && \
+    apt-get purge -y openjdk-17-jdk-headless && \
+    cd /usr/lib/jvm/java-17-openjdk-* && \
+    java --list-modules > /tmp/jre/original-modules && \
+    mv /tmp/jre/lib/modules lib/modules && \
+    java --list-modules | cmp - /tmp/jre/original-modules && \
+    rm -rf /tmp/jre && \
+    java -Xshare:dump && java -XX:-UseCompressedOops -Xshare:dump && \
+    rm /usr/bin/openssl lib/ct.sym && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
 ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"

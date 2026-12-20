@@ -18,7 +18,7 @@ fi
     -v "$PWD/tests:/tests:ro" -v "$PWD/rules.yaml:/rules.yaml:ro" -v "$PWD/docs:/docs:ro" \
     --entrypoint sh "$image" -es <<'SH'
 want() { [ "$SHARD" = all ] || [ "$SHARD" = "$1" ]; }
-for tool in curl git openssl python python3; do
+for tool in curl git openssl python python3 javac jlink; do
     if command -v "$tool"; then echo "unexpected $tool in runtime image" >&2; exit 1; fi
 done
 for symbols in /usr/lib/jvm/*/lib/ct.sym; do
@@ -27,6 +27,9 @@ done
 python3() { /test-python/bin/python3 "$@"; }
 cd "$(mktemp -d)"
 if want parity; then
+    java --validate-modules
+    java -Xshare:on -version
+    java -XX:-UseCompressedOops -Xshare:on -version
     test /usr/local/bin/trivy -ef /usr/local/bin/paikata-trivy
     trivy --version | grep -Fx 'Version: 0.77.0'
     paikata-trivy metadata | cmp - /usr/share/paikata/trivy-rules.json
