@@ -1,0 +1,424 @@
+.github/workflows/perm.yml	"permissions:\n  contents: write\n  id-token: write\non: push\njobs: {}\n"	actions-workflow-write:0:65
+.github/workflows/permafter.yml	"jobs: {}\npermissions:\n  contents: write\n"	actions-workflow-write:0:39
+.github/workflows/permboth.yml	"permissions:\n  contents: read\njobs:\n  a:\n    permissions:\n      contents: write\n    jobs: x\n"	actions-workflow-write:45:91
+.github/workflows/permq.yml	"permissions:\n  contents: \"write\"\njobs: {}\n"	actions-workflow-write:0:40
+.github/workflows/r0_10.yml	"steps:\n- run: ${{ github.event.a }} # c\n"	actions-shell-event:9:35
+.github/workflows/r0_11.yml	"steps:\n- run: |2\n      ${{ github.event.a }}\n\n"	actions-shell-event:9:46
+.github/workflows/r0_4.yml	"steps:\n- run: |-\n    ${{ github.event.a }}\n"	actions-shell-event:9:43
+.github/workflows/r0_6.yml	"steps:\n- run: |+\n    ${{ github.event.a }}\n\n\n"	actions-shell-event:9:45
+.github/workflows/r0_7.yml	"steps:\n- run: a\n    ${{ github.event.b }}\n"	actions-shell-event:9:41
+.github/workflows/r1_11.yml	"steps:\n- run: |2\n      ${{ github.event.a }}\n\n  shell: bash\n"	actions-shell-event:9:46
+.github/workflows/r1_6.yml	"steps:\n- run: |+\n    ${{ github.event.a }}\n\n\n  shell: bash\n"	actions-shell-event:9:45
+.github/workflows/r1_7.yml	"steps:\n- run: a\n    ${{ github.event.b }}\n  shell: bash\n"	actions-shell-event:9:41
+.github/workflows/r2_0.yml	"x:\n  with:\n    script: echo ${{ github.event.a }}\n"	actions-script-event:15:49
+.github/workflows/r2_1.yml	"x:\n  with:\n    script: \"echo ${{ github.event.a }}\"\n"	actions-script-event:15:51
+.github/workflows/r2_10.yml	"x:\n  with:\n    script: ${{ github.event.a }} # c\n"	actions-script-event:15:44
+.github/workflows/r2_11.yml	"x:\n  with:\n    script: |2\n      ${{ github.event.a }}\n\n"	actions-script-event:15:55
+.github/workflows/r2_12.yml	"x:\n  with:\n    script: \"a\\n${{ github.event.a }}\"\n"	actions-script-event:15:49
+.github/workflows/r2_2.yml	"x:\n  with:\n    script: 'echo ${{ github.head_ref }}'\n"	actions-script-event:15:52
+.github/workflows/r2_8.yml	"x:\n  with:\n    script: echo ${{ toJSON(github.event) }}\n"	
+.github/workflows/r3_0.yml	"run: echo ${{ github.event.a }}\n"	actions-shell-event:0:31
+.github/workflows/r3_11.yml	"run: |2\n      ${{ github.event.a }}\n\n"	actions-shell-event:0:37
+.github/workflows/r3_12.yml	"run: \"a\\n${{ github.event.a }}\"\n"	actions-shell-event:0:31
+.github/workflows/r3_2.yml	"run: 'echo ${{ github.head_ref }}'\n"	actions-shell-event:0:34
+.github/workflows/r3_4.yml	"run: |-\n    ${{ github.event.a }}\n"	actions-shell-event:0:34
+.github/workflows/r3_5.yml	"run: >\n    a ${{github.head_ref}}\n\n\n\n"	actions-shell-event:0:37
+.github/workflows/r3_8.yml	"run: echo ${{ toJSON(github.event) }}\n"	
+.github/workflows/runs.yml	"steps:\n- run: echo ${{ github.sha }}\n- run: |\n\n    a\n    ${{\n      github.event.x }}\n  name: z\n- run: 'a ${{ github.head_ref }}'\n- run: *x\n- run: [a]\n"	!
+.github/workflows/script.yml	"steps:\n- uses: actions/github-script@v7\n  with:\n    script: |\n      x(${{github.event.a}})\n    other: ${{ github.event.a }}\n"	actions-mutable-ref:9:39 actions-script-event:52:91
+.github/workflows/u0_0.yml	"steps:\n- uses: a/b@main\n"	actions-mutable-ref:9:23
+.github/workflows/u0_1.yml	"steps:\n- uses: \"a/b@main\"\n"	actions-mutable-ref:9:25
+.github/workflows/u0_10.yml	"steps:\n- uses: actions/checkout@v4\n"	actions-mutable-ref:9:34
+.github/workflows/u0_11.yml	"steps:\n- uses: |\n    a/b@v1\n"	
+.github/workflows/u0_13.yml	"steps:\n- uses: a/b@v1 # x\n"	actions-mutable-ref:9:21
+.github/workflows/u0_15.yml	"steps:\n- uses: a/b@${{ github.ref }}\n"	
+.github/workflows/u0_2.yml	"steps:\n- uses: 'a/b@main'\n"	actions-mutable-ref:9:25
+.github/workflows/u0_20.yml	"steps:\n- uses: [a/b@v1]\n"	
+.github/workflows/u0_21.yml	"steps:\n- uses: \"a\\/b@v1\"\n"	
+.github/workflows/u0_3.yml	"steps:\n- uses: a/b@cccccccccccccccccccccccccccccccccccccccc\n"	
+.github/workflows/u0_5.yml	"steps:\n- uses: docker://a:1\n"	actions-mutable-container:9:27
+.github/workflows/u0_6.yml	"steps:\n- uses: \"docker://a:1\"\n"	actions-mutable-container:9:29
+.github/workflows/u2_1.yml	"{uses: \"a/b@main\"}\n"	actions-mutable-ref:1:17
+.github/workflows/u2_10.yml	"{uses: actions/checkout@v4}\n"	actions-mutable-ref:1:26
+.github/workflows/u2_14.yml	"{uses: &x a/b@v1}\n"	
+.github/workflows/u2_2.yml	"{uses: 'a/b@main'}\n"	actions-mutable-ref:1:17
+.github/workflows/u2_3.yml	"{uses: a/b@cccccccccccccccccccccccccccccccccccccccc}\n"	
+.github/workflows/u2_5.yml	"{uses: docker://a:1}\n"	actions-mutable-container:1:19
+.github/workflows/u2_6.yml	"{uses: \"docker://a:1\"}\n"	actions-mutable-container:1:21
+.github/workflows/u2_8.yml	"{uses: ./a}\n"	
+.github/workflows/u2_9.yml	"{uses: a/b}\n"	
+.github/workflows/u3_0.yml	"- uses: a/b@main\n- x\n"	actions-mutable-ref:2:16
+.github/workflows/u3_1.yml	"- uses: \"a/b@main\"\n- x\n"	actions-mutable-ref:2:18
+.github/workflows/u3_10.yml	"- uses: actions/checkout@v4\n- x\n"	actions-mutable-ref:2:27
+.github/workflows/u3_11.yml	"- uses: |\n    a/b@v1\n- x\n"	
+.github/workflows/u3_16.yml	"- uses: \"a/b@v1\"  \n- x\n"	actions-mutable-ref:2:16
+.github/workflows/u3_2.yml	"- uses: 'a/b@main'\n- x\n"	actions-mutable-ref:2:18
+.github/workflows/u3_20.yml	"- uses: [a/b@v1]\n- x\n"	
+.github/workflows/u3_21.yml	"- uses: \"a\\/b@v1\"\n- x\n"	
+.github/workflows/u3_5.yml	"- uses: docker://a:1\n- x\n"	actions-mutable-container:2:20
+.github/workflows/u3_6.yml	"- uses: \"docker://a:1\"\n- x\n"	actions-mutable-container:2:22
+.github/workflows/wa.yml	"permissions: \"write-all\"\n"	actions-write-all:0:24
+.github/workflows/wa2.yml	"permissions: write-all # x\n"	actions-write-all:0:22
+Dockerfile	"ADD --chown=a --checksum=x https://e/a /a"	
+Dockerfile	"ARG A="	
+Dockerfile	"ARG V=3\nFROM alpine:$V\n"	
+Dockerfile	"COPY <<EOF /a\nb\nEOF\nARG A=\nFROM a@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\nWORKDIR /a\nRUN [\"a\",\"b\"]\nCMD a"	
+Dockerfile	"ENTRYPOINT [\"a\"]\nEXPOSE 80/tcp\n\tADD https://e/a https://e/b /a\n"	
+Dockerfile	"FROM \\\n  alpine:3\n"	
+Dockerfile	"FROM a/b:1\n"	docker-mutable-base:0:10
+Dockerfile	"FROM a/b\n"	docker-mutable-base:0:8
+Dockerfile	"FROM a:1 # c\n"	docker-mutable-base:0:8
+Dockerfile	"FROM a:1\n# syntax=docker/dockerfile:1\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:38:55
+Dockerfile	"FROM a:1\nCMD a\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:15:32
+Dockerfile	"FROM a:1\nCOPY a b/ \nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:20:37
+Dockerfile	"FROM a:1\nCOPY a b\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:18:35
+Dockerfile	"FROM a:1\nLABEL a=\"b c\" d=e\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:27:44
+Dockerfile	"FROM a:1\nLABEL a=b\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:19:36
+Dockerfile	"FROM a:1\nMAINTAINER a\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:22:39
+Dockerfile	"FROM a:1\nONBUILD RUN a\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:23:40
+Dockerfile	"FROM a:1\nRUN <<EOF\na\nEOF\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:25:42
+Dockerfile	"FROM a:1\nRUN [\"a\",\"b\"]\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:23:40
+Dockerfile	"FROM a:1\nVOLUME [\"/a\"]\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:23:40
+Dockerfile	"FROM a:1\nWORKDIR /a\nADD http://e/a /a\n"	docker-mutable-base:0:8 docker-remote-http-add:20:37
+Dockerfile	"FROM a\nADD 'http://e/a' /a\n"	
+Dockerfile	"FROM a\nADD --checksum=$C http://e/a /a\n"	docker-remote-http-add:7:38
+Dockerfile	"FROM a\nADD --checksum=x --chown=a https://e/a /a\n"	
+Dockerfile	"FROM a\nADD --chown=a https://e/a /a\n"	docker-remote-add-checksum:7:35
+Dockerfile	"FROM a\nADD --keep-git-dir=true https://e/a /a\n"	docker-remote-add-checksum:7:45
+Dockerfile	"FROM a\nADD --link https://e/a /a\n"	docker-remote-add-checksum:7:32
+Dockerfile	"FROM a\nADD a /a\n"	
+Dockerfile	"FROM a\nADD http://e/a \"/a b\"\n"	
+Dockerfile	"FROM a\nADD https://e/a /a\n"	docker-remote-add-checksum:7:25
+Dockerfile	"FROM a\nADD https://e/a \\\n /a\n"	docker-remote-add-checksum:7:28
+Dockerfile	"FROM a\nADD https://e/a https://e/b /a\n"	
+Dockerfile	"FROM a\nADD https://e/a#b /a\n"	docker-remote-add-checksum:7:27
+Dockerfile	"FROM alpine:3\nADD http://e.invalid/a\n"	!docker-mutable-base:0:13
+Dockerfile	"FROM alpine\n"	
+Dockerfile	"FROM r.io:5000/a\n"	docker-mutable-base:0:16
+Dockerfile	"ONBUILD ADD Https://e/a /a\nSHELL [\"a\"]\nONBUILD ADD https://e/a https://e/b /a\n"	docker-remote-add-checksum:0:26
+Dockerfile	"ONBUILD ADD https://e/a?b=c&d=e /a\nfrom a:1@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"	docker-remote-add-checksum:0:34
+Dockerfile	"RUN --mount=type=cache,target=/a b\nADD Https://e/a /a\n  FROM A:1\nadd a http://e/b /a"	docker-remote-add-checksum:35:53 docker-mutable-base:56:64
+Dockerfile	"RUN <<EOF\na\nEOF\n"	
+Dockerfile	"USER $U:$G\nFROM A:1\n  FROM a_b:1\n\tADD a http://e/b /a\nADD http://e/$X /a\nADD http://e/a \"/a b\"\n"	docker-mutable-base:11:19 docker-mutable-base:22:32 docker-remote-http-add:54:72
+Dockerfile	"\tADD \"https://e/a\" /a\nONBUILD ADD https://e/a \\\n /a\nadd --keep-git-dir=true https://e/a /a\n"	docker-remote-add-checksum:22:51 docker-remote-add-checksum:52:90
+Dockerfile	"\tADD a http://e/b /a\nONBUILD ADD https://e/a?b=c&d=e /a\nFROM a@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\tADD --checksum=sha256:a https://e/a /a\nFROM --platform=x a:1\nRUN [\"a\",\"b\"]"	docker-remote-add-checksum:21:55 docker-mutable-base:175:196
+Dockerfile	"\tADD https://e/a /a\nRUN a\nCOPY <<EOF /a\nb\nEOF\nONBUILD RUN a\nONBUILD ADD a http://e/b /a\n"	docker-remote-add-checksum:1:19
+Dockerfile	"add 'http://e/a' /a\n\tADD https://e/a#b /a\nFROM r.io:5000/a\nONBUILD ADD --link https://e/a /a\n\tADD https://e/a https://e/b /a\nWORKDIR /a"	docker-remote-add-checksum:21:41 docker-mutable-base:42:58 docker-remote-add-checksum:59:92
+Dockerfile	"add --keep-git-dir=true https://e/a /a\nCOPY [\"a b\",\"c\"]\nONBUILD ADD https://e/a \\\n /a\n\tADD 'http://e/a' /a\nONBUILD ADD $U /a\nADD https://e/a \\\n /a"	docker-remote-add-checksum:0:38 docker-remote-add-checksum:56:85 docker-remote-add-checksum:125:146
+Dockerfile	"add https://e/a#b /a\nRUN [\"a\",\"b\"]\nUSER 1\nadd --chown=a https://e/a /a\nWORKDIR /a"	
+anchor.yaml	"x: &s\n  revisionHistoryLimit: 0\napiVersion: apps/v1\nkind: Deployment\nspec: *s\n"	kube-no-rollout-history:0:77
+b0.tf	"resource \"azurerm_storage_account\" \"a\" {\n  blob_properties {\n    versioning_enabled = false\n  }\n}\n"	terraform-azure-blob-versioning:0:97
+b1.tf	"resource \"azurerm_storage_account\" \"a\" {\n  blob_properties {\n    versioning_enabled = false\n  }\n  blob_properties {\n    versioning_enabled = false\n  }\n}\n"	terraform-azure-blob-versioning:0:152
+b2.tf	"resource \"azurerm_storage_account\" \"a\" {\n  a {\n  blob_properties {\n    versioning_enabled = false\n  }\n  }\n}\n"	terraform-azure-blob-versioning:0:107
+b6.tf	"resource \"azurerm_storage_account\" \"a\" {\n  blob_properties {\n    versioning_enabled = false\n    a = 1\n  }\n  shared_access_key_enabled = true\n}\n"	terraform-azure-blob-versioning:0:142 terraform-azure-storage-shared-key:0:142
+block_as_attr.tf	"resource \"azurerm_storage_account\" \"a\" {\n  blob_properties = {\n    versioning_enabled = false\n  }\n}\n"	
+c11_7.sh	"{ mktemp -u; }\n"	shell-insecure-temp-file:2:11
+c12_10.sh	"x=$(sh -c \"$(curl x)\")\n"	shell-download-piped-to-shell:4:21
+c12_3.sh	"x=$(chmod 777 a)\n"	shell-world-writable-permissions:4:15
+c12_6.sh	"x=$(ssh -o StrictHostKeyChecking=no h)\n"	shell-ssh-host-key-disabled:4:37
+c13_2.sh	"echo $(eval \"$1\")\n"	shell-eval-injection:7:16
+c15_10.sh	"echo \"a $(sh -c \"$(curl x)\") b\"\n"	shell-download-piped-to-shell:10:27
+c15_2.sh	"echo \"a $(eval \"$1\") b\"\n"	shell-eval-injection:10:19
+c15_3.sh	"echo \"a $(chmod 777 a) b\"\n"	shell-world-writable-permissions:10:21
+c15_7.sh	"echo \"a $(mktemp -u) b\"\n"	shell-insecure-temp-file:10:19
+c16_3.sh	"`chmod 777 a`\n"	shell-world-writable-permissions:1:12
+c16_7.sh	"`mktemp -u`\n"	shell-insecure-temp-file:1:10
+c20_7.sh	"((x=1)); mktemp -u\n"	shell-insecure-temp-file:9:18
+c20_9.sh	"((x=1)); sudo wget --no-check-certificate x\n"	shell-tls-verification-disabled:9:43
+c21_3.sh	"a=($(chmod 777 a))\n"	shell-world-writable-permissions:5:16
+c23_11.sh	"a | git config --global http.sslVerify false\n"	shell-tls-verification-disabled:4:44
+c23_7.sh	"a | mktemp -u\n"	shell-insecure-temp-file:4:13
+c25_1.sh	"curl x | sh 2>&1\n"	shell-download-piped-to-shell:0:11
+c25_4.sh	"bash <(curl x) 2>&1\n"	shell-download-piped-to-shell:0:14
+c26_2.sh	"eval \"$1\" &\n"	shell-eval-injection:0:9
+c27_2.sh	"<(eval \"$1\")\n"	shell-eval-injection:2:11
+c27_7.sh	"<(mktemp -u)\n"	shell-insecure-temp-file:2:11
+c29_0.sh	"local x=$(curl -k x)\n"	shell-tls-verification-disabled:10:19
+c29_2.sh	"local x=$(eval \"$1\")\n"	shell-eval-injection:10:19
+c2_7.sh	"if mktemp -u; then a; fi\n"	shell-insecure-temp-file:3:12
+c35_3.sh	"chmod 777 a # c\n"	shell-world-writable-permissions:0:11
+c39_0.sh	"coproc curl -k x\n"	
+c39_6.sh	"coproc ssh -o StrictHostKeyChecking=no h\n"	
+c43_4.sh	"a\nbash <(curl x)\nb\n"	shell-download-piped-to-shell:2:16
+c43_6.sh	"a\nssh -o StrictHostKeyChecking=no h\nb\n"	shell-ssh-host-key-disabled:2:35
+c45_0.sh	"x=1 y=2; curl -k x\n"	!shell-tls-verification-disabled:0:18
+c45_1.sh	"x=1 y=2; curl x | sh\n"	!shell-download-piped-to-shell:0:20
+c45_10.sh	"x=1 y=2; sh -c \"$(curl x)\"\n"	!shell-download-piped-to-shell:0:26
+c45_2.sh	"x=1 y=2; eval \"$1\"\n"	!shell-eval-injection:0:18
+c45_3.sh	"x=1 y=2; chmod 777 a\n"	!shell-world-writable-permissions:0:20
+c45_4.sh	"x=1 y=2; bash <(curl x)\n"	!shell-download-piped-to-shell:0:23
+c45_6.sh	"x=1 y=2; ssh -o StrictHostKeyChecking=no h\n"	!shell-ssh-host-key-disabled:0:42
+c45_7.sh	"x=1 y=2; mktemp -u\n"	!shell-insecure-temp-file:0:18
+c45_9.sh	"x=1 y=2; sudo wget --no-check-certificate x\n"	!shell-tls-verification-disabled:0:43
+c46_1.sh	"[[ a =~ b ]] && curl x | sh\n"	shell-download-piped-to-shell:16:27
+c46_11.sh	"[[ a =~ b ]] && git config --global http.sslVerify false\n"	shell-tls-verification-disabled:16:56
+c47_3.sh	"chmod 777 a <<< a\n"	shell-world-writable-permissions:0:11
+c47_9.sh	"sudo wget --no-check-certificate x <<< a\n"	shell-tls-verification-disabled:0:34
+c48_3.sh	"chmod 777 a < a\n"	shell-world-writable-permissions:0:11
+c49_3.sh	"chmod 777 a \\\n  z\n"	shell-world-writable-permissions:0:17
+c49_6.sh	"ssh -o StrictHostKeyChecking=no h \\\n  z\n"	shell-ssh-host-key-disabled:0:39
+c4_0.sh	"while curl -k x; do a; done\n"	shell-tls-verification-disabled:6:15
+c4_11.sh	"while git config --global http.sslVerify false; do a; done\n"	shell-tls-verification-disabled:6:46
+c4_2.sh	"while eval \"$1\"; do a; done\n"	shell-eval-injection:6:15
+c52_10.sh	"set -e; sh -c \"$(curl x)\"\n"	shell-download-piped-to-shell:8:25
+c52_6.sh	"set -e; ssh -o StrictHostKeyChecking=no h\n"	shell-ssh-host-key-disabled:8:41
+c53_4.sh	"echo 'bash <(curl x)'\n"	
+c53_9.sh	"echo 'sudo wget --no-check-certificate x'\n"	
+c55_2.sh	"x+=$(eval \"$1\")\n"	shell-eval-injection:5:14
+c56_2.sh	"return $(eval \"$1\")\n"	shell-eval-injection:9:18
+c56_6.sh	"return $(ssh -o StrictHostKeyChecking=no h)\n"	shell-ssh-host-key-disabled:9:42
+c56_7.sh	"return $(mktemp -u)\n"	shell-insecure-temp-file:9:18
+c59_3.sh	"for i in $(chmod 777 a); do a; done\n"	shell-world-writable-permissions:11:22
+c59_6.sh	"for i in $(ssh -o StrictHostKeyChecking=no h); do a; done\n"	shell-ssh-host-key-disabled:11:44
+c59_9.sh	"for i in $(sudo wget --no-check-certificate x); do a; done\n"	shell-tls-verification-disabled:11:45
+c61_3.sh	"x=1 y=2\nchmod 777 a\n"	shell-world-writable-permissions:0:19
+c61_6.sh	"x=1 y=2\nssh -o StrictHostKeyChecking=no h\n"	shell-ssh-host-key-disabled:0:41
+c61_7.sh	"x=1 y=2\nmktemp -u\n"	shell-insecure-temp-file:0:17
+c63_10.sh	"a <<EOF | sh -c \"$(curl x)\"\nb\nEOF\n"	shell-download-piped-to-shell:10:27
+c64_0.sh	"a |& b\ncurl -k x\n"	shell-tls-verification-disabled:7:16
+c66_1.sh	"f() ( curl x | sh )\n"	shell-download-piped-to-shell:6:17
+c66_2.sh	"f() ( eval \"$1\" )\n"	shell-eval-injection:6:15
+c68_3.sh	"if ! chmod 777 a; then a; fi\n"	shell-world-writable-permissions:5:16
+c68_6.sh	"if ! ssh -o StrictHostKeyChecking=no h; then a; fi\n"	shell-ssh-host-key-disabled:5:38
+c69_3.sh	"[ a = b ] && chmod 777 a\n"	shell-world-writable-permissions:13:24
+c69_5.sh	"[ a = b ] && CURL_INSECURE=1\n"	shell-tls-verification-disabled:13:28
+c69_7.sh	"[ a = b ] && mktemp -u\n"	shell-insecure-temp-file:13:22
+c70_1.sh	"x=1; y=2; curl x | sh\n"	shell-download-piped-to-shell:10:21
+c70_2.sh	"x=1; y=2; eval \"$1\"\n"	shell-eval-injection:10:19
+c71_8.sh	"PATH=a:b export CURL_INSECURE=1\n"	
+c73_0.sh	"a \\\n  && curl -k x\n"	shell-tls-verification-disabled:9:18
+c73_10.sh	"a \\\n  && sh -c \"$(curl x)\"\n"	shell-download-piped-to-shell:9:26
+c73_6.sh	"a \\\n  && ssh -o StrictHostKeyChecking=no h\n"	shell-ssh-host-key-disabled:9:42
+c73_7.sh	"a \\\n  && mktemp -u\n"	shell-insecure-temp-file:9:18
+c75_6.sh	"ssh -o StrictHostKeyChecking=no h 2>/dev/null || true\n"	shell-ssh-host-key-disabled:0:33
+c76_2.sh	"a=\"$(eval \"$1\")\"\n"	shell-eval-injection:5:14
+c77_11.sh	"a=\"b $(git config --global http.sslVerify false)\" c\n"	
+c78_1.sh	"readonly x=$(curl x | sh)\n"	shell-download-piped-to-shell:13:24
+c78_10.sh	"readonly x=$(sh -c \"$(curl x)\")\n"	shell-download-piped-to-shell:13:30
+c7_11.sh	"a && git config --global http.sslVerify false\n"	shell-tls-verification-disabled:5:45
+c7_3.sh	"a && chmod 777 a\n"	shell-world-writable-permissions:5:16
+c8_2.sh	"eval \"$1\" || a\n"	shell-eval-injection:0:9
+c8_6.sh	"ssh -o StrictHostKeyChecking=no h || a\n"	shell-ssh-host-key-disabled:0:33
+c9_3.sh	"! chmod 777 a\n"	shell-world-writable-permissions:2:13
+comment.yaml	"# x\napiVersion: apps/v1\nkind: Deployment\n# y\nspec: # z\n  revisionHistoryLimit: 0\n"	kube-no-rollout-history:4:80
+crlf.tf	"resource \"aws_db_instance\" \"a\" {\r\n  skip_final_snapshot = true\r\n}\r\n"	terraform-aws-rds-deletion:0:65 terraform-aws-rds-final-snapshot:0:65
+crlf.yaml	"apiVersion: apps/v1\r\nkind: Deployment\r\nspec:\r\n  revisionHistoryLimit: 0\r\n"	kube-no-rollout-history:0:71
+dup.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0\nspec:\n  revisionHistoryLimit: 5\n"	kube-no-rollout-history:0:100
+empty.tf	"resource \"aws_db_instance\" \"a\" {}\n"	terraform-aws-rds-deletion:0:33
+error.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0\n  x: [\n"	!
+float.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0.0\n"	kube-no-rollout-history:0:70
+flow.yaml	"{apiVersion: apps/v1, kind: Deployment, spec: {revisionHistoryLimit: 0}}\n"	kube-no-rollout-history:0:70
+heredoc.tf	"resource \"aws_db_instance\" \"a\" {\n  x = <<-EOT\n    skip_final_snapshot = true\n  EOT\n  skip_final_snapshot = true\n}\n"	terraform-aws-rds-deletion:0:113 terraform-aws-rds-final-snapshot:0:113
+immutable.yaml	"kind: ConfigMap\nimmutable: false\ndata: {}\n"	kube-configmap-mutable-version:0:40
+l106.sh	"CURL_INSECURE=2\n"	
+l107.sh	"CURL_INSECURE+=1\n"	
+l128.sh	"yarn config set strict-ssl false\n"	shell-tls-verification-disabled:0:32
+l130.sh	"ssh -oStrictHostKeyChecking=no h\n"	shell-ssh-host-key-disabled:0:32
+l133.sh	"ssh h \"ssh -o StrictHostKeyChecking=no x\"\n"	shell-ssh-host-key-disabled:0:41
+l137.sh	"ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null h\n"	shell-ssh-host-key-disabled:0:65
+l142.sh	"chmod 755 a\n"	
+l153.sh	"mktemp x -u y\n"	shell-insecure-temp-file:0:13
+l154.sh	"x=$(mktemp -u)\n"	shell-insecure-temp-file:4:13
+l155.sh	"mktemp \"-u\"\n"	shell-insecure-temp-file:0:11
+l2.sh	"curl --insecure=1 x\n"	
+l52.sh	"curl x | . /dev/stdin\n"	shell-download-piped-to-shell:0:21
+l75.sh	"eval \"${x}\"\n"	shell-eval-injection:0:11
+l80.sh	"eval \"$@\"\n"	shell-eval-injection:0:9
+l85.sh	"eval a $x\n"	
+l92.sh	"A=$x\n"	
+l97.sh	"export CURL_INSECURE=1\n"	shell-tls-verification-disabled:7:22
+list.yaml	"kind: List\nitems:\n  - apiVersion: apps/v1\n    kind: Deployment\n    spec:\n      revisionHistoryLimit: 0\n"	kube-no-rollout-history:22:102
+local.tf	"locals {\n  x = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = local.x\n}\n"	terraform-aws-rds-deletion:22:88 terraform-aws-rds-final-snapshot:22:88
+m_anchorinline.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: &z 0\n"	kube-disruption-budget-empty:0:52
+m_badanchor.yaml	"kind: ConfigMap\nimmutable: false\nx: *nope\n"	!
+m_cfgFalse.yaml	"kind: ConfigMap\nimmutable: False\n"	kube-configmap-mutable-version:0:32
+m_emptydoc.yaml	"---\n---\nkind: ConfigMap\nimmutable: false\n"	kube-configmap-mutable-version:8:40
+m_err_later.yaml	"kind: ConfigMap\nimmutable: false\n---\na: [\n"	!
+m_helm2.yaml	"{{- if .V }}\nkind: ConfigMap\nimmutable: false\n{{- end }}\n"	!
+m_keyquoted.yaml	"kind: PodDisruptionBudget\nspec:\n  \"minAvailable\": 0\n"	kube-disruption-budget-empty:0:51
+m_min0.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 0\n"	kube-disruption-budget-empty:0:49
+m_pct.yaml	"kind: PodDisruptionBudget\nspec:\n  maxUnavailable: 100%\n"	kube-disruption-budget-empty:0:54
+m_percent.yaml	"%YAML 1.2\n---\nkind: ConfigMap\nimmutable: false\n"	kube-configmap-mutable-version:14:46
+m_plus0.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: +0\n"	kube-disruption-budget-empty:0:50
+m_zeros.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 00\n"	kube-disruption-budget-empty:0:50
+merge.yaml	"x: &s\n  revisionHistoryLimit: 0\napiVersion: apps/v1\nkind: Deployment\nspec:\n  <<: *s\n"	
+multi.yaml	"a: 1\n---\napiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0\n---\napiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0\n"	kube-no-rollout-history:9:77 kube-no-rollout-history:82:150
+n_deletion_block.tf	"resource \"aws_lb\" \"a\" {\n  enable_deletion_protection {}\n}\n"	terraform-aws-load-balancer-default:0:57
+n_deletion_true.tf	"resource \"aws_db_instance\" \"a\" {\n  deletion_protection = true\n}\n"	
+n_err_before.tf	"x = = 1\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = true\n}\n"	!terraform-aws-rds-deletion:8:71 terraform-aws-rds-final-snapshot:8:71
+n_heredoc_policy.tf	"resource \"google_project\" \"a\" {\n  deletion_policy = <<EOT\nDELETE\nEOT\n}\n"	terraform-gcp-project-deletion:0:70
+n_var_policy.tf	"locals {\n  p = \"DELETE\"\n}\nresource \"google_project\" \"a\" {\n  deletion_policy = local.p\n}\n"	terraform-gcp-project-deletion:26:87
+octal.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0x0\n"	kube-no-rollout-history:0:70
+oneline.tf	"resource \"aws_s3_bucket\" \"a\" { force_destroy = true }\n"	terraform-aws-s3-force-destroy:0:53
+p_both.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: true\n  containers:\n  - name: a\n    securityContext:\n      runAsNonRoot: false\n  - name: a\n    securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:189
+p_cephnull.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs:\n"	kube-pod-legacy-cephfs:0:38
+p_first.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: true\n  containers:\n  - name: a\n    securityContext:\n      runAsNonRoot: false\n  - name: b\n"	kube-pod-nonroot-override:0:142
+p_flow.yaml	"kind: Pod\nspec: {securityContext: {runAsNonRoot: true}, containers: [{securityContext: {runAsNonRoot: false}}]}\n"	kube-pod-nonroot-override:0:107
+p_init.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: true\n  initContainers:\n  - name: a\n    securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:134
+p_one.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: true\n  containers:\n  - name: a\n    securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:130
+p_second.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: true\n  containers:\n  - name: b\n  - name: a\n    securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:142
+package-lock.json	"{\"a\":{\"b\":[{\"resolved\":\"https://x\",\"z\":1}]}}"	npm-missing-integrity:11:41
+package-lock.json	"{\"integrity\":\"x\",\"resolved\":\"https://x\"}"	
+package-lock.json	"{\"packages\":{\"a\":{\"dependencies\":{\"z\":{\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"\",\"version\":\"1\",\"dependencies\":{\"z\":1}}}}}},\"b\":{\"resolved\":\"git+https://d\",\"version\":\"1\"},\"c\":{\"resolved\":\"https://a\",\"integrity\":\"a\",\"dependencies\":{\"z\":{\"integrity\":\"a\",\"version\":\"1\",\"dependencies\":{\"z\":{\"version\":\"1\"}}}}}}}\n"	
+package-lock.json	"{\"packages\":{\"a\":{\"integrity\":\"a\",\"version\":\"1\"},\"b\":{\"resolved\":\"http://b\",\"version\":\"1\"},\"c\":{\"resolved\":\"http://b\",\"integrity\":\"\",\"version\":\"1\"}}}\n"	npm-missing-integrity:53:90
+package-lock.json	"{\"packages\":{\"a\":{\"resolved\":\"\",\"integrity\":\"\",\"version\":\"1\",\"dependencies\":{\"z\":{}}},\"b\":{\"resolved\":\"\",\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"https://a\",\"version\":\"1\",\"dependencies\":{\"z\":{\"integrity\":\"\",\"dependencies\":{\"z\":1}}}}}},\"c\":{}}}\n"	npm-missing-integrity:139:238
+package-lock.json	"{\"packages\":{\"a\":{\"resolved\":\"git+https://d\"},\"b\":{\"dependencies\":{\"z\":{}}},\"c\":{\"integrity\":\"a\",\"version\":\"1\"}}}\n"	
+package-lock.json	"{\"packages\":{\"a\":{\"resolved\":\"http://b\",\"dependencies\":{\"z\":{\"resolved\":\"\"}}},\"b\":{\"version\":\"1\"},\"c\":{\"dependencies\":{\"z\":{\"integrity\":\"\",\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"file:c\"}}}}}}}\n"	npm-missing-integrity:17:77
+package-lock.json	"{\"packages\":{\"a\":{\"resolved\":\"http://b\",\"version\":\"1\",\"dependencies\":{\"z\":{\"version\":\"1\"}}},\"b\":{\"resolved\":\"file:c\",\"integrity\":\"a\"},\"c\":{\"resolved\":\"git+https://d\",\"version\":\"1\"}}}\n"	npm-missing-integrity:17:91
+package-lock.json	"{\"packages\":{\"a\":{\"resolved\":\"https://a\",\"dependencies\":{\"z\":{\"resolved\":\"git+https://d\",\"integrity\":\"\",\"dependencies\":{\"z\":{\"resolved\":\"http://b\"}}}}},\"b\":{\"resolved\":\"http://b\",\"version\":\"1\",\"dependencies\":{\"z\":{\"integrity\":\"\"}}},\"c\":{}}}\n"	npm-missing-integrity:17:151 npm-missing-integrity:124:147 npm-missing-integrity:156:231
+package-lock.json	"{\"packages\":{\"a\":{\"resolved\":\"https://e.invalid/a.tgz\"},\"b\":{\"resolved\":\"https://e.invalid/b.tgz\",\"integrity\":\"sha512-x\"},\"c\":{\"version\":\"1\",\"resolved\":\"git+ssh://x\"}}}\n"	npm-missing-integrity:17:55
+package-lock.json	"{\"packages\":{\"a\":{\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"http://b\",\"version\":\"1\"}}},\"b\":{\"resolved\":\"file:c\",\"integrity\":\"\",\"dependencies\":{\"z\":{\"integrity\":\"\",\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"http://b\",\"integrity\":\"a\"}}}}},\"c\":{}}}\n"	npm-missing-integrity:52:89
+package-lock.json	"{\"packages\":{\"a\":{\"version\":\"1\"},\"b\":{\"resolved\":\"http://b\",\"integrity\":\"\",\"version\":\"1\"},\"c\":{\"resolved\":\"http://b\",\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"\"}}}}}\n"	npm-missing-integrity:94:168
+package-lock.json	"{\"packages\":{\"a\":{},\"b\":{\"version\":\"1\",\"dependencies\":{\"z\":{\"resolved\":\"http://b\"}}},\"c\":{\"resolved\":\"git+https://d\",\"dependencies\":{\"z\":{\"resolved\":\"\",\"version\":\"1\"}}}}}\n"	npm-missing-integrity:59:82
+package-lock.json	"{\"resolved\":\"file:x\"}"	
+package-lock.json	"{\"resolved\":\"http://x\"}"	npm-missing-integrity:0:23
+package-lock.json	"{\"resolved\":\"https://x\",\"a\":{\"integrity\":\"x\"}}"	npm-missing-integrity:0:46
+package-lock.json	"{\"resolved\":\"https://x\",\"integrity\":null}"	
+package.json	""	!
+package.json	"{\"dependencies\":{\"a\":\"*\"},\"dependencies\":{\"b\":\"*\"}}"	npm-floating-dependency:21:24 npm-floating-dependency:46:49
+package.json	"{\"dependencies\":{\"a\":\"*\"}} // x"	npm-floating-dependency:21:24
+package.json	"{\"dependencies\":{\"a\":\"*\"}}\n{\"dependencies\":{\"a\":\"*\"}}"	!
+package.json	"{\"dependencies\":{\"a\":\"\\u002a\",\"b\":\"latest \"}}"	
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\": \"*\", \"b\": \"^1\", \"c\": [\"*\"]},\"devDependencies\":[{\"dependencies\":{\"a\": \"\",\n  \"b\": [\"*\"],\n  \"c\": \"latest\"}}]}\n"	npm-floating-dependency:33:36 npm-floating-dependency:127:135
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\": \"\", \"b\": true, \"c\": \"\"},\"dependencies\":{\"dependencies\":{\"a\": \"*||1\", \"b\": \"latest\"}}}\n"	npm-floating-dependency:107:115
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\": \"\",\n  \"b\": \"\"},\"devDependencies\":{\"a\": 1,\"b\": null,\"c\": \"*||1\"}}"	
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\": null,\n  \"b\": \"*||1\",\n  \"c\": \"LATEST\"},\"x\":{\"dependencies\":{\"a\": \"^1\",\n  \"b\": {\"a\":\"*\"}}}}"	
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\": null,\n  \"b\": true,\n  \"c\": {\"a\":\"*\"},\n  \"d\": {\"a\":\"*\"}},\"x\":{\"dependencies\":{\"a\": true,\n  \"b\": 1}}}"	
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\": {\"a\":\"*\"},\n  \"b\": 1,\n  \"c\": \"LATEST\",\n  \"d\": \"*\"},\"dependencies\":[{\"dependencies\":{\"a\": \"*||1\",\"b\": [\"*\"],\"c\": {\"a\":\"*\"},\"d\": \"^1\"}}]}"	npm-floating-dependency:78:81
+package.json	"{\"name\":\"x\",\"dependencies\":{\"a\":\"latest\",\"b\":\"*\",\"c\":\"^1\"},\"devDependencies\":{\"d\":\"*\"},\"x\":{\"dependencies\":{\"e\":\"*\"}}}\n"	npm-floating-dependency:32:40 npm-floating-dependency:45:48 npm-floating-dependency:82:85 npm-floating-dependency:112:115
+package.json	"{\"name\":\"x\",\"dependencies\":{},\"dependencies\":{\"dependencies\":{\"a\": \"latest\", \"b\": {\"a\":\"*\"}, \"c\": 1}}}\n"	npm-floating-dependency:67:75
+package.json	"{\"name\":\"x\",\"devDependencies\":{\"a\": [\"*\"]},\"x\":{\"dependencies\":{\"a\": \"LATEST\"}}}\n"	
+package.json	"{\"name\":\"x\",\"devDependencies\":{\"a\": \"*\",\n  \"b\": \"LATEST\",\n  \"c\": true,\n  \"d\": \"LATEST\"},\"dependencies\":{\"dependencies\":{}}}"	npm-floating-dependency:36:39
+package.json	"{\"name\":\"x\",\"devDependencies\":{\"a\": null,\n  \"b\": \"lat\\u0065st\",\n  \"c\": \"lat\\u0065st\",\n  \"d\": \"*\"},\"x\":{\"dependencies\":{}}}\n"	npm-floating-dependency:93:96
+package.json	"{\"name\":\"x\",\"devDependencies\":{},\"dependencies\":[{\"dependencies\":{\"a\": \"lat\\u0065st\", \"b\": \"lat\\u0065st\"}}]}\n"	
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": \"*||1\", \"b\": [\"*\"]},\"devDependencies\":{\"dependencies\":{\"a\": null,\"b\": \"LATEST\",\"c\": 1,\"d\": [\"*\"]}}}"	
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": \"LATEST\", \"b\": \"LATEST\", \"c\": \"^1\", \"d\": {\"a\":\"*\"}},\"devDependencies\":[{\"dependencies\":{\"a\": \"latest\",\n  \"b\": \"*||1\"}}]}"	npm-floating-dependency:130:138
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": \"\", \"b\": \"latest\"},\"dependencies\":{\"dependencies\":{}}}\n"	
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": \"\"},\"dependencies\":{\"dependencies\":{\"a\": \"^1\",\n  \"b\": \"latest\",\n  \"c\": \"lat\\u0065st\"}}}"	npm-floating-dependency:91:99
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": \"latest\",\n  \"b\": [\"*\"],\n  \"c\": 1},\"x\":{\"dependencies\":{\"a\": \"*\",\"b\": \"lat\\u0065st\"}}}\n"	npm-floating-dependency:97:100
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": {\"a\":\"*\"}, \"b\": \"*||1\", \"c\": [\"*\"], \"d\": 1},\"x\":[{\"dependencies\":{\"a\": \"\",\n  \"b\": \"*\",\n  \"c\": {\"a\":\"*\"},\n  \"d\": \"*\"}}]}\n"	npm-floating-dependency:119:122 npm-floating-dependency:149:152
+package.json	"{\"name\":\"x\",\"peerDependencies\":{\"a\": {\"a\":\"*\"}},\"devDependencies\":{\"dependencies\":{\"a\": null}}}\n"	
+package.json	"{\n  \"dependencies\" : {\n    \"\u00e9\" : \"*\",\n    \"b\":\"latest\"\n  }\n}\n"	npm-floating-dependency:34:37 npm-floating-dependency:47:55
+paren.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = (true)\n}\n"	terraform-aws-rds-deletion:0:65 terraform-aws-rds-final-snapshot:0:65
+plain.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = true\n}\n"	terraform-aws-rds-deletion:0:63 terraform-aws-rds-final-snapshot:0:63
+plain.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0\n"	kube-no-rollout-history:0:68
+quoted_bool.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = \"true\"\n}\n"	terraform-aws-rds-deletion:0:65 terraform-aws-rds-final-snapshot:0:65
+r1.yaml	"apiVersion: apps/v1\n\nimmutable: -0\nkind: DaemonSet\nspec:\n  a:\n    kind: ConfigMap\n    immutable: false\n  persistentVolumeClaimRetentionPolicy:\n    whenScaled: Delete\n    x: 1\n    whenDeleted: Delete\n  # c\n  failedJobsHistoryLimit: 0\n  minAvailable: 0\n  revisionHistoryLimit: 0\n\n--- # d\na: 1\n\n"	kube-no-rollout-history:0:276 kube-configmap-mutable-version:66:102
+r10.yaml	"---\nkind: Deployment\nimmutable: false\n\napiVersion: v1\nspec:\n  failedJobsHistoryLimit: 0\n  a:\n    immutable: false\n    kind: ConfigMap\n...\n"	kube-configmap-mutable-version:97:133
+r12.sh	"echo \"a $(sudo \"$@\" ${x[1]} | ssh  | mktemp a=b) b\"\n"	
+r16.yaml	"# x\n---\nimmutable: false\nkind: \"StatefulSet\"\napiVersion: apps/v1\nspec:\n  revisionHistoryLimit: \"0\"\n  # c\n  persistentVolumeClaimRetentionPolicy:\n    whenScaled: Delete\n    x: 1\n    whenDeleted: Delete\n  failedJobsHistoryLimit: 0\n# c\n"	kube-stateful-removal-storage:8:228 kube-stateful-scale-down-storage:8:228
+r17.yaml	"apiVersion: apps/v1\nimmutable: false\nkind: Pod\nspec:\n  minAvailable: 0\n  failedJobsHistoryLimit: 0\n  a:\n    kind: ConfigMap\n    immutable: false\n  revisionHistoryLimit: \"0\"\n  persistentVolumeClaimRetentionPolicy:\n    x: 1\n    whenScaled: Delete\n    whenDeleted: Retain\n# c\n...\n"	kube-configmap-mutable-version:108:144
+r18.yaml	"spec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Delete\n    whenScaled: Retain\n    # c\n    x: 1\n  revisionHistoryLimit: 1\n  a:\n    immutable: false\n    kind: ConfigMap\n  failedJobsHistoryLimit: 0\n  minAvailable: 0\nkind: Pod\nimmutable: 0.0\napiVersion: v1\n---\n# x\n...\n"	kube-configmap-mutable-version:145:181
+r24.yaml	"---\nkind: \"StatefulSet\"\n# c\nimmutable: 0b0\nspec:\n  revisionHistoryLimit: 1\n  failedJobsHistoryLimit: 0\n  persistentVolumeClaimRetentionPolicy:\n    x: 1\n    whenScaled: Retain\n    whenDeleted: Delete\napiVersion: \"apps/v1\"\n# c\n--- # d\n"	kube-stateful-removal-storage:4:220
+r25.yaml	"# x\n---\nimmutable: false\nkind: CronJob\napiVersion: apps/v1\nspec:\n  revisionHistoryLimit: \"0\"\n  # c\n  failedJobsHistoryLimit: 0\n\n"	kube-cronjob-no-failure-history:8:126
+r3.yaml	"---\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenScaled: Delete\n    whenDeleted: Retain\n    x: 1\n  failedJobsHistoryLimit: 0\n  revisionHistoryLimit: 1\n# c\n  a:\n    immutable: false\n    kind: ConfigMap\napiVersion: \"apps/v1\"\nimmutable: false\nkind: DaemonSet\n"	kube-configmap-mutable-version:173:209
+r4.yaml	"---\nimmutable: false\n# c\nspec:\n  minAvailable: 1\n  revisionHistoryLimit: 0\n# c\n  persistentVolumeClaimRetentionPolicy:\n    whenScaled: Delete\n\n    whenDeleted: Retain\n    x: 1\n  failedJobsHistoryLimit: 0\n  a:\n    immutable: false\n    kind: ConfigMap\n\nkind: StatefulSet\napiVersion: v1\n---\na: 1\n"	kube-stateful-scale-down-storage:4:283 kube-configmap-mutable-version:213:249
+r7.yaml	"---\nkind: \"StatefulSet\"\n# c\nimmutable: false\nspec:\n  revisionHistoryLimit: \"0\"\n  a:\n    immutable: false\n    kind: ConfigMap\n  minAvailable: 0\n  failedJobsHistoryLimit: 0\n  persistentVolumeClaimRetentionPolicy:\n    whenScaled: Retain\n    # c\n    x: 1\n    whenDeleted: Delete\n# c\napiVersion: v1\n...\n"	kube-stateful-removal-storage:4:293 kube-configmap-mutable-version:88:124
+r8.yaml	"---\napiVersion: v1\nspec:\n  minAvailable: 0\n  a:\n    kind: ConfigMap\n    immutable: false\n  failedJobsHistoryLimit: 0\n# c\n  revisionHistoryLimit: \"0\"\nkind: PodDisruptionBudget\nimmutable: false\n"	kube-disruption-budget-empty:4:191 kube-configmap-mutable-version:52:88
+r9.sh	"a && for i in $(git $((1+2)) | sudo curl $x -u \"$@\" | sudo -- ~); do a; done\n"	
+r9.yaml	"# x\n---\nkind: DaemonSet\n\nspec:\n  failedJobsHistoryLimit: 0\n  minAvailable: 1\n  persistentVolumeClaimRetentionPolicy:\n    whenScaled: Delete\n    whenDeleted: Retain\n    x: 1\n  revisionHistoryLimit: 0\napiVersion: apps/v1\nimmutable: false\n\n"	kube-no-rollout-history:8:235
+r_mid.yaml	"apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nrules:\n- verbs: [a, \"*\", b]\n"	kube-rbac-wildcard:0:78
+r_only.yaml	"apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nrules:\n- verbs: [\"*\"]\n"	kube-rbac-wildcard:0:72
+r_plain.yaml	"apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nrules:\n- verbs: ['*']\n"	kube-rbac-wildcard:0:79
+r_second.yaml	"apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nrules:\n- verbs: [a]\n- verbs: [\"*\"]\n"	kube-rbac-wildcard:0:85
+rbac.yaml	"apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nrules:\n- apiGroups: [\"*\"]\n  resources: [\"pods\", '*']\n  verbs:\n  - get\n  - \"*\"\n"	kube-rbac-wildcard:0:129
+reordered.yaml	"spec:\n  revisionHistoryLimit: 0\nkind: Deployment\napiVersion: apps/v1\n"	kube-no-rollout-history:0:68
+s0_10.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 0_0\n"	kube-disruption-budget-empty:0:51
+s0_11.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: .0\n"	kube-disruption-budget-empty:0:50
+s0_12.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 0.\n"	kube-disruption-budget-empty:0:50
+s0_21.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: NO\n"	
+s0_3.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 0.0\n"	kube-disruption-budget-empty:0:51
+s0_53.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 0 # c\n"	kube-disruption-budget-empty:0:49
+s0_56.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: +.0\n"	kube-disruption-budget-empty:0:51
+s0_6.yaml	"kind: PodDisruptionBudget\nspec:\n  minAvailable: 0x0\n"	kube-disruption-budget-empty:0:51
+s1_13.yaml	"kind: PodDisruptionBudget\nspec:\n  maxUnavailable: ~\n"	
+s2_18.yaml	"kind: ConfigMap\nimmutable: FALSE\n"	kube-configmap-mutable-version:0:32
+s2_23.yaml	"kind: ConfigMap\nimmutable: Off\n"	kube-configmap-mutable-version:0:30
+s2_31.yaml	"kind: ConfigMap\nimmutable: &a false\n"	kube-configmap-mutable-version:0:35
+s2_33.yaml	"kind: ConfigMap\nimmutable: >-\n    false\n"	kube-configmap-mutable-version:0:40
+s3_19.yaml	"kind: StatefulSet\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: no\n"	
+s3_20.yaml	"kind: StatefulSet\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: No\n"	
+s3_38.yaml	"kind: StatefulSet\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: Delete\n"	kube-stateful-removal-storage:0:87
+s3_39.yaml	"kind: StatefulSet\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: \"Delete\"\n"	kube-stateful-removal-storage:0:89
+s3_8.yaml	"kind: StatefulSet\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: 0o0\n"	
+s3_9.yaml	"kind: StatefulSet\nspec:\n  persistentVolumeClaimRetentionPolicy:\n    whenDeleted: 00\n"	
+s4_0.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0\n  x: 1\n"	kube-cronjob-no-failure-history:0:54
+s4_10.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0_0\n  x: 1\n"	kube-cronjob-no-failure-history:0:56
+s4_11.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: .0\n  x: 1\n"	kube-cronjob-no-failure-history:0:55
+s4_12.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0.\n  x: 1\n"	kube-cronjob-no-failure-history:0:55
+s4_17.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: False\n  x: 1\n"	
+s4_3.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0.0\n  x: 1\n"	kube-cronjob-no-failure-history:0:56
+s4_32.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: |\n    false\n  x: 1\n"	
+s4_36.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: '100%'\n  x: 1\n"	
+s4_4.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0e0\n  x: 1\n"	kube-cronjob-no-failure-history:0:56
+s4_46.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: on\n  x: 1\n"	
+s4_5.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: -0\n  x: 1\n"	kube-cronjob-no-failure-history:0:55
+s4_53.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0 # c\n  x: 1\n"	kube-cronjob-no-failure-history:0:58
+s4_56.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: +.0\n  x: 1\n"	kube-cronjob-no-failure-history:0:56
+s4_6.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 0x0\n  x: 1\n"	kube-cronjob-no-failure-history:0:56
+s4_9.yaml	"kind: CronJob\nspec:\n  failedJobsHistoryLimit: 00\n  x: 1\n"	kube-cronjob-no-failure-history:0:55
+s5_4.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: 0e0\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	
+s5_41.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: []\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	
+s5_44.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: true\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:118
+s5_45.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: yes\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:117
+s5_46.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: on\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:116
+s5_47.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: y\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	kube-pod-nonroot-override:0:115
+s5_54.yaml	"kind: Pod\nspec:\n  securityContext:\n    runAsNonRoot: false#\n  containers:\n  - securityContext:\n      runAsNonRoot: false\n"	
+s6_12.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: 0.\n"	kube-pod-legacy-cephfs:0:41
+s6_14.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: \n"	kube-pod-legacy-cephfs:0:38
+s6_17.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: False\n"	kube-pod-legacy-cephfs:0:44
+s6_18.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: FALSE\n"	kube-pod-legacy-cephfs:0:44
+s6_19.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: no\n"	kube-pod-legacy-cephfs:0:41
+s6_25.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: N\n"	kube-pod-legacy-cephfs:0:40
+s6_3.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: 0.0\n"	kube-pod-legacy-cephfs:0:42
+s6_36.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: '100%'\n"	kube-pod-legacy-cephfs:0:45
+s6_47.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: y\n"	kube-pod-legacy-cephfs:0:40
+s6_48.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: write\n"	kube-pod-legacy-cephfs:0:44
+s6_49.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: \"write\"\n"	kube-pod-legacy-cephfs:0:46
+s6_50.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: write-all\n"	kube-pod-legacy-cephfs:0:48
+s6_57.yaml	"kind: Pod\nspec:\n  volumes:\n  - cephfs: 0:0\n"	kube-pod-legacy-cephfs:0:42
+syntax_error.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = true\n}\nresource \"aws_s3_bucket\" {{{\n"	!terraform-aws-rds-deletion:0:63 terraform-aws-rds-final-snapshot:0:63
+tab.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: 0\n\tx: 1\n"	!
+tag.yaml	"apiVersion: apps/v1\nkind: Deployment\nspec:\n  revisionHistoryLimit: !!int 0\n"	kube-no-rollout-history:0:74
+template.tf	"resource \"google_project\" \"a\" {\n  deletion_policy = \"${\"DELETE\"}\"\n}\n"	terraform-gcp-project-deletion:0:67
+three_labels.tf	"resource \"aws_db_instance\" \"a\" \"b\" {\n  skip_final_snapshot = true\n}\n"	
+twice.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = true\n  skip_final_snapshot = true\n}\n"	terraform-aws-rds-deletion:0:92 terraform-aws-rds-final-snapshot:0:92
+two_blocks.tf	"resource \"azurerm_storage_account\" \"a\" {\n  blob_properties {\n    versioning_enabled = true\n  }\n  blob_properties {\n    versioning_enabled = false\n  }\n}\n"	terraform-azure-blob-versioning:0:151
+v0_21_0.tf	"resource \"aws_db_instance\" \"a\" {\n  n {\n  }\n  skip_final_snapshot = \"${var.x}\"\n}\n"	terraform-aws-rds-deletion:0:79
+v0_24_1.tf	"variable \"x\" {\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = true # c\n}\n"	terraform-aws-rds-deletion:34:101 terraform-aws-rds-final-snapshot:34:101
+v0_24_2.tf	"variable \"x\" {\n  type    = bool\n  default = false\n}\nresource \"aws_db_instance\" \"a\" {\n  n {\n  }\n  skip_final_snapshot = true # c\n}\n"	terraform-aws-rds-deletion:52:129 terraform-aws-rds-final-snapshot:52:129
+v0_27_6.tf	"variable x {\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = -1\n}\n"	terraform-aws-rds-deletion:32:93
+v0_30_3.tf	"locals {\n  x = false\n  s = \"DELETE\"\n}\nresource \"aws_db_instance\" \"a\" {\n  # c\n  skip_final_snapshot = module.a.x\n}\n"	terraform-aws-rds-deletion:38:113
+v0_30_7.tf	"variable \"x\" {\n  default = \"DELETE\"\n}\nresource \"aws_db_instance\" \"a\" {\n  lifecycle { prevent_destroy = true }\n  skip_final_snapshot = module.a.x\n}\n"	terraform-aws-rds-deletion:38:146
+v0_3_4.tf	"locals {\n  x = true\n}\nresource \"aws_db_instance\" \"a\" {\n  n {\n  }\n  skip_final_snapshot = \"false\"\n}\n"	terraform-aws-rds-deletion:22:98
+v0_3_6.tf	"variable x {\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  n {\n  }\n  skip_final_snapshot = \"false\"\n}\n"	terraform-aws-rds-deletion:32:108
+v0_6_1.tf	"variable \"x\" {\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  # c\n  skip_final_snapshot = null\n}\n"	terraform-aws-rds-deletion:34:103
+v1_33_2.tf	"variable \"x\" {\n  type    = bool\n  default = false\n}\nresource \"aws_rds_cluster\" \"a\" {\n  deletion_protection = local.s\n}\n"	
+v2_0_6.tf	"variable x {\n  default = true\n}\nresource \"aws_lb\" \"a\" {\n  n {\n  }\n  enable_deletion_protection = true\n}\n"	
+v2_15_6.tf	"variable x {\n  default = true\n}\nresource \"aws_lb\" \"a\" {\n  enable_deletion_protection = { a = true }\n}\n"	
+v2_18_2.tf	"variable \"x\" {\n  type    = bool\n  default = false\n}\nresource \"aws_lb\" \"a\" {\n  a = 1\n  enable_deletion_protection = \"x\"\n}\n"	
+v2_21_4.tf	"locals {\n  x = true\n}\nresource \"aws_lb\" \"a\" {\n  lifecycle { prevent_destroy = true }\n  enable_deletion_protection = \"${var.x}\"\n}\n"	
+v2_3_5.tf	"locals {\n  x = true\n}\nlocals {\n  x = false\n}\nresource \"aws_lb\" \"a\" {\n  a = 1\n  enable_deletion_protection = \"false\"\n}\n"	terraform-aws-load-balancer-deletion:45:117
+v2_3_7.tf	"variable \"x\" {\n  default = \"DELETE\"\n}\nresource \"aws_lb\" \"a\" {\n  enable_deletion_protection = \"false\"\n}\n"	terraform-aws-load-balancer-deletion:38:102
+v2_9_5.tf	"locals {\n  x = true\n}\nlocals {\n  x = false\n}\nresource \"aws_lb\" \"a\" {\n  a = 1\n  enable_deletion_protection = var.y\n}\n"	
+v3_15_2.tf	"variable \"x\" {\n  type    = bool\n  default = false\n}\nresource \"google_project\" \"a\" {\n  a = 1\n  deletion_policy = { a = true }\n}\n"	
+v3_15_6.tf	"variable x {\n  default = true\n}\nresource \"google_project\" \"a\" {\n  deletion_policy = 5\n  deletion_policy = { a = true }\n}\n"	
+v3_33_3.tf	"locals {\n  x = false\n  s = \"DELETE\"\n}\nresource \"google_project\" \"a\" {\n  lifecycle { prevent_destroy = true }\n  deletion_policy = local.s\n}\n"	terraform-gcp-project-deletion:38:138
+v4_3_5.tf	"locals {\n  x = true\n}\nlocals {\n  x = false\n}\nresource \"azurerm_kubernetes_cluster\" \"a\" {\n  a = 1\n  local_account_disabled = \"false\"\n}\n"	terraform-azure-aks-local-accounts:45:133
+v4_3_7.tf	"variable \"x\" {\n  default = \"DELETE\"\n}\nresource \"azurerm_kubernetes_cluster\" \"a\" {\n  lifecycle { prevent_destroy = true }\n  local_account_disabled = \"false\"\n}\n"	terraform-azure-aks-local-accounts:38:157
+v5_0_0.tf	"resource \"google_bigquery_dataset\" \"a\" {\n  a = 1\n  delete_contents_on_destroy = true\n}\n"	terraform-gcp-dataset-removal:0:86
+v5_0_5.tf	"locals {\n  x = true\n}\nlocals {\n  x = false\n}\nresource \"google_bigquery_dataset\" \"a\" {\n  a = 1\n  delete_contents_on_destroy = true\n}\n"	terraform-gcp-dataset-removal:45:131
+v5_12_5.tf	"locals {\n  x = true\n}\nlocals {\n  x = false\n}\nresource \"google_bigquery_dataset\" \"a\" {\n  # c\n  delete_contents_on_destroy = true || false\n}\n"	terraform-gcp-dataset-removal:45:138
+v5_12_7.tf	"variable \"x\" {\n  default = \"DELETE\"\n}\nresource \"google_bigquery_dataset\" \"a\" {\n  # c\n  delete_contents_on_destroy = true || false\n}\n"	terraform-gcp-dataset-removal:38:131
+v5_18_5.tf	"locals {\n  x = true\n}\nlocals {\n  x = false\n}\nresource \"google_bigquery_dataset\" \"a\" {\n  a = 1\n  delete_contents_on_destroy = \"x\"\n}\n"	
+v5_24_6.tf	"variable x {\n  default = true\n}\nresource \"google_bigquery_dataset\" \"a\" {\n  # c\n  delete_contents_on_destroy = true # c\n}\n"	terraform-gcp-dataset-removal:32:120
+v6_21_1.tf	"variable \"x\" {\n  default = true\n}\nresource \"aws_ebs_volume\" \"a\" {\n  a = 1\n  final_snapshot = \"${var.x}\"\n}\n"	
+v6_27_3.tf	"locals {\n  x = false\n  s = \"DELETE\"\n}\nresource \"aws_ebs_volume\" \"a\" {\n  final_snapshot = 5\n  final_snapshot = -1\n}\n"	
+v6_3_2.tf	"variable \"x\" {\n  type    = bool\n  default = false\n}\nresource \"aws_ebs_volume\" \"a\" {\n  a = 1\n  final_snapshot = \"false\"\n}\n"	terraform-aws-ebs-final-snapshot:52:120
+v6_3_6.tf	"variable x {\n  default = true\n}\nresource \"aws_ebs_volume\" \"a\" {\n  n {\n  }\n  final_snapshot = \"false\"\n}\n"	terraform-aws-ebs-final-snapshot:32:102
+v_after.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = var.x\n}\nvariable \"x\" {\n  default = true\n}\n"	terraform-aws-rds-deletion:0:64 terraform-aws-rds-final-snapshot:0:64
+v_localafter.tf	"resource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = local.x\n}\nlocals {\n  x = true\n}\n"	terraform-aws-rds-deletion:0:66 terraform-aws-rds-final-snapshot:0:66
+v_strvar.tf	"variable \"x\" {\n  default = \"true\"\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = var.x\n}\n"	terraform-aws-rds-deletion:36:100 terraform-aws-rds-final-snapshot:36:100
+v_typed.tf	"variable \"x\" {\n  type = bool\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = var.x\n}\n"	terraform-aws-rds-deletion:48:112 terraform-aws-rds-final-snapshot:48:112
+variable.tf	"variable \"x\" {\n  default = true\n}\nresource \"aws_db_instance\" \"a\" {\n  skip_final_snapshot = var.x\n}\n"	terraform-aws-rds-deletion:34:98 terraform-aws-rds-final-snapshot:34:98
+vars.tfvars	"skip_final_snapshot = true\n"	

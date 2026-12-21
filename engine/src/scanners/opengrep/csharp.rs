@@ -60,6 +60,9 @@ impl Provider for CSharp {
     fn policies(&self) -> &'static [&'static str] {
         RULES
     }
+    fn max_bytes(&self) -> u64 {
+        MAX_BYTES
+    }
     // Handlers and web services embed C# after a directive; Opengrep reads those.
     fn selects(&self, path: &Path) -> bool {
         path.extension()

@@ -251,7 +251,18 @@ fn imported_web(root: &Path, web: &[Value]) {
 fn recorded_findings_survive_job_boundaries() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    let script = include_str!("replay.sh").replace("@REVISION@", REVISION);
+    // The recorded findings cover only the event interpolation.
+    let workflow = root.join("sample.yml");
+    let sample = fs::read_to_string("fixtures/repo/.github/workflows/sample.yml").unwrap();
+    let pinned = sample.replace(
+        "actions/github-script@v7",
+        "actions/github-script@0000000000000000000000000000000000000001",
+    );
+    assert_ne!(sample, pinned);
+    fs::write(&workflow, pinned).unwrap();
+    let script = include_str!("replay.sh")
+        .replace("@REVISION@", REVISION)
+        .replace("@WORKFLOW@", workflow.to_str().unwrap());
     for tool in [
         "git",
         "gitleaks",
@@ -270,6 +281,9 @@ fn recorded_findings_survive_job_boundaries() {
     fs::create_dir_all(root.join("checkout/.git")).unwrap();
     fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
     fs::write(root.join("checkout/replay.p12"), "fixture").unwrap();
+    let workflows = root.join("checkout/.github/workflows");
+    fs::create_dir_all(&workflows).unwrap();
+    fs::copy(&workflow, workflows.join("sample.yml")).unwrap();
     fs::write(root.join("fixture.bundle"), "").unwrap();
     let scan = replay(root, "local", &["scan", "checkout"], &[]);
     for file in ["native.yaml", "other.yaml"] {
@@ -410,10 +424,13 @@ fn recorded_findings_survive_job_boundaries() {
     assert_eq!(enriched, scan);
 
     fs::remove_file(root.join("opengrep")).unwrap();
+    assert_eq!(replay(root, "native", &["scan", "checkout"], &[]), scan);
+    // Only Java needs the missing tool; the workflow's native matches stay.
+    let java = root.join("checkout/Main.java");
+    fs::write(&java, "class Main {}").unwrap();
     let partial = replay(root, "partial", &["scan", "checkout"], &["sast:fixture"]);
-    let mut remaining = scan.clone();
-    remaining.retain(|f| f["scope"] != "sast:fixture");
-    assert_eq!(partial, remaining);
+    assert_eq!(partial, scan);
+    fs::remove_file(java).unwrap();
 
     let inventory = replay(root, "inventory", &["sbom", "checkout"], &[]);
     assert!(inventory.is_empty());

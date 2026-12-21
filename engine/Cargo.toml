@@ -18,6 +18,7 @@ gix-pack = { version = "0.78", default-features = false, features = ["streaming-
 granit-parser = { version = "3.1", default-features = false }
 k8s-openapi = { version = "0.29", features = ["v1_34"] }
 libc = "0.2"
+fancy-regex = "0.17"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 simdutf8 = "0.1.5"
 mago-allocator = "=1.66.3"
@@ -48,8 +49,10 @@ sha2 = "0.10"
 tempfile = "3"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 tree-sitter = "0.27"
+tree-sitter-bash = "0.25"
 tree-sitter-c-sharp = "=0.25.0"
 tree-sitter-go = "0.25"
+tree-sitter-hcl = "1.1"
 tree-sitter-javascript = "0.25"
 tree-sitter-php = "0.25"
 tree-sitter-python = "0.25"

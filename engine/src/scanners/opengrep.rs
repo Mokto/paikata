@@ -1,4 +1,4 @@
-use crate::scanners::providers::{self, Tool};
+use crate::scanners::providers::{self, Provider as _, Tool};
 use crate::{
     Analysis, Context, Finding, Severity, report::required, scanners::trivy::ConfigurationIssue,
     tool,
@@ -13,6 +13,7 @@ use std::{
 };
 
 pub(crate) mod csharp;
+pub(crate) mod formats;
 pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
@@ -73,6 +74,8 @@ pub struct Sast {
     javascript_targets_unknown: bool,
     python_dependencies: bool,
     cargo_lock: bool,
+    /// Extensionless executables that Opengrep reads as shell scripts.
+    scripts: Vec<PathBuf>,
     issues: std::sync::Mutex<Vec<ConfigurationIssue>>,
 }
 
@@ -122,6 +125,7 @@ impl Sast {
         {
             match shebang(&entry.path()) {
                 Some(Shebang::Shell) => {
+                    self.scripts.push(entry.path());
                     self.javascript_targets_unknown |= javascript::extensionless(&entry.path());
                     ext = "sh";
                 }
@@ -263,6 +267,16 @@ impl Sast {
         let python = python::Python(Some((&ctx.python, &session)));
         let checks = rust::Checks::new(self.cargo_lock.then_some(&ctx.rust));
         let rust = rust::Rust(Some(&checks));
+        let root = Path::new(&ctx.input);
+        let state = formats::State {
+            scripts: self
+                .scripts
+                .iter()
+                .filter_map(|p| Some(p.strip_prefix(root).ok()?.to_owned()))
+                .collect(),
+            ..Default::default()
+        };
+        let formats = formats::formats(&state);
         let mut providers: Vec<&dyn providers::Provider> = providers::providers(Tool::Opengrep)
             .filter(|_| selected.is_some() && !self.custom_ignore)
             .filter(|p| p.policies().iter().any(|id| has_rule(all, id)))
@@ -271,12 +285,13 @@ impl Sast {
                     &python as &dyn providers::Provider
                 } else if p.policies() == rust::RULES {
                     &rust
+                } else if let Some(f) = formats.iter().find(|f| f.policies() == p.policies()) {
+                    f
                 } else {
                     p
                 }
             })
             .collect();
-        let root = Path::new(&ctx.input);
         let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout);
         let paths =
             providers::targets(root, Tool::Opengrep, &providers, deadline).unwrap_or_else(|| {
@@ -297,6 +312,10 @@ impl Sast {
         providers.retain(|&provider| {
             if provider.policies() == csharp::RULES {
                 return self.csharp_present;
+            }
+            // Without complete discovery Opengrep selects the files.
+            if formats::owns(provider.policies()) {
+                return self.languages.len() < GROUPS.len();
             }
             if provider.policies() != rust::RULES
                 && provider.policies() != php::RULES
@@ -320,8 +339,8 @@ impl Sast {
             .filter(|id| has_rule(all, id))
             .collect();
         let native_python = providers.iter().any(|p| p.policies() == python::RULES);
-        let csharp = providers.iter().position(|p| p.policies() == csharp::RULES);
-        let csharp_unknown = self.discovery_failed || (self.csharp_present && csharp.is_none());
+        let csharp = providers.iter().any(|p| p.policies() == csharp::RULES);
+        let csharp_unknown = self.discovery_failed || (self.csharp_present && !csharp);
         let mut config = if native.is_empty() && !all.contains("\n    languages: [csharp]\n") {
             all.to_owned()
         } else {
@@ -383,10 +402,10 @@ impl Sast {
             });
             (data, analysis)
         };
-        let mut csharp_gaps = Vec::new();
-        if let Some(i) = csharp {
+        let mut gaps = Vec::new();
+        for (i, provider) in providers.iter().enumerate().filter(|(_, p)| alone(**p)) {
             let complete = analysis.as_ref().and_then(|a| a.get(i));
-            for rel in paths.iter().filter(|p| providers[i].selects(p)) {
+            for rel in paths.iter().filter(|p| provider.selects(p)) {
                 let path = root.join(rel);
                 let name = path.to_str().context("invalid target")?.to_owned();
                 if complete.is_some_and(|files| files.contains_key(rel)) {
@@ -394,7 +413,7 @@ impl Sast {
                 } else {
                     let reason = if path
                         .symlink_metadata()
-                        .is_ok_and(|m| m.len() > csharp::MAX_BYTES)
+                        .is_ok_and(|m| m.len() > provider.max_bytes())
                     {
                         crate::Reason::ResourceLimit
                     } else if Instant::now() >= deadline {
@@ -402,11 +421,16 @@ impl Sast {
                     } else {
                         crate::Reason::ExtractionFailed
                     };
-                    csharp_gaps.push((name, reason));
+                    let entry = serde_json::json!({ "path": name });
+                    if provider.policies() == csharp::RULES
+                        || !unmatchable(ctx, &entry) && !test_data(ctx, &entry["path"])
+                    {
+                        gaps.push((name, reason));
+                    }
                 }
             }
-            csharp_gaps.sort_unstable();
         }
+        gaps.sort_unstable();
         if !python_paths.is_empty() || !javascript_paths.is_empty() || !native_paths.is_empty() {
             data["paths"]["scanned"]
                 .as_array_mut()
@@ -422,6 +446,14 @@ impl Sast {
             python::refine(root, rows, deadline);
         }
         let mut status = data.get_mut("errors").map(Value::take).unwrap_or_default();
+        if let Some(errors) = status.as_array_mut() {
+            let mut found = std::mem::take(&mut *state.errors.lock().unwrap());
+            found.sort_unstable();
+            errors.extend(found.into_iter().map(|(rel, line)| {
+                let spans = [serde_json::json!({"start": {"line": line}})];
+                serde_json::json!({"path": root.join(rel), "type": "Syntax error", "spans": spans})
+            }));
+        }
         let mut fallback = Ok(());
         if let Some(analysis) = analysis {
             let native = Native {
@@ -526,8 +558,7 @@ impl Sast {
             })
             .filter_map(|s| Some((s["path"].as_str(), skip_gap(s)?, None)))
             .chain(
-                csharp_gaps
-                    .iter()
+                gaps.iter()
                     .map(|(path, reason)| (Some(path.as_str()), *reason, None)),
             )
             .collect();
@@ -588,6 +619,11 @@ fn test_data(ctx: &Context, path: &Value) -> bool {
         .is_some_and(|file| crate::scanners::osv::fixture(&file))
 }
 
+/// Whether Opengrep never gets the files a provider can't complete.
+fn alone(provider: &dyn providers::Provider) -> bool {
+    provider.policies() == csharp::RULES || formats::owns(provider.policies())
+}
+
 fn config_file(config: &str) -> Result<tempfile::NamedTempFile> {
     let file = tempfile::Builder::new().suffix(".yaml").tempfile()?;
     std::fs::write(file.path(), config)?;
@@ -615,7 +651,7 @@ fn policies(config: &str, keep: impl Fn(&str) -> bool) -> String {
 }
 
 /// A rule's message, severity and CWE from rules.yaml, as Opengrep reports them.
-fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
+fn metadata(id: &str) -> Option<(&'static str, &'static str, Option<&'static str>)> {
     static BY_ID: std::sync::LazyLock<BTreeMap<&str, &str>> = std::sync::LazyLock::new(|| {
         RULES
             .split("\n  - ")
@@ -632,7 +668,7 @@ fn metadata(id: &str) -> Option<(&'static str, &'static str, &'static str)> {
     Some((
         field("    message: ")?,
         field("    severity: ")?,
-        field("      cwe: ")?,
+        field("      cwe: "),
     ))
 }
 
@@ -786,7 +822,7 @@ impl Native<'_> {
                     continue;
                 }
                 let Some(matches) = self.analysis.get(i).and_then(|c| c.get(rel)) else {
-                    if provider.policies() != csharp::RULES {
+                    if !alone(*provider) {
                         fallback[i].insert(path.as_str());
                     }
                     continue;
@@ -1884,6 +1920,22 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(csharp, csharp::RULES.iter().copied().collect());
+    let mut formats = Vec::new();
+    for (language, ids) in [
+        ("bash", formats::BASH),
+        ("dockerfile", formats::DOCKER),
+        ("json", formats::JSON),
+        ("terraform", formats::TERRAFORM),
+        ("yaml", formats::YAML),
+    ] {
+        let listed: BTreeSet<_> = RULES
+            .split("\n  - id: ")
+            .filter(|r| r.contains(&format!("\n    languages: [{language}]\n")))
+            .filter_map(|r| r.lines().next())
+            .collect();
+        assert_eq!(listed, ids.iter().copied().collect(), "{language}");
+        formats.extend(ids);
+    }
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1896,7 +1948,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "2334bb487c7493fed1b40f6c14fdfb22f02b566953e59dc93b03f15bbd97b878",
+        digest, "9ce6df3cec6b17f73fea7852763c335c19c3b8aacc68b66cc7d3b83bda7ca723",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1912,6 +1964,11 @@ fn native_policies_come_from_the_embedded_rules() {
                         | "    languages: [go]"
                         | "    languages: [ruby]"
                         | "    languages: [csharp]"
+                        | "    languages: [bash]"
+                        | "    languages: [dockerfile]"
+                        | "    languages: [json]"
+                        | "    languages: [terraform]"
+                        | "    languages: [yaml]"
                 ))
     );
     for &id in &ids {
@@ -1919,7 +1976,7 @@ fn native_policies_come_from_the_embedded_rules() {
         assert!(
             message.ends_with('.')
                 && matches!(severity, "ERROR" | "WARNING" | "INFO")
-                && cwe.starts_with("CWE-"),
+                && cwe.map_or(formats.contains(&id), |cwe| cwe.starts_with("CWE-")),
             "{id}"
         );
     }

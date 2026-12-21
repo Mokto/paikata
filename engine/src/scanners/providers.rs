@@ -277,13 +277,17 @@ pub trait Provider: Sync {
     fn tool(&self) -> Tool;
     /// The tool's policy ids this provider answers.
     fn policies(&self) -> &'static [&'static str];
+    /// The largest file the provider reads.
+    fn max_bytes(&self) -> u64 {
+        self.tool().max_bytes()
+    }
     /// Whether the provider answers for a file, by its path relative to the scanned root.
     fn selects(&self, path: &Path) -> bool;
     /// All matches in a file, or `None` for incomplete analysis. Only some providers allow fallback.
     fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>>;
 }
 
-pub const PROVIDERS: &[&dyn Provider] = &[
+const LANGUAGES: &[&dyn Provider] = &[
     &crate::scanners::opengrep::javascript::JavaScript,
     &crate::scanners::opengrep::python::Python(None),
     &crate::scanners::opengrep::rust::Rust(None),
@@ -294,7 +298,12 @@ pub const PROVIDERS: &[&dyn Provider] = &[
 ];
 
 pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
-    PROVIDERS.iter().copied().filter(move |p| p.tool() == tool)
+    let formats = crate::scanners::opengrep::formats::PROVIDERS.iter();
+    LANGUAGES
+        .iter()
+        .copied()
+        .chain(formats.map(|f| f as &dyn Provider))
+        .filter(move |p| p.tool() == tool)
 }
 
 /// The files a provider analysed completely, relative to the root, and their matches.
@@ -360,11 +369,14 @@ pub(super) fn analyse_targets(
                     if Instant::now() >= deadline {
                         return;
                     }
-                    let Some(src) = sources.read(&root.join(rel), tool.max_bytes()) else {
+                    let selected = providers.iter().filter(|p| p.selects(rel));
+                    let limit = selected.map(|p| p.max_bytes()).max().unwrap_or(0);
+                    let Some(src) = sources.read(&root.join(rel), limit) else {
                         continue;
                     };
                     for (provider, out) in providers.iter().zip(&results) {
                         if provider.selects(rel)
+                            && src.len() as u64 <= provider.max_bytes()
                             && let Some(matches) = provider.analyse(rel, &src, deadline)
                         {
                             out.lock().unwrap().insert(rel.clone(), matches);
