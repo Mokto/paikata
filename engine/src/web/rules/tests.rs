@@ -6,7 +6,7 @@ use crate::web::message::body::{HttpBody, provided_charset};
 use crate::web::message::header::{HttpHeader, HttpRequestHeader, HttpResponseHeader};
 use crate::web::pscan::alert::Alert;
 use crate::web::pscan::scan::{
-    History, HttpMessage, Options, PassiveScan, PassiveScanRule, RuleError, RuleFactory,
+    HttpMessage, Options, PassiveScan, PassiveScanRule, RuleError, RuleFactory, Session,
 };
 use crate::web::pscan::store::{AlertStore, ContextUrl};
 use base64::Engine;
@@ -47,6 +47,7 @@ fn contexts(case: &Case) -> Vec<ContextUrl> {
 struct Message {
     #[serde(rename = "type")]
     kind: i32,
+    tree: Option<String>,
     from_target_host: bool,
     request_header: String,
     request_body: Body,
@@ -152,10 +153,7 @@ fn http_message(m: &Message, s: &Stored) -> HttpMessage {
         response_header,
         response_body,
         response_from_target_host: s.from_target_host.unwrap_or(m.from_target_host),
-        history: Some(History {
-            id: s.id,
-            kind: m.kind,
-        }),
+        history: None,
         node_name: s.node.clone(),
     }
 }
@@ -288,11 +286,18 @@ fn replay(
     let mut scan = PassiveScan::new(factories, Options::default())
         .expect("known ids")
         .with_contexts(contexts(case));
+    // As the oracle does: every record and its Sites tree nodes before the scanner wakes.
+    let mut session = Session::default();
+    for (m, s) in case.messages.iter().zip(&answer.messages) {
+        let id = session.add(http_message(m, s), m.kind, m.tree.is_some());
+        assert_eq!(id, s.id, "{}: history id", case.name);
+    }
     let mut store = AlertStore::default();
     let mut exceptions = Vec::new();
     let mut unsupported = None;
-    for (i, (m, s)) in case.messages.iter().zip(&answer.messages).enumerate() {
-        match scan.scan(&http_message(m, s), &mut store) {
+    for (i, &id) in ids.iter().enumerate() {
+        let msg = session.history(id).expect("added");
+        match scan.scan(msg, &session, &mut store) {
             Ok(outcome) => {
                 exceptions.extend(outcome.exceptions.into_iter().map(|(id, _)| (i as i64, id)))
             }

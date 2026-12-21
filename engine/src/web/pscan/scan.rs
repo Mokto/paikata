@@ -6,6 +6,8 @@ use super::store::{AlertStore, ContextUrl};
 use crate::web::jericho::Source;
 use crate::web::message::body::{HttpBody, Unsupported};
 use crate::web::message::header::{HttpRequestHeader, HttpResponseHeader, status};
+use crate::web::message::uri::Uri;
+use crate::web::spider::{Href, SiteTree};
 use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -54,6 +56,89 @@ pub struct HttpMessage {
     pub history: Option<History>,
     /// `SessionStructure.getNodeName(model, msg)` (site tree naming); `None` if it threw.
     pub node_name: Option<String>,
+}
+
+/// What rules read of the session besides the scanned message: the history records (ZAP's
+/// HISTORY table) and the Sites tree built from them.
+#[derive(Default)]
+pub struct Session {
+    /// Non-temporary records in id order.
+    records: Vec<HttpMessage>,
+    last_id: i32,
+    sites: SiteTree,
+    /// The Sites tree cannot be told after a record whose leaf name is unknown.
+    sites_unknown: bool,
+}
+
+/// A Sites tree node's history reference.
+pub enum SiteRef<'a> {
+    Record(&'a HttpMessage),
+    /// A host or folder node's `TYPE_TEMPORARY` record: a GET with an empty response that is not
+    /// from the target host.
+    Temporary,
+}
+
+impl Session {
+    /// `new HistoryReference(session, kind, msg)` (the next history id, which it returns and sets
+    /// on `msg`), then, if `in_tree`, `SiteMap.addPath(ref, msg)`, whose new host and folder
+    /// nodes write `TYPE_TEMPORARY` records with the following ids.
+    pub fn add(&mut self, mut msg: HttpMessage, kind: i32, in_tree: bool) -> i32 {
+        self.last_id += 1;
+        let id = self.last_id;
+        msg.history = Some(History { id, kind });
+        if in_tree && !self.sites_unknown {
+            let header = &msg.request_header;
+            self.sites_unknown = self
+                .sites
+                .add_path(
+                    header.uri(),
+                    header.method(),
+                    msg.node_name.as_deref(),
+                    msg.response_header.status_code(),
+                    id,
+                    &mut self.last_id,
+                )
+                .is_err();
+        }
+        self.records.push(msg);
+        id
+    }
+
+    /// The record with this id; `None` for temporary or unknown ids.
+    pub fn history(&self, id: i32) -> Option<&HttpMessage> {
+        let i = self
+            .records
+            .binary_search_by_key(&id, |m| m.history.map_or(0, |h| h.id))
+            .ok()?;
+        Some(&self.records[i])
+    }
+
+    /// `TableHistory.lastIndex()`: the last id written, temporary records included. `None` once
+    /// a Sites tree insertion could not be followed, since the ids it took are then unknown.
+    pub fn last_id(&self) -> Option<i32> {
+        (!self.sites_unknown).then_some(self.last_id)
+    }
+
+    /// Non-temporary records with ids in `first..=last`, newest first.
+    pub fn records_desc(&self, first: i32, last: i32) -> impl Iterator<Item = &HttpMessage> {
+        self.records
+            .iter()
+            .rev()
+            .filter(move |m| m.history.is_some_and(|h| (first..=last).contains(&h.id)))
+    }
+
+    /// `SiteMap.findNode(uri).getHistoryReference()`; `Ok(None)` when there is no node.
+    pub fn find_node(&self, uri: &Uri) -> Result<Option<SiteRef<'_>>, RuleError> {
+        let unknown = || RuleError::Unsupported("Sites tree node with an unknown name".into());
+        if self.sites_unknown {
+            return Err(unknown());
+        }
+        Ok(match self.sites.find_node(uri).map_err(|_| unknown())? {
+            None => None,
+            Some(Href::Record(id, _)) => self.history(id).map(SiteRef::Record),
+            Some(Href::Temporary(_) | Href::None) => Some(SiteRef::Temporary),
+        })
+    }
 }
 
 /// A Java exception escaping a rule, or something this port cannot reproduce.
@@ -124,9 +209,10 @@ pub struct ScanContext<'a> {
     limits: &'a mut Limits,
     contexts: &'a [ContextUrl],
     state: &'a mut HashMap<TypeId, Box<dyn Any>>,
+    session: &'a Session,
 }
 
-impl ScanContext<'_> {
+impl<'a> ScanContext<'a> {
     /// `newAlert()`.
     pub fn new_alert(&self) -> AlertBuilder {
         AlertBuilder::new(
@@ -198,6 +284,10 @@ impl ScanContext<'_> {
             .or_insert_with(|| Box::new(T::default()))
             .downcast_mut()
             .expect("state is keyed by its type")
+    }
+    /// The session's history records and Sites tree as the scan finds them.
+    pub fn session(&self) -> &'a Session {
+        self.session
     }
     /// `getTechSet().includes(tech)`: every technology is included.
     pub fn tech_includes(&self, _tech: &str) -> bool {
@@ -296,10 +386,12 @@ impl PassiveScan {
     }
 
     /// `PassiveScanTask.run()` for an in-scope history record (`msg.history` must be set).
-    /// The caller decides scope (`scanOnlyInScope`) and feeds records in history id order.
+    /// The caller decides scope (`scanOnlyInScope`) and feeds records in history id order;
+    /// `session` holds the records written so far, which rules may read.
     pub fn scan(
         &mut self,
         msg: &HttpMessage,
+        session: &Session,
         store: &mut AlertStore,
     ) -> Result<Outcome, RuleError> {
         let history = msg
@@ -330,6 +422,7 @@ impl PassiveScan {
                 limits: &mut self.limits,
                 contexts: &self.contexts,
                 state: &mut self.state,
+                session,
             };
             let mut result = Ok(());
             if fits_request {

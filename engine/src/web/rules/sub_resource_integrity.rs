@@ -2,9 +2,12 @@
 
 use super::params::{is_space_char, lower, tag};
 use crate::web::jericho::{Element, Source};
+use crate::web::message::uri::Uri;
 use crate::web::pscan::alert::{CONFIDENCE_HIGH, RISK_MEDIUM, eq_ignore_case};
 use crate::web::pscan::messages;
-use crate::web::pscan::scan::{HttpMessage, PassiveScanRule, RuleError, ScanContext};
+use crate::web::pscan::scan::{HttpMessage, PassiveScanRule, RuleError, ScanContext, SiteRef};
+use base64::Engine;
+use sha2::{Digest, Sha384};
 use std::collections::BTreeMap;
 
 const PREFIX: &str = "pscanrules.sri-integrity.";
@@ -15,17 +18,212 @@ fn text(key: &str) -> String {
 
 /// `new URI(s)`: `Ok((isAbsolute(), getHost()))`.
 fn java_uri(s: &str) -> Result<(bool, Option<String>), UriError> {
-    let units: Vec<u16> = s.encode_utf16().collect();
-    let mut parser = UriParser {
-        input: &units,
-        ipv6_byte_count: 0,
-        host: None,
+    let uri = JavaUri::parse(s)?;
+    Ok((uri.scheme.is_some(), uri.host))
+}
+
+/// A `java.net.URI`'s components.
+struct JavaUri {
+    string: String,
+    scheme: Option<String>,
+    opaque: bool,
+    authority: Option<String>,
+    user_info: Option<String>,
+    host: Option<String>,
+    port: i32,
+    path: Option<String>,
+    query: Option<String>,
+    fragment: Option<String>,
+}
+
+impl JavaUri {
+    fn parse(s: &str) -> Result<Self, UriError> {
+        let units: Vec<u16> = s.encode_utf16().collect();
+        let mut p = UriParser {
+            input: &units,
+            ipv6_byte_count: 0,
+            host: None,
+            scheme: None,
+            opaque: false,
+            authority: None,
+            user_info: None,
+            port: -1,
+            path: None,
+            query: None,
+            fragment: None,
+        };
+        p.parse()?;
+        let part =
+            |r: Option<(usize, usize)>| r.map(|(a, b)| String::from_utf16_lossy(&units[a..b]));
+        Ok(Self {
+            string: s.to_string(),
+            scheme: part(p.scheme),
+            opaque: p.opaque,
+            authority: part(p.authority),
+            user_info: part(p.user_info),
+            host: part(p.host),
+            port: p.port,
+            path: part(p.path),
+            query: part(p.query),
+            fragment: part(p.fragment),
+        })
+    }
+
+    /// `self.resolve(child).toString()` (OpenJDK 17).
+    fn resolve(&self, child: &JavaUri) -> String {
+        if child.opaque || self.opaque {
+            return child.string.clone();
+        }
+        let child_path = child.path.as_deref().unwrap_or_default();
+        let mut ru = JavaUri {
+            string: String::new(),
+            scheme: self.scheme.clone(),
+            opaque: false,
+            authority: self.authority.clone(),
+            user_info: self.user_info.clone(),
+            host: self.host.clone(),
+            port: self.port,
+            path: self.path.clone(),
+            query: child.query.clone(),
+            fragment: child.fragment.clone(),
+        };
+        if child.scheme.is_none()
+            && child.authority.is_none()
+            && child_path.is_empty()
+            && child.fragment.is_some()
+            && child.query.is_none()
+        {
+            if self.fragment.is_some() && child.fragment == self.fragment {
+                return self.string.clone();
+            }
+            ru.query = self.query.clone();
+            return ru.define_string();
+        }
+        if child.scheme.is_some() {
+            return child.string.clone();
+        }
+        if child.authority.is_none() {
+            ru.path = Some(if child_path.starts_with('/') {
+                child_path.to_string()
+            } else {
+                resolve_path(
+                    self.path.as_deref().unwrap_or_default(),
+                    child_path,
+                    self.scheme.is_some(),
+                )
+            });
+        } else {
+            ru.authority = child.authority.clone();
+            ru.host = child.host.clone();
+            ru.user_info = child.user_info.clone();
+            ru.port = child.port;
+            ru.path = child.path.clone();
+        }
+        ru.define_string()
+    }
+
+    /// `defineString()` for a hierarchical URI.
+    fn define_string(&self) -> String {
+        let mut sb = String::new();
+        if let Some(scheme) = &self.scheme {
+            sb.push_str(scheme);
+            sb.push(':');
+        }
+        if let Some(host) = &self.host {
+            sb.push_str("//");
+            if let Some(u) = &self.user_info {
+                sb.push_str(u);
+                sb.push('@');
+            }
+            let brackets = host.contains(':') && !host.starts_with('[') && !host.ends_with(']');
+            if brackets {
+                sb.push('[');
+            }
+            sb.push_str(host);
+            if brackets {
+                sb.push(']');
+            }
+            if self.port != -1 {
+                sb.push_str(&format!(":{}", self.port));
+            }
+        } else if let Some(a) = &self.authority {
+            sb.push_str("//");
+            sb.push_str(a);
+        }
+        if let Some(path) = &self.path {
+            sb.push_str(path);
+        }
+        if let Some(q) = &self.query {
+            sb.push('?');
+            sb.push_str(q);
+        }
+        if let Some(f) = &self.fragment {
+            sb.push('#');
+            sb.push_str(f);
+        }
+        sb
+    }
+}
+
+/// `URI.resolvePath(base, child, absolute)`.
+fn resolve_path(base: &str, child: &str, absolute: bool) -> String {
+    let i = base.rfind('/');
+    let path = if child.is_empty() {
+        i.map_or(String::new(), |i| base[..=i].to_string())
+    } else if i.is_some() || !absolute {
+        format!("{}{child}", &base[..i.map_or(0, |i| i + 1)])
+    } else {
+        format!("/{child}")
     };
-    let absolute = parser.parse()?;
-    let host = parser
-        .host
-        .map(|(a, b)| String::from_utf16_lossy(&units[a..b]));
-    Ok((absolute, host))
+    normalize(&path)
+}
+
+/// `URI.normalize(String)`: collapses repeated slashes, removes `.` and `x/..` segments and
+/// prefixes `./` to a relative path whose new first segment holds a colon.
+fn normalize(ps: &str) -> String {
+    let absolute = ps.starts_with('/');
+    let parts: Vec<&str> = ps.split('/').collect();
+    let mut segs: Vec<(&str, bool)> = parts
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !s.is_empty())
+        .map(|(i, s)| (*s, i + 1 < parts.len()))
+        .collect();
+    let mut keep = vec![true; segs.len()];
+    for i in 0..segs.len() {
+        match segs[i].0 {
+            "." => keep[i] = false,
+            ".." => {
+                if let Some(j) = (0..i).rev().find(|&j| keep[j])
+                    && segs[j].0 != ".."
+                {
+                    keep[i] = false;
+                    keep[j] = false;
+                }
+            }
+            _ => {}
+        }
+    }
+    if !absolute
+        && let Some(f) = keep.iter().position(|&k| k)
+        && f > 0
+        && segs[f].0.contains(':')
+    {
+        segs[0] = (".", true);
+        keep[0] = true;
+    }
+    let mut out = if absolute {
+        "/".to_string()
+    } else {
+        String::new()
+    };
+    for (&(seg, slash), _) in segs.iter().zip(&keep).filter(|(_, k)| **k) {
+        out.push_str(seg);
+        if slash {
+            out.push('/');
+        }
+    }
+    out
 }
 
 /// `new RegexTrust(hostName).isTrusted(host)`, i.e. `Pattern.compile(hostName).matcher(host)
@@ -89,19 +287,35 @@ fn resource_host(element: &Element, origin: &str) -> Result<Option<String>, Rule
     }
 }
 
-/// `calculateIntegrityHash` up to `tree.findNode(..)`: `Ok` where it gives `""` (no `src`, or an
-/// exception it catches). The hash needs ZAP's Sites tree, which `ScanContext` does not expose,
-/// and any parsable URL may have a node there, so the rest fails closed.
-fn integrity_hash_is_empty(msg: &HttpMessage, element: &Element) -> Result<(), RuleError> {
+/// `calculateIntegrityHash`: the SHA-384 of the response body of the Sites tree node `src`
+/// resolves to, `""` where ZAP catches an exception (no node, unparsable URIs).
+fn integrity_hash(
+    cx: &ScanContext,
+    msg: &HttpMessage,
+    element: &Element,
+) -> Result<String, RuleError> {
     let Some(src) = element.attribute_value("src") else {
-        return Ok(());
+        return Ok(String::new());
     };
-    if java_uri(&msg.request_header.uri().to_string()).is_err() || java_uri(&src).is_err() {
-        return Ok(());
+    let (Ok(base), Ok(child)) = (
+        JavaUri::parse(&msg.request_header.uri().to_string()),
+        JavaUri::parse(&src),
+    ) else {
+        return Ok(String::new());
+    };
+    let Ok(uri) = Uri::new(&base.resolve(&child), true) else {
+        return Ok(String::new());
+    };
+    match cx.session().find_node(&uri)? {
+        Some(SiteRef::Record(node)) if node.response_from_target_host => {
+            let digest = Sha384::digest(node.response_body.to_string()?.as_bytes());
+            Ok(format!(
+                "sha384-{}",
+                base64::engine::general_purpose::STANDARD.encode(digest)
+            ))
+        }
+        _ => Ok(String::new()),
     }
-    Err(RuleError::Unsupported(
-        "90003: integrity hash needs the Sites tree".into(),
-    ))
 }
 
 #[derive(Default)]
@@ -165,7 +379,12 @@ impl PassiveScanRule for SubResourceIntegrity {
             }
         }
         for element in impacted {
-            integrity_hash_is_empty(msg, &element)?;
+            let hash = integrity_hash(cx, msg, &element)?;
+            let other = if hash.is_empty() {
+                hash
+            } else {
+                messages::format(&format!("{PREFIX}otherinfo"), &[&hash])
+            };
             cx.raise(
                 cx.new_alert()
                     .set_risk(RISK_MEDIUM)
@@ -176,7 +395,7 @@ impl PassiveScanRule for SubResourceIntegrity {
                     .set_evidence(element.text())
                     .set_cwe_id(345)
                     .set_wasc_id(15)
-                    .set_other_info(String::new()),
+                    .set_other_info(other),
             )?;
         }
         Ok(())
@@ -246,11 +465,26 @@ struct UriParser<'a> {
     input: &'a [u16],
     ipv6_byte_count: i32,
     host: Option<(usize, usize)>,
+    scheme: Option<(usize, usize)>,
+    opaque: bool,
+    authority: Option<(usize, usize)>,
+    user_info: Option<(usize, usize)>,
+    port: i32,
+    path: Option<(usize, usize)>,
+    query: Option<(usize, usize)>,
+    fragment: Option<(usize, usize)>,
 }
 
 type U<T> = Result<T, UriError>;
 
 impl UriParser<'_> {
+    /// `parseAuthority`'s "undo results of failed parse".
+    fn reset_server(&mut self) {
+        self.user_info = None;
+        self.host = None;
+        self.port = -1;
+    }
+
     fn ch(&self, i: usize) -> u16 {
         self.input[i]
     }
@@ -349,6 +583,7 @@ impl UriParser<'_> {
                 }
                 self.check_chars(0, 1, 0, H_ALPHA)?;
                 self.check_chars(1, colon, L_SCHEME, H_SCHEME)?;
+                self.scheme = Some((0, colon));
                 p = colon + 1;
                 if self.at(p, n, b'/') {
                     p = self.parse_hierarchical(p, n)?;
@@ -358,6 +593,7 @@ impl UriParser<'_> {
                         return Err(UriError::Syntax);
                     }
                     self.check_chars(p, q, L_URIC, H_URIC)?;
+                    self.opaque = true;
                     p = q;
                 }
                 true
@@ -369,6 +605,7 @@ impl UriParser<'_> {
         };
         if self.at(p, n, b'#') {
             self.check_chars(p + 1, n, L_URIC, H_URIC)?;
+            self.fragment = Some((p + 1, n));
             p = n;
         }
         if p < n {
@@ -390,11 +627,13 @@ impl UriParser<'_> {
         }
         let q = self.scan_stop(p, n, "?#");
         self.check_chars(p, q, L_PATH, H_PATH)?;
+        self.path = Some((p, q));
         p = q;
         if self.at(p, n, b'?') {
             p += 1;
             let q = self.scan_stop(p, n, "#");
             self.check_chars(p, q, L_URIC, H_URIC)?;
+            self.query = Some((p, q));
             p = q;
         }
         Ok(p)
@@ -407,6 +646,7 @@ impl UriParser<'_> {
             self.scan_mask(p, n, L_SERVER, H_SERVER)? == n
         };
         let reg_chars = self.scan_mask(p, n, L_REG_NAME, H_REG_NAME)? == n;
+        self.authority = Some((p, n));
         if reg_chars && !server_chars {
             return Ok(n);
         }
@@ -416,7 +656,7 @@ impl UriParser<'_> {
             match self.parse_server(p, n, skip_parse_exception) {
                 Ok(end) if end < n => {
                     if skip_parse_exception {
-                        self.host = None;
+                        self.reset_server();
                         q = p;
                     } else {
                         return Err(UriError::Syntax);
@@ -424,7 +664,7 @@ impl UriParser<'_> {
                 }
                 Ok(end) => q = end,
                 Err(UriError::Syntax) => {
-                    self.host = None;
+                    self.reset_server();
                     q = p;
                 }
                 Err(e) => return Err(e),
@@ -442,6 +682,7 @@ impl UriParser<'_> {
             && self.at(q, n, b'@')
         {
             self.check_chars(p, q, L_USERINFO, H_USERINFO)?;
+            self.user_info = Some((p, q));
             p = q + 1;
         }
         if self.at(p, n, b'[') {
@@ -478,7 +719,7 @@ impl UriParser<'_> {
             let q = self.scan_stop(p, n, "/");
             if q > p {
                 self.check_chars(p, q, L_DIGIT, 0)?;
-                self.parse_int(p, q).map_err(|_| UriError::Syntax)?;
+                self.port = self.parse_int(p, q).map_err(|_| UriError::Syntax)?;
                 p = q;
             }
         } else if p < n && skip_parse_exception {

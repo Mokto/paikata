@@ -3,8 +3,8 @@
 use super::alert::{Alert, AlertBuilder, AlertMessage, host_name, string_hash};
 use super::messages;
 use super::scan::{
-    History, HttpMessage, Options, PassiveScan, PassiveScanRule, RuleError, ScanContext,
-    TYPE_AUTHENTICATION, TYPE_SPIDER, anti_csrf_token_names_string, is_anti_csrf_token,
+    History, HttpMessage, Options, PassiveScan, PassiveScanRule, RuleError, ScanContext, Session,
+    SiteRef, TYPE_AUTHENTICATION, TYPE_SPIDER, anti_csrf_token_names_string, is_anti_csrf_token,
 };
 use super::store::{AlertStore, ContextUrl, escape_control_chrs, findings};
 use crate::Reason;
@@ -402,7 +402,7 @@ fn scan_task_runs_rules_in_zap_order() {
         "<form><input name=csrf></form>",
         TYPE_SPIDER,
     );
-    let outcome = scan.scan(&msg, &mut store).unwrap();
+    let outcome = scan.scan(&msg, &Session::default(), &mut store).unwrap();
     assert_eq!(outcome.exceptions, vec![(10020, "boom".to_string())]);
     let calls = CALLS.with(|c| c.take());
     assert_eq!(
@@ -422,6 +422,62 @@ fn scan_task_runs_rules_in_zap_order() {
     assert_eq!(names, [(1, "Rule 10003".into()), (1, "Rule 10038".into())]);
 
     let other = http_message("http://t.example/", "", TYPE_AUTHENTICATION);
-    scan.scan(&other, &mut store).unwrap();
+    scan.scan(&other, &Session::default(), &mut store).unwrap();
     assert!(CALLS.with(|c| c.take()).is_empty());
+}
+
+fn record(method: &str, url: &str, node: Option<&str>, status: &str) -> HttpMessage {
+    let mut msg = http_message(url, "body", TYPE_SPIDER);
+    msg.request_header =
+        HttpRequestHeader::parse(&format!("{method} {url} HTTP/1.1\r\n\r\n"), false).unwrap();
+    msg.response_header = HttpResponseHeader::parse(&format!("HTTP/1.1 {status}\r\n\r\n")).unwrap();
+    msg.node_name = node.map(String::from);
+    msg
+}
+
+/// `SiteMap.addPath` / `findNode` branches the rule corpus does not reach.
+#[test]
+fn sites_tree_follows_zap() {
+    let mut s = Session::default();
+    let found = |s: &Session, url: &str| match s.find_node(&Uri::new(url, true).unwrap()) {
+        Ok(Some(SiteRef::Record(m))) => Ok(Some(m.history.unwrap().id)),
+        Ok(Some(SiteRef::Temporary)) => Ok(Some(0)),
+        Ok(None) => Ok(None),
+        Err(e) => Err(e),
+    };
+    let host = "https://a.example";
+    // A path-less request becomes the host node's reference; the host node took id 2.
+    assert_eq!(s.add(record("GET", host, Some(host), "404 X"), 2, true), 1);
+    let app = format!("{host}/js/app.js");
+    assert_eq!(s.add(record("GET", &app, Some(&app), "404 X"), 2, true), 3);
+    assert_eq!(found(&s, host), Ok(Some(1)));
+    // A 200 replaces the leaf's reference, another status does not.
+    assert_eq!(s.add(record("GET", &app, Some(&app), "200 OK"), 2, true), 5);
+    assert_eq!(s.add(record("GET", &app, Some(&app), "500 X"), 2, true), 6);
+    assert_eq!(found(&s, &app), Ok(Some(5)));
+    // Structural lookup finds the folder (temporary record); a query changes the leaf.
+    assert_eq!(found(&s, &format!("{host}/js")), Ok(Some(0)));
+    assert_eq!(found(&s, &format!("{app}?v=1")), Ok(None));
+    // Not in the tree: no node, no temporary record.
+    assert_eq!(
+        s.add(
+            record("GET", &format!("{host}/x/y"), None, "200 OK"),
+            2,
+            false
+        ),
+        7
+    );
+    assert_eq!(found(&s, &format!("{host}/x")), Ok(None));
+    // A leaf whose node name is unknown fails lookups it could answer.
+    let form = format!("{host}/form");
+    assert_eq!(s.add(record("POST", &form, None, "200 OK"), 2, true), 8);
+    assert_eq!(found(&s, &form), Ok(None));
+    assert!(found(&s, &format!("{host}/POST:form")).is_err());
+    assert_eq!(s.last_id(), Some(8));
+    assert_eq!(
+        s.records_desc(5, 7)
+            .map(|m| m.history.unwrap().id)
+            .collect::<Vec<_>>(),
+        [7, 6, 5]
+    );
 }

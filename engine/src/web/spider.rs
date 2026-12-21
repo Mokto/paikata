@@ -10,7 +10,7 @@ mod url;
 
 use crate::web::jericho::Source;
 use crate::web::message::body::{HttpBody, provided_charset};
-use crate::web::message::header::{HttpResponseHeader, status};
+use crate::web::message::header::{HttpRequestHeader, HttpResponseHeader, status};
 use crate::web::message::uri::{Uri, java_cmp};
 use regex::Regex;
 use std::collections::{HashSet, VecDeque};
@@ -412,41 +412,208 @@ impl parsers::Found for Found {
     }
 }
 
-/// The parts of ZAP's Sites tree (`SiteMap`) that `maxChildren` reads: node names per parent.
+/// ZAP's Sites tree (`SiteMap`): node names per parent and, for the passive scan, each node's
+/// history reference.
 #[derive(Default)]
-struct SiteTree {
+pub(crate) struct SiteTree {
     names: Vec<String>,
     children: Vec<Vec<usize>>,
+    roots: Vec<usize>,
+    hrefs: Vec<Href>,
+    /// Leaves whose name is only known up to its `METHOD:folder` prefix (`names` holds it).
+    unknown: Vec<bool>,
 }
+
+/// A Sites tree node's `getHistoryReference()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Href {
+    /// Spider bookkeeping only.
+    None,
+    /// The `TYPE_TEMPORARY` record `createReference` writes for a host or folder node: a GET
+    /// with an empty response.
+    Temporary(i32),
+    /// A history record: `(id, response status code)`.
+    Record(i32, i32),
+}
+
+/// The Sites tree's answer cannot be told: a leaf name it would compare is unknown.
+#[derive(Debug)]
+pub(crate) struct Unknown;
 
 impl SiteTree {
     fn child(&self, parent: Option<usize>, name: &str) -> Option<usize> {
-        let ids = match parent {
-            Some(p) => self.children.get(p)?,
-            None => &self.roots(),
-        };
-        ids.iter().copied().find(|&i| self.names[i] == name)
+        self.find(parent, name).ok().flatten()
     }
 
-    fn roots(&self) -> Vec<usize> {
-        let mut has_parent = vec![false; self.names.len()];
-        for c in self.children.iter().flatten() {
-            has_parent[*c] = true;
+    /// `findChild(parent, name)`; `Err` when a leaf of unknown name could be the match.
+    fn find(&self, parent: Option<usize>, name: &str) -> Result<Option<usize>, Unknown> {
+        let ids = match parent {
+            Some(p) => &self.children[p],
+            None => &self.roots,
+        };
+        let mut found = None;
+        for &i in ids {
+            if self.unknown[i] {
+                if name.starts_with(&self.names[i]) {
+                    return Err(Unknown);
+                }
+            } else if self.names[i] == name {
+                found = Some(i);
+            }
         }
-        (0..self.names.len()).filter(|&i| !has_parent[i]).collect()
+        Ok(found)
+    }
+
+    fn push(&mut self, parent: Option<usize>, name: &str, href: Href, unknown: bool) -> usize {
+        self.names.push(name.to_string());
+        self.children.push(Vec::new());
+        self.hrefs.push(href);
+        self.unknown.push(unknown);
+        let id = self.names.len() - 1;
+        match parent {
+            Some(p) => self.children[p].push(id),
+            None => self.roots.push(id),
+        }
+        id
     }
 
     fn add_child(&mut self, parent: Option<usize>, name: &str) -> usize {
-        if let Some(i) = self.child(parent, name) {
-            return i;
+        match self.child(parent, name) {
+            Some(i) => i,
+            None => self.push(parent, name, Href::None, false),
         }
-        self.names.push(name.to_string());
-        self.children.push(Vec::new());
-        let id = self.names.len() - 1;
-        if let Some(p) = parent {
-            self.children[p].push(id);
+    }
+
+    /// `findAndAddChild`: a new host or folder node gets a `TYPE_TEMPORARY` record, the next
+    /// history id.
+    fn find_and_add_child(
+        &mut self,
+        parent: Option<usize>,
+        name: &str,
+        last_id: &mut i32,
+    ) -> Result<usize, Unknown> {
+        if let Some(i) = self.find(parent, name)? {
+            return Ok(i);
         }
-        id
+        *last_id += 1;
+        Ok(self.push(parent, name, Href::Temporary(*last_id), false))
+    }
+
+    /// `SiteMap.addPath(ref, msg)` for history record `id` whose request is `method uri` and
+    /// whose `SessionStructure.getNodeName` is `node_name`; new host and folder nodes take ids
+    /// after `last_id`. `Err` leaves the tree as far as ZAP is known to have built it.
+    pub(crate) fn add_path(
+        &mut self,
+        uri: &Uri,
+        method: &str,
+        node_name: Option<&str>,
+        status: i32,
+        id: i32,
+        last_id: &mut i32,
+    ) -> Result<(), Unknown> {
+        // `getHostName` or `createReference`'s `getURI().getPath()` throwing adds nothing.
+        let (Some(host), Some(path)) = (host_name(uri), tree_path(uri)) else {
+            return Ok(());
+        };
+        let mut parent = self.find_and_add_child(None, &host, last_id)?;
+        let mut leaf = None;
+        for (i, folder) in path.iter().enumerate() {
+            if folder.is_empty() {
+                continue;
+            }
+            if i == path.len() - 1 {
+                leaf = Some(self.find_and_add_leaf(
+                    parent, folder, &host, &path, method, node_name, status, id,
+                )?);
+            } else {
+                parent = self.find_and_add_child(Some(parent), folder, last_id)?;
+            }
+        }
+        if leaf.is_none() {
+            self.hrefs[parent] = Href::Record(id, status);
+        }
+        Ok(())
+    }
+
+    /// `findAndAddLeaf`: the leaf name is `METHOD:folder` plus the parameters part of the
+    /// message's node name (both are `getParamsString(session, msg)`).
+    #[allow(clippy::too_many_arguments)]
+    fn find_and_add_leaf(
+        &mut self,
+        parent: usize,
+        folder: &str,
+        host: &str,
+        path: &[String],
+        method: &str,
+        node_name: Option<&str>,
+        status: i32,
+        id: i32,
+    ) -> Result<usize, Unknown> {
+        let prefix = format!("{method}:{folder}");
+        let url = paths_to_url(host, path);
+        let params = node_name.and_then(|n| {
+            let rest = n.strip_prefix(url.as_str())?;
+            match rest.strip_prefix(' ') {
+                Some(p) if p.starts_with('(') => Some(p),
+                None if rest.is_empty() => Some(""),
+                _ => None,
+            }
+        });
+        let Some(params) = params else {
+            return Ok(self.push(Some(parent), &prefix, Href::Record(id, status), true));
+        };
+        let name = format!("{prefix}{params}");
+        let Some(node) = self.find(Some(parent), &name)? else {
+            return Ok(self.push(Some(parent), &name, Href::Record(id, status), false));
+        };
+        if let Href::Record(_, current) = self.hrefs[node]
+            && (status == status::OK || status == current)
+        {
+            self.hrefs[node] = Href::Record(id, status);
+        }
+        Ok(node)
+    }
+
+    /// `SiteMap.findNode(uri)`: the structural node, else the GET leaf.
+    pub(crate) fn find_node(&self, uri: &Uri) -> Result<Option<Href>, Unknown> {
+        let node = match self.find_node_with(uri, false)? {
+            Some(n) => Some(n),
+            None => self.find_node_with(uri, true)?,
+        };
+        Ok(node.map(|n| self.hrefs[n]))
+    }
+
+    /// `findNode(uri, method, null)` with `method` null or GET; exceptions it catches return the
+    /// node reached so far.
+    fn find_node_with(&self, uri: &Uri, get: bool) -> Result<Option<usize>, Unknown> {
+        let Some(host) = host_name(uri) else {
+            return Ok(None);
+        };
+        let Some(mut node) = self.find(None, &host)? else {
+            return Ok(None);
+        };
+        let Some(path) = tree_path(uri) else {
+            return Ok(Some(node));
+        };
+        for (i, folder) in path.iter().enumerate() {
+            if folder.is_empty() {
+                continue;
+            }
+            if get && i == path.len() - 1 {
+                // `new HttpMessage(uri)` re-parses the request line.
+                let Ok(header) =
+                    HttpRequestHeader::parse(&format!("GET {uri} HTTP/1.1\r\n\r\n"), false)
+                else {
+                    return Ok(Some(node));
+                };
+                return self.find(Some(node), &leaf_name(folder, header.uri()));
+            }
+            match self.find(Some(node), folder)? {
+                Some(n) => node = n,
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(node))
     }
 
     /// `SiteMap.addPath(ref, msg)` for a GET without body.
@@ -514,6 +681,18 @@ fn host_name(uri: &Uri) -> Option<String> {
         name.push_str(&format!(":{port}"));
     }
     Some(name)
+}
+
+/// `SessionStructure.pathsToUrl(host, paths, paths.size())`.
+fn paths_to_url(host: &str, path: &[String]) -> String {
+    let mut url = host.to_string();
+    for p in path {
+        if !url.is_empty() && !p.starts_with('/') {
+            url.push('/');
+        }
+        url.push_str(p);
+    }
+    url
 }
 
 /// `StandardParameterParser.getTreePath(uri)` without structural parameters.
@@ -611,3 +790,215 @@ fn url_decode(s: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod site_tree_tests {
+    use super::{Href, SiteTree, Unknown};
+    use crate::web::message::uri::Uri;
+
+    fn uri(url: &str) -> Uri {
+        Uri::new(url, true).unwrap()
+    }
+
+    /// `Session::add`: the record takes the next id, then new host/folder nodes the ones after.
+    fn add(
+        t: &mut SiteTree,
+        last: &mut i32,
+        url: &str,
+        method: &str,
+        name: Option<&str>,
+        status: i32,
+    ) -> i32 {
+        *last += 1;
+        let id = *last;
+        t.add_path(&uri(url), method, name, status, id, last)
+            .unwrap();
+        id
+    }
+
+    fn find(t: &SiteTree, url: &str) -> Result<Option<Href>, Unknown> {
+        t.find_node(&uri(url))
+    }
+
+    fn get(t: &SiteTree, url: &str) -> Option<Href> {
+        find(t, url).unwrap()
+    }
+
+    const H: &str = "https://h.example";
+
+    #[test]
+    fn host_and_folders_take_temporary_ids_and_host_is_replaced_by_a_record() {
+        let (mut t, mut last) = (SiteTree::default(), 0);
+        let leaf = add(
+            &mut t,
+            &mut last,
+            &format!("{H}/a/b"),
+            "GET",
+            Some(&format!("{H}/a/b")),
+            200,
+        );
+        assert_eq!((leaf, last), (1, 3));
+        assert_eq!(get(&t, H), Some(Href::Temporary(2)));
+        assert_eq!(get(&t, &format!("{H}/a")), Some(Href::Temporary(3)));
+        assert_eq!(get(&t, &format!("{H}/a/b")), Some(Href::Record(1, 200)));
+        let host = add(&mut t, &mut last, H, "GET", Some(H), 404);
+        assert_eq!((host, last), (4, 4));
+        assert_eq!(get(&t, H), Some(Href::Record(4, 404)));
+    }
+
+    #[test]
+    fn existing_leaf_keeps_its_record_unless_status_is_200_or_unchanged() {
+        let (mut t, mut last) = (SiteTree::default(), 0);
+        let url = format!("{H}/y");
+        let name = Some(url.as_str());
+        let first = add(&mut t, &mut last, &url, "GET", name, 302);
+        add(&mut t, &mut last, &url, "GET", name, 404);
+        assert_eq!(get(&t, &url), Some(Href::Record(first, 302)));
+        let same = add(&mut t, &mut last, &url, "GET", name, 302);
+        assert_eq!(get(&t, &url), Some(Href::Record(same, 302)));
+        let ok = add(&mut t, &mut last, &url, "GET", name, 200);
+        assert_eq!(get(&t, &url), Some(Href::Record(ok, 200)));
+        add(&mut t, &mut last, &url, "GET", name, 500);
+        assert_eq!(get(&t, &url), Some(Href::Record(ok, 200)));
+    }
+
+    #[test]
+    fn unknown_leaf_name_poisons_lookups_it_could_match() {
+        let (mut t, mut last) = (SiteTree::default(), 0);
+        add(&mut t, &mut last, &format!("{H}/z?q=1"), "GET", None, 200);
+        add(
+            &mut t,
+            &mut last,
+            &format!("{H}/w"),
+            "GET",
+            Some(&format!("{H}/w")),
+            200,
+        );
+        assert!(find(&t, &format!("{H}/z?q=1")).is_err());
+        assert!(find(&t, &format!("{H}/zz")).is_err());
+        assert!(matches!(get(&t, &format!("{H}/w")), Some(Href::Record(..))));
+        assert!(
+            t.add_path(
+                &uri(&format!("{H}/z")),
+                "GET",
+                Some(&format!("{H}/z")),
+                200,
+                9,
+                &mut last
+            )
+            .is_err()
+        );
+        let mut other = SiteTree::default();
+        add(
+            &mut other,
+            &mut last,
+            &format!("{H}/z"),
+            "GET",
+            Some(&format!("{H}/zz")),
+            200,
+        );
+        assert!(find(&other, &format!("{H}/z")).is_err());
+        let mut params = SiteTree::default();
+        let id = add(
+            &mut params,
+            &mut last,
+            &format!("{H}/z"),
+            "GET",
+            Some(&format!("{H}/z (x)")),
+            200,
+        );
+        assert_eq!(
+            get(&params, &format!("{H}/z?x=1")),
+            Some(Href::Record(id, 200))
+        );
+        assert_eq!(get(&params, &format!("{H}/z")), None);
+    }
+
+    #[test]
+    fn lookup_misses() {
+        let (mut t, mut last) = (SiteTree::default(), 0);
+        add(
+            &mut t,
+            &mut last,
+            &format!("{H}/p"),
+            "POST",
+            Some(&format!("{H}/p")),
+            200,
+        );
+        assert_eq!(get(&t, "https://other.example/p"), None);
+        assert_eq!(get(&t, "http://h.example/p"), None);
+        assert_eq!(get(&t, &format!("{H}/nothere")), None);
+        assert_eq!(get(&t, &format!("{H}/no/such/folder")), None);
+        assert_eq!(
+            get(&t, &format!("{H}/p")),
+            None,
+            "only a GET leaf is looked up"
+        );
+    }
+
+    #[test]
+    fn query_parameter_names_are_part_of_the_leaf_name() {
+        let (mut t, mut last) = (SiteTree::default(), 0);
+        let id = add(
+            &mut t,
+            &mut last,
+            &format!("{H}/q?b=1&a=2"),
+            "GET",
+            Some(&format!("{H}/q (a,b)")),
+            200,
+        );
+        assert_eq!(
+            get(&t, &format!("{H}/q?a=9&b=8")),
+            Some(Href::Record(id, 200))
+        );
+        assert_eq!(get(&t, &format!("{H}/q")), None);
+        assert_eq!(get(&t, &format!("{H}/q?a=1")), None);
+        let bare = add(
+            &mut t,
+            &mut last,
+            &format!("{H}/q"),
+            "GET",
+            Some(&format!("{H}/q")),
+            200,
+        );
+        assert_eq!(get(&t, &format!("{H}/q")), Some(Href::Record(bare, 200)));
+        assert_eq!(
+            get(&t, &format!("{H}/q?b=&a=")),
+            Some(Href::Record(id, 200))
+        );
+    }
+
+    #[test]
+    fn folder_node_wins_over_leaf_of_the_same_path() {
+        let (mut t, mut last) = (SiteTree::default(), 0);
+        let leaf = add(
+            &mut t,
+            &mut last,
+            &format!("{H}/e"),
+            "GET",
+            Some(&format!("{H}/e")),
+            200,
+        );
+        assert_eq!(get(&t, &format!("{H}/e")), Some(Href::Record(leaf, 200)));
+        add(
+            &mut t,
+            &mut last,
+            &format!("{H}/e/f"),
+            "GET",
+            Some(&format!("{H}/e/f")),
+            200,
+        );
+        let folder = last;
+        assert_eq!(get(&t, &format!("{H}/e")), Some(Href::Temporary(folder)));
+        let slash = add(
+            &mut t,
+            &mut last,
+            &format!("{H}/d/"),
+            "GET",
+            Some(&format!("{H}/d/")),
+            200,
+        );
+        assert_eq!(get(&t, &format!("{H}/d")), Some(Href::Temporary(last)));
+        assert_eq!(get(&t, &format!("{H}/d/")), Some(Href::Record(slash, 200)));
+    }
+}

@@ -91,6 +91,41 @@ s10112 = [
     ("context", one(res=["Set-Cookie: sid=abcdefghijkl"]), ("ctx",)),
 ]
 
+
+def page(path="/app", req=(), res=(), body="<p>y</p>", **kw):
+    return lambda h: msg(h, path=path, req=req, res=[HTML_CT, *res], body=body, **kw)
+
+
+def fillers(n):
+    return [page(f"/f{i}") for i in range(n)]
+
+
+# HIGH confidence: a request token not seen in a scanned response, found in another history record.
+s10112 += [
+    ("src-url", [page("/login?sid=abcdefghijkl"), page(req=["Cookie: SESS=abcdefghijkl"])], ()),
+    ("src-later", [page(req=["Cookie: SESS=zyxwvutsrqpo"]), page("/later", res=["X-Token: zyxwvutsrqpo"])], ()),
+    ("src-header", [page("/start", res=["X-Session: hdrvalue12345"]), page(req=["Cookie: S=hdrvalue12345"])], ()),
+    ("src-cookie-302", [page("/go", status="302 Found", res=["Location: /app", "Set-Cookie: sid=cookie302abc"]),
+                        page(req=["Cookie: sid=cookie302abc"])], ()),
+    ("src-cookie-image", [lambda h: msg(h, path="/logo.png", res=["Set-Cookie: img=imagecookie12"]),
+                          page(req=["Cookie: img=imagecookie12"])], ()),
+    ("src-json-key", [lambda h: msg(h, path="/api", res=[JSON_CT], body='{"session":{"key":"jsonvalue1234"}}'),
+                      page(req=["Cookie: K=jsonvalue1234"])], ()),
+    ("src-json-escaped", [page(req=["Cookie: T=abc/def/ghijk"]),
+                          lambda h: msg(h, path="/api", res=[JSON_CT], body='{"data":{"token":"abc\\/def\\/ghijk"}}')], ()),
+    ("src-json-escaped-first", [lambda h: msg(h, path="/api", res=[JSON_CT], body='{"sid":"abc\\/def\\/xyzzy"}'),
+                                page(req=["Cookie: T=abc/def/xyzzy"])], ()),
+    ("src-urlencoded", [page("/start?k=a+b+c+d+e+f"), page(req=["X-Auth: a b c d e f"])], ()),
+    ("src-none-in-body-only", [page("/start", body="<p>qwertyuiopas</p>"), page(req=["Cookie: S=qwertyuiopas"])], ()),
+    ("src-newest-first", [page("/a?x=mnbvcxzlkjhg"), page("/b?y=mnbvcxzlkjhg"), page(req=["Cookie: S=mnbvcxzlkjhg"])], ()),
+    ("src-newest-first-folders", [page("/d1/d2/a?x=newestfold12"), page("/e1/b?y=newestfold12"),
+                                  page("/e1/e2/app", req=["Cookie: S=newestfold12"])], ()),
+    ("src-bearer", [page("/cb?access=bearertok12345"), page(req=["Authorization: Bearer bearertok12345"])], ()),
+    ("src-bearer-colon", [page("/cb?access=colontok1234"), page(req=["Authorization: bearer: colontok1234"])], ()),
+    ("src-window-inside", [page("/s?w=windowtoken01"), *fillers(198), page(req=["Cookie: S=windowtoken01"])], ()),
+    ("src-window-outside", [page("/s?w=windowtoken02"), *fillers(199), page(req=["Cookie: S=windowtoken02"])], ()),
+]
+
 s10113 = [
     ("basic-challenge", one(status="401 Unauthorized", res=["WWW-Authenticate: Basic realm=x"]), ("ctx",)),
     ("digest-challenge", one(status="401 Unauthorized", res=["WWW-Authenticate: Digest realm=x"]), ("ctx",)),

@@ -808,5 +808,4044 @@
     "tree": "structure"
    }
   ]
+ },
+ {
+  "name": "extra-10112-src-url",
+  "source": "crafted for rule 10112: src-url",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-url.b10-10112.example/login?sid=abcdefghijkl HTTP/1.1\r\nHost: src-url.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-url.b10-10112.example/app HTTP/1.1\r\nHost: src-url.b10-10112.example\r\nCookie: SESS=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-later",
+  "source": "crafted for rule 10112: src-later",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-later.b10-10112.example/app HTTP/1.1\r\nHost: src-later.b10-10112.example\r\nCookie: SESS=zyxwvutsrqpo\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-later.b10-10112.example/later HTTP/1.1\r\nHost: src-later.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Token: zyxwvutsrqpo\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-header",
+  "source": "crafted for rule 10112: src-header",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-header.b10-10112.example/start HTTP/1.1\r\nHost: src-header.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Session: hdrvalue12345\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-header.b10-10112.example/app HTTP/1.1\r\nHost: src-header.b10-10112.example\r\nCookie: S=hdrvalue12345\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-cookie-302",
+  "source": "crafted for rule 10112: src-cookie-302",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-cookie-302.b10-10112.example/go HTTP/1.1\r\nHost: src-cookie-302.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: /app\r\nSet-Cookie: sid=cookie302abc\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-cookie-302.b10-10112.example/app HTTP/1.1\r\nHost: src-cookie-302.b10-10112.example\r\nCookie: sid=cookie302abc\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-cookie-image",
+  "source": "crafted for rule 10112: src-cookie-image",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-cookie-image.b10-10112.example/logo.png HTTP/1.1\r\nHost: src-cookie-image.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: img=imagecookie12\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-cookie-image.b10-10112.example/app HTTP/1.1\r\nHost: src-cookie-image.b10-10112.example\r\nCookie: img=imagecookie12\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-json-key",
+  "source": "crafted for rule 10112: src-json-key",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-json-key.b10-10112.example/api HTTP/1.1\r\nHost: src-json-key.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"session\":{\"key\":\"jsonvalue1234\"}}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-json-key.b10-10112.example/app HTTP/1.1\r\nHost: src-json-key.b10-10112.example\r\nCookie: K=jsonvalue1234\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-json-escaped",
+  "source": "crafted for rule 10112: src-json-escaped",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-json-escaped.b10-10112.example/app HTTP/1.1\r\nHost: src-json-escaped.b10-10112.example\r\nCookie: T=abc/def/ghijk\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-json-escaped.b10-10112.example/api HTTP/1.1\r\nHost: src-json-escaped.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"data\":{\"token\":\"abc\\/def\\/ghijk\"}}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-json-escaped-first",
+  "source": "crafted for rule 10112: src-json-escaped-first",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-json-escaped-first.b10-10112.example/api HTTP/1.1\r\nHost: src-json-escaped-first.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"sid\":\"abc\\/def\\/xyzzy\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-json-escaped-first.b10-10112.example/app HTTP/1.1\r\nHost: src-json-escaped-first.b10-10112.example\r\nCookie: T=abc/def/xyzzy\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-urlencoded",
+  "source": "crafted for rule 10112: src-urlencoded",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-urlencoded.b10-10112.example/start?k=a+b+c+d+e+f HTTP/1.1\r\nHost: src-urlencoded.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-urlencoded.b10-10112.example/app HTTP/1.1\r\nHost: src-urlencoded.b10-10112.example\r\nX-Auth: a b c d e f\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-none-in-body-only",
+  "source": "crafted for rule 10112: src-none-in-body-only",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-none-in-body-only.b10-10112.example/start HTTP/1.1\r\nHost: src-none-in-body-only.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>qwertyuiopas</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-none-in-body-only.b10-10112.example/app HTTP/1.1\r\nHost: src-none-in-body-only.b10-10112.example\r\nCookie: S=qwertyuiopas\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-newest-first",
+  "source": "crafted for rule 10112: src-newest-first",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-newest-first.b10-10112.example/a?x=mnbvcxzlkjhg HTTP/1.1\r\nHost: src-newest-first.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-newest-first.b10-10112.example/b?y=mnbvcxzlkjhg HTTP/1.1\r\nHost: src-newest-first.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-newest-first.b10-10112.example/app HTTP/1.1\r\nHost: src-newest-first.b10-10112.example\r\nCookie: S=mnbvcxzlkjhg\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-newest-first-folders",
+  "source": "crafted for rule 10112: src-newest-first-folders",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-newest-first-folders.b10-10112.example/d1/d2/a?x=newestfold12 HTTP/1.1\r\nHost: src-newest-first-folders.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-newest-first-folders.b10-10112.example/e1/b?y=newestfold12 HTTP/1.1\r\nHost: src-newest-first-folders.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-newest-first-folders.b10-10112.example/e1/e2/app HTTP/1.1\r\nHost: src-newest-first-folders.b10-10112.example\r\nCookie: S=newestfold12\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-bearer",
+  "source": "crafted for rule 10112: src-bearer",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-bearer.b10-10112.example/cb?access=bearertok12345 HTTP/1.1\r\nHost: src-bearer.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-bearer.b10-10112.example/app HTTP/1.1\r\nHost: src-bearer.b10-10112.example\r\nAuthorization: Bearer bearertok12345\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-bearer-colon",
+  "source": "crafted for rule 10112: src-bearer-colon",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-bearer-colon.b10-10112.example/cb?access=colontok1234 HTTP/1.1\r\nHost: src-bearer-colon.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-bearer-colon.b10-10112.example/app HTTP/1.1\r\nHost: src-bearer-colon.b10-10112.example\r\nAuthorization: bearer: colontok1234\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-window-inside",
+  "source": "crafted for rule 10112: src-window-inside",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/s?w=windowtoken01 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f0 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f1 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f2 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f3 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f4 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f5 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f6 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f7 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f8 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f9 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f10 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f11 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f12 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f13 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f14 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f15 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f16 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f17 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f18 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f19 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f20 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f21 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f22 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f23 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f24 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f25 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f26 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f27 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f28 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f29 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f30 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f31 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f32 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f33 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f34 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f35 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f36 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f37 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f38 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f39 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f40 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f41 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f42 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f43 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f44 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f45 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f46 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f47 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f48 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f49 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f50 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f51 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f52 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f53 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f54 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f55 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f56 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f57 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f58 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f59 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f60 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f61 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f62 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f63 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f64 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f65 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f66 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f67 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f68 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f69 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f70 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f71 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f72 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f73 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f74 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f75 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f76 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f77 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f78 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f79 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f80 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f81 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f82 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f83 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f84 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f85 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f86 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f87 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f88 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f89 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f90 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f91 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f92 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f93 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f94 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f95 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f96 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f97 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f98 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f99 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f100 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f101 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f102 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f103 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f104 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f105 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f106 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f107 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f108 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f109 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f110 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f111 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f112 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f113 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f114 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f115 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f116 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f117 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f118 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f119 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f120 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f121 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f122 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f123 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f124 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f125 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f126 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f127 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f128 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f129 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f130 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f131 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f132 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f133 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f134 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f135 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f136 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f137 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f138 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f139 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f140 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f141 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f142 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f143 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f144 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f145 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f146 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f147 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f148 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f149 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f150 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f151 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f152 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f153 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f154 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f155 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f156 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f157 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f158 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f159 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f160 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f161 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f162 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f163 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f164 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f165 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f166 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f167 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f168 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f169 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f170 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f171 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f172 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f173 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f174 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f175 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f176 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f177 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f178 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f179 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f180 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f181 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f182 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f183 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f184 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f185 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f186 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f187 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f188 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f189 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f190 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f191 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f192 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f193 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f194 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f195 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f196 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/f197 HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-inside.b10-10112.example/app HTTP/1.1\r\nHost: src-window-inside.b10-10112.example\r\nCookie: S=windowtoken01\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-src-window-outside",
+  "source": "crafted for rule 10112: src-window-outside",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/s?w=windowtoken02 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f0 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f1 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f2 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f3 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f4 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f5 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f6 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f7 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f8 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f9 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f10 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f11 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f12 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f13 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f14 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f15 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f16 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f17 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f18 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f19 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f20 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f21 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f22 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f23 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f24 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f25 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f26 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f27 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f28 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f29 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f30 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f31 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f32 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f33 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f34 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f35 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f36 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f37 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f38 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f39 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f40 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f41 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f42 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f43 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f44 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f45 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f46 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f47 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f48 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f49 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f50 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f51 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f52 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f53 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f54 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f55 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f56 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f57 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f58 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f59 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f60 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f61 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f62 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f63 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f64 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f65 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f66 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f67 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f68 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f69 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f70 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f71 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f72 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f73 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f74 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f75 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f76 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f77 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f78 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f79 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f80 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f81 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f82 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f83 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f84 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f85 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f86 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f87 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f88 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f89 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f90 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f91 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f92 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f93 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f94 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f95 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f96 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f97 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f98 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f99 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f100 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f101 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f102 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f103 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f104 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f105 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f106 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f107 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f108 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f109 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f110 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f111 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f112 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f113 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f114 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f115 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f116 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f117 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f118 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f119 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f120 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f121 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f122 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f123 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f124 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f125 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f126 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f127 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f128 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f129 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f130 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f131 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f132 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f133 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f134 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f135 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f136 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f137 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f138 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f139 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f140 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f141 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f142 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f143 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f144 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f145 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f146 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f147 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f148 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f149 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f150 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f151 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f152 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f153 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f154 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f155 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f156 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f157 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f158 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f159 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f160 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f161 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f162 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f163 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f164 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f165 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f166 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f167 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f168 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f169 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f170 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f171 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f172 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f173 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f174 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f175 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f176 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f177 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f178 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f179 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f180 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f181 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f182 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f183 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f184 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f185 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f186 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f187 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f188 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f189 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f190 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f191 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f192 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f193 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f194 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f195 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f196 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f197 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/f198 HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://src-window-outside.b10-10112.example/app HTTP/1.1\r\nHost: src-window-outside.b10-10112.example\r\nCookie: S=windowtoken02\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<p>y</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
  }
 ]

@@ -48,11 +48,8 @@ mod retire;
 mod retrieved_from_cache;
 mod server_header;
 mod server_side_version;
-#[allow(dead_code)]
-// 10112 stays out of all() until rules can read the session history (`AuthUtils.findSessionTokenSource`).
 mod session_detection;
 mod strict_transport_security;
-#[allow(dead_code)] // 90003 stays out of all() until ScanContext exposes the Sites tree.
 mod sub_resource_integrity;
 mod suspicious_comments;
 #[cfg(test)]
@@ -137,10 +134,12 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<modern_app_detection::ModernAppDetection>,
         rule::<polyfill_cdn_script::PolyfillCdnScript>,
         rule::<directory_browsing::DirectoryBrowsing>,
+        rule::<sub_resource_integrity::SubResourceIntegrity>,
         rule::<suspicious_comments::SuspiciousComments>,
         rule::<csp::ContentSecurityPolicy>,
         rule::<wsdl_file::WsdlFile>,
         rule::<authentication_detection::AuthenticationDetection>,
+        rule::<session_detection::SessionDetection>,
         rule::<verification_detection::VerificationDetection>,
         rule::<retire::Retire>,
     ]

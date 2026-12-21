@@ -5,17 +5,20 @@
 //! (`isBetterAutoDetectSessionMagagement`) never applies and is left out.
 
 use super::authhelper::json::{Json, JsonError, to_json};
-use super::authhelper::{HISTORY_TYPES, hash_map_order, is_relevant_to_auth};
+use super::authhelper::{HISTORY_TYPES, hash_map_order, is_relevant_to_auth, url_encode};
 use super::cookie_http_only::java_whitespace;
-use super::params::lower;
+use super::params::{lower, url_params};
 use crate::web::jericho::Source;
-use crate::web::pscan::alert::{CONFIDENCE_MEDIUM, RISK_INFO, eq_ignore_case, string_hash};
+use crate::web::pscan::alert::{
+    CONFIDENCE_HIGH, CONFIDENCE_MEDIUM, RISK_INFO, eq_ignore_case, string_hash,
+};
 use crate::web::pscan::messages;
 use crate::web::pscan::scan::{
-    HttpMessage, PassiveScanRule, RuleError, ScanContext, TYPE_AUTHENTICATION,
+    HttpMessage, PassiveScanRule, RuleError, ScanContext, Session, TYPE_AUTHENTICATION,
 };
 
 const HEADER_SOURCE: &str = "header";
+const URL_SOURCE: &str = "url";
 const COOKIE_SOURCE: &str = "cookie";
 const JSON_SOURCE: &str = "json";
 /// `AuthUtils.HEADERS`.
@@ -267,6 +270,7 @@ impl SessionDetection {
         cx: &mut ScanContext,
         msg: &HttpMessage,
         tokens: Vec<SessionToken>,
+        confidence: i32,
     ) -> Result<(), RuleError> {
         if msg.history.map(|h| h.kind) == Some(TYPE_AUTHENTICATION) {
             // ZAP stores an alert on this temporary type against a new history record, which
@@ -279,8 +283,9 @@ impl SessionDetection {
         let other: Vec<String> = tokens.iter().map(SessionToken::token).collect();
         let alert = cx
             .new_alert()
+            .set_message(msg)
             .set_risk(RISK_INFO)
-            .set_confidence(CONFIDENCE_MEDIUM)
+            .set_confidence(confidence)
             .set_param(first.key.clone())
             .set_evidence(first.key.clone())
             .set_description(messages::string("authhelper.session-detect.desc"))
@@ -323,17 +328,123 @@ impl PassiveScanRule for SessionDetection {
         }
         let tokens = response_tokens(msg)?;
         if !tokens.is_empty() {
-            Self::process(cx, msg, tokens)?;
+            Self::process(cx, msg, tokens, CONFIDENCE_MEDIUM)?;
         }
         for token in request_tokens(msg)? {
-            if cx.state::<KnownTokens>().find_in(&token.value)?.is_none() {
-                // `AuthUtils.findSessionTokenSource` searches the session's history records,
-                // including ones not yet scanned, which rules cannot read.
-                return Err(RuleError::Unsupported(
-                    "session token source search needs the history records".into(),
-                ));
+            if cx.state::<KnownTokens>().find_in(&token.value)?.is_none()
+                && let Some((source, found)) =
+                    find_session_token_source(cx.session(), &token.value)?
+            {
+                Self::process(cx, source, vec![found], CONFIDENCE_HIGH)?;
             }
         }
         Ok(())
+    }
+}
+
+const MAX_NUM_RECORDS_TO_CHECK: i32 = 200;
+
+/// `HistoryProvider.findSessionTokenSource(value, -1)`: the newest of the last 200 history records
+/// (`getLastHistoryId()` when the scan runs, so possibly records not scanned yet) that its SQL
+/// query selects and in which `findToken` finds `value`.
+fn find_session_token_source<'s>(
+    session: &'s Session,
+    value: &str,
+) -> Result<Option<(&'s HttpMessage, SessionToken)>, RuleError> {
+    let last = session.last_id().ok_or_else(|| {
+        RuleError::Unsupported("history ids unknown after a Sites tree insertion".into())
+    })?;
+    if value.is_empty() {
+        return Err(RuleError::Unsupported(
+            "HSQLDB POSITION of an empty session token".into(),
+        ));
+    }
+    let first = (last - MAX_NUM_RECORDS_TO_CHECK).max(1);
+    let (encoded, escaped) = (url_encode(value), escape_json(value));
+    for msg in session.records_desc(first, last) {
+        let body = msg.response_body.bytes();
+        let request = msg.request_header.to_string();
+        let selected = msg.response_header.to_string().contains(value)
+            || contains(body, value.as_bytes())
+            || request.contains(value)
+            || request.contains(&encoded)
+            || contains(body, escaped.as_bytes());
+        if !selected {
+            continue;
+        }
+        match find_token(msg, value) {
+            Ok(Some(token)) => return Ok(Some((msg, token))),
+            Ok(None) | Err(RuleError::Exception(_)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(None)
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    needle.is_empty() || haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// `AuthUtils.findToken(msg, false, value)`.
+fn find_token(msg: &HttpMessage, value: &str) -> Result<Option<SessionToken>, RuleError> {
+    for h in msg.response_header.headers() {
+        if h.value == value {
+            return Ok(Some(SessionToken::new(HEADER_SOURCE, &h.name, &h.value)));
+        }
+    }
+    for p in url_params(msg) {
+        if p.value == value {
+            return Ok(Some(SessionToken::new(URL_SOURCE, &p.name, &p.value)));
+        }
+    }
+    for c in msg.response_header.http_cookies(None) {
+        if c.value == value {
+            return Ok(Some(SessionToken::new(COOKIE_SOURCE, &c.name, &c.value)));
+        }
+    }
+    // `addResponseBodyTokens`
+    let mut tokens = TokenMap::default();
+    if msg.response_body.length() <= MAX_LENGTH_RESPONSE_BODY && msg.response_header.is_json() {
+        let data = msg.response_body.to_string()?;
+        if !is_blank(data) && !extract_json_string(&mut tokens, data) {
+            response_body_tokens(msg, data, &mut tokens)?;
+        }
+    }
+    Ok(tokens.values()?.into_iter().find(|t| t.value == value))
+}
+
+/// commons-text `StringEscapeUtils.escapeJson(value)`.
+fn escape_json(value: &str) -> String {
+    let mut out = String::new();
+    for c in value.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '/' => out.push_str("\\/"),
+            '\u{8}' => out.push_str("\\b"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\u{c}' => out.push_str("\\f"),
+            '\r' => out.push_str("\\r"),
+            ' '..='~' => out.push(c),
+            c => {
+                let mut units = [0u16; 2];
+                for u in c.encode_utf16(&mut units) {
+                    out.push_str(&format!("\\u{:04X}", u));
+                }
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod escape_tests {
+    #[test]
+    fn escapes_json_like_commons_text() {
+        assert_eq!(
+            super::escape_json("\"\\/\n\u{7f}é😀x"),
+            "\\\"\\\\\\/\\n\\u007F\\u00E9\\uD83D\\uDE00x"
+        );
     }
 }
