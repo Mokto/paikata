@@ -20,15 +20,28 @@ root="$tmp/root"
 mkdir -p "$root/usr/lib/jvm/bin" "$root/zap" "$root/opt"
 printf metadata > "$root/opt/java"
 footprint() {
-    COPYFILE_DISABLE=1 tar -C "$root" -cf - . | python3 tests/runtime-footprint.py > "$tmp/footprint"
+    COPYFILE_DISABLE=1 tar -C "$root" -cf - . | python3 tests/runtime-footprint.py "$@" > "$tmp/footprint"
 }
-footprint
+reject_java() {
+    if footprint --require-java-free 2> "$tmp/error"; then exit 1; fi
+    grep -Fxq 'Java or ZAP runtime artifacts remain in the image' "$tmp/error"
+}
+footprint --require-java-free
 grep -Fxq "Executables: \`java\`: 0, \`zap.sh\`: 0. Libraries: \`libjvm.so\`: 0." "$tmp/footprint"
-printf java > "$root/usr/lib/jvm/bin/java"
+mkdir -p "$root/opt/lib"
+for path in opt/app.JAR opt/plugin.zap opt/runtime.jmod opt/Main.class opt/classes.jsa \
+    opt/lib/modules opt/lib/libjli.so opt/lib/libjvm.so usr/lib/jvm/release zap/metadata; do
+    printf data > "$root/$path"
+    reject_java
+    rm "$root/$path"
+done
 ln -s usr/lib/jvm/bin/java "$root/java"
+reject_java
+printf java > "$root/usr/lib/jvm/bin/java"
 printf jvm > "$root/opt/libjvm.so"
 printf shell > "$root/zap/zap.sh"
 chmod +x "$root/usr/lib/jvm/bin/java" "$root/zap/zap.sh"
+reject_java
 footprint
 diff -u - "$tmp/footprint" <<'EXPECTED'
 | Installed files | Bytes |
@@ -38,6 +51,8 @@ diff -u - "$tmp/footprint" <<'EXPECTED'
 | `/zap` | 5 |
 
 Executables: `java`: 1, `zap.sh`: 1. Libraries: `libjvm.so`: 1.
+Links named `java`, `zap.sh` or `libjvm.so`: 1.
+Java and ZAP paths: `.jar`: 0, `.zap`: 0, `.jmod`: 0, `.class`: 0, `.jsa`: 0, `/lib/modules`: 0, `/libjli.so`: 0.
 EXPECTED
 
 export IMAGE=ghcr.io/example/scanner GITHUB_REPOSITORY=example/scanner

@@ -2378,11 +2378,43 @@ patched Terraform packages; it isn't a stock Terraform reference.
 
 ## Offline ZAP report imports
 
+### Selecting one site
+
+Compared with `f08096e` (same Rust binary sources as `e272a31`), the Rust
+reader no longer collects every site's name and alert array reference. It
+borrows unescaped names, discards unrelated sites as it reads them and
+holds the selected alert array as a slice of the input. It still reads the
+whole file and checks the rest of the report before emitting findings.
+
+Linux arm64 release binaries, two CPUs, 256 MiB, network off, Java and ZAP
+directories masked, empty executable search path. One excluded warm-up
+pair and nine measured pairs per input, alternating order. Fresh process
+and output directory per import. Medians before / after; wall from fork
+to exit, process CPU and peak RSS from `wait4`.
+
+| Input | Wall ms | CPU ms | Peak RSS MiB |
+| --- | ---: | ---: | ---: |
+| `fixtures/json/web.json` | 0.91 / 0.95 | 0.84 / 0.90 | 8.50 / 8.68 |
+| 1,000 unrelated sites before the fixture site | 0.76 / 0.75 | 0.73 / 0.72 | 8.50 / 8.69 |
+| 300,000 unrelated sites (13.80 MB) | 21.04 / 15.69 | 21.00 / 15.61 | 40.92 / 20.67 |
+| One unrelated site with 5,500,001 zero alerts (11.00 MB) | 41.21 / 41.12 | 41.02 / 41.01 | 17.81 / 18.00 |
+| 9,500 synthetic instances in the first alert (10.26 MB) | 7.60 / 7.72 | 7.52 / 7.66 | 17.11 / 17.30 |
+
+Prepending 300,000 copies of `{"@name":"https://other.invalid","alerts":[]}`
+is a synthetic memory stress test, not a typical export. It saved 20.25 MiB
+peak RSS, 5.33 ms wall and 5.38 ms CPU by paired median. The other cases
+used about 0.19 MiB more peak RSS. JSON and SARIF matched byte for byte
+across all 16 inputs, including duplicate sites, a duplicate `site` field,
+malformed trailing data, partial results and the alert limit. No live web
+or worker performance was measured.
+
+### Limiting alert references
+
 Compared with `ae3ca46`, which collected a reference for every alert in
-all sites before checking the selected site's 4,096-entry limit. The
-bounded reader borrows each site's JSON array and only collects references
-for the selected site, up to that limit. It still reads the entire file
-(up to 16 MiB) and stores site metadata. A large selected array now costs
+all sites before checking the selected site's 4,096-entry limit. That
+revision borrowed each site's JSON array and only collected references
+for the selected site, up to that limit. It still read the entire file
+(up to 16 MiB) and stored site metadata. A large selected array required
 an additional parsing pass.
 
 Linux arm64, two CPUs, 256 MiB, network disabled, Java and ZAP directories

@@ -79,18 +79,76 @@ impl Analysis for Passive<'_> {
     }
 }
 
-#[derive(Deserialize)]
-struct Report<'a> {
-    #[serde(borrow)]
-    site: Vec<Site<'a>>,
+struct Report<'a>(&'a str);
+
+impl<'de> de::Visitor<'de> for Report<'_> {
+    type Value = &'de RawValue;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a ZAP report")
+    }
+
+    fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+        let mut alerts = None;
+        while let Some(key) = map.next_key::<String>()? {
+            match key.as_str() {
+                "site" if alerts.is_some() => return Err(de::Error::duplicate_field("site")),
+                "site" => alerts = Some(map.next_value_seed(Sites(self.0))?),
+                _ => {
+                    map.next_value::<de::IgnoredAny>()?;
+                }
+            }
+        }
+        alerts.ok_or_else(|| de::Error::missing_field("site"))
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        seq.next_element_seed(Sites(self.0))?
+            .ok_or_else(|| de::Error::missing_field("site"))
+    }
 }
 
-#[derive(Deserialize)]
-struct Site<'a> {
-    #[serde(rename = "@name")]
-    name: String,
-    #[serde(borrow)]
-    alerts: Option<&'a RawValue>,
+struct Sites<'a>(&'a str);
+
+impl<'de> de::DeserializeSeed<'de> for Sites<'_> {
+    type Value = &'de RawValue;
+
+    fn deserialize<D: Deserializer<'de>>(self, input: D) -> Result<Self::Value, D::Error> {
+        input.deserialize_seq(self)
+    }
+}
+
+impl<'de> de::Visitor<'de> for Sites<'_> {
+    type Value = &'de RawValue;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("an array of ZAP sites")
+    }
+
+    fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        #[derive(Deserialize)]
+        struct Site<'a> {
+            #[serde(borrow, rename = "@name")]
+            name: std::borrow::Cow<'a, str>,
+            #[serde(borrow)]
+            alerts: Option<&'a RawValue>,
+        }
+
+        let mut selected = None;
+        while let Some(site) = seq.next_element::<Site>()? {
+            if site.name != self.0 {
+                continue;
+            }
+            if selected.is_some() {
+                return Err(de::Error::custom("ambiguous ZAP site"));
+            }
+            selected = Some(
+                site.alerts
+                    .ok_or_else(|| de::Error::missing_field("alerts"))?,
+            );
+        }
+        selected.ok_or_else(|| de::Error::custom("missing ZAP site"))
+    }
 }
 
 struct Alerts;
@@ -124,13 +182,9 @@ struct Alert {
 }
 
 fn parse(ctx: &Context, bytes: &[u8], findings: &mut Vec<Finding>) -> Result<()> {
-    let report: Report = serde_json::from_slice(bytes)?;
-    let mut sites = report.site.into_iter().filter(|s| s.name == ctx.input);
-    let alerts = sites
-        .next()
-        .and_then(|s| s.alerts)
-        .ok_or(Reason::ExtractionFailed)?;
-    ensure!(sites.next().is_none(), Reason::ExtractionFailed);
+    let mut input = serde_json::Deserializer::from_slice(bytes);
+    let alerts = input.deserialize_struct("Report", &["site"], Report(&ctx.input))?;
+    input.end()?;
     let alerts = serde_json::Deserializer::from_str(alerts.get())
         .deserialize_seq(Alerts)?
         .ok_or(Reason::ResourceLimit)?;
@@ -177,6 +231,29 @@ fn parse(ctx: &Context, bytes: &[u8], findings: &mut Vec<Finding>) -> Result<()>
     }
     ensure!(complete, Reason::ExtractionFailed);
     Ok(())
+}
+
+#[test]
+fn validate_the_whole_report_before_emitting_alerts() {
+    let mut ctx = crate::fixture();
+    ctx.input = "https://example.org".into();
+    let site = r#"{"@name":"https://example\u002eorg","alerts":[{"alertRef":"1","alert":"test","riskcode":"1"}]}"#;
+    let other = r#"{"@name":"other"},"#.repeat(10_000);
+    let mut findings = Vec::new();
+    let valid = format!(r#"{{"site":[{other}{site}],"extra":true}}"#);
+    parse(&ctx, valid.as_bytes(), &mut findings).unwrap();
+    assert_eq!(findings.len(), 1);
+    findings.clear();
+    for invalid in [
+        format!(r#"{{"site":[{site},{other}{site}]}}"#),
+        format!(r#"{{"site":[{site},{{}}]}}"#),
+        format!(r#"{{"site":[{site}],"site":[]}}"#),
+        format!("{valid} null"),
+    ] {
+        let err = parse(&ctx, invalid.as_bytes(), &mut findings).unwrap_err();
+        assert!(matches!(Reason::classify(&err), Reason::ExtractionFailed));
+        assert!(findings.is_empty());
+    }
 }
 
 #[test]
