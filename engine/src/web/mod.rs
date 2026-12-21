@@ -4,6 +4,12 @@ use serde::{Deserialize, Deserializer, de};
 use serde_json::{json, value::RawValue};
 use std::{fs, path::Path};
 
+// ponytail: unused until the Rust scanner replaces ZAP; drop these allows at the switch-over.
+#[allow(dead_code)]
+mod jericho;
+#[allow(dead_code)]
+mod message;
+
 pub fn origin(url: &str) -> Result<String> {
     let (scheme, authority) = url
         .trim_end_matches('/')
