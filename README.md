@@ -207,8 +207,9 @@ only trailing buffers that staging verified contain nothing but JSON
 whitespace. It parses each top-level component in full, then releases its
 `description` string and `externalReferences` array. Above 16 MiB, the
 mapped reader can keep [dependency links](tests/small-jobs.md#saved-dependency-graph-memory)
-instead of retaining the graph's JSON objects. External readers get the
-complete, verified copy.
+instead of retaining the graph's JSON objects. It also releases unused
+[library fields](tests/small-jobs.md#saved-library-component-memory) after
+validation. External readers get the complete, verified copy.
 
 A mismatch or invalid inventory fails the job. The digest identifies
 bytes, not their origin. Keep the authorized repository, revision,
@@ -586,8 +587,9 @@ paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out impo
   its `description` string and `externalReferences` array. When the native
   readers don't need the original bytes for eligibility checks, rechecks
   can keep the [dependency graph](tests/small-jobs.md#saved-dependency-graph-memory)
-  as ordered references rather than JSON objects. The original file stays
-  intact for external readers and byte comparisons.
+  as ordered references rather than JSON objects and release unused
+  [library fields](tests/small-jobs.md#saved-library-component-memory).
+  The original file stays intact for external readers and byte comparisons.
 - `cluster` accepts a single trusted kubeconfig file via flag or `KUBECONFIG`.
   Use a least-privilege read-only identity for its current context. No node
   collectors or image pulls. As with Trivy, this scans across namespaces;

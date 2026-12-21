@@ -711,6 +711,98 @@ The shorter-description case took 25.32 ms longer by median wall time.
 Padding alone did not save memory. The two smallest inputs stayed on
 the unchanged small-file path but also had higher median latency.
 
+## Saved library component memory
+
+The [compact graph reader](#saved-dependency-graph-memory) now releases
+unused fields from top-level `library` components as it parses them. It
+validates the entire component first, then keeps `type`, `bom-ref`, `name`,
+`group`, `version`, `purl` and the properties needed by the Rust readers.
+For property arrays it keeps every `aquasecurity:trivy:PkgID` and `paikata:`
+entry in order, including duplicates. Application relationship labels,
+CPAN manifest paths and non-array property errors remain available.
+
+This changes only the in-memory view. Trivy still reads the original file,
+including licences, supplier data and hashes. Cached inventories up to
+16 MiB that need byte comparisons for native eligibility stay on the
+existing reader. Generation is unchanged. A single large component and
+the input bytes can still contribute to peak memory.
+
+Against `e272a31` and forced Trivy, all 112 saved-file cases matched on
+JSON, SARIF, fingerprints and failed scopes. Of these, 42 were complete,
+32 retained incomplete `deps`, seven incomplete `deps` and `license`, and
+31 incomplete `eol`. Calls and fallback reasons matched main. Controls
+included malformed and repeated properties, CPAN paths, scoped names,
+versionless packages, nested components and malformed licences.
+
+Padding the saved Node image to exactly 16 MiB kept native licence review;
+one more byte switched to Trivy's combined check. Both matched the original
+report with 792 licence findings. Padded Python and RPM images also matched
+their originals (626 and 159 licence findings), as did the complete Composer
+case (35). Eleven successive jobs in one Linux worker per build matched
+standalone reports, status and routing. All 54 deployed cases matched main,
+as did the eight normalized `brakeman` graphs across ordinary and forced
+`scan` and `sbom` runs (251 components, 252 rows, 413 edges).
+
+On the [35-snapshot panel](stateless.md#reference-file-coverage), 207 of
+210 JSON and SARIF pairs matched. Both builds reproduced both original
+`marked` variants in the forced scan and both saved rechecks. Only dependency
+paths and remediation varied, not fingerprints. All 13 ordinary `marked`
+scan replays matched.
+
+Six alternating pairs per file after one excluded warm-up pair, using
+[the graph benchmark setup](#saved-dependency-graph-memory) on Linux arm64.
+All 120 measured reports matched; only the 12 Node image runs had incomplete
+offline `eol`. Medians before → after, with `memory.peak` including the
+driver and charged cache, and RSS the largest individual process peak:
+
+| Inventory | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Synthetic Bundler | 58.9 → 55.9 | 108.7 → 111.6 | 101.9 → 103.0 | 51.0 → 51.1 |
+| `outline` | 63.8 → 67.3 | 73.2 → 78.1 | 37.2 → 36.9 | 33.9 → 36.0 |
+| 20,000 libraries, plain | 789.7 → 874.3 | 911.4 → 1027.1 | 193.0 → 200.1 | 175.6 → 184.2 |
+| 20,000 with properties | 615.3 → 583.9 | 770.5 → 730.8 | 244.3 → 241.7 | 322.8 → 245.4 |
+| 20,000 with properties and evidence | 761.6 → 671.2 | 938.3 → 837.3 | 279.2 → 290.4 | 418.0 → 303.3 |
+| 25,000 with external references | 1631.3 → 1613.4 | 1826.9 → 1787.6 | 272.3 → 263.5 | 292.1 → 265.0 |
+| 25,000 with dense graph | 1926.4 → 1818.5 | 2273.8 → 2147.0 | 515.0 → 507.6 | 585.5 → 572.8 |
+| 9,000 with long descriptions | 653.6 → 636.3 | 738.0 → 711.8 | 324.4 → 323.4 | 279.6 → 277.8 |
+| Express, padded | 85.4 → 82.5 | 103.7 → 95.0 | 111.7 → 112.1 | 51.8 → 51.9 |
+| Node image, padded, incomplete | 108.2 → 112.4 | 127.5 → 134.4 | 117.0 → 117.6 | 56.5 → 53.7 |
+
+The 20,000 synthetic npm libraries have no graph. Adding seven properties
+per library takes the plain file from 2.26 to 16.45 MiB. Adding hashes,
+supplier, copyright and evidence brings it to 21.30 MiB. The two larger
+files saved 77.3 and 114.7 MiB of median cgroup peak respectively. Peak
+fell in all twelve pairs. Sampled cgroup anonymous memory fell by 74.8 and
+116.3 MiB. With evidence, median wall and CPU fell by 90.4 and 101.0 ms,
+but the largest process peak rose by 11.3 MiB.
+
+Separate `/proc` samples about every 5 ms, six alternating pairs per file
+after warm-up, showed where memory fell. All 36 reports matched. These
+process peaks need not coincide and sampling can miss brief peaks.
+
+| Inventory | Paikata peak MiB | Trivy peak MiB |
+| --- | ---: | ---: |
+| Properties | 151.7 → 76.5 | 245.7 → 244.9 |
+| Properties and evidence | 217.9 → 91.8 | 291.7 → 275.9 |
+| External references | 97.0 → 77.1 | 278.7 → 275.0 |
+
+Paikata's sampled peak fell in all 18 pairs. Trivy still reads the original
+file. Timings were noisy: the dense graph ranged from 577 ms faster to
+852 ms slower, and `outline` took 3.4 ms longer at the median. The plain
+control, below the compact reader's threshold, took 84.6 ms longer and
+used 8.6 MiB more cgroup peak. These results do not imply a general speedup.
+
+To check the plain control, both executables ran as fresh processes in
+one container with the same Trivy binary. All 160 measured reports matched
+(20 alternating pairs per file after two warm-up pairs). The plain slowdown
+did not repeat: median wall was 578.05 → 576.01 ms, CPU 672.42 → 669.58 ms
+and largest-process RSS 200.25 → 200.69 MiB. Each build was faster in ten
+pairs. This run did not measure per-job cgroup peaks. Bundler and `outline`
+median wall changed by +0.26 and −0.21 ms respectively. With properties
+and evidence, wall fell in all 20 pairs (median 538.85 → 503.33 ms), CPU
+fell in 19 (662.15 → 622.94 ms) and median largest-process RSS rose from
+276.57 to 282.38 MiB.
+
 ## Saved dependency graph memory
 
 On saved-file rechecks that don't need byte comparisons for native
