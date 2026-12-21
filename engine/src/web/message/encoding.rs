@@ -212,16 +212,55 @@ fn gunzip(data: &[u8]) -> Result<Vec<u8>, CodingError> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::charset::oracle::{cases, check, hex, unhex};
     use super::*;
-
-    fn unhex(h: &str) -> Vec<u8> {
-        (0..h.len() / 2)
-            .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
-            .collect()
-    }
 
     const GZIP: &str = "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000";
     const DECODED: &[u8] = "café A".as_bytes();
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        coding: String,
+        base64: String,
+        zap: Option<Decoded>,
+    }
+
+    #[derive(serde::Deserialize, Debug, PartialEq)]
+    struct Decoded {
+        length: usize,
+        sha256: String,
+    }
+
+    #[test]
+    fn decodes_every_recorded_body_as_zap() {
+        use base64::Engine;
+        use sha2::{Digest, Sha256};
+        let file = "body-coding.jsonl";
+        let all: Vec<Case> = cases(file);
+        let differences: Vec<_> = all
+            .iter()
+            .filter_map(|c| {
+                let coding = match c.coding.as_str() {
+                    "gzip" => ContentEncoding::Gzip,
+                    _ => ContentEncoding::Deflate,
+                };
+                let input = base64::engine::general_purpose::STANDARD
+                    .decode(&c.base64)
+                    .unwrap();
+                let port = match coding.decode(&input) {
+                    Ok(out) => Ok(Some(Decoded {
+                        length: out.len(),
+                        sha256: hex(&Sha256::digest(&out)),
+                    })),
+                    Err(CodingError::Malformed) => Ok(None),
+                    Err(e) => Err(e),
+                };
+                (port.as_ref() != Ok(&c.zap))
+                    .then(|| format!("{} {}: zap {:?} port {port:?}", c.coding, c.base64, c.zap))
+            })
+            .collect();
+        check(file, all.len(), &differences);
+    }
 
     #[test]
     fn selects_one_coding_as_the_network_add_on() {

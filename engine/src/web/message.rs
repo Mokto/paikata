@@ -2,4 +2,7 @@
 
 pub mod body;
 pub mod charset;
+pub mod cookie;
 pub mod encoding;
+pub mod header;
+pub mod uri;

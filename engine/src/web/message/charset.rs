@@ -705,21 +705,195 @@ x-windows-949 ms949 ms_949 windows-949 windows949\n\
 x-windows-950 ms950 windows-950\n\
 x-windows-iso2022jp windows-iso2022jp";
 
+/// Replays of ZAP 2.17's answers recorded by `tests/web/oracle/body-oracle.js`.
 #[cfg(test)]
-mod tests {
-    use super::*;
+pub(super) mod oracle {
+    use super::{Charset, Undecodable};
+    use serde::de::DeserializeOwned;
+    use std::collections::HashSet;
 
-    fn unhex(h: &str) -> Vec<u8> {
+    pub fn cases<T: DeserializeOwned>(file: &str) -> Vec<T> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/web/oracle");
+        let text = std::fs::read_to_string(std::path::Path::new(dir).join(file)).unwrap();
+        text.lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect()
+    }
+
+    /// Fails with the first differences, each a description of one case.
+    pub fn check(file: &str, total: usize, differences: &[String]) {
+        assert!(total > 0, "{file}: no cases");
+        assert!(
+            differences.is_empty(),
+            "{file}: {} of {total} cases differ from ZAP:\n{}",
+            differences.len(),
+            differences[..differences.len().min(5)].join("\n")
+        );
+    }
+
+    pub fn unhex(h: &str) -> Vec<u8> {
         (0..h.len() / 2)
             .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
             .collect()
     }
 
+    pub fn hex(b: &[u8]) -> String {
+        b.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// A string as the UTF-16 code units the oracle prints.
+    pub fn units(s: &str) -> String {
+        let units: Vec<_> = s.encode_utf16().map(|u| format!("{u:x}")).collect();
+        units.join(" ")
+    }
+
+    #[derive(serde::Deserialize)]
+    pub struct Table {
+        pub charset: String,
+        pub zap: TableAnswer,
+    }
+
+    #[derive(serde::Deserialize)]
+    pub struct TableAnswer {
+        pub decoder: String,
+        pub units: String,
+    }
+
+    impl Table {
+        /// Whether the port must decode this charset: the Unicode decoders and single-byte
+        /// tables that leave ASCII as is. Everything else must be `Unimplemented`.
+        pub fn implemented(&self) -> bool {
+            let ascii = self
+                .zap
+                .units
+                .split(' ')
+                .take(128)
+                .enumerate()
+                .all(|(i, u)| u32::from_str_radix(u, 16) == Ok(i as u32));
+            self.zap.decoder.starts_with("sun.nio.cs.UTF_")
+                || (ascii
+                    && [
+                        "SingleByte$Decoder",
+                        "US_ASCII$Decoder",
+                        "ISO_8859_1$Decoder",
+                    ]
+                    .map(|d| format!("sun.nio.cs.{d}"))
+                    .contains(&self.zap.decoder))
+        }
+    }
+
+    pub fn unimplemented() -> HashSet<String> {
+        cases::<Table>("body-charset-tables.jsonl")
+            .into_iter()
+            .filter(|t| !t.implemented())
+            .map(|t| t.charset)
+            .collect()
+    }
+
+    /// Whether a decoding gives the string ZAP did, or declines it for a reason that holds.
+    pub fn same_text(
+        decoded: Result<&str, Undecodable>,
+        zap: &str,
+        unimplemented: &HashSet<String>,
+    ) -> bool {
+        match decoded {
+            Ok(s) => units(s) == zap,
+            Err(Undecodable::LoneSurrogate) => {
+                let units: Vec<u16> = (!zap.is_empty())
+                    .then(|| zap.split(' ').map(|u| u16::from_str_radix(u, 16).unwrap()))
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                char::decode_utf16(units).any(|c| c.is_err())
+            }
+            Err(Undecodable::Unimplemented(name)) => {
+                unimplemented.contains(name) && Charset::for_name(name).is_ok()
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::oracle::{Table, cases, check, same_text, unhex, units};
+    use super::*;
+
     // `new String(bytes, cs)` as UTF-16 units, from probe1.js and body-fuzz.js runs.
     fn decoded(cs: &str, h: &str) -> Result<String, Undecodable> {
-        let s = Charset::for_name(cs).unwrap().decode(&unhex(h))?;
-        let units: Vec<_> = s.encode_utf16().map(|u| format!("{u:x}")).collect();
-        Ok(units.join(" "))
+        Ok(units(&Charset::for_name(cs).unwrap().decode(&unhex(h))?))
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Name {
+        name: String,
+        zap: String,
+    }
+
+    #[test]
+    fn looks_up_every_recorded_name_as_zap() {
+        let file = "body-charset-names.jsonl";
+        let all: Vec<Name> = cases(file);
+        let differences: Vec<_> = all
+            .iter()
+            .filter_map(|c| {
+                let port = match Charset::for_name(&c.name) {
+                    Ok(cs) => cs.name(),
+                    Err(CharsetError::Illegal) => "IllegalCharsetNameException",
+                    Err(CharsetError::Unsupported) => "UnsupportedCharsetException",
+                };
+                (port != c.zap).then(|| format!("{:?}: zap {} port {port}", c.name, c.zap))
+            })
+            .collect();
+        check(file, all.len(), &differences);
+    }
+
+    #[test]
+    fn decodes_every_jdk_charset_table_as_zap_or_declines_it() {
+        let file = "body-charset-tables.jsonl";
+        let all: Vec<Table> = cases(file);
+        let bytes: Vec<u8> = (0..=255).collect();
+        let differences: Vec<_> = all
+            .iter()
+            .filter_map(|t| {
+                let cs = Charset::for_name(&t.charset);
+                let decoded = cs.map(|cs| cs.decode(&bytes));
+                let same = match &decoded {
+                    Ok(Ok(s)) => t.implemented() && units(s) == t.zap.units,
+                    Ok(Err(Undecodable::LoneSurrogate)) => false,
+                    Ok(Err(Undecodable::Unimplemented(name))) => {
+                        !t.implemented() && *name == t.charset
+                    }
+                    Err(_) => false,
+                };
+                (!same).then(|| format!("{} ({}): port {decoded:?}", t.charset, t.zap.decoder))
+            })
+            .collect();
+        check(file, all.len(), &differences);
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Decode {
+        charset: String,
+        hex: String,
+        zap: String,
+    }
+
+    #[test]
+    fn decodes_every_recorded_byte_string_as_zap() {
+        let file = "body-charset.jsonl";
+        let unimplemented = super::oracle::unimplemented();
+        let all: Vec<Decode> = cases(file);
+        let differences: Vec<_> = all
+            .iter()
+            .filter_map(|c| {
+                let decoded = Charset::for_name(&c.charset)
+                    .unwrap()
+                    .decode(&unhex(&c.hex));
+                (!same_text(decoded.as_deref().map_err(|e| *e), &c.zap, &unimplemented))
+                    .then(|| format!("{} {}: zap {:?} port {decoded:?}", c.charset, c.hex, c.zap))
+            })
+            .collect();
+        check(file, all.len(), &differences);
     }
 
     #[test]

@@ -161,143 +161,94 @@ impl HttpBody {
 
 #[cfg(test)]
 mod tests {
+    use super::super::charset::oracle::{self, hex, same_text, unhex};
     use super::super::encoding::MAX_DECODED;
     use super::*;
+    use std::collections::HashSet;
 
-    fn unhex(h: &str) -> Vec<u8> {
-        (0..h.len() / 2)
-            .map(|i| u8::from_str_radix(&h[2 * i..2 * i + 2], 16).unwrap())
-            .collect()
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Case {
+        request: bool,
+        content_type: Option<String>,
+        content_encoding: Option<String>,
+        hex: String,
+        zap: Answer,
     }
 
-    fn hex(b: &[u8]) -> String {
-        b.iter().map(|b| format!("{b:02x}")).collect()
+    // The header's getCharset() and hasContentType("application/json"), the body's
+    // content codings, getCharset() before and after toString(), hasContentEncodingErrors(),
+    // length(), getContent() and toString().
+    #[derive(serde::Deserialize, Debug)]
+    #[serde(rename_all = "camelCase")]
+    struct Answer {
+        header_charset: Option<String>,
+        json: bool,
+        codings: String,
+        before: String,
+        after: String,
+        errors: bool,
+        length: usize,
+        content: String,
+        units: String,
     }
 
-    fn units(s: &str) -> String {
-        let units: Vec<_> = s.encode_utf16().map(|u| format!("{u:x}")).collect();
-        units.join(" ")
+    fn differs(c: &Case, unimplemented: &HashSet<String>) -> Option<String> {
+        let zap = &c.zap;
+        let charset = provided_charset(zap.header_charset.as_deref(), zap.json);
+        let coding = c.content_encoding.as_deref();
+        let body = if c.request {
+            HttpBody::request(unhex(&c.hex), charset, coding)
+        } else {
+            HttpBody::response(unhex(&c.hex), charset, coding)
+        };
+        let before = body.charset();
+        let codings = match ContentEncoding::from_header(coding) {
+            Some(ContentEncoding::Gzip) => "HttpEncodingGzip",
+            Some(ContentEncoding::Deflate) => "HttpEncodingDeflate",
+            // brotli4j has no native library on the arm64 oracle, which leaves the body raw.
+            None | Some(ContentEncoding::Brotli) => "",
+        };
+        let text = body.to_string();
+        let same = body.length() == zap.length
+            && hex(body.bytes()) == c.hex
+            && before == zap.before
+            && codings == zap.codings
+            && match text {
+                Err(Unsupported::Brotli) => zap.content == c.hex && !zap.errors,
+                Err(Unsupported::TooLarge) => false,
+                Err(Unsupported::Charset(e)) => {
+                    same_text(Err(e), &zap.units, unimplemented) && body.charset() == zap.after
+                }
+                Ok(s) => {
+                    same_text(Ok(s), &zap.units, unimplemented)
+                        && body.content().map(hex).as_deref() == Ok(&zap.content)
+                        && body.content_encoding_errors() == zap.errors
+                        && body.charset() == zap.after
+                }
+            };
+        (!same).then(|| {
+            format!(
+                "request {} type {:?} coding {coding:?} body {}: zap {zap:?} port before {before} after {} text {text:?} content {:?}",
+                c.request,
+                c.content_type,
+                c.hex,
+                body.charset(),
+                body.content().map(hex)
+            )
+        })
     }
-
-    // From body-p1.js: HttpMessage.setResponseHeader/setRequestHeader then setXBody(byte[]),
-    // with the provider charset worked out from the Content-Type. Columns: input, provided
-    // charset, JSON content type, Content-Encoding, request, getCharset() before and after
-    // toString(), hasContentEncodingErrors(), getContent(), toString() as UTF-16 units.
-    type Case = (
-        &'static str,
-        &'static str,
-        Option<&'static str>,
-        bool,
-        Option<&'static str>,
-        bool,
-        [&'static str; 2],
-        bool,
-        &'static str,
-        &'static str,
-    );
-
-    #[rustfmt::skip]
-    const ORACLE: &[Case] = &[
-        ("plain-none", "636166c3a9", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("plain-latin", "636166e9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "636166e9", "63 61 66 e9"),
-        ("html-nocs-utf8", "636166c3a9", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("html-utf8", "636166c3a9", Some("utf-8"), false, None, false, ["UTF-8", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("html-latin1", "636166c3a9", Some("ISO-8859-1"), false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "636166c3a9", "63 61 66 c3 a9"),
-        ("html-foo", "636166c3a9", Some("foo"), false, None, false, ["ISO-8859-1", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("html-illegal", "636166c3a9", Some("-x"), false, None, false, ["ISO-8859-1", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("html-sjis", "6162", Some("Shift_JIS"), false, None, false, ["Shift_JIS", "Shift_JIS"], false, "6162", "61 62"),
-        ("json-nocs", "636166e9", None, true, None, false, ["UTF-8", "UTF-8"], false, "636166e9", "63 61 66 fffd"),
-        ("json-nocs-utf8", "636166c3a9", None, true, None, false, ["UTF-8", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("json-latin", "636166c3a9", Some("iso-8859-1"), true, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "636166c3a9", "63 61 66 c3 a9"),
-        ("jsonpatch", "636166e9", None, true, None, false, ["UTF-8", "UTF-8"], false, "636166e9", "63 61 66 fffd"),
-        ("JSON-upper", "636166e9", None, true, None, false, ["UTF-8", "UTF-8"], false, "636166e9", "63 61 66 fffd"),
-        ("vndjson", "636166e9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "636166e9", "63 61 66 e9"),
-        ("json-foo", "636166e9", Some("foo"), true, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "636166e9", "63 61 66 e9"),
-        ("json-empty-cs", "636166e9", None, true, None, false, ["UTF-8", "UTF-8"], false, "636166e9", "63 61 66 fffd"),
-        ("json-quoted", "636166e9", None, true, None, false, ["UTF-8", "UTF-8"], false, "636166e9", "63 61 66 fffd"),
-        ("gzip", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("gzip"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("x-gzip", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("x-gzip"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("GZIP", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("GZIP"), false, ["ISO-8859-1", "ISO-8859-1"], false, "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", "1f 8b 8 0 0 0 0 0 0 ff 4b 4e 4c 3b bc 52 c1 11 0 b7 a5 e6 d4 7 0 0 0"),
-        ("gzip-deflate", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("gzip, deflate"), false, ["ISO-8859-1", "ISO-8859-1"], true, "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", "1f 8b 8 0 0 0 0 0 0 ff 4b 4e 4c 3b bc 52 c1 11 0 b7 a5 e6 d4 7 0 0 0"),
-        ("deflate", "789c4b4e4c3bbc52c111000c8802f8", None, false, Some("deflate"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("deflate-gzip", "789c4b4e4c3bbc52c111000c8802f8", None, false, Some("deflate, gzip"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("br", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("br"), false, ["ISO-8859-1", "ISO-8859-1"], false, "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", "1f 8b 8 0 0 0 0 0 0 ff 4b 4e 4c 3b bc 52 c1 11 0 b7 a5 e6 d4 7 0 0 0"),
-        ("identity", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("identity"), false, ["ISO-8859-1", "ISO-8859-1"], false, "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", "1f 8b 8 0 0 0 0 0 0 ff 4b 4e 4c 3b bc 52 c1 11 0 b7 a5 e6 d4 7 0 0 0"),
-        ("gzip-bad", "636166c3a9", None, false, Some("gzip"), false, ["ISO-8859-1", "UTF-8"], true, "636166c3a9", "63 61 66 e9"),
-        ("gzip-empty", "", None, false, Some("gzip"), false, ["ISO-8859-1", "UTF-8"], false, "", ""),
-        ("deflate-1", "78", None, false, Some("deflate"), false, ["ISO-8859-1", "UTF-8"], true, "78", "78"),
-        ("gzip-trunc", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d40700", None, false, Some("gzip"), false, ["ISO-8859-1", "ISO-8859-1"], true, "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d40700", "1f 8b 8 0 0 0 0 0 0 ff 4b 4e 4c 3b bc 52 c1 11 0 b7 a5 e6 d4 7 0"),
-        ("gzip-trail", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d40700000000", None, false, Some("gzip"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("gzip-twice", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d4070000001f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", None, false, Some("gzip"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041636166c3a92041", "63 61 66 e9 20 41 63 61 66 e9 20 41"),
-        ("deflate-trail", "789c4b4e4c3bbc52c111000c8802f8ffff", None, false, Some("deflate"), false, ["ISO-8859-1", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("deflate-trunc", "789c4b4e4c3bbc52c111000c8802", None, false, Some("deflate"), false, ["ISO-8859-1", "ISO-8859-1"], true, "789c4b4e4c3bbc52c111000c8802", "78 9c 4b 4e 4c 3b bc 52 c1 11 0 c 88 2"),
-        ("req-none", "636166c3a9", None, false, None, true, ["ISO-8859-1", "ISO-8859-1"], false, "636166c3a9", "63 61 66 c3 a9"),
-        ("req-utf8", "636166c3a9", Some("utf-8"), false, None, true, ["UTF-8", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("req-json", "636166c3a9", None, true, None, true, ["UTF-8", "UTF-8"], false, "636166c3a9", "63 61 66 e9"),
-        ("req-gzip", "1f8b08000000000000ff4b4e4c3bbc52c11100b7a5e6d407000000", Some("utf-8"), false, Some("gzip"), true, ["UTF-8", "UTF-8"], false, "636166c3a92041", "63 61 66 e9 20 41"),
-        ("req-foo", "636166c3a9", Some("foo"), false, None, true, ["ISO-8859-1", "ISO-8859-1"], false, "636166c3a9", "63 61 66 c3 a9"),
-        ("meta1", "3c6d6574612020636861727365743d7574662d383ec3a9", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "3c6d6574612020636861727365743d7574662d383ec3a9", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 3e e9"),
-        ("meta1b", "3c6d65746120636861727365743d7574662d383ee9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c6d65746120636861727365743d7574662d383ee9", "3c 6d 65 74 61 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 3e e9"),
-        ("meta2", "3c6d65746120687474702d65717569763d22436f6e74656e742d547970652220636f6e74656e743d22746578742f68746d6c3b20636861727365743d77696e646f77732d31323531223ee9", None, false, None, false, ["ISO-8859-1", "windows-1251"], false, "3c6d65746120687474702d65717569763d22436f6e74656e742d547970652220636f6e74656e743d22746578742f68746d6c3b20636861727365743d77696e646f77732d31323531223ee9", "3c 6d 65 74 61 20 68 74 74 70 2d 65 71 75 69 76 3d 22 43 6f 6e 74 65 6e 74 2d 54 79 70 65 22 20 63 6f 6e 74 65 6e 74 3d 22 74 65 78 74 2f 68 74 6d 6c 3b 20 63 68 61 72 73 65 74 3d 77 69 6e 64 6f 77 73 2d 31 32 35 31 22 3e 439"),
-        ("meta-space", "3c6d6574612020636861727365743d7574662d38203ec3a9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c6d6574612020636861727365743d7574662d38203ec3a9", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 20 3e c3 a9"),
-        ("meta-q", "3c4d455441202063686172736574203d20275554463827202f3ec3a9", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "3c4d455441202063686172736574203d20275554463827202f3ec3a9", "3c 4d 45 54 41 20 20 63 68 61 72 73 65 74 20 3d 20 27 55 54 46 38 27 20 2f 3e e9"),
-        ("meta-foo", "3c6d6574612020636861727365743d666f6f3ec3a9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c6d6574612020636861727365743d666f6f3ec3a9", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 66 6f 6f 3e c3 a9"),
-        ("meta-illegal", "3c6d6574612020636861727365743d66e93ec3a9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c6d6574612020636861727365743d66e93ec3a9", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 66 e9 3e c3 a9"),
-        ("meta-sjis", "3c6d6574612020636861727365743d736a69733e8140", None, false, None, false, ["ISO-8859-1", "Shift_JIS"], false, "3c6d6574612020636861727365743d736a69733e8140", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 73 6a 69 73 3e 3000"),
-        ("meta-case", "3c4d6554612020436841725365543d6c6174696e313ec3a9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c4d6554612020436841725365543d6c6174696e313ec3a9", "3c 4d 65 54 61 20 20 43 68 41 72 53 65 54 3d 6c 61 74 69 6e 31 3e c3 a9"),
-        ("meta-nl", "3c6d6574610a20636861727365743d7574662d383ec3a9", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "3c6d6574610a20636861727365743d7574662d383ec3a9", "3c 6d 65 74 61 a 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 3e e9"),
-        ("meta-nl2", "3c6d657461200a20636861727365743d7574662d383ec3a9", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "3c6d657461200a20636861727365743d7574662d383ec3a9", "3c 6d 65 74 61 20 a 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 3e e9"),
-        ("meta-two", "3c6d6574612020636861727365743d666f6f3e3c6d6574612020636861727365743d7574662d383ec3a9", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c6d6574612020636861727365743d666f6f3e3c6d6574612020636861727365743d7574662d383ec3a9", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 66 6f 6f 3e 3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 3e c3 a9"),
-        ("meta-in-html-cs", "3c6d6574612020636861727365743d7574662d383ec3a9", Some("iso-8859-1"), false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "3c6d6574612020636861727365743d7574662d383ec3a9", "3c 6d 65 74 61 20 20 63 68 61 72 73 65 74 3d 75 74 66 2d 38 3e c3 a9"),
-        ("cesu", "eda08078", None, false, None, false, ["ISO-8859-1", "UTF-8"], false, "eda08078", "fffd 78"),
-        ("trunc3", "e182", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "e182", "e1 82"),
-        ("bad1", "ff41", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "ff41", "ff 41"),
-        ("utf16bom", "feff0041", None, false, None, false, ["ISO-8859-1", "ISO-8859-1"], false, "feff0041", "fe ff 0 41"),
-        ("html-utf16", "feff0041d800", Some("utf-16"), false, None, false, ["UTF-16", "UTF-16"], false, "feff0041d800", "41 fffd"),
-        ("html-utf32", "0000feff00000041", Some("utf-32"), false, None, false, ["UTF-32", "UTF-32"], false, "0000feff00000041", "41"),
-    ];
 
     #[test]
-    fn matches_zap() {
-        for &(
-            name,
-            input,
-            charset,
-            json,
-            coding,
-            request,
-            [before, after],
-            errors,
-            content,
-            text,
-        ) in ORACLE
-        {
-            let charset = provided_charset(charset, json);
-            let body = if request {
-                HttpBody::request(unhex(input), charset, coding)
-            } else {
-                HttpBody::response(unhex(input), charset, coding)
-            };
-            assert_eq!(body.length(), input.len() / 2, "{name}");
-            assert_eq!(body.bytes(), unhex(input), "{name}");
-            assert_eq!(body.charset(), before, "{name}");
-            match name {
-                // brotli4j is not available on the arm64 oracle; linux-x86_64 decodes it.
-                "br" => assert_eq!(body.to_string(), Err(Unsupported::Brotli)),
-                "html-sjis" | "meta-sjis" => assert_eq!(
-                    body.to_string(),
-                    Err(Unsupported::Charset(Undecodable::Unimplemented(
-                        "Shift_JIS"
-                    )))
-                ),
-                _ => {
-                    assert_eq!(units(body.to_string().unwrap()), text, "{name}");
-                    assert_eq!(hex(body.content().unwrap()), content, "{name}");
-                    assert_eq!(body.content_encoding_errors(), errors, "{name}");
-                }
-            }
-            assert_eq!(body.charset(), after, "{name}");
-        }
+    fn decodes_every_recorded_message_as_zap() {
+        let file = "body-message.jsonl";
+        let unimplemented = oracle::unimplemented();
+        let all: Vec<Case> = oracle::cases(file);
+        let differences: Vec<_> = all
+            .iter()
+            .filter_map(|c| differs(c, &unimplemented))
+            .collect();
+        oracle::check(file, all.len(), &differences);
     }
 
     #[test]
