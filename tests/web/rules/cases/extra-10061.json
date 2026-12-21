@@ -1,0 +1,116 @@
+[
+ {
+  "name": "extra-10061-both",
+  "source": "crafted for rule 10061: both",
+  "rules": [
+   10061
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://both.b1-10061.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-AspNetMvc-Version: 5.2\r\nX-AspNet-Version: 4.0.30319\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10061-mvc-only",
+  "source": "crafted for rule 10061: mvc-only",
+  "rules": [
+   10061
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://mvc-only.b1-10061.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-aspnetmvc-version: 3.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10061-multi",
+  "source": "crafted for rule 10061: multi",
+  "rules": [
+   10061
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://multi.b1-10061.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-AspNet-Version: 1\r\nX-AspNet-Version: 2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10061-empty",
+  "source": "crafted for rule 10061: empty",
+  "rules": [
+   10061
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty.b1-10061.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-AspNet-Version:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10061-similar",
+  "source": "crafted for rule 10061: similar",
+  "rules": [
+   10061
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://similar.b1-10061.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-AspNet-Versions: 1\r\nX-Asp-Net-Version: 2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10061-304",
+  "source": "crafted for rule 10061: 304",
+  "rules": [
+   10061
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://304.b1-10061.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 304 Not Modified\r\nX-AspNet-Version: 4\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]
