@@ -584,7 +584,11 @@ impl Saved {
 fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
     let data = &pkg.metadata;
     let name = data.get("Name")?.as_str()?;
-    let version = data.get("Version")?.as_str()?;
+    let version = match data.get("Version") {
+        None if kind == "gomod" && pkg.relationship.as_deref() == Some("root") => "",
+        Some(Value::String(v)) if v.len() <= 64 && native::plain(v) => v.as_str(),
+        _ => return None,
+    };
     let identifier = data.get("Identifier")?.as_object()?;
     let url = identifier.get("PURL")?.as_str()?;
     let fields = [
@@ -596,18 +600,44 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
         "Indirect",
         "DependsOn",
         "Licenses",
+        "Digests",
     ];
     if data.get("AnalyzedBy")?.as_str()? != kind
         || data.keys().any(|k| !fields.contains(&k.as_str()))
         || identifier
             .keys()
             .any(|k| !matches!(k.as_str(), "PURL" | "UID"))
-        || version.len() > 64
-        || !native::plain(version)
     {
         return None;
     }
+    if let Some(digests) = data.get("Digests") {
+        let [entry] = digests.as_array()?.as_slice() else {
+            return None;
+        };
+        let hash = entry["Digest"].as_str()?.strip_prefix("sha256:")?;
+        if kind != "gomod"
+            || version.is_empty()
+            || entry.as_object()?.len() != 2
+            || entry["Source"] != "go-module-h1"
+            || hash.len() != 64
+            || !hash.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return None;
+        }
+    }
     let eco = match kind {
+        "gomod" if native::module_name(name) && !data.contains_key("Licenses") => {
+            let id = pkg.id.as_deref()?;
+            match pkg.relationship.as_deref()? {
+                "root" if version.is_empty() && id == name => {}
+                "direct" | "indirect"
+                    if version.starts_with('v')
+                        && id.rsplit_once('@')? == (name, version)
+                        && !data.contains_key("DependsOn") => {}
+                _ => return None,
+            }
+            "golang"
+        }
         "npm"
             if super::node::valid_name(name)
                 && matches!(pkg.relationship.as_deref(), Some("direct" | "indirect"))
@@ -642,7 +672,7 @@ fn trivy_packages(rows: &[Row]) -> Option<()> {
         if row.class.as_deref() != Some("lang-pkgs")
             || !matches!(
                 (kind, row.target.rsplit('/').next()?),
-                ("npm", "package-lock.json") | ("pip", "requirements.txt")
+                ("npm", "package-lock.json") | ("pip", "requirements.txt") | ("gomod", "go.mod")
             )
             || packages.is_empty()
             || !targets.insert(&row.target)
@@ -729,6 +759,24 @@ impl Source {
             if !self.native && children.iter().any(|key| !ids.contains_key(key)) {
                 return None;
             }
+            if !self.native && kind == "gomod" {
+                let mut roots = packages
+                    .iter()
+                    .filter(|p| p.relationship.as_deref() == Some("root"));
+                let root = roots.next()?;
+                let declared = root
+                    .metadata
+                    .get("DependsOn")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                if roots.next().is_some()
+                    || children.contains(root.id.as_deref()?)
+                    || declared != children.len()
+                    || children.len() + 1 != packages.len()
+                {
+                    return None;
+                }
+            }
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
                 if (matches!(
@@ -812,6 +860,30 @@ fn trivy_conversion_requires_supported_package_evidence() {
         let mut other = pkg.clone();
         other[field] = value;
         assert!(!accepts(json!([other])), "{field}");
+    }
+}
+
+#[test]
+fn trivy_module_conversion_requires_one_supported_checksum() {
+    let mut pkg = native::package(
+        "golang",
+        "example.org/lib",
+        "v1.0.0",
+        Some("direct"),
+        vec![],
+    )
+    .unwrap();
+    pkg.metadata.insert("AnalyzedBy".into(), json!("gomod"));
+    let digest = json!({"Source":"go-module-h1", "Digest":format!("sha256:{}", "0".repeat(64))});
+    pkg.metadata.insert("Digests".into(), json!([digest]));
+    assert!(trivy_url("gomod", &pkg).is_some());
+    for invalid in [
+        json!([digest, digest]),
+        json!([{"Source":"other", "Digest":digest["Digest"]}]),
+        json!([{"Source":"go-module-h1", "Digest":"sha256:00"}]),
+    ] {
+        pkg.metadata.insert("Digests".into(), invalid);
+        assert!(trivy_url("gomod", &pkg).is_none());
     }
 }
 
