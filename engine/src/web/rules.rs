@@ -44,6 +44,7 @@ mod noop;
 mod params;
 mod pii;
 mod polyfill_cdn_script;
+mod retire;
 mod retrieved_from_cache;
 mod server_header;
 mod server_side_version;
@@ -141,5 +142,6 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<wsdl_file::WsdlFile>,
         rule::<authentication_detection::AuthenticationDetection>,
         rule::<verification_detection::VerificationDetection>,
+        rule::<retire::Retire>,
     ]
 }
