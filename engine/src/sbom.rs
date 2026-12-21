@@ -87,12 +87,30 @@ fn parse_saved(bytes: &[u8], mode: Read<'_>) -> Result<Value> {
         }
     }
 
-    struct Component(Value);
-    impl<'de> Deserialize<'de> for Component {
+    struct Component<const COMPACT: bool>(Value);
+    impl<'de, const COMPACT: bool> Deserialize<'de> for Component<COMPACT> {
         fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
             let mut value = Value::deserialize(input)?;
+            let Some(fields) = value.as_object_mut() else {
+                return Ok(Self(value));
+            };
             // Rechecks pass the original file to external readers, not this in-memory view.
-            if let Some(fields) = value.as_object_mut() {
+            if COMPACT && fields.get("type").is_some_and(|kind| kind == "library") {
+                fields.retain(|key, _| {
+                    matches!(
+                        key.as_str(),
+                        "type" | "bom-ref" | "name" | "group" | "version" | "purl" | "properties"
+                    )
+                });
+                if let Some(props) = fields.get_mut("properties").and_then(Value::as_array_mut) {
+                    props.retain(|p| {
+                        p["name"].as_str().is_some_and(|name| {
+                            name == "aquasecurity:trivy:PkgID" || name.starts_with("paikata:")
+                        })
+                    });
+                    props.shrink_to_fit();
+                }
+            } else {
                 if fields.get("description").is_some_and(Value::is_string) {
                     fields.shift_remove("description");
                 }
@@ -131,8 +149,12 @@ fn parse_saved(bytes: &[u8], mode: Read<'_>) -> Result<Value> {
                         links = map.next_value()?;
                         continue;
                     }
-                    ("components", _) => {
-                        let rows: Vec<Component> = map.next_value()?;
+                    ("components", Read::Compact(_)) => {
+                        let rows: Vec<Component<true>> = map.next_value()?;
+                        Value::Array(rows.into_iter().map(|row| row.0).collect())
+                    }
+                    ("components", Read::Recheck) => {
+                        let rows: Vec<Component<false>> = map.next_value()?;
                         Value::Array(rows.into_iter().map(|row| row.0).collect())
                     }
                     _ => map.next_value()?,
@@ -531,6 +553,36 @@ fn rechecked_components_release_descriptions_and_external_references() -> Result
 }
 
 #[test]
+fn compact_libraries_preserve_dependency_and_manifest_evidence() -> Result<()> {
+    let input = br#"{
+        "bomFormat":"CycloneDX","specVersion":"1.5",
+        "components":[
+            {"type":"application","properties":[{"name":"aquasecurity:trivy:Type","value":"npm"}]},
+            {"type":"library","bom-ref":"id","name":"name","group":"g","version":"1","purl":"pkg:cpan/name@1",
+             "licenses":[{"expression":"MIT"}],"hashes":[],"supplier":{"name":"vendor"},
+             "properties":[{"name":"aquasecurity:trivy:PkgID","value":"one"},
+                           {"name":"aquasecurity:trivy:PkgID","value":"two"},
+                           {"name":"paikata:cpan:manifest","value":"cpanfile"},
+                           {"name":"other","value":"discard"}]},
+            {"type":"library","properties":false},null]
+    }"#;
+    let mut expected = parse(input)?;
+    assert_eq!(parse_saved(input, Read::Recheck)?, expected);
+    let library = expected["components"][1].as_object_mut().unwrap();
+    for key in ["licenses", "hashes", "supplier"] {
+        library.shift_remove(key);
+    }
+    library["properties"].as_array_mut().unwrap().pop();
+    assert_eq!(
+        parse_saved(input, Read::Compact(&mut Vec::new()))?,
+        expected
+    );
+    let invalid = br#"{"bomFormat":"CycloneDX","specVersion":"1.5","components":[{"type":"library","supplier":{"name":"\uD800"}}]}"#;
+    assert!(parse_saved(invalid, Read::Compact(&mut Vec::new())).is_err());
+    Ok(())
+}
+
+#[test]
 fn compact_graph_preserves_order_duplicates_and_full_validation() -> Result<()> {
     let read = |fields: &str| {
         let bytes =
@@ -569,7 +621,7 @@ fn standalone_and_staged_rechecks_preserve_input_and_reject_trailing_data() -> R
     let mut bom = expected.clone();
     bom["components"][0]["description"] = "saved text".into();
     bom["components"][0]["externalReferences"] = serde_json::json!([{"type":"documentation"}]);
-    let read = |bytes: &[u8], stage: bool| -> Result<Value> {
+    let check = |bytes: &[u8], stage: bool| -> Result<()> {
         fs::write(file.path(), bytes)?;
         let mut cli = crate::Cli::parse_from(["paikata", "sbom", "input", "--offline"]);
         let mut input = file.path().to_str().unwrap().to_owned();
@@ -588,22 +640,27 @@ fn standalone_and_staged_rechecks_preserve_input_and_reject_trailing_data() -> R
         let result = read_saved(&ctx, &mut links);
         assert_eq!(fs::read(&ctx.input)?, bytes);
         let mut bom = result?.0;
+        let mut expected = expected.clone();
         if bytes.len() > 16 << 20 {
             assert!(!links.is_empty());
         }
         if !links.is_empty() {
             assert!(bom.get("dependencies").is_none());
             bom["dependencies"] = serde_json::to_value(links)?;
+            expected["components"][1]["properties"] = serde_json::json!([
+                {"name":"aquasecurity:trivy:PkgID","value":"python3.7@3.7.3-2"}
+            ]);
         }
-        Ok(bom)
+        assert_eq!(bom, expected);
+        Ok(())
     };
     for stage in [false, true] {
         let mut bytes = serde_json::to_vec(&bom)?;
-        assert_eq!(read(&bytes, stage)?, expected);
+        check(&bytes, stage)?;
         bytes.resize((16 << 20) + 1, b' ');
-        assert_eq!(read(&bytes, stage)?, expected);
+        check(&bytes, stage)?;
         bytes.extend_from_slice(b"{}");
-        assert!(read(&bytes, stage).is_err());
+        assert!(check(&bytes, stage).is_err());
     }
     Ok(())
 }
