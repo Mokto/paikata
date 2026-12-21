@@ -651,8 +651,9 @@ synthetic results, not worker capacity estimates. No runtime was retired.
 
 ### Unpaired manifest timings
 
-Compared with `3e59d74` using the [same paired setup](#mixed-source-inventories)
-above: Linux arm64, offline, two CPUs, 3 GiB, seven alternating measured
+Compared the unpaired manifest change alone (`8e484af`) with `3e59d74`
+using the [same paired setup](#mixed-source-inventories) above: Linux
+arm64, offline, two CPUs, 3 GiB, seven alternating measured
 pairs after a warm-up pair. All 294 measured jobs were complete and matched
 JSON, SARIF and normalized inventories. Changes are median paired differences
 (new minus old). Wall and cgroup CPU are per job after worker readiness or
@@ -670,7 +671,7 @@ are sequential single-commit bundle jobs per worker.
 | Mixed with 2,000 Gradle entries, worker ×2 | −20.3 | −68.7 | −26.8 | −24.5 | 7 |
 | Mixed with three Gradle entries, `run` | +3.1 | −27.0 | +0.2 | −15.2 | 3 |
 | Mixed with three Gradle entries, worker ×3 | −0.9 | −28.4 | −1.2 | −15.0 | 4 |
-| Same with `node_modules`, worker ×2 | +5.3 | +11.1 | +0.3 | −0.6 | 2 |
+| Same with `node_modules/README`, worker ×2 | +5.3 | +11.1 | +0.3 | −0.6 | 2 |
 | README only, worker ×6 | 0.0 | 0.0 | −0.1 | +0.7 | 5 |
 
 Mixed used exact npm, Ruby, Python and Composer declarations, a Pub manifest
@@ -687,6 +688,53 @@ one-job worker and saved rechecks. The first three cases skipped `trivy fs`
 but kept OSV extraction. Their full scans still ran `trivy sbom` on
 supplemental packages. The [repository audit](stateless.md#unpaired-source-manifests)
 includes incomplete jobs and is separate from these timings.
+
+### Workspace and installed directory timings
+
+Compared the combined change with `3e59d74` using the same limits and
+seven alternating pairs after one discarded pair. Only nyc and Excalidraw
+of the four [additional trees](stateless.md#workspace-and-installed-directory-inventories)
+had complete source scans. These are development snapshots, not held-out
+measurements. Timed ordinary offline commands without `--metrics` or
+process tracing in fresh containers, excluding unpacking and making a
+single-commit repository. All 56 measured jobs completed with identical
+JSON, SARIF and normalized inventories. Scans retained 115 and 526 findings.
+
+| Snapshot | Median wall before → after, ms | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nyc, `sbom` | 147.9 → 113.0 | −36.2 | −42.4 | −56.9 | −8.3 | 7 |
+| nyc, `scan` | 273.3 → 233.3 | −40.1 | −39.0 | +0.8 | −4.3 | 7 |
+| Excalidraw, `sbom` | 192.2 → 115.6 | −79.3 | −86.1 | −73.7 | −16.7 | 7 |
+| Excalidraw, `scan` | 981.4 → 850.0 | −109.4 | −179.0 | −0.8 | +3.9 | 7 |
+
+The median of paired changes need not equal the difference of medians.
+The largest process RSS fell on both inventories but barely changed on full
+scans. Excalidraw's scan cgroup peak rose by 3.9 MiB. The cgroup includes
+setup, the test harness and charged file cache, not just scanner processes.
+
+A separate `--metrics` run repeated the ten synthetic cases above and added
+six more, using the same paired method. All 434 measured jobs were complete
+and matched reports and normalized inventories. The pnpm workspace has two
+peer sets with distinct children. The larger one adds 1,500 registry records.
+
+| Fixture and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pnpm workspace, `sbom` | −46.8 | −53.3 | −52.8 | −12.5 | 7 |
+| pnpm workspace, worker ×3 | −21.0 | −53.0 | −9.6 | −14.9 | 5 |
+| Large pnpm workspace, `sbom` | −53.9 | −68.1 | −58.3 | −8.0 | 7 |
+| Large pnpm workspace, worker ×2 | −37.9 | −82.3 | −20.9 | −7.2 | 7 |
+| Bundler prerelease, `sbom` | −32.6 | −32.3 | −53.7 | −17.4 | 7 |
+| Installed `package.json`, worker ×2 | +1.3 | −2.2 | −0.7 | −1.0 | 3 |
+| Mixed with `node_modules/README`, worker ×2 | −16.4 | −51.8 | −0.6 | −16.0 | 6 |
+| One npm pin, `scan` | +12.1 | −6.1 | −1.5 | −17.8 | 3 |
+| README only, worker ×6 | +0.7 | +1.1 | +0.3 | 0.0 | 3 |
+
+The `node_modules/README` fixture now skips filesystem extraction. An
+installed `package.json` still triggers it. Small-job latency was noisy:
+paired wall changes for the single-pin scan ranged from −179 to +327 ms.
+The large pnpm worker improved in every pair, by 8.6–46.5 ms per job.
+These measurements exclude worker startup and do not establish production
+throughput.
 
 ## Streaming worker inventories and archive layers
 

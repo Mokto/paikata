@@ -1845,10 +1845,10 @@ deterministically:
   [ecosystems.py](ecosystems.py), which #187 left on Trivy, now compares
   native and forced rechecks byte for byte.
 - vue and excalidraw install a package with two peer sets, such as
-  `fdir@6.5.0(picomatch@4.0.4)` and `fdir@6.5.0(picomatch@4.0.7)`. In source
-  scans this stays with the reference tools, but a recheck reads both IDs
-  from the inventory, and Trivy checks each. vue also has a workspace peer,
-  `vue@packages+vue`, which only the recheck accepts.
+  `fdir@6.5.0(picomatch@4.0.4)` and `fdir@6.5.0(picomatch@4.0.7)`. A recheck
+  reads both IDs from the inventory. At this revision only the recheck
+  accepted vue's workspace peer, `vue@packages+vue`. See the [subsequent
+  source comparison](#workspace-and-installed-directory-inventories).
 
 On the panel all five rechecks ran without Trivy and their JSON and SARIF
 equalled the forced recheck's. At that point brakeman (RubyGems prereleases),
@@ -1864,7 +1864,7 @@ and `pyproject.toml` beside the corresponding lock or module. A standalone
 `package.json` outside an installed tree adds no Trivy package, but Yarn
 can walk workspace directories. A tree with any `yarn.lock` and an unpaired
 `package.json` still goes to Trivy. So do unpaired .NET projects, links,
-installed directories, special system paths and unsupported locks.
+installed package metadata, special system paths and unsupported locks.
 
 Skipping `trivy fs` does **not** make a lockless tree eligible for shared
 OSV extraction. Even if the native inventory has zero rows, OSV-Scanner
@@ -1873,8 +1873,9 @@ forced `scan` and `sbom`, including flat components from exact pins,
 unresolved declarations, a separate resolved manifest and saved rechecks.
 The mixed flat Ruby, PHP and Python inventory still needs `trivy sbom`.
 
-Compared with `3e59d74` on the same 35 public development snapshots, both
-`sbom` and `scan` went from 17 `trivy fs` calls to five. Neither ran
+With just the unpaired manifest change (`8e484af` vs `3e59d74`), both
+`sbom` and `scan` went from 17 `trivy fs` calls to five on the same 35
+public development snapshots. Neither ran
 `trivy convert`. With the production `PATH`, no Trivy command ran on 30
 inventories, 29 scans and 33 saved rechecks. These counts include partial
 jobs. Completeness stayed at 18 inventories, 13 scans and 18 saved rechecks;
@@ -1918,6 +1919,71 @@ four package graphs for `sbom` and three for `scan`; Mocha gave two each.
 In eight of the 16 forced Axios runs, losing a parent edge also attached a
 now-parentless library to the application. The native union kept its parent
 instead. No other application attachment changed.
+
+## Workspace and installed directory inventories
+
+Compared with `3e59d74` on all 35 snapshots, the combined change gave:
+
+| Mode | `trivy fs` before → after | No Trivy command before → after | Complete, no Trivy before → after | Complete on both |
+| --- | ---: | ---: | ---: | ---: |
+| `sbom` from source | 17 → 1 | 18 → 34 | 15 → 18 | 18 |
+| `scan` | 17 → 2 | 17 → 32 | 10 → 12 | 13 |
+| Saved recheck | 0 → 0 | 33 → 33 | 17 → 17 | 18 |
+
+Hono still needed filesystem extraction in both modes. Brakeman's full
+scan did too. `library` still used a Trivy batch during scan and recheck.
+The counts include partial results, not just complete scans. OSV still ran
+20 source extractions for `sbom` and 26 for `scan`. This development panel
+is not an estimate of production coverage or removal of the runtime.
+
+The combined audit again matched 207 of 210 JSON and SARIF pairs byte for
+byte. The other three were the forced `marked` scan and its two saved
+rechecks. Both builds reproduced the original hashes from both sides.
+Across six observed variants per build only dependency paths and remediation
+varied, not fingerprints. All 26 ordinary `marked` reruns matched.
+
+All 34 source report pairs and 17 saved rechecks matched forced extraction.
+Reran the npm lock oracle above: the same stable native edge sets covered
+all forced variants (five and four for Axios, two each for Mocha). In 11
+of 16 forced Axios runs the missing parent also changed an application
+attachment. All other normalized graphs were identical.
+
+Beyond the [unpaired manifests](#unpaired-source-manifests), three more
+trees skipped `trivy fs` in both source modes, and a fourth skipped it
+only for `sbom`. Compared each against pinned Trivy 0.77.0 and
+OSV-Scanner on the full tree. All eight JSON and SARIF pairs, normalized
+inventories and four saved rechecks matched. No edge exception applied.
+
+| Tree | Libraries | Scan findings | Why source extraction changed |
+| --- | ---: | ---: | --- |
+| nyc | 710 | 115 | The only files in `node_modules` were three `index.js` fixtures. |
+| Excalidraw | 2,516 | 526 | Two pnpm locks, including a 13-importer workspace, overrides, a prerelease pin and multiple peer sets. |
+| Vue | 614 | 67 | A pnpm 11 environment document, 18 project importers, default catalog, workspace links and a workspace peer. |
+| Brakeman | 246 | 864 | Only placeholders and a README under `vendor`. The five Bundler locks can supply inventories, but full scans still need Trivy. |
+
+Only nyc and Excalidraw had complete scans and inventories. On Vue the
+17 environment snapshots aren't project packages. The project document
+had 610 package records and 611 snapshots. An importer marks every peer
+set of the same version direct, but each snapshot owns its edges. The
+comparison keyed peer sets by application, PURL **and** Trivy package ID.
+Workspace links were not followed. Unmatched snapshots, missing targets
+and ambiguous YAML still trigger fallback. OSV extraction remains independent.
+
+On Brakeman the first native inventory had all 252 graph rows and every
+unique edge, but three rows had one child reference instead of two. Trivy
+retains repeated constraints on the same gem. Preserving multiplicity rather
+than using a set restored exact parity. The legacy RubyGems URL is data,
+not permission to fetch it. A resolver requirement without a resolved
+`bundler` spec does not create an installed package. The reader keeps
+prerelease spellings unchanged; advisory comparisons still use Trivy.
+
+In 28 synthetic trees both source modes matched forced reports and graphs.
+Controls included real installed metadata, a vendored README with `go.mod`,
+invalid and dangling workspace references, repeated gem edges and the
+extraction failure above. Separate traces compared 40 reports across `sbom`,
+`scan`, hosted `run`, worker and saved recheck. The workspace kept OSV and
+ran no Trivy command. An installed `package.json` still forced `trivy fs`.
+The prerelease tree kept `trivy fs` for full scans and `trivy sbom` on recheck.
 
 ## Native Dockerfile policies
 

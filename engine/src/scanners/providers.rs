@@ -18,10 +18,11 @@ pub(crate) fn dependency_manifests(
     root: &Path,
     deadline: Instant,
 ) -> Result<(Vec<PathBuf>, bool), &'static str> {
-    let mut dirs = vec![root.to_owned()];
+    let mut dirs = vec![(root.to_owned(), false)];
     let mut files = Vec::new();
+    let mut installed = false;
     let mut remaining = 100_000usize;
-    while let Some(dir) = dirs.pop() {
+    while let Some((dir, in_install)) = dirs.pop() {
         for entry in std::fs::read_dir(dir).map_err(|_| "unreadable")? {
             remaining = remaining.checked_sub(1).ok_or("limit")?;
             if Instant::now() >= deadline {
@@ -42,6 +43,9 @@ pub(crate) fn dependency_manifests(
             }
             if kind.is_dir() {
                 if name == ".git" {
+                    if in_install {
+                        return Err("installed");
+                    }
                     continue;
                 }
                 if rel.components().count() > 64 {
@@ -49,21 +53,23 @@ pub(crate) fn dependency_manifests(
                 }
                 if matches!(
                     name,
-                    "proc"
-                        | "sys"
-                        | "dev"
-                        | "node_modules"
-                        | "vendor"
-                        | "site-packages"
-                        | "dist-packages"
+                    "proc" | "sys" | "dev" | "site-packages" | "dist-packages"
                 ) {
                     return Err("installed");
                 }
-                dirs.push(path);
+                let inside = in_install || matches!(name, "node_modules" | "vendor");
+                installed |= inside;
+                dirs.push((path, inside));
                 continue;
             }
             if !kind.is_file() {
                 return Err("link");
+            }
+            if in_install
+                && !matches!(name, ".keep" | ".gitkeep" | "README")
+                && !name.ends_with(".js")
+            {
+                return Err("installed");
             }
             if matches!(
                 name,
@@ -104,7 +110,11 @@ pub(crate) fn dependency_manifests(
     }
     files.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
     let yarn = files.iter().any(|file| file.ends_with("yarn.lock"));
-    let mut share_osv = true;
+    // Go can classify a vendored README as a licence; Yarn also inspects installed licence files.
+    if installed && (yarn || files.iter().any(|file| file.ends_with("go.mod"))) {
+        return Err("installed");
+    }
+    let mut share_osv = !installed;
     for file in &files {
         let has = |name: &str| {
             let path = file.with_file_name(name);

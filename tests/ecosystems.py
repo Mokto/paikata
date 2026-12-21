@@ -231,6 +231,9 @@ def normalized_inventory(folder, fallback, flat_prefixes=("pkg:cargo/", "pkg:pyp
         while todo:
             child = todo.pop()
             key = app + ":" + by_ref[child]["purl"]
+            if component["name"].endswith("pnpm-lock.yaml"):
+                key += ":" + next(p["value"] for p in by_ref[child]["properties"]
+                                  if p["name"] == "aquasecurity:trivy:PkgID")
             if child in refs:
                 assert refs[child] == key
                 continue
@@ -365,6 +368,53 @@ def check_recheck_gaps(root):
             "go.sum": "example.org/dep v1.0.0 h1:" + "A" * 43 + "=\n",
         }),
         ("gaps-only", {}),
+        ("inert-installed", {"node_modules/demo/index.js": "", "vendor/demo/.keep": ""}),
+        ("pnpm-workspace", {
+            "pnpm-lock.yaml": """---
+lockfileVersion: '9.0'
+importers:
+  .:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 11.0.0
+        version: 11.0.0
+packages:
+  pnpm@11.0.0: {}
+snapshots:
+  pnpm@11.0.0: {}
+---
+lockfileVersion: '9.0'
+importers:
+  .:
+    devDependencies:
+      wrapper:
+        specifier: ^1
+        version: 1.0.0(lodash@4.17.10)
+  packages/app:
+    dependencies:
+      wrapper:
+        specifier: ^1
+        version: 1.0.0(lodash@4.17.21)
+      local:
+        specifier: workspace:*
+        version: link:../local
+  packages/local: {}
+packages:
+  wrapper@1.0.0: {}
+  lodash@4.17.10: {}
+  lodash@4.17.21: {}
+snapshots:
+  wrapper@1.0.0(lodash@4.17.10):
+    dependencies:
+      lodash: 4.17.10
+  wrapper@1.0.0(lodash@4.17.21):
+    dependencies:
+      lodash: 4.17.21
+  lodash@4.17.10: {}
+  lodash@4.17.21: {}
+""",
+        }),
         ("bun-deno", {
             "bun.lock": json.dumps({"lockfileVersion": 1,
                 "workspaces": {"": {"dependencies": {"@demo/parent": "1.0.0"}}},
@@ -405,6 +455,9 @@ def check_recheck_gaps(root):
             expected.add("pkg:pypi/gunicorn")
         if "Gemfile" in files:
             expected.update({"pkg:pypi/requests@2.21.0", "pkg:gem/rack@2.0.5", "pkg:composer/symfony/http-foundation@4.4.0"})
+        if "pnpm-lock.yaml" in files:
+            assert sum(c.get("purl") == "pkg:npm/wrapper@1.0.0" for c in bom["components"]) == 2
+            assert not any(c.get("name") == "pnpm" and "bom-ref" in c for c in bom["components"])
         if "deno.lock" in files:
             expected.update({"pkg:npm/minimist@1.2.0", "pkg:npm/%40demo/flat@1.2.3"})
         assert flat == expected, flat
@@ -440,9 +493,23 @@ def check_saved_gem_prereleases(root, probe):
     (repo / "Gemfile.lock").write_text(
         "GEM\n  remote: https://rubygems.org/\n  specs:\n    demo (5.2.0.beta2)\n      rack\n    rack (2.2.3)\n"
         "\nPLATFORMS\n  ruby\n\nDEPENDENCIES\n  demo\n")
-    out = root / "saved-gems-out"
-    subprocess.run(["paikata", "sbom", repo, "--offline", "--out", out], check=True, timeout=90)
-    saved = out / "sbom.cdx.json"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
+    commit(repo)
+    for mode in ("sbom", "scan"):
+        outputs = []
+        for forced in (False, True):
+            out = root / f"saved-gems-{mode}-{forced}"
+            markers = root / (out.name + "-markers")
+            markers.mkdir()
+            env = {**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)}
+            if forced:
+                env["TRIVY_BIN"] = str(probe)
+            subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
+            assert (markers / "fs").exists() == (forced or mode == "scan")
+            outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
+                            (out / "findings.sarif").read_bytes()))
+        assert outputs[0] == outputs[1], mode
+    saved = root / "saved-gems-sbom-False/sbom.cdx.json"
     bom = json.loads(saved.read_bytes())
     gem = next(c for c in bom["components"] if c.get("purl") == "pkg:gem/demo@5.2.0.beta2")
     for label, scanners in [("plain", "vuln"), ("licensed", "vuln,license")]:

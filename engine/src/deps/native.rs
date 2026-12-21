@@ -179,6 +179,12 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     include_root = editable;
                     (if uv { "uv" } else { "poetry" }, packages, true)
                 }
+                "Gemfile.lock" => {
+                    let inventory = matches!(ctx.cli.command, crate::Mode::Sbom { .. });
+                    let (mut packages, shared) = super::bundler::parse(&text, limit, inventory)?;
+                    sort(&mut packages);
+                    ("bundler", packages, shared)
+                }
                 _ => parse(name, &text, limit)?,
             };
             if !shared || target.len() > 1024 {
@@ -344,7 +350,12 @@ pub(super) fn package(
     Some(package_metadata(eco, name, version, relation, deps))
 }
 
-pub(super) fn saved_gem(name: &str, version: &str) -> Option<Package> {
+pub(super) fn gem(
+    name: &str,
+    version: &str,
+    relation: Option<&str>,
+    deps: Vec<String>,
+) -> Option<(Package, bool)> {
     if let Some((base, label)) = version.rsplit_once('.')
         && let Some(number) = ["alpha", "beta", "rc"]
             .iter()
@@ -352,10 +363,13 @@ pub(super) fn saved_gem(name: &str, version: &str) -> Option<Package> {
         && number.bytes().all(|b| b.is_ascii_digit())
     {
         Release::numeric_parts(base, 3..=3)?;
-        // Only the saved inventory can carry this spelling. The advisory check still needs Trivy.
-        return Some(package_metadata("gem", name, version, None, vec![]));
+        // Inventory only. The advisory check still needs Trivy's original version comparison.
+        return Some((
+            package_metadata("gem", name, version, relation, deps),
+            false,
+        ));
     }
-    package("gem", name, version, None, vec![])
+    Some((package("gem", name, version, relation, deps)?, true))
 }
 
 pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
@@ -459,9 +473,11 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
             let (packages, registry) = npm(text, limit)?;
             ("npm", packages, registry)
         }
-        "pnpm-lock.yaml" => ("pnpm", super::node::pnpm(text, limit)?, true),
+        "pnpm-lock.yaml" => {
+            let (packages, shared) = super::node::pnpm(text, limit)?;
+            ("pnpm", packages, shared)
+        }
         "pubspec.lock" => ("pub", super::dart::parse(text, limit)?, true),
-        "Gemfile.lock" => ("bundler", super::bundler::parse(text, limit)?, true),
         "go.mod" => ("gomod", modules(text, limit)?, true),
         "requirements.txt" | "gradle.lockfile" => {
             let pip = file == "requirements.txt";
@@ -1638,9 +1654,20 @@ mod tests {
         assert_eq!(files().unwrap().0.len(), 1);
         fs::remove_file(root.join("requirements.txt")).unwrap();
         assert!(files().unwrap().0.is_empty());
-        fs::create_dir(root.join("node_modules")).unwrap();
-        assert_eq!(files().err(), Some("installed"));
-        fs::remove_dir(root.join("node_modules")).unwrap();
+        for (dir, companion) in [("node_modules", "yarn.lock"), ("vendor", "go.mod")] {
+            let installed = root.join(dir).join("example");
+            fs::create_dir_all(&installed).unwrap();
+            for name in [".keep", ".gitkeep", "README", "index.js"] {
+                fs::write(installed.join(name), "").unwrap();
+            }
+            assert_eq!(files().unwrap(), (vec![], false));
+            fs::write(root.join(companion), "").unwrap();
+            assert_eq!(files().err(), Some("installed"));
+            fs::remove_file(root.join(companion)).unwrap();
+            fs::write(installed.join("package.json"), "{}").unwrap();
+            assert_eq!(files().err(), Some("installed"));
+            fs::remove_dir_all(root.join(dir)).unwrap();
+        }
         std::os::unix::fs::symlink("requirements.txt", root.join("go.mod")).unwrap();
         assert_eq!(files().err(), Some("link"));
     }
