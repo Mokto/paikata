@@ -1388,11 +1388,14 @@ compare JSON and SARIF byte for byte with forced full Trivy.
 
 Paikata builds CycloneDX from the package report without rescanning the
 source tree. Even when `trivy fs` reads the packages, the Rust writer can
-serialize reports containing only supported `package-lock.json` and
-`requirements.txt` rows from the pinned Trivy version. This skips
-`trivy convert`, not `trivy fs`. `metadata.tools` identifies Paikata as
-the writer. Custom Trivy settings, unsupported package metadata, unresolved
-npm edges or another manifest type in the report keep the whole report on
+serialize reports containing only supported `package-lock.json`,
+`requirements.txt` and `go.mod` rows from the pinned Trivy version. This
+skips `trivy convert`, not `trivy fs`. `metadata.tools` identifies Paikata
+as the writer. Each Go module must have one unversioned root that lists
+every dependency exactly once. The writer preserves direct and indirect
+labels and an optional `go-module-h1` SHA-256 checksum per dependency.
+Custom Trivy settings, unsupported package metadata, unresolved edges
+or another manifest type in the report keep the whole report on
 `trivy convert`. If conversion fails, Paikata requests a fresh inventory
 instead. Rechecks that need `trivy sbom` use a fixed output template to
 avoid writing unused advisory fields.

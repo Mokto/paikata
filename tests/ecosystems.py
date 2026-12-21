@@ -259,10 +259,14 @@ def check_trivy_conversion(root, probe):
             "": {"dependencies": {"@fixture/parent": "1.0.0"}},
             "node_modules/@fixture/parent": {"version": "1.0.0", "dependencies": {"child": "2.0.0"}},
             "node_modules/child": {"version": "2.0.0", "license": "MIT"}}}))
+    (repo / "go.mod").write_text("module example.org/demo\n\ngo 1.22\nrequire (\n"
+                                 " example.org/Dep v1.0.0\n example.org/other v0.2.0 // indirect\n)\n")
+    (repo / "go.sum").write_text("example.org/Dep v1.0.0 h1:" + "A" * 43 + "=\n")
+    (repo / "one/go.mod").write_text("module example.org/empty\n\ngo 1.22\n")
     commit(repo)
     for mode in ("scan", "sbom", "mixed"):
         if mode == "mixed":
-            (repo / "go.mod").write_text("module example.org/demo\n\ngo 1.22\nrequire example.org/dep v1.0.0\n")
+            (repo / "gradle.lockfile").write_text(manifests["gradle.lockfile"])
             commit(repo)
         outputs = []
         for forced in (False, True):
@@ -282,6 +286,9 @@ def check_trivy_conversion(root, probe):
             bom = normalized_inventory(out, converted)
             assert sum(c.get("purl") == "pkg:npm/child@2.0.0" for c in bom["components"]) == 2
             assert any(c.get("purl") == "pkg:pypi/demo-pkg@1.0.0" for c in bom["components"])
+            dep, = (c for c in bom["components"] if c.get("purl") == "pkg:golang/example.org/dep@v1.0.0")
+            assert dep["name"] == "example.org/Dep" and dep["hashes"] == [{"alg": "SHA-256", "content": "0" * 64}]
+            assert any(c.get("purl") == "pkg:golang/example.org/empty" for c in bom["components"])
             recheck = None
             if mode == "scan":
                 saved = root / (out.name + "-recheck")

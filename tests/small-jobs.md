@@ -509,6 +509,51 @@ a lower container peak. Even the README control, which does not call
 Trivy, showed 6.20 MiB higher RSS. The stripped binary stayed at
 51,197,192 bytes and gzip image layers shrank by 23,980 bytes locally.
 
+### Serializing Go modules from `trivy fs`
+
+Compared with `e272a31` on Linux arm64 using the same two CPUs, 2 GiB,
+offline snapshots, metrics and single-commit history as above. The small
+and large fixtures have two and 2,000 `go.mod` requirements respectively,
+all at `v1.0.0`, half marked indirect. Each has a matching `go.sum` entry.
+A `toolchain go1.22.1` directive selects Trivy extraction. The mixed tree
+adds the transitive npm lock and a pinned Python requirement. The Go root
+and all dependency edges, labels, package URLs and hashes are part of the
+inventory comparison. The writer changes from Trivy to Paikata; `trivy fs`
+remains required for these fixtures.
+
+A separate `/proc` audit with the installed-tree marker saw one fewer
+`trivy convert` invocation on each of three trees (root only, Go with a
+checksum, and Go with npm and Python) in each of `sbom`, `scan`, `run`
+and a one-job worker. Adding a Gradle lock retained conversion in all
+four modes. The `PATH` probe in `tests/ecosystems.py` checks the combined
+case against forced conversion, including saved-file rechecks, and uses
+Gradle as the fallback control instead of Go.
+
+Seven alternating pairs of fresh containers per case after one warm-up
+pair. Workers handled two requests for the large and mixed trees, three
+for the small one and ten for the README control, excluding startup. All
+294 measured jobs completed with byte-identical JSON and SARIF. Inventories
+matched after checking the writer and normalizing tool metadata, generated
+IDs, checkout name, timestamp and graph order. Medians before / after:
+
+| Job | Wall ms/job | CPU ms/job | Largest process RSS MiB | Container peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| Directory `sbom`, large | 283.98 / 204.70 | 314.33 / 224.01 | 129.55 / 129.03 | 67.58 / 64.28 |
+| Worker, large | 228.41 / 176.84 | 424.81 / 320.67 | 133.11 / 134.64 | 83.71 / 86.04 |
+| `scan`, large | 236.44 / 179.66 | 439.71 / 337.96 | 130.46 / 134.59 | 78.43 / 83.06 |
+| Directory `sbom`, small | 172.14 / 122.57 | 186.26 / 136.73 | 102.63 / 102.92 | 38.06 / 37.06 |
+| `run`, small | 122.41 / 129.37 | 244.90 / 189.98 | 102.84 / 102.82 | 54.81 / 52.36 |
+| Worker, small | 130.63 / 112.47 | 258.92 / 181.12 | 103.06 / 103.08 | 57.81 / 56.72 |
+| Worker, mixed | 212.15 / 175.37 | 446.22 / 338.93 | 104.60 / 104.60 | 86.54 / 83.93 |
+| Worker, README | 9.89 / 8.76 | 13.67 / 12.12 | 17.62 / 24.21 | 19.46 / 19.54 |
+
+All three large cases were faster in every pair. Small `run` saved
+54.92 ms CPU but took 6.96 ms longer by difference of wall medians
+(faster in four pairs). Container peaks rose 2.33 MiB for the large
+worker and 4.62 MiB for the large scan. The README control's process RSS
+rose 6.59 MiB without using Trivy. The stripped binary stayed at 51,197,192
+bytes; gzip image layers shrank by 7,840 bytes locally.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

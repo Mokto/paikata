@@ -625,14 +625,15 @@ fn digests(packages: &mut [Package], text: &str) -> Option<()> {
     Some(())
 }
 
+pub(super) fn module_name(name: &str) -> bool {
+    name.len() <= 512
+        && (name.contains('/') || name.contains('.'))
+        && name
+            .split('/')
+            .all(|s| plain(s) && !s.starts_with('.') && !s.ends_with('.'))
+}
+
 fn modules(text: &str, limit: usize) -> Option<Vec<Package>> {
-    let valid = |name: &str| {
-        name.len() <= 512
-            && (name.contains('/') || name.contains('.'))
-            && name
-                .split('/')
-                .all(|s| plain(s) && !s.starts_with('.') && !s.ends_with('.'))
-    };
     if !text.is_ascii() {
         return None;
     }
@@ -641,7 +642,7 @@ fn modules(text: &str, limit: usize) -> Option<Vec<Package>> {
         .map(|s| s.trim_matches([' ', '\t']))
         .filter(|s| !s.is_empty());
     let root = lines.next()?.strip_prefix("module ")?;
-    if !valid(root) {
+    if !module_name(root) {
         return None;
     }
     let mut declared_go = false;
@@ -694,7 +695,7 @@ fn modules(text: &str, limit: usize) -> Option<Vec<Package>> {
             .strip_prefix('v')
             .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
         if seen.len() >= limit
-            || !valid(name)
+            || !module_name(name)
             || !seen.insert(name)
             || if name.starts_with("gopkg.in/") {
                 name.rsplit_once(".v")?.1 != major
