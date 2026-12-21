@@ -6,7 +6,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(any(test, packaged_gitleaks))]
 pub(crate) mod patch;
 
 pub(crate) fn open(input: &str) -> Result<gix::Repository> {
@@ -78,8 +77,8 @@ impl Analysis for History<'_> {
     }
 }
 
-/// Gitleaks exits 0 with no leaks when `git log` stops at a missing commit or blob, as in a
-/// bundle made from a shallow clone. Walk the objects in the range it scanned.
+/// The patch stream can end at a missing commit or blob, as in a bundle made from a shallow
+/// clone. Walk the objects in the range it scanned.
 fn walk(input: &str, base: Option<&str>, timeout: u64) -> Result<()> {
     if std::env::var_os("GIT_BIN").is_none() {
         return check_objects(input, base, timeout).map_err(|error| {
@@ -193,12 +192,4 @@ fn missing_history_objects_are_not_complete() {
         Some(crate::Reason::UnsupportedInput)
     ));
     walk(input, Some(&first), 60).unwrap();
-}
-
-#[test]
-fn history_is_scoped_separately() {
-    let v = serde_json::from_str(include_str!("../../fixtures/json/git.json")).unwrap();
-    let f = secrets::parse(&crate::fixture(), &v, "history").unwrap();
-    assert_eq!(f[0].scope, "history:repo");
-    assert_eq!(f[0].line, Some(2));
 }

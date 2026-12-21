@@ -4,8 +4,9 @@
 //! full. A delta inherits its base's flags and is screened only around bytes that did not come
 //! from one contiguous copy of the base, with enough context for any windowed rule. A native
 //! tree diff, equivalent to `git log --raw --no-renames`, maps flagged blobs to the commits that
-//! add them. Gitleaks then verifies exactly those file sections of `git log -p`, so it alone
+//! add them. The detector then reads exactly those file sections of `git log -p`, so it alone
 //! produces findings, with the same commits, paths, lines and fingerprints.
+use super::detect::DETECTOR;
 use super::native::{ANY, FLOATING, Matcher, PHP, R, Scan, TF, YAML, blank, line_end};
 use super::pack::{self, Pack};
 use crate::{Context, Finding, Reason, tool};
@@ -651,7 +652,7 @@ impl<'a> Walk<'a> {
 
 use crate::history::patch::{self, quote};
 
-/// A history scan on one pack with no other object source, or None to use the full Gitleaks scan.
+/// A history scan on one pack with no other object source, or None to use the full scan.
 pub(super) fn scan(ctx: &Context, base: Option<&str>) -> Option<Result<Vec<Finding>>> {
     let start = Instant::now();
     let end = start + Duration::from_secs(ctx.cli.timeout);
@@ -789,7 +790,7 @@ fn run(
     drop(data);
     remaining(end)?;
 
-    // Gitleaks runs `git log -p -U0 --full-history --all --diff-filter=tuxdb`, or
+    // Upstream runs `git log -p -U0 --full-history --all --diff-filter=tuxdb`, or
     // `git log -p -U0 <base>..HEAD`, which also shows type changes as new files.
     let scanned: &[u8] = if base.is_none() { b"AM" } else { b"AMT" };
     let mut seen: HashMap<&[u8], bool> = HashMap::new();
@@ -858,18 +859,14 @@ fn run(
     }
     let (changes, scanned, commits) = (&changes, &scanned, &commits);
     std::thread::scope(|s| {
-        // Gitleaks starts at the first certain candidate, and the `git log` of a commit that
-        // needs rename detection as soon as it is known to be verified, while the screen runs.
-        let (tx, rx) = std::sync::mpsc::channel::<Option<u32>>();
+        // The log of a commit that needs rename detection starts as soon as it is known to be
+        // verified, while the screen runs.
+        let (tx, rx) = std::sync::mpsc::channel::<u32>();
         let launcher = s.spawn(move || -> Result<_> {
-            let (mut started, mut early) = (None, Early::default());
+            let mut early = Early::default();
             while let Ok(first) = rx.recv() {
-                if started.is_none() {
-                    started = Some(gitleaks(s, ctx, end)?);
-                }
-                let batch: BTreeSet<u32> = first
-                    .into_iter()
-                    .chain(rx.try_iter().flatten())
+                let batch: BTreeSet<u32> = std::iter::once(first)
+                    .chain(rx.try_iter())
                     .filter(|k| !early.launched.contains(k))
                     .collect();
                 if batch.is_empty() {
@@ -888,23 +885,18 @@ fn run(
                     .push(log(ctx, base, end, commits, batch.iter().copied(), paths)?);
                 early.launched.extend(batch);
             }
-            Ok((early, started))
+            Ok(early)
         });
         let res = {
             let opened: Vec<AtomicBool> = commits.iter().map(|_| AtomicBool::new(false)).collect();
-            let any = AtomicBool::new(false);
             let tx = tx;
             let notify = |e: usize, r: u32| {
                 for &c in watch.get(&e).into_iter().flatten() {
                     if r & BINARY != 0 || !hit(c, r) {
                         continue;
                     }
-                    if renames.wide(c) {
-                        if !opened[c.commit as usize].swap(true, Relaxed) {
-                            let _ = tx.send(Some(c.commit));
-                        }
-                    } else if !any.swap(true, Relaxed) {
-                        let _ = tx.send(None);
+                    if renames.wide(c) && !opened[c.commit as usize].swap(true, Relaxed) {
+                        let _ = tx.send(c.commit);
                     }
                 }
             };
@@ -912,7 +904,7 @@ fn run(
         };
         let early = launcher.join().unwrap();
         let res = res.ok_or(Reason::Timeout)?;
-        let (early, started) = early?;
+        let early = early?;
 
         let mut candidates: Vec<&Change> = Vec::new();
         let mut binary: Vec<&Change> = Vec::new();
@@ -935,11 +927,9 @@ fn run(
             }
         }
         candidates.retain(|c| !renames.exact(c));
-        let gitleaks = match started {
-            Some(g) => g,
-            None if candidates.is_empty() => return Ok(Some(Vec::new())),
-            None => gitleaks(s, ctx, end)?,
-        };
+        if candidates.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
         verify(
             ctx,
             base,
@@ -949,36 +939,9 @@ fn run(
             &candidates,
             &renames,
             early,
-            gitleaks,
         )
         .map(Some)
     })
-}
-
-type Gitleaks<'s> = (
-    std::thread::ScopedJoinHandle<'s, Result<Vec<Finding>>>,
-    std::io::PipeWriter,
-);
-
-/// Gitleaks reading `git log -p` sections from a pipe; it reports findings in its own order,
-/// which the report sorts.
-fn gitleaks<'s>(
-    s: &'s std::thread::Scope<'s, '_>,
-    ctx: &'s Context,
-    end: Instant,
-) -> Result<Gitleaks<'s>> {
-    let (reader, writer) = std::io::pipe()?;
-    let handle = s.spawn(move || {
-        super::run(
-            ctx,
-            "git",
-            "history",
-            None,
-            super::Input::History(std::fs::File::from(std::os::fd::OwnedFd::from(reader))),
-            remaining(end)?,
-        )
-    });
-    Ok((handle, writer))
 }
 
 /// `git log` output of commits launched while the screen ran.
@@ -1138,7 +1101,7 @@ fn log(
     Ok(out)
 }
 
-/// Runs Gitleaks on the `git log -p` sections of the candidate files only. Rename detection
+/// Runs the detector on the `git log -p` sections of the candidate files only. Rename detection
 /// pairs only added, deleted and type-changed entries, so a modified file, or an added file in
 /// a commit that deletes nothing, keeps its exact section under a pathspec of candidates. Other
 /// added files are shown with every added, deleted and type-changed path of their commit.
@@ -1152,7 +1115,6 @@ fn verify(
     candidates: &[&Change],
     renames: &Renames,
     early: Early,
-    (gitleaks, mut writer): Gitleaks,
 ) -> Result<Vec<Finding>> {
     let mut wide: BTreeSet<u32> = BTreeSet::new();
     let mut narrow: BTreeMap<u32, BTreeSet<&[u8]>> = BTreeMap::new();
@@ -1231,36 +1193,40 @@ fn verify(
         stream
     };
     let narrow: Vec<_> = narrow.into_iter().collect();
-    let wrote = std::thread::scope(|s| {
+    let detect = |out: Vec<u8>| DETECTOR.patch(&filter(out)[..], end, 1);
+    let detect = &detect;
+    let rows = std::thread::scope(|s| {
         let (done, ready) = std::sync::mpsc::channel();
         for (_, batch) in &batches {
             let done = done.clone();
-            s.spawn(move || done.send(log(ctx, base, end, commits, batch.clone(), paths(batch))));
+            s.spawn(move || {
+                let out = log(ctx, base, end, commits, batch.clone(), paths(batch));
+                done.send(out.and_then(detect))
+            });
         }
         for part in narrow.chunks(narrow.len().div_ceil(tool::parallelism()).max(1)) {
             let done = done.clone();
             s.spawn(move || {
-                done.send(log(
+                let out = log(
                     ctx,
                     base,
                     end,
                     commits,
                     part.iter().map(|(k, _)| *k),
                     part.iter().flat_map(|(_, p)| p.iter().copied()).collect(),
-                ))
+                );
+                done.send(out.and_then(detect))
             });
         }
         drop(done);
-        early
-            .logs
-            .into_iter()
-            .map(Ok)
-            .chain(ready)
-            .try_for_each(|out| Ok::<_, anyhow::Error>(writer.write_all(&filter(out?))?))
-    });
-    drop(writer);
-    let found = gitleaks.join().unwrap()?;
-    wrote.map(|()| found)
+        let early = early.logs.into_iter().map(detect);
+        early.chain(ready).collect::<Result<Vec<_>>>()
+    })?;
+    Ok(super::report(
+        ctx,
+        rows.into_iter().flatten().collect(),
+        "history",
+    ))
 }
 
 #[test]
@@ -1346,7 +1312,7 @@ fn full(ctx: &Context, base: Option<&str>) -> Vec<Finding> {
     findings
 }
 
-/// Compares the native path with the full Gitleaks scan on one repository, record by record:
+/// Compares the native path with the full scan on one repository, record by record:
 /// `PAIKATA_HISTORY_PARITY=<checkout>[:<base>] cargo test --release history_parity -- --ignored`.
 #[test]
 #[ignore]
@@ -1374,7 +1340,7 @@ fn history_parity() {
     let full = full(&ctx, base);
     let full_time = t.elapsed();
     eprintln!(
-        "history parity: {} findings; native {native_time:?}, full Gitleaks {full_time:?}",
+        "history parity: {} findings; native {native_time:?}, full {full_time:?}",
         full.len()
     );
     assert_eq!(records(native), records(full));

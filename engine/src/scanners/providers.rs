@@ -431,7 +431,6 @@ struct Pending {
 }
 
 impl Sources {
-    #[cfg(packaged_gitleaks)]
     pub(super) fn tree<'a>(
         &self,
         path: &Path,

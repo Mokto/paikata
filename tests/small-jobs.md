@@ -1423,7 +1423,7 @@ measurements, not stages to sum with concurrent worker timings.
 
 ## Working-tree secret scanning
 
-Compared `00b6157` with the [Gitleaks patch](../gitleaks.patch) updated to
+Compared `00b6157` with the Gitleaks patch updated to
 reuse directory read buffers, lowercase once even on mixed UTF-8 input
 and reuse the regex offsets already computed for each match. The last two
 changes also apply to history. The buffer pool belongs to one traversal;
