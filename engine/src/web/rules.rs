@@ -17,8 +17,11 @@ mod cookie_same_site;
 mod cookie_secure_flag;
 mod cross_domain_misconfiguration;
 mod cross_domain_script_inclusion;
+mod csp;
 mod csp_missing;
+mod csrf_countermeasures;
 mod debug_errors;
+mod directory_browsing;
 mod hash_disclosure;
 mod heartbleed;
 mod in_page_banner_info_leak;
@@ -27,16 +30,25 @@ mod info_session_id_url;
 mod information_disclosure_in_url;
 mod information_disclosure_referrer;
 mod insecure_authentication;
+mod insecure_form_load;
+mod insecure_form_post;
 mod insecure_jsf_view_state;
+mod js_lexer;
 mod jso;
 mod link_target;
+mod mixed_content;
+mod modern_app_detection;
 mod noop;
 mod params;
 mod pii;
+mod polyfill_cdn_script;
 mod retrieved_from_cache;
 mod server_header;
 mod server_side_version;
 mod strict_transport_security;
+#[allow(dead_code)] // 90003 stays out of all() until ScanContext exposes the Sites tree.
+mod sub_resource_integrity;
+mod suspicious_comments;
 #[cfg(test)]
 mod tests;
 mod timestamp_disclosure;
@@ -109,5 +121,15 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<user_controlled_open_redirect::UserControlledOpenRedirect>,
         rule::<link_target::LinkTarget>,
         rule::<pii::Pii>,
+        rule::<csrf_countermeasures::CsrfCountermeasures>,
+        rule::<viewstate::Viewstate10032>,
+        rule::<mixed_content::MixedContent>,
+        rule::<insecure_form_load::InsecureFormLoad>,
+        rule::<insecure_form_post::InsecureFormPost>,
+        rule::<modern_app_detection::ModernAppDetection>,
+        rule::<polyfill_cdn_script::PolyfillCdnScript>,
+        rule::<directory_browsing::DirectoryBrowsing>,
+        rule::<suspicious_comments::SuspiciousComments>,
+        rule::<csp::ContentSecurityPolicy>,
     ]
 }

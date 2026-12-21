@@ -1,0 +1,420 @@
+[
+ {
+  "name": "extra-10202-0-method-case",
+  "source": "crafted for 10202: method-case",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-0.example.com/ HTTP/1.1\r\nHost: x10202-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 241\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"get\"><input name=\"a\"></form><form method=\"GeT\"><input name=\"b\"></form><form method=\"pOsT\"><input name=\"c\"></form><form method=\"\"><input name=\"d\"></form><form method><input name=\"e\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-1-treeset-ci-order",
+  "source": "crafted for 10202: treeset-ci-order",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-1.example.com/ HTTP/1.1\r\nHost: x10202-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 262\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"b\"><input name=\"B\"><input name=\"a\"><input id=\"Zid\" name=\"ignored\"><input id=\"zID\"><input name=\"_x\"><input name=\"[y\"><input name=\"ß\"><input name=\"ss\"><input name=\"ſ\"><input name=\"S\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-2-partial-token",
+  "source": "crafted for 10202: partial-token",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-2.example.com/ HTTP/1.1\r\nHost: x10202-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 258\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"my_csrf_token_x\"></form><form method=\"post\"><input id=\"XCsRfY\"></form><form method=\"post\"><input name=\"foo\" id=\"bar_token\"></form><form method=\"post\"><input name=\"anti_CSRFtoken\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-3-token-name-with-id",
+  "source": "crafted for 10202: token-name-with-id",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-3.example.com/ HTTP/1.1\r\nHost: x10202-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 190\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input id=\"plain\" name=\"csrfmiddlewaretoken\"></form><form method=\"post\"><input id=\"__RequestVerificationToken\" name=\"plain\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-4-index-counts-get",
+  "source": "crafted for 10202: index-counts-get",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-4.example.com/ HTTP/1.1\r\nHost: x10202-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 137\r\n\r\n",
+    "response_body": "<html><head></head><body><form><input name=\"g\"></form><form method=\"post\"><input name=\"p\"></form><form method=\"put\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-5-nested-forms",
+  "source": "crafted for 10202: nested-forms",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-5.example.com/ HTTP/1.1\r\nHost: x10202-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\" id=\"outer\"><input name=\"o\"><form method=\"post\" id=\"inner\"><input name=\"i\"></form></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-6-unclosed-form",
+  "source": "crafted for 10202: unclosed-form",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-6.example.com/ HTTP/1.1\r\nHost: x10202-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 106\r\n\r\n",
+    "response_body": "<html><head></head><body><div><form method=\"post\"><input name=\"a\"></div><input name=\"after\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-7-form-in-table",
+  "source": "crafted for 10202: form-in-table",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-7.example.com/ HTTP/1.1\r\nHost: x10202-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 115\r\n\r\n",
+    "response_body": "<html><head></head><body><table><tr><form method=\"post\"><td><input name=\"t\"></td></form></tr></table></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-8-entities-and-attrs",
+  "source": "crafted for 10202: entities-and-attrs",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-8.example.com/ HTTP/1.1\r\nHost: x10202-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 158\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"po&#115;t\" action=\"/a?x=1&amp;y=2\"><input name=\"caf&eacute;\"><input NAME=\"UP\"><input Id=\"MixedId\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-9-valueless-name",
+  "source": "crafted for 10202: valueless-name",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-9.example.com/ HTTP/1.1\r\nHost: x10202-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 125\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name><input id><input name=\"\"><input id=\"\" name=\"z\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-10-non-html-xhtml",
+  "source": "crafted for 10202: non-html-xhtml",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-10.example.com/ HTTP/1.1\r\nHost: x10202-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\nContent-Length: 82\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"a\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-11-html-upper-ctype",
+  "source": "crafted for 10202: html-upper-ctype",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-11.example.com/ HTTP/1.1\r\nHost: x10202-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: TEXT/HTML\r\nContent-Length: 82\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"a\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-12-top-level-form",
+  "source": "crafted for 10202: top-level-form",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-12.example.com/ HTTP/1.1\r\nHost: x10202-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 43\r\n\r\n",
+    "response_body": "<form method=\"post\"><input name=\"a\"></form>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-13-form-after-html",
+  "source": "crafted for 10202: form-after-html",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-13.example.com/ HTTP/1.1\r\nHost: x10202-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 69\r\n\r\n",
+    "response_body": "<html><body></body></html><form method=\"post\"><input name=\"a\"></form>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-14-script-before-form",
+  "source": "crafted for 10202: script-before-form",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-14.example.com/ HTTP/1.1\r\nHost: x10202-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 180\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://other.example.org/x.js\"></script><script>var s=\"<form method=post>\";</script></head><body><form method=\"post\"><input name=\"q\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-15-form-in-comment",
+  "source": "crafted for 10202: form-in-comment",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-15.example.com/ HTTP/1.1\r\nHost: x10202-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 134\r\n\r\n",
+    "response_body": "<html><head></head><body><!-- <form method=\"post\"><input name=\"c\"></form> --><form method=\"post\"><input name=\"r\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-16-unicode-evidence",
+  "source": "crafted for 10202: unicode-evidence",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-16.example.com/ HTTP/1.1\r\nHost: x10202-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 129\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\" title=\"日本語 😀\"><input name=\"名前\"><input name=\"😀\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-17-textarea-select-only",
+  "source": "crafted for 10202: textarea-select-only",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-17.example.com/ HTTP/1.1\r\nHost: x10202-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 148\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><textarea name=\"t\"></textarea><select name=\"s\"></select><button name=\"b\"></button></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-18-input-outside-form-element",
+  "source": "crafted for 10202: input-outside-form-element",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-18.example.com/ HTTP/1.1\r\nHost: x10202-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 89\r\n\r\n",
+    "response_body": "<html><head></head><body><p><form method=\"post\"></p><input name=\"x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-19-many-forms-systemic",
+  "source": "crafted for 10202: many-forms-systemic",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-19.example.com/ HTTP/1.1\r\nHost: x10202-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 347\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"f0\"></form><form method=\"post\"><input name=\"f1\"></form><form method=\"post\"><input name=\"f2\"></form><form method=\"post\"><input name=\"f3\"></form><form method=\"post\"><input name=\"f4\"></form><form method=\"post\"><input name=\"f5\"></form><form method=\"post\"><input name=\"f6\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-20-not-200",
+  "source": "crafted for 10202: not-200",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-20.example.com/ HTTP/1.1\r\nHost: x10202-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 82\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"a\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10202-21-svg-form",
+  "source": "crafted for 10202: svg-form",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10202-21.example.com/ HTTP/1.1\r\nHost: x10202-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 93\r\n\r\n",
+    "response_body": "<html><head></head><body><svg><form method=\"post\"><input name=\"s\"></form></svg></body></html>"
+   }
+  ]
+ }
+]

@@ -1,0 +1,363 @@
+[
+ {
+  "name": "extra-10042-0-basic",
+  "source": "crafted for 10042: basic",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-0.example.com/ HTTP/1.1\r\nHost: x10042-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 97\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://a.example/p\" method=\"post\"><input name=\"x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-1-wrong-scheme-page",
+  "source": "crafted for 10042: wrong-scheme-page",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://x10042-1.example.com/ HTTP/1.1\r\nHost: x10042-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 67\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://a.example/p\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-2-other-action",
+  "source": "crafted for 10042: other-action",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-2.example.com/ HTTP/1.1\r\nHost: x10042-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 128\r\n\r\n",
+    "response_body": "<html><body><form action=\"https://a.example/p\"></form><form action=\"/rel\"></form><form action></form><form></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-3-trim-and-case",
+  "source": "crafted for 10042: trim-and-case",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-3.example.com/ HTTP/1.1\r\nHost: x10042-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 108\r\n\r\n",
+    "response_body": "<html><body><form action=\"  \tHTTP://A.example/P \n\"></form><form action=\" http://nbsp\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-4-entities",
+  "source": "crafted for 10042: entities",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-4.example.com/ HTTP/1.1\r\nHost: x10042-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 84\r\n\r\n",
+    "response_body": "<html><body><form action=\"http&#58;//ent.example/?a=1&amp;b=2\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-5-two-forms-and-identical",
+  "source": "crafted for 10042: two-forms-and-identical",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-5.example.com/ HTTP/1.1\r\nHost: x10042-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 141\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://one\"></form><form action=\"http://two\"><input name=\"a\"></form><form action=\"http://one\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-6-nested-unclosed",
+  "source": "crafted for 10042: nested-unclosed",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-6.example.com/ HTTP/1.1\r\nHost: x10042-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 109\r\n\r\n",
+    "response_body": "<html><body><div><form action=\"http://outer\"><form action=\"http://inner\"><input name=\"i\"></div></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-7-comment",
+  "source": "crafted for 10042: comment",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-7.example.com/ HTTP/1.1\r\nHost: x10042-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 66\r\n\r\n",
+    "response_body": "<html><body><!-- <form action=\"http://c\"></form> --></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-8-ctype-xhtml",
+  "source": "crafted for 10042: ctype-xhtml",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-8.example.com/ HTTP/1.1\r\nHost: x10042-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-9-ctype-xhtml-short",
+  "source": "crafted for 10042: ctype-xhtml-short",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-9.example.com/ HTTP/1.1\r\nHost: x10042-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtmlfoo\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-10-ctype-upper",
+  "source": "crafted for 10042: ctype-upper",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-10.example.com/ HTTP/1.1\r\nHost: x10042-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: TEXT/HTML\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-11-ctype-embedded",
+  "source": "crafted for 10042: ctype-embedded",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-11.example.com/ HTTP/1.1\r\nHost: x10042-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: foo/text/htmlx\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-12-ctype-none",
+  "source": "crafted for 10042: ctype-none",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-12.example.com/ HTTP/1.1\r\nHost: x10042-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-13-ctype-two-headers",
+  "source": "crafted for 10042: ctype-two-headers",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-13.example.com/ HTTP/1.1\r\nHost: x10042-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Type: text/html\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-14-not-200",
+  "source": "crafted for 10042: not-200",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-14.example.com/ HTTP/1.1\r\nHost: x10042-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-15-braces-quote-in-context",
+  "source": "crafted for 10042: braces-quote-in-context",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-15.example.com/p?q={0}'x' HTTP/1.1\r\nHost: x10042-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 77\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://b\" title=\"{1} 'q' {0}\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-16-unicode",
+  "source": "crafted for 10042: unicode",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-16.example.com/ HTTP/1.1\r\nHost: x10042-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 93\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://日本.example/😀\"><input name=\"名\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-17-upper-tag",
+  "source": "crafted for 10042: upper-tag",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10042-17.example.com/ HTTP/1.1\r\nHost: x10042-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 58\r\n\r\n",
+    "response_body": "<html><body><FORM ACTION=\"http://u\">x</FORM></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10042-18-upper-request-scheme",
+  "source": "crafted for 10042: upper-request-scheme",
+  "rules": [
+   10042
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET HTTPS://x10042-18.example.com/ HTTP/1.1\r\nHost: x10042-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><body><form action=\"http://x\"></form></body></html>"
+   }
+  ]
+ }
+]
