@@ -1862,8 +1862,9 @@ Pub read locks, not standalone `Gemfile` or `pubspec.yaml` declarations.
 The Go, Composer and Poetry analyzers consult `go.sum`, `composer.json`
 and `pyproject.toml` beside the corresponding lock or module. A standalone
 `package.json` outside an installed tree adds no Trivy package, but Yarn
-can walk workspace directories. A tree with any `yarn.lock` and an unpaired
-`package.json` still goes to Trivy. So do unpaired .NET projects, links,
+can walk workspace directories. The first revision kept any `yarn.lock`
+with an unpaired `package.json` on Trivy. See [mixed Bun trees](#mixed-bun-source-inventories)
+for the narrower guard. Trivy still handles unpaired .NET projects, links,
 installed package metadata, special system paths and unsupported locks.
 
 Skipping `trivy fs` does **not** make a lockless tree eligible for shared
@@ -1922,7 +1923,8 @@ instead. No other application attachment changed.
 
 ## Workspace and installed directory inventories
 
-Compared with `3e59d74` on all 35 snapshots, the combined change gave:
+Compared with `3e59d74` on all 35 snapshots, `be07080` (before the
+[Bun reader](#mixed-bun-source-inventories)) gave:
 
 | Mode | `trivy fs` before → after | No Trivy command before → after | Complete, no Trivy before → after | Complete on both |
 | --- | ---: | ---: | ---: | ---: |
@@ -1984,6 +1986,60 @@ extraction failure above. Separate traces compared 40 reports across `sbom`,
 `scan`, hosted `run`, worker and saved recheck. The workspace kept OSV and
 ran no Trivy command. An installed `package.json` still forced `trivy fs`.
 The prerelease tree kept `trivy fs` for full scans and `trivy sbom` on recheck.
+
+## Mixed Bun source inventories
+
+Hono was the last source inventory on this development panel that needed
+`trivy fs`. Removing only the `bun.lock` blocker didn't suffice. Isolating
+the four locks showed that npm was already supported but Yarn Classic
+and pnpm also fell back. The root of a Yarn project may declare workspace
+globs outside its directory. The reader rejects such declarations, so an
+unpaired sibling manifest no longer blocks it. An unpaired descendant
+still does. `pkg/fanal/walker/fs.go` matches `dev`, `sys` and `proc` against
+the relative path, not its basename. Nested directories with these names
+are traversed, not skipped. The root-level guard stays in place.
+
+The pnpm change accepts uppercase names in ignored peer metadata, not in
+resolved package IDs. The Classic reader can match quoted `a || b` and
+`>= a < b` selectors by their text. It checks optional dependency blocks
+but doesn't add their edges. The Bun graph uses Trivy 0.77.0's
+`pkg/dependency/parser/nodejs/bun/parse.go` semantics: walk installations
+before merging identical IDs. All copies contribute edges and sorted source
+locations. One production copy makes that ID production, but does not make
+children reached only through a dev copy production. This merge is exact,
+not the npm lock exception. No workspace links or registry URLs are followed.
+
+Compared 906 package records from Hono's text lock and 75 generated locks
+against `trivy fs --scanners vuln,license --include-dev-deps`. IDs, names,
+versions, package URLs, roles, dev and indirect flags, ordered edges and
+line ranges matched. The generated inputs varied nested and scoped copies,
+cycles, declaration groups and entry order. All 45 fixture pairs matched
+forced reports and normalized graphs in both source modes, including
+fallbacks for installed metadata, aliases, conflicting locks, comments,
+local sources and other workspace layouts. The 50 traces across source,
+bundle, worker and saved commands matched main's reports. A plain Bun tree
+kept OSV extraction but no Trivy process. Installing package metadata
+restored the filesystem and saved-inventory fallbacks.
+
+Against `3e59d74`, `trivy fs` calls fell from 17 to zero for `sbom` and
+17 to one for `scan` (Brakeman). No Trivy command ran for 35 inventories,
+32 scans and 33 saved rechecks. Hono's scan still rechecked supplemental
+packages. Its 386 findings and partial scopes stayed unchanged, so it is
+not a complete-scan benchmark. Completeness stayed at 18, 13 and 18,
+respectively; OSV extraction counts stayed at 20, 26 and zero. Of 210
+report pairs, 207 matched byte for byte. Both images reproduced the other
+three `marked` pairs (forced scan and its two rechecks); only dependency
+paths and remediation varied, not fingerprints. All 17 ordinary `marked`
+reruns matched.
+
+Compared ordinary and forced output again on all 17 affected trees. All
+34 source reports and 17 saved rechecks matched. Hono's normalized graph
+matched exactly in both modes. The only allowed graph differences remained
+in the npm source lock comparisons: six observed Axios variants per mode
+and two Mocha variants per mode. All 32 reference graphs passed the lock
+oracle above. Eight Axios runs also changed an application attachment.
+See [Bun source timings](small-jobs.md#bun-source-timings) for complete
+synthetic jobs, including the larger worker's latency regression.
 
 ## Native Dockerfile policies
 

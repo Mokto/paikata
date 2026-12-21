@@ -42,6 +42,7 @@ fn reader(manifest: &str) -> &'static str {
         "pubspec.lock" => "reader_pub",
         "go.mod" => "reader_go",
         "Cargo.lock" | "Cargo.toml" => "reader_cargo",
+        "bun.lock" => "reader_bun",
         "package-lock.json" => "reader_npm",
         "pnpm-lock.yaml" => "reader_pnpm",
         "yarn.lock" => "reader_yarn",
@@ -469,6 +470,7 @@ pub(super) fn plain(name: &str) -> bool {
 
 fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Package>, bool)> {
     let (kind, mut packages, shared) = match file {
+        "bun.lock" => ("bun", super::bun::parse(text, limit)?, false),
         "package-lock.json" => {
             let (packages, registry) = npm(text, limit)?;
             ("npm", packages, registry)
@@ -1598,8 +1600,28 @@ mod tests {
         fs::write(root.join("member/package.json"), "{}").unwrap();
         fs::write(root.join("yarn.lock"), "").unwrap();
         assert_eq!(files().err(), Some("unpaired_manifest"));
-        fs::remove_file(root.join("yarn.lock")).unwrap();
+        fs::create_dir(root.join("other")).unwrap();
+        fs::rename(root.join("yarn.lock"), root.join("other/yarn.lock")).unwrap();
+        assert!(!files().unwrap().1);
+        fs::write(root.join("other/bun.lock"), "{}").unwrap();
+        assert_eq!(files().err(), Some("conflicting_locks"));
+        fs::remove_dir_all(root.join("other")).unwrap();
         fs::remove_dir_all(root.join("member")).unwrap();
+        for dir in ["sys", "dev", "proc"] {
+            fs::create_dir(root.join(dir)).unwrap();
+            assert_eq!(files().err(), Some("installed"));
+            fs::remove_dir(root.join(dir)).unwrap();
+            fs::create_dir_all(root.join("nested").join(dir)).unwrap();
+            fs::write(root.join("nested").join(dir).join("bun.lock"), "{}").unwrap();
+            assert_eq!(
+                files().unwrap().0,
+                [
+                    Path::new("nested").join(dir).join("bun.lock"),
+                    PathBuf::from("requirements.txt")
+                ]
+            );
+            fs::remove_dir_all(root.join("nested")).unwrap();
+        }
         for (file, reason) in [
             ("gems.locked", "unsupported_file"),
             ("package_config.json", "unsupported_file"),

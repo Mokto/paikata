@@ -736,6 +736,35 @@ The large pnpm worker improved in every pair, by 8.6–46.5 ms per job.
 These measurements exclude worker startup and do not establish production
 throughput.
 
+### Bun source timings
+
+Compared with `3e59d74` on Linux arm64, offline, two CPUs and 3 GiB.
+Each case used one discarded pair and seven measured pairs, alternating
+order, with `--metrics`. The small lock has five installations, including
+two copies of one ID with different children. The large one adds 1,500
+registry packages. The installed control adds a `node_modules` manifest
+with a licence. All 154 measured jobs were complete and matched JSON,
+SARIF and normalized inventories. The [Hono comparison](stateless.md#mixed-bun-source-inventories)
+is excluded because its coverage was incomplete.
+
+| Fixture and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small, `sbom` | −31.0 | −32.0 | −54.1 | −15.8 | 7 |
+| Small, `scan` | −4.3 | −41.6 | −52.9 | −16.8 | 6 |
+| Small, `run` | −7.3 | −34.6 | −53.5 | −22.7 | 4 |
+| Small, worker ×3 | −1.5 | −39.0 | −52.9 | −24.7 | 5 |
+| Large, `sbom` | −43.9 | −42.9 | −61.5 | −9.4 | 7 |
+| Large, worker ×2 | +3.0 | −52.5 | −64.5 | −27.4 | 1 |
+| Installed control, worker ×2 | −2.7 | −1.2 | −0.1 | −1.4 | 4 |
+
+As above, changes are median paired differences, new minus old. Wall and
+cgroup CPU are per job from CLI launch or after worker readiness. Worker
+jobs used sequential single-commit bundles. RSS is the largest child peak,
+not a sum. The cgroup peak includes setup, the harness and charged cache.
+Both inventories were faster in all seven pairs. The large worker saved
+CPU and peak memory but was slower in six pairs (wall changes from −0.5
+to +8.3 ms per job). The installed control still ran `trivy fs`.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

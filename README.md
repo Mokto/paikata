@@ -1416,8 +1416,8 @@ standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
 and `buildscript-gradle.lockfile` entries, NuGet locks and package
 declarations, simple `go.mod` requirements (Go 1.17 or newer), npm v1–v3
 `package-lock.json`, pnpm v9
-`pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
-Cargo workspace.
+`pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock`, Bun v1 text
+`bun.lock` files, or a supported Cargo workspace.
 It preserves manifest paths, package IDs, recorded relationships and
 matching module checksums from `go.sum`. Go modules can have no requirements,
 pseudo-versions or versioned `gopkg.in` paths.
@@ -1481,6 +1481,16 @@ and parsing at 16 recursive steps.
 Other names, unsupported syntax such as `WITH`, and lists combining
 expressions with other licences go to Trivy.
 
+The [Bun reader](engine/src/deps/bun.rs) accepts v1 text locks with one
+root workspace and registry installations. It resolves each dependency
+from the nearest installation, keeping scoped names together. Only after
+walking production dependencies does it combine copies of a package ID,
+including their distinct children and source locations. This follows
+Trivy's Bun parser, not the npm duplicate-lock exception. Generated trailing
+commas are supported. Comments, escapes, additional workspaces, aliases,
+local sources and missing installations keep the tree on Trivy. OSV-Scanner
+always extracts the tree independently. See the [mixed Bun comparison](tests/stateless.md#mixed-bun-source-inventories).
+
 The [pnpm and Yarn readers](engine/src/deps/node.rs) require registry
 versions and a complete graph. In pnpm v9 locks, all importers contribute
 direct dependencies. A production import takes precedence over a development
@@ -1499,7 +1509,10 @@ Multiple importers or peer sets, catalogs, overrides and environment
 documents all keep independent OSV extraction. See the [workspace
 comparison](tests/stateless.md#workspace-and-installed-directory-inventories).
 
-For Yarn, selectors must resolve to unique lock entries. Without `package.json`
+For Yarn, selectors must resolve to unique lock entries. Classic locks
+with supported union and bounded ranges or optional dependency blocks
+keep independent OSV extraction. Only `dependencies` in a lock entry
+supplies Trivy edges, not `optionalDependencies`. Without `package.json`
 the reader leaves directness unknown. With a named, versioned root it
 matches declared selectors, preserves the root and its licence in the
 inventory and checks lock entries independently for OSV. A direct dev
@@ -1619,10 +1632,12 @@ An unpaired `package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
 for extraction. When the pinned Trivy filesystem analyzers get no packages
 from those files, they need not also trigger `trivy fs`. Paikata still
 reviews declarations for exact pins and gaps. An empty Trivy inventory is
-not evidence of an empty OSV inventory. If the tree contains both a
-`yarn.lock` and an unpaired `package.json`, Paikata keeps Trivy extraction:
-Yarn can read workspace manifests outside the lock directory. Special system
-paths and unsupported locks still cause fallback. See [unpaired source
+not evidence of an empty OSV inventory. An unpaired `package.json` under a
+Yarn lock directory still keeps the tree on Trivy. A manifest elsewhere
+does not force fallback on its own: the Yarn reader rejects workspace
+declarations, including globs outside the lock directory. The root-level
+`proc`, `sys` and `dev` directories still cause fallback; nested directories
+with those names are walked normally. See [unpaired source
 manifests](tests/stateless.md#unpaired-source-manifests).
 
 Shared OSV extraction supports a mix of these Python inputs, Composer and
@@ -1676,8 +1691,8 @@ URLs. It needs a complete graph, including a row for each library. A
 in the graph. Each versioned addition must match one OSV package property
 for that lock and must not duplicate a graph package. Trivy groups those
 packages under `Node.js`; OSV keeps the lock path. Neither adds a dependency
-path. [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories)
-don't change source extraction or add support for binary `bun.lockb` files.
+path. See [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories).
+Binary `bun.lockb` files are not parsed.
 
 Flat Cargo additions must likewise pair with matching OSV package properties
 for that lock. Trivy skips packages without a version, so flat npm and PyPI

@@ -8,8 +8,11 @@ use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn valid_name(name: &str) -> bool {
+    !name.bytes().any(|b| b.is_ascii_uppercase()) && peer_name(name)
+}
+
+fn peer_name(name: &str) -> bool {
     name.len() <= 214
-        && !name.bytes().any(|b| b.is_ascii_uppercase())
         && (plain(name)
             || name
                 .strip_prefix('@')
@@ -54,7 +57,7 @@ fn satisfies(version: &str, req: &str) -> Option<bool> {
     Some(v >= base && v < upper)
 }
 
-fn integrity(s: &str) -> bool {
+pub(super) fn integrity(s: &str) -> bool {
     s.split_once('-').is_some_and(|(alg, hash)| {
         matches!(alg, "sha1" | "sha256" | "sha384" | "sha512")
             && !hash.is_empty()
@@ -181,7 +184,7 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
             "deprecated" if value.is_string() => {}
             "peerDependenciesMeta" => {
                 for (name, meta) in value.as_object()? {
-                    if !valid_name(name)
+                    if !peer_name(name)
                         || meta.as_object()?.iter().any(|(k, v)| {
                             k != "optional" || !matches!(v.as_str(), Some("true" | "false"))
                         })
@@ -212,7 +215,7 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
                     } else {
                         req
                     };
-                    if !valid_name(name)
+                    if !peer_name(name)
                         || req.is_empty()
                         || req.len() > 256
                         || !req
@@ -422,7 +425,7 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
                         if entries
                             .as_array()?
                             .iter()
-                            .any(|n| !n.as_str().is_some_and(valid_name))
+                            .any(|n| !n.as_str().is_some_and(peer_name))
                         {
                             return None;
                         }
@@ -497,19 +500,23 @@ fn yarn_fields<'a>(
     let mut deps = Vec::new();
     let mut fields = BTreeSet::new();
     let mut dependencies = false;
+    let mut optional = false;
     let mut ignored = false;
     for line in lines {
         if let Some(pair) = line.strip_prefix("    ") {
             if ignored {
                 continue;
             }
-            if !dependencies {
+            if !dependencies && !optional {
                 return None;
             }
             let (dep, req) = pair.split_once(if berry { ": " } else { " " })?;
             let dep = unquote(dep)?;
             let req = unquote(req)?;
-            deps.push(pattern(dep, req, berry)?);
+            let key = pattern(dep, req, berry)?;
+            if dependencies {
+                deps.push(key);
+            }
             continue;
         }
         let line = line.strip_prefix("  ")?;
@@ -518,6 +525,7 @@ fn yarn_fields<'a>(
             return None;
         }
         dependencies = line == "dependencies:";
+        optional = !berry && line == "optionalDependencies:";
         // Trivy reads only `version` and `dependencies` in a block.
         ignored = berry
             && matches!(
@@ -526,6 +534,7 @@ fn yarn_fields<'a>(
             );
         match (berry, key) {
             (_, "dependencies:") if dependencies => {}
+            _ if optional => {}
             _ if ignored => {}
             (true, "conditions:") if !value.is_empty() && !value.contains('"') => {}
             (false, "resolved") => {
@@ -569,7 +578,17 @@ fn pattern(name: &str, req: &str, berry: bool) -> Option<String> {
     };
     let ok = match req.strip_prefix("npm:") {
         Some(r) if berry => range(r),
-        None if !berry => spec(req),
+        None if !berry => {
+            spec(req)
+                || range(req)
+                    && (req
+                        .split_once(" || ")
+                        .is_some_and(|(a, b)| spec(a) && spec(b))
+                        || req
+                            .strip_prefix(">= ")
+                            .and_then(|r| r.split_once(" < "))
+                            .is_some_and(|(a, b)| spec(a) && spec(b)))
+        }
         _ => false,
     };
     (valid_name(name) && ok).then(|| format!("{name}@{}", req.strip_prefix("npm:").unwrap_or(req)))
@@ -628,6 +647,13 @@ pub(super) fn yarn(
             continue;
         }
         let header = header.strip_suffix(':')?;
+        if !berry
+            && (block.contains(" || ")
+                || block.contains(">= ")
+                || block.contains("\n  optionalDependencies:"))
+        {
+            shared = false;
+        }
         if berry && header.ends_with("@workspace:.\"") {
             if workspace
                 || header != format!("\"{}@workspace:.\"", root.as_ref()?.name)
@@ -891,9 +917,9 @@ packages:
     engines: {node: '>=18', npm: '>=9'}
     deprecated: 'Use Array#sort(); see ''docs'''
     peerDependencies:
-      b: '>=2 || ^3.0.0-0'
+      LegacyPeer: '>=2 || ^3.0.0-0'
     peerDependenciesMeta:
-      b:
+      LegacyPeer:
         optional: true
     cpu: [x64]
     os: ['!win32']
@@ -908,7 +934,7 @@ snapshots:
       c: 3.0.0
       d-cjs: d@4.0.0
     transitivePeerDependencies:
-      - supports-color
+      - LegacyPeer
   b@2.0.0(c@3.0.0)(0123456789abcdef0123456789abcdef):
     optional: true
   c@3.0.0: {}
@@ -958,6 +984,11 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
             .as_deref(),
         Some("direct")
     );
+    let ranges = lock.replace("a@^1, a@1.0.0", "\"a@^1 || ^2\"")
+        + "  dependencies:\n    b \">= 1 < 3\"\n  optionalDependencies:\n    c \"^2\"\n\n\"b@>= 1 < 3\":\n  version \"2.0.0\"\n  resolved \"https://registry.yarnpkg.com/b/-/b-2.0.0.tgz\"\n";
+    let (rows, shared) = yarn(&ranges, None, 2).unwrap();
+    assert!(!shared);
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["b@2.0.0"]));
     for bad in [
         lock.replace("a@^1", "a@npm:b@^1"),
         lock.replace("a@^1", "a@^2"),

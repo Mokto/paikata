@@ -51,10 +51,9 @@ pub(crate) fn dependency_manifests(
                 if rel.components().count() > 64 {
                     return Err("limit");
                 }
-                if matches!(
-                    name,
-                    "proc" | "sys" | "dev" | "site-packages" | "dist-packages"
-                ) {
+                if matches!(name, "site-packages" | "dist-packages")
+                    || matches!(name, "proc" | "sys" | "dev") && rel == Path::new(name)
+                {
                     return Err("installed");
                 }
                 let inside = in_install || matches!(name, "node_modules" | "vendor");
@@ -94,6 +93,7 @@ pub(crate) fn dependency_manifests(
                     | "go.mod"
                     | "go.sum"
                     | "package-lock.json"
+                    | "bun.lock"
                     | "pnpm-lock.yaml"
                     | "yarn.lock"
                     | "package.json"
@@ -137,8 +137,13 @@ pub(crate) fn dependency_manifests(
             _ => true,
         };
         if !paired {
-            // Yarn can use manifests outside the lock directory. OSV always needs the whole tree.
-            if (yarn && file.ends_with("package.json"))
+            // The Yarn reader rejects workspace declarations, including globs outside the lock directory.
+            if (yarn
+                && file.ends_with("package.json")
+                && files.iter().any(|lock| {
+                    lock.ends_with("yarn.lock")
+                        && lock.parent().is_some_and(|dir| file.starts_with(dir))
+                }))
                 || read_by_reference(file.to_str().ok_or("unreadable")?)
             {
                 return Err("unpaired_manifest");
@@ -146,6 +151,9 @@ pub(crate) fn dependency_manifests(
             share_osv = false;
         }
         let conflict = match file.file_name().and_then(|n| n.to_str()) {
+            Some("bun.lock") => {
+                has("package-lock.json") || has("pnpm-lock.yaml") || has("yarn.lock")
+            }
             Some("poetry.lock") => has("uv.lock"),
             Some("package-lock.json") => has("pnpm-lock.yaml") || has("yarn.lock"),
             Some("pnpm-lock.yaml") => has("yarn.lock"),
@@ -176,7 +184,6 @@ fn read_by_reference(rel: &str) -> bool {
         || matches!(
             name,
             "npm-shrinkwrap.json"
-                | "bun.lock"
                 | "conan.lock"
                 | "Manifest.toml"
                 | "Project.toml"

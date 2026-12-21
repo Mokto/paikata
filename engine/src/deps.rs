@@ -9,6 +9,7 @@ use std::{
 
 mod cyclonedx;
 pub(crate) use cyclonedx::{Saved, property, same_json_tokens, uuid};
+mod bun;
 mod bundler;
 mod cargo;
 mod composer;

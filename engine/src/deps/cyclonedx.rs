@@ -861,7 +861,7 @@ impl Source {
                     (direct
                         && matches!(
                             kind,
-                            "npm" | "pnpm" | "poetry" | "composer" | "nuget" | "bundler"
+                            "npm" | "pnpm" | "bun" | "poetry" | "composer" | "nuget" | "bundler"
                         ))
                         || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
                 };

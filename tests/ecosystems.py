@@ -416,6 +416,7 @@ snapshots:
 """,
         }),
         ("bun-deno", {
+            "src/dev/demo.ts": "",
             "bun.lock": json.dumps({"lockfileVersion": 1,
                 "workspaces": {"": {"dependencies": {"@demo/parent": "1.0.0"}}},
                 "packages": {"@demo/parent": ["@demo/parent@1.0.0", "", {"dependencies": {"lodash": "4.17.10"}}, "sha512-AAAA"],
@@ -442,7 +443,7 @@ snapshots:
                 subprocess.run(["paikata", mode, repo, "--offline", "--target", name, "--out", out],
                                env=env, check=True, timeout=120)
                 calls = trace.read_text().splitlines()
-                assert "extract" in calls and ("fs" in calls) == (forced or name == "bun-deno"), (name, calls)
+                assert "extract" in calls and ("fs" in calls) == forced, (name, calls)
                 bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/"))
                 outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
             assert outputs[0] == outputs[1], (name, mode)
