@@ -1390,17 +1390,22 @@ compare JSON and SARIF byte for byte with forced full Trivy.
 
 Paikata builds CycloneDX from the package report without rescanning the
 source tree. Even when `trivy fs` reads the packages, the Rust writer can
-serialize reports containing only supported `package-lock.json`,
-`requirements.txt` and `go.mod` rows from the pinned Trivy version. This
-skips `trivy convert`, not `trivy fs`. `metadata.tools` identifies Paikata
-as the writer. Each Go module must have one unversioned root that lists
-every dependency exactly once. The writer preserves direct and indirect
-labels and an optional `go-module-h1` SHA-256 checksum per dependency.
-Custom Trivy settings, unsupported package metadata, unresolved edges
-or another manifest type in the report keep the whole report on
-`trivy convert`. If conversion fails, Paikata requests a fresh inventory
-instead. Rechecks that need `trivy sbom` use a fixed output template to
-avoid writing unused advisory fields.
+serialize [compatible reports](tests/small-jobs.md#mixed-source-inventories)
+from the pinned Trivy version, including mixed npm, pnpm, Yarn, Bun,
+pip, Poetry, uv, Composer, Bundler, Pub, Cargo, Maven, Gradle, NuGet and
+Go module results. This skips `trivy convert`, not `trivy fs`.
+`metadata.tools` identifies Paikata as the writer. An empty Trivy package
+report does not suppress OSV extraction or manifest review.
+
+The writer preserves package IDs, direct and indirect labels, pnpm peer
+sets and Trivy's distinction between omitted and empty dependency rows.
+Each Go module must have one unversioned root that lists every dependency
+exactly once, with at most one `go-module-h1` SHA-256 checksum per dependency.
+Custom Trivy settings, ambiguous identities, unsupported package metadata
+or an unsupported manifest keep the whole report on `trivy convert`.
+If conversion fails, Paikata requests a fresh inventory instead. Rechecks
+that need `trivy sbom` use a fixed output template to avoid writing unused
+advisory fields.
 
 ### Native package checks
 
@@ -1408,8 +1413,9 @@ For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
 exact `requirements.txt` pins and unpinned names, `poetry.lock`, `uv.lock`, `composer.lock`,
 standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
-entries, NuGet locks and package declarations, simple `go.mod` requirements
-(Go 1.17 or newer), npm v1–v3 `package-lock.json`, pnpm v9
+and `buildscript-gradle.lockfile` entries, NuGet locks and package
+declarations, simple `go.mod` requirements (Go 1.17 or newer), npm v1–v3
+`package-lock.json`, pnpm v9
 `pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
 Cargo workspace.
 It preserves manifest paths, package IDs, recorded relationships and
@@ -1509,9 +1515,12 @@ reader can't compare uses the reference tools. OSV-Scanner reads a first
 range such as `npm:latest` as an alias and names the block `latest`, so OSV
 extracts such a lock itself.
 
-In `requirements.txt` an unpinned name adds no package, as in Trivy.
-OSV-Scanner lists it without a version, which leaves the `deps` and
-`malware` scopes, or `sbom`, incomplete with `unresolved_python_version`;
+In `requirements.txt`, an exact pin with simple extras such as
+`requests[socks,security]==2.21.0` contributes the base package at the
+original line. OSV-Scanner still extracts that tree independently.
+An unpinned name adds no package, as in Trivy. OSV-Scanner lists it
+without a version, which leaves the `deps` and `malware` scopes, or
+`sbom`, incomplete with `unresolved_python_version`;
 the native inventory records the same gap and the version-less SBOM
 component.
 
@@ -1922,7 +1931,7 @@ not every file a package manager can generate.
 | crates.io | Rust | `Cargo.lock`, explicit `=` pins in `Cargo.toml` |
 | Go | Go | `go.mod`, `vendor/modules.txt` |
 | PyPI | Python | `requirements.txt`, other `*requirements*.txt`, `==` pins in `requirements/*.txt`, `requirements*.in` and conda `environment.yml` `pip:` lists, `Pipfile.lock`, `poetry.lock`, `pdm.lock`, `uv.lock`, `pylock.toml`, PyPI entries in `pixi.lock` and `conda-lock.yml`, `Pipfile` and `pyproject.toml` pins |
-| Maven | JVM (Java, Kotlin, Scala, Clojure) | `pom.xml`, `gradle.lockfile`, rules_jvm_external `maven_install.json`, `libs.versions.toml`, literal Gradle, sbt, `deps.edn` and Leiningen declarations |
+| Maven | JVM (Java, Kotlin, Scala, Clojure) | `pom.xml`, `gradle.lockfile`, `buildscript-gradle.lockfile`, rules_jvm_external `maven_install.json`, `libs.versions.toml`, literal Gradle, sbt, `deps.edn` and Leiningen declarations |
 | NuGet | .NET (C#, F#, VB) | `packages.config`, `packages.lock.json`, `.csproj`, `Directory.Packages.props`, `project.assets.json`, `paket.lock` |
 | Packagist | PHP | `composer.lock`, `vendor/composer/installed.json`, `composer.json` pins |
 | RubyGems | Ruby | `Gemfile.lock`, `gems.locked`, literal `Gemfile` and `gems.rb` pins |

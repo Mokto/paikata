@@ -208,9 +208,8 @@ fn root_ref(bom: &Value) -> Option<&str> {
     root["bom-ref"].as_str()
 }
 
-fn manifest(c: &Value) -> Option<(&str, &'static str)> {
-    let target = c["name"].as_str()?;
-    let kind = match target.rsplit('/').next()? {
+fn manifest_kind(target: &str) -> Option<&'static str> {
+    Some(match target.rsplit('/').next()? {
         "package-lock.json" => "npm",
         "pnpm-lock.yaml" => "pnpm",
         "yarn.lock" => "yarn",
@@ -228,7 +227,12 @@ fn manifest(c: &Value) -> Option<(&str, &'static str)> {
         "composer.lock" => "composer",
         "uv.lock" => "uv",
         _ => return None,
-    };
+    })
+}
+
+fn manifest(c: &Value) -> Option<(&str, &'static str)> {
+    let target = c["name"].as_str()?;
+    let kind = manifest_kind(target)?;
     let props = c["properties"].as_array()?;
     if c["type"] != "application"
         || c.as_object()?.len() != 4
@@ -596,14 +600,21 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
         "Version",
         "Identifier",
         "AnalyzedBy",
+        "Dev",
         "Locations",
         "Indirect",
         "DependsOn",
         "Licenses",
         "Digests",
     ];
-    if data.get("AnalyzedBy")?.as_str()? != kind
+    let analyzer = match kind {
+        "gradle" => "gradle-lockfile",
+        "pub" => "pubspec-lock",
+        _ => kind,
+    };
+    if data.get("AnalyzedBy")?.as_str()? != analyzer
         || data.keys().any(|k| !fields.contains(&k.as_str()))
+        || data.get("Dev").is_some_and(|v| !v.is_boolean())
         || identifier
             .keys()
             .any(|k| !matches!(k.as_str(), "PURL" | "UID"))
@@ -625,37 +636,71 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
             return None;
         }
     }
-    let eco = match kind {
-        "gomod" if native::module_name(name) && !data.contains_key("Licenses") => {
-            let id = pkg.id.as_deref()?;
-            match pkg.relationship.as_deref()? {
-                "root" if version.is_empty() && id == name => {}
-                "direct" | "indirect"
-                    if version.starts_with('v')
-                        && id.rsplit_once('@')? == (name, version)
-                        && !data.contains_key("DependsOn") => {}
-                _ => return None,
+    let id = pkg.id.as_deref().unwrap_or_default();
+    let relation = pkg.relationship.as_deref();
+    if !matches!(
+        relation,
+        None | Some("direct" | "indirect" | "root" | "workspace")
+    ) {
+        return None;
+    }
+    let eco = upgrade::ecosystem(kind)?;
+    match kind {
+        "gomod" if native::module_name(name) && !data.contains_key("Licenses") => match relation? {
+            "root" if version.is_empty() && id == name => {}
+            "direct" | "indirect"
+                if version.starts_with('v')
+                    && id.rsplit_once('@')? == (name, version)
+                    && !data.contains_key("DependsOn") => {}
+            _ => return None,
+        },
+        "npm" | "pnpm" | "yarn" | "bun" => {
+            let base = if kind == "pnpm" && id.contains('(') {
+                super::node::peer_base(id, true)?
+            } else {
+                id
+            };
+            let lower = (kind == "npm").then(|| name.to_ascii_lowercase());
+            if !super::node::valid_name(lower.as_deref().unwrap_or(name))
+                || (matches!(kind, "npm" | "pnpm")
+                    && matches!(relation, Some("root" | "workspace")))
+                || base.rsplit_once('@')? != (name, version)
+            {
+                return None;
             }
-            "golang"
         }
-        "npm"
-            if super::node::valid_name(name)
-                && matches!(pkg.relationship.as_deref(), Some("direct" | "indirect"))
-                && pkg.id.as_deref()?.rsplit_once('@')? == (name, version) =>
-        {
-            "npm"
-        }
-        "pip"
-            if native::plain(name)
-                && pkg.id.is_none()
-                && pkg.relationship.is_none()
+        "pip" | "nuget"
+            if pkg.id.is_none()
+                && native::plain(name)
+                && relation.is_none()
                 && !data.contains_key("DependsOn")
-                && !data.contains_key("Licenses") =>
-        {
-            "pypi"
+                && !data.contains_key("Licenses") => {}
+        "pom" | "gradle" => {
+            let (group, artifact) = name.split_once(':')?;
+            let gav = if kind == "pom" {
+                let (gav, suffix) = id.rsplit_once("::")?;
+                if suffix.len() != 8 || !suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return None;
+                }
+                gav
+            } else {
+                id
+            };
+            if !native::plain(group)
+                || !native::plain(artifact)
+                || gav.rsplit_once(':')? != (name, version)
+            {
+                return None;
+            }
         }
+        "composer"
+            if name.split_once('/').is_some_and(|(vendor, package)| {
+                native::plain(vendor) && native::plain(package)
+            }) && id.rsplit_once('@')? == (name, version) => {}
+        "cargo" | "poetry" | "uv" | "nuget" | "packages-props" | "bundler" | "pub"
+            if native::plain(name) && id.rsplit_once('@')? == (name, version) => {}
         _ => return None,
-    };
+    }
     (url == native::package_url(eco, name, version)).then_some(url)
 }
 
@@ -669,11 +714,13 @@ fn trivy_packages(rows: &[Row]) -> Option<()> {
         }
         let kind = row.package_type.as_deref()?;
         let packages = row.packages.as_ref()?;
+        let file = row.target.rsplit('/').next()?;
+        let expected = match file {
+            "buildscript-gradle.lockfile" => "gradle",
+            _ => manifest_kind(file)?,
+        };
         if row.class.as_deref() != Some("lang-pkgs")
-            || !matches!(
-                (kind, row.target.rsplit('/').next()?),
-                ("npm", "package-lock.json") | ("pip", "requirements.txt") | ("gomod", "go.mod")
-            )
+            || expected != kind
             || packages.is_empty()
             || !targets.insert(&row.target)
             || targets.len() > 512
@@ -681,9 +728,13 @@ fn trivy_packages(rows: &[Row]) -> Option<()> {
             return None;
         }
         remaining = remaining.checked_sub(packages.len())?;
+        let mut uids = BTreeSet::new();
         let mut urls = BTreeSet::new();
         for pkg in packages {
-            if !urls.insert(trivy_url(kind, pkg)?) {
+            let url = trivy_url(kind, pkg)?;
+            // Trivy resolves edges by UID and package ID, not PURL. Peer sets can share one PURL.
+            let uid = pkg.metadata["Identifier"]["UID"].as_str()?;
+            if uid.is_empty() || !uids.insert(uid) || (kind != "pnpm" && !urls.insert(url)) {
                 return None;
             }
             if let Some(deps) = pkg.metadata.get("DependsOn") {
@@ -691,12 +742,12 @@ fn trivy_packages(rows: &[Row]) -> Option<()> {
             }
         }
     }
-    (!targets.is_empty()).then_some(())
+    Some(())
 }
 
 impl Source {
     pub(crate) fn cyclonedx(&self) -> Option<Value> {
-        let rows = self.inventory.results.as_ref()?;
+        let rows = self.inventory.results.as_deref().unwrap_or_default();
         if !self.native {
             let meta = &self.inventory.metadata;
             if advisories::custom_settings()
@@ -706,6 +757,23 @@ impl Source {
                 )
                 || meta.get("Trivy")?["Version"] != native::TRIVY_VERSION
                 || !meta.get("ArtifactName")?.is_string()
+                || (rows.is_empty() && !meta.get("ReportID")?.is_string())
+            {
+                return None;
+            }
+            if let Some(metadata) = meta.get("Metadata")
+                && metadata.as_object()?.keys().any(|key| {
+                    !matches!(
+                        key.as_str(),
+                        "RepoURL"
+                            | "Branch"
+                            | "Tags"
+                            | "Commit"
+                            | "CommitMsg"
+                            | "Author"
+                            | "Committer"
+                    )
+                })
             {
                 return None;
             }
@@ -756,7 +824,10 @@ impl Source {
                 }
                 refs.push(id);
             }
-            if !self.native && children.iter().any(|key| !ids.contains_key(key)) {
+            if !self.native
+                && !matches!(kind, "npm" | "yarn")
+                && children.iter().any(|key| !ids.contains_key(key))
+            {
                 return None;
             }
             if !self.native && kind == "gomod" {
@@ -777,14 +848,24 @@ impl Source {
                     return None;
                 }
             }
+            let has_root = !self.native
+                && packages
+                    .iter()
+                    .any(|p| p.relationship.as_deref() == Some("root"));
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
-                if (matches!(
-                    kind,
-                    "npm" | "pnpm" | "poetry" | "composer" | "nuget" | "bundler"
-                ) && pkg.relationship.as_deref() == Some("direct"))
-                    || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
-                {
+                let direct = pkg.relationship.as_deref() == Some("direct");
+                let attached = if direct && !self.native {
+                    !has_root
+                } else {
+                    (direct
+                        && matches!(
+                            kind,
+                            "npm" | "pnpm" | "poetry" | "composer" | "nuget" | "bundler"
+                        ))
+                        || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
+                };
+                if attached {
                     top.push(id.clone());
                 }
                 // Trivy drops a key naming no package in the file, such as an npm alias folder, and
@@ -842,7 +923,7 @@ impl Source {
 #[test]
 fn trivy_conversion_requires_supported_package_evidence() {
     let pkg = json!({"ID":"a@1.2.3", "Name":"a", "Version":"1.2.3", "AnalyzedBy":"npm",
-        "Relationship":"direct", "Identifier":{"PURL":"pkg:npm/a@1.2.3"}});
+        "Relationship":"direct", "Identifier":{"PURL":"pkg:npm/a@1.2.3","UID":"one"}});
     let accepts = |packages: Value| {
         let row = serde_json::from_value(json!({"Target":"package-lock.json", "Class":"lang-pkgs",
             "Type":"npm", "Packages":packages}))
@@ -861,6 +942,27 @@ fn trivy_conversion_requires_supported_package_evidence() {
         other[field] = value;
         assert!(!accepts(json!([other])), "{field}");
     }
+}
+
+#[test]
+fn trivy_conversion_distinguishes_pnpm_peer_sets_by_uid() {
+    let package = |uid: &str, peer: &str| {
+        json!({
+            "Name":"demo", "Version":"1.0.0", "AnalyzedBy":"pnpm", "Relationship":"direct",
+            "ID":format!("demo@1.0.0({peer})"), "Identifier":{"PURL":"pkg:npm/demo@1.0.0","UID":uid}
+        })
+    };
+    let accepts = |other: Value| {
+        let row = serde_json::from_value(json!({
+            "Target":"pnpm-lock.yaml", "Class":"lang-pkgs", "Type":"pnpm",
+            "Packages":[package("one", "peer@1.0.0"), other]
+        }))
+        .unwrap();
+        trivy_packages(&[row]).is_some()
+    };
+    assert!(accepts(package("two", "peer@2.0.0")));
+    assert!(!accepts(package("one", "peer@2.0.0")));
+    assert!(!accepts(package("two", "bad suffix")));
 }
 
 #[test]

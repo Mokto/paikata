@@ -78,6 +78,7 @@ pub(crate) fn dependency_manifests(
                     | "Gemfile.lock"
                     | "Gemfile"
                     | "gradle.lockfile"
+                    | "buildscript-gradle.lockfile"
                     | "pom.xml"
                     | "packages.lock.json"
                     | "packages.config"

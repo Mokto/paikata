@@ -554,6 +554,100 @@ worker and 4.62 MiB for the large scan. The README control's process RSS
 rose 6.59 MiB without using Trivy. The stripped binary stayed at 51,197,192
 bytes; gzip image layers shrank by 7,840 bytes locally.
 
+### Mixed source inventories
+
+The Rust writer now handles compatible mixtures of the package managers
+in [native package checks](../README.md#native-package-checks) and Bun
+reports. It checks Trivy's version, target and analyzer, package fields,
+IDs, package URLs, licence choices and graph limits before publishing.
+The report stays on `trivy convert` if any row needs it. In particular,
+Trivy uses a package UID to identify the parent and a package ID to look
+up each child. Distinct pnpm peer sets can share a package URL, not a UID
+or package ID within a manifest. For npm and Yarn, a missing child key is
+dropped and a parent with only missing children has no dependency row.
+Direct packages attach to the application only when there is no root.
+
+The extraction decision is separate. An unpaired manifest still requires
+`trivy fs`, even if the package report is empty. `tests/ecosystems.py`
+checks the flat OSV additions and incomplete scopes on such trees, plus a
+mixed tree with repeated URLs, a missing Yarn edge and an unsupported
+licence control. The Rust Gradle reader now handles `buildscript-gradle.lockfile`
+under the same cache and syntax restrictions as `gradle.lockfile`. The
+Python reader accepts simple extras on exact pins but keeps independent
+OSV extraction. Unpinned versions still leave a gap.
+
+Compared with `642381a`, a separate process audit of `sbom`, `scan`, `run`
+and a one-job Linux worker saw these changes in all four modes:
+
+| Fixture | Before | After |
+| --- | --- | --- |
+| Three buildscript entries | Trivy filesystem and conversion, OSV extraction | Neither package executable |
+| `requests[socks,security]==2.21.0` | Trivy filesystem and OSV extraction | OSV extraction |
+| Installed-tree marker, with or without mixed locks | Trivy filesystem and conversion | Trivy filesystem |
+| Mixed locks with an unsupported free-text licence | Trivy filesystem and conversion | Both retained |
+
+All 25 JSON and SARIF pairs matched, including five saved rechecks. The
+buildscript recheck still used `trivy sbom`. The installed-tree cases kept
+OSV extraction. The audit sampled `/proc` and watched executable opens;
+short invocations can escape sampling. The integration checks also trace
+commands on `PATH`.
+
+On 35 pinned development snapshots the Rust writer went from 18 to 35
+inventories in each of `sbom` and `scan`. `trivy convert` calls fell from
+17 to zero per mode. `trivy fs` calls stayed at 19 per mode. This is not a
+production coverage estimate: only 18 inventory jobs and 13 full scans
+were complete, unchanged. Of the 17 affected snapshots, three inventories
+and two full scans were complete. No completeness or severity gate changed.
+
+Of 210 ordinary and forced source, inventory and saved comparisons, 207
+matched JSON and SARIF byte for byte. The exceptions were forced `marked`
+and its two saved rechecks. Both builds reproduced both sets of reports;
+only dependency paths and remediation varied, not fingerprints. All 33
+ordinary `marked` reruns matched. On the 17 changed snapshots, replaying
+the same filesystem report through both writers matched all 34 normalized
+CycloneDX graphs and report pairs, plus saved rechecks of the scan outputs.
+Normalization ignores generated IDs, time, writer identity and ordering,
+not component properties, owning manifests or omitted dependency rows.
+
+Running extraction twice can itself change npm edges. Six extractions each
+produced four graphs for Axios, two for Mocha and one each for nyc and
+Framework. For each of those 24 reports both writers agreed, and each npm
+adjacency matched the resolved child IDs in the input, including omissions.
+This writer preserves the selected edges; it does not apply the native npm
+lock reader's union to an external report.
+
+For timing, seven alternating pairs per case followed one discarded pair
+on Linux arm64 with two CPUs, 3 GiB, no network and the same read-only
+snapshots. Each side ran in a fresh container. Wall and cgroup CPU are
+per job, excluding setup and worker startup. Workers processed the listed
+number of single-commit bundles sequentially after signalling readiness.
+Memory is per container, not divided by jobs: RSS is the largest child
+process high-water mark, not a sum; cgroup peak includes setup, the harness
+and charged file cache. The two measures account for shared pages differently.
+All 294 measured jobs were complete and matched their counterpart's JSON,
+SARIF and normalized inventory. Changes are paired medians, new minus old.
+
+| Fixture and command | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 2,000 entries, `sbom` | −39.6 | −46.0 | −2.4 | −5.5 | 7 |
+| 2,000 entries, `scan` | −26.1 | −62.4 | −4.8 | −3.3 | 7 |
+| 2,000 entries, worker ×2 | −19.9 | −44.8 | −0.4 | −0.6 | 7 |
+| Mixed, `run` | −6.4 | −39.9 | −0.3 | −6.0 | 4 |
+| Mixed, worker ×3 | −14.6 | −33.7 | +0.1 | −5.5 | 6 |
+| Installed-tree marker only, `sbom` | −37.0 | −36.8 | −0.3 | −0.9 | 7 |
+| Three buildscript entries, worker ×3 | −68.9 | −136.5 | −84.9 | −38.4 | 7 |
+| Python extras, `scan` | +3.7 | −37.6 | −52.0 | −19.7 | 2 |
+| Unsupported licence, worker ×2 | −0.7 | −4.8 | −0.3 | +1.4 | 5 |
+| README only, worker ×6 | +0.3 | +0.1 | −0.3 | −3.0 | 2 |
+
+The large case used a buildscript lock plus an installed-tree marker to
+keep extraction external. Mixed used the same marker, three Gradle entries
+and Bundler, Composer, pip and npm inputs. Removing only conversion saved
+less time than removing both subprocesses. The extras scan used less CPU
+and memory but took longer in five pairs; the README control also slowed.
+The mixed `run` wall difference ranged from −31 to +27 ms. These are local
+synthetic results, not worker capacity estimates. No runtime was retired.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
