@@ -6,6 +6,8 @@
 
 mod anti_clickjacking;
 mod application_error;
+mod authentication_detection;
+mod authhelper;
 mod big_redirects;
 mod binlist;
 mod cache_control;
@@ -45,6 +47,9 @@ mod polyfill_cdn_script;
 mod retrieved_from_cache;
 mod server_header;
 mod server_side_version;
+#[allow(dead_code)]
+// 10112 stays out of all() until rules can read the session history (`AuthUtils.findSessionTokenSource`).
+mod session_detection;
 mod strict_transport_security;
 #[allow(dead_code)] // 90003 stays out of all() until ScanContext exposes the Sites tree.
 mod sub_resource_integrity;
@@ -58,7 +63,9 @@ mod user_controlled_html_attributes;
 mod user_controlled_javascript_event;
 mod user_controlled_open_redirect;
 mod username_idor;
+mod verification_detection;
 mod viewstate;
+mod wsdl_file;
 mod x_asp_net_version;
 mod x_backend_server;
 mod x_chrome_logger_data;
@@ -131,5 +138,8 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<directory_browsing::DirectoryBrowsing>,
         rule::<suspicious_comments::SuspiciousComments>,
         rule::<csp::ContentSecurityPolicy>,
+        rule::<wsdl_file::WsdlFile>,
+        rule::<authentication_detection::AuthenticationDetection>,
+        rule::<verification_detection::VerificationDetection>,
     ]
 }

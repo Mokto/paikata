@@ -1,0 +1,812 @@
+[
+ {
+  "name": "extra-10112-auth-bearer",
+  "source": "crafted for rule 10112: auth-bearer",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://auth-bearer.b10-10112.example/ HTTP/1.1\r\nHost: auth-bearer.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: Bearer abc.def\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-auth-bearer-colon",
+  "source": "crafted for rule 10112: auth-bearer-colon",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://auth-bearer-colon.b10-10112.example/ HTTP/1.1\r\nHost: auth-bearer-colon.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: bearer: tok\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-auth-basic",
+  "source": "crafted for rule 10112: auth-basic",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://auth-basic.b10-10112.example/ HTTP/1.1\r\nHost: auth-basic.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: Basic dXNlcjpwYXNz\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-auth-leading-space",
+  "source": "crafted for rule 10112: auth-leading-space",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://auth-leading-space.b10-10112.example/ HTTP/1.1\r\nHost: auth-leading-space.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization:  Bearer x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-auth-multi",
+  "source": "crafted for rule 10112: auth-multi",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://auth-multi.b10-10112.example/ HTTP/1.1\r\nHost: auth-multi.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: one\r\nX-CSRF-Token: c1\r\nauthorization: two\r\nx-csrf-token: c2\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-csrf-empty",
+  "source": "crafted for rule 10112: csrf-empty",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://csrf-empty.b10-10112.example/ HTTP/1.1\r\nHost: csrf-empty.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-CSRF-Token:\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-cookie-lengths",
+  "source": "crafted for rule 10112: cookie-lengths",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://cookie-lengths.b10-10112.example/ HTTP/1.1\r\nHost: cookie-lengths.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: JSESSIONID=0123456789\r\nSet-Cookie: short=123456789\r\nSet-Cookie: acc=ééééééééé\r\nSet-Cookie: quoted=\"012345678\"; Path=/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-cookie-attrs",
+  "source": "crafted for rule 10112: cookie-attrs",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://cookie-attrs.b10-10112.example/ HTTP/1.1\r\nHost: cookie-attrs.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl; Path=/; HttpOnly; Secure\r\nSet-Cookie: sid=abcdefghijkz; Path=/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-cookie-many",
+  "source": "crafted for rule 10112: cookie-many",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://cookie-many.b10-10112.example/ HTTP/1.1\r\nHost: cookie-many.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: c00x=value-0000-abc\r\nSet-Cookie: c01y=value-0001-abc\r\nSet-Cookie: c02z=value-0002-abc\r\nSet-Cookie: c03x=value-0003-abc\r\nSet-Cookie: c04y=value-0004-abc\r\nSet-Cookie: c05z=value-0005-abc\r\nSet-Cookie: c06x=value-0006-abc\r\nSet-Cookie: c07y=value-0007-abc\r\nSet-Cookie: c08z=value-0008-abc\r\nSet-Cookie: c09x=value-0009-abc\r\nSet-Cookie: c10y=value-0010-abc\r\nSet-Cookie: c11z=value-0011-abc\r\nSet-Cookie: c12x=value-0012-abc\r\nSet-Cookie: c13y=value-0013-abc\r\nSet-Cookie: c14z=value-0014-abc\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-mixed-sources",
+  "source": "crafted for rule 10112: mixed-sources",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://mixed-sources.b10-10112.example/ HTTP/1.1\r\nHost: mixed-sources.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: session=abcdefghijklmnop\r\nAuthorization: a b\r\nX-CSRF-Token: zz\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"token\":\"t1\",\"accessToken\":\"a1\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-keys",
+  "source": "crafted for rule 10112: json-keys",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-keys.b10-10112.example/ HTTP/1.1\r\nHost: json-keys.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"access_token\": \"x\", \"token\": \"t1\", \"accessToken\": \"a\", \"TOKEN\": \"up\", \"data\": {\"token\": \"n1\", \"AccessToken\": \"n2\", \"mytoken\": \"no\", \"deep\": {\"token\": \"d\"}}, \"list\": [{\"token\": \"l0\"}, \"s\", [{\"token\": \"nested\"}]], \"tokens\": [\"x\"], \"num\": {\"token\": 5}, \"flag\": {\"token\": true}, \"nul\": {\"token\": null}}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-array",
+  "source": "crafted for rule 10112: json-array",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-array.b10-10112.example/ HTTP/1.1\r\nHost: json-array.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "[{\"token\":\"a\"},{\"token\":\"b\"},\"c\"]",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-no-match",
+  "source": "crafted for rule 10112: json-no-match",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-no-match.b10-10112.example/ HTTP/1.1\r\nHost: json-no-match.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"a\":\"1\",\"tok\":\"2\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-quoted",
+  "source": "crafted for rule 10112: json-quoted",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-quoted.b10-10112.example/ HTTP/1.1\r\nHost: json-quoted.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "\"abcdef\"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-quoted-blank",
+  "source": "crafted for rule 10112: json-quoted-blank",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-quoted-blank.b10-10112.example/ HTTP/1.1\r\nHost: json-quoted-blank.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "\"  \"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-quote-only",
+  "source": "crafted for rule 10112: json-quote-only",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-quote-only.b10-10112.example/ HTTP/1.1\r\nHost: json-quote-only.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "\"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-quote-open",
+  "source": "crafted for rule 10112: json-quote-open",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-quote-open.b10-10112.example/ HTTP/1.1\r\nHost: json-quote-open.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "\"abc",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-leading-space",
+  "source": "crafted for rule 10112: json-leading-space",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-leading-space.b10-10112.example/ HTTP/1.1\r\nHost: json-leading-space.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": " \"abc\"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-blank",
+  "source": "crafted for rule 10112: json-blank",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-blank.b10-10112.example/ HTTP/1.1\r\nHost: json-blank.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nSet-Cookie: s=0123456789ab\r\n\r\n",
+    "response_body": " \n ",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-syntax",
+  "source": "crafted for rule 10112: json-syntax",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-syntax.b10-10112.example/ HTTP/1.1\r\nHost: json-syntax.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAuthorization: Bearer q\r\n\r\n",
+    "response_body": "{\"token\":\"x\"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-html-ct",
+  "source": "crafted for rule 10112: json-html-ct",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-html-ct.b10-10112.example/ HTTP/1.1\r\nHost: json-html-ct.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"token\":\"x\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-charset",
+  "source": "crafted for rule 10112: json-charset",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-charset.b10-10112.example/ HTTP/1.1\r\nHost: json-charset.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.api+json; charset=utf-8\r\n\r\n",
+    "response_body": "{\"data\":{\"accesstoken\":\"été\"}}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-json-same-path",
+  "source": "crafted for rule 10112: json-same-path",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://json-same-path.b10-10112.example/ HTTP/1.1\r\nHost: json-same-path.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"a.token\":\"1\",\"a\":{\"token\":\"2\"}}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-image-path",
+  "source": "crafted for rule 10112: image-path",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://image-path.b10-10112.example/logo.png HTTP/1.1\r\nHost: image-path.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: s=0123456789ab\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-image-ct",
+  "source": "crafted for rule 10112: image-ct",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://image-ct.b10-10112.example/ HTTP/1.1\r\nHost: image-ct.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nSet-Cookie: s=0123456789ab\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-css-path",
+  "source": "crafted for rule 10112: css-path",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://css-path.b10-10112.example/site.css HTTP/1.1\r\nHost: css-path.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-js-ct",
+  "source": "crafted for rule 10112: js-ct",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://js-ct.b10-10112.example/ HTTP/1.1\r\nHost: js-ct.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-font-path",
+  "source": "crafted for rule 10112: font-path",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://font-path.b10-10112.example/f.woff2 HTTP/1.1\r\nHost: font-path.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-non-200",
+  "source": "crafted for rule 10112: non-200",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://non-200.b10-10112.example/ HTTP/1.1\r\nHost: non-200.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: /\r\nSet-Cookie: s=0123456789ab\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-type-proxied",
+  "source": "crafted for rule 10112: type-proxied",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://type-proxied.b10-10112.example/ HTTP/1.1\r\nHost: type-proxied.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 1,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-type-ajax",
+  "source": "crafted for rule 10112: type-ajax",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://type-ajax.b10-10112.example/ HTTP/1.1\r\nHost: type-ajax.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 10,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-type-user",
+  "source": "crafted for rule 10112: type-user",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://type-user.b10-10112.example/ HTTP/1.1\r\nHost: type-user.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 15,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-type-auth-no-token",
+  "source": "crafted for rule 10112: type-auth-no-token",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://type-auth-no-token.b10-10112.example/ HTTP/1.1\r\nHost: type-auth-no-token.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 11,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-type-other",
+  "source": "crafted for rule 10112: type-other",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://type-other.b10-10112.example/ HTTP/1.1\r\nHost: type-other.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 3,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-known-cookie",
+  "source": "crafted for rule 10112: known-cookie",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://known-cookie.b10-10112.example/ HTTP/1.1\r\nHost: known-cookie.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://known-cookie.b10-10112.example/next HTTP/1.1\r\nHost: known-cookie.b10-10112.example\r\nCookie: sid=abcdefghijkl; short=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-known-substring",
+  "source": "crafted for rule 10112: known-substring",
+  "rules": [
+   10112
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://known-substring.b10-10112.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://known-substring.b10-10112.example/ HTTP/1.1\r\nHost: known-substring.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAuthorization: Bearer abcdefghij\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://known-substring.b10-10112.example/api HTTP/1.1\r\nHost: known-substring.b10-10112.example\r\nAuthorization: Bearer abcdefghij\r\nX-Auth-Extra: pre-abcdefghij-post\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-known-empty",
+  "source": "crafted for rule 10112: known-empty",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://known-empty.b10-10112.example/ HTTP/1.1\r\nHost: known-empty.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-CSRF-Token:\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://known-empty.b10-10112.example/n HTTP/1.1\r\nHost: known-empty.b10-10112.example\r\nCookie: anything=0123456789xyz\r\nAuthorization: q\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: anything=0123456789xyz\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-same-message",
+  "source": "crafted for rule 10112: same-message",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://same-message.b10-10112.example/ HTTP/1.1\r\nHost: same-message.b10-10112.example\r\nCookie: sid=zyxwvutsrqpo\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=zyxwvutsrqpo\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-repeat-alert",
+  "source": "crafted for rule 10112: repeat-alert",
+  "rules": [
+   10112
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://repeat-alert.b10-10112.example/ HTTP/1.1\r\nHost: repeat-alert.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://repeat-alert.b10-10112.example/ HTTP/1.1\r\nHost: repeat-alert.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10112-context",
+  "source": "crafted for rule 10112: context",
+  "rules": [
+   10112
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://context.b10-10112.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://context.b10-10112.example/ HTTP/1.1\r\nHost: context.b10-10112.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

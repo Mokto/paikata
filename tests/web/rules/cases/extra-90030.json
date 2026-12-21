@@ -1,0 +1,439 @@
+[
+ {
+  "name": "extra-90030-ext-upper",
+  "source": "crafted for rule 90030: ext-upper",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x1.w90030.example/service.WSDL HTTP/1.1\r\nHost: x1.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-ext-mixed-query",
+  "source": "crafted for rule 90030: ext-mixed-query",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x2.w90030.example/service.wsdl?x=1 HTTP/1.1\r\nHost: x2.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-query-mixed",
+  "source": "crafted for rule 90030: query-mixed",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x3.w90030.example/s?wSdL HTTP/1.1\r\nHost: x3.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-query-value",
+  "source": "crafted for rule 90030: query-value",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x4.w90030.example/s?a=wsdl HTTP/1.1\r\nHost: x4.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-query-param-wsdl",
+  "source": "crafted for rule 90030: query-param-wsdl",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x5.w90030.example/s?a=1&wsdl HTTP/1.1\r\nHost: x5.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-media-upper",
+  "source": "crafted for rule 90030: media-upper",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x6.w90030.example/s HTTP/1.1\r\nHost: x6.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: Application/WSDL+XML\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-media-params",
+  "source": "crafted for rule 90030: media-params",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x7.w90030.example/s HTTP/1.1\r\nHost: x7.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/wsdl+xml; charset=utf-8\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-two-ctypes",
+  "source": "crafted for rule 90030: two-ctypes",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x8.w90030.example/s HTTP/1.1\r\nHost: x8.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/wsdl+xml\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-two-ctypes-html-first",
+  "source": "crafted for rule 90030: two-ctypes-html-first",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x9.w90030.example/s.wsdl HTTP/1.1\r\nHost: x9.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Type: application/wsdl+xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-json",
+  "source": "crafted for rule 90030: json",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x10.w90030.example/s?wsdl HTTP/1.1\r\nHost: x10.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-javascript",
+  "source": "crafted for rule 90030: javascript",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x11.w90030.example/s.wsdl HTTP/1.1\r\nHost: x11.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-xhtml",
+  "source": "crafted for rule 90030: xhtml",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x12.w90030.example/s.wsdl HTTP/1.1\r\nHost: x12.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-forbidden",
+  "source": "crafted for rule 90030: forbidden",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x13.w90030.example/s?wsdl HTTP/1.1\r\nHost: x13.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 403 Forbidden\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-redirect",
+  "source": "crafted for rule 90030: redirect",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x14.w90030.example/s?wsdl HTTP/1.1\r\nHost: x14.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/xml\r\nLocation: /x\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-not-found-media",
+  "source": "crafted for rule 90030: not-found-media",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x15.w90030.example/s HTTP/1.1\r\nHost: x15.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: application/wsdl+xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-image-xml",
+  "source": "crafted for rule 90030: image-xml",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x16.w90030.example/s.wsdl HTTP/1.1\r\nHost: x16.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-octet",
+  "source": "crafted for rule 90030: octet",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x17.w90030.example/s.wsdl HTTP/1.1\r\nHost: x17.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-empty-ctype",
+  "source": "crafted for rule 90030: empty-ctype",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x18.w90030.example/s.wsdl HTTP/1.1\r\nHost: x18.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: \r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-path-wsdl-dir",
+  "source": "crafted for rule 90030: path-wsdl-dir",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x19.w90030.example/s.wsdl/ HTTP/1.1\r\nHost: x19.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-query-encoded",
+  "source": "crafted for rule 90030: query-encoded",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x20.w90030.example/s?%77sdl HTTP/1.1\r\nHost: x20.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-whitespace-body",
+  "source": "crafted for rule 90030: whitespace-body",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x21.w90030.example/s?wsdl HTTP/1.1\r\nHost: x21.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": " ",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-created",
+  "source": "crafted for rule 90030: created",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x22.w90030.example/a.wsdl HTTP/1.1\r\nHost: x22.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 201 Created\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90030-server-error-503",
+  "source": "crafted for rule 90030: server-error-503",
+  "rules": [
+   90030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://x23.w90030.example/a.wsdl HTTP/1.1\r\nHost: x23.w90030.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/xml\r\n\r\n",
+    "response_body": "<definitions/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

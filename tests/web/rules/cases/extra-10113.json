@@ -1,0 +1,235 @@
+[
+ {
+  "name": "extra-10113-basic-challenge",
+  "source": "crafted for rule 10113: basic-challenge",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://basic-challenge.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://basic-challenge.b10-10113.example/ HTTP/1.1\r\nHost: basic-challenge.b10-10113.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-digest-challenge",
+  "source": "crafted for rule 10113: digest-challenge",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://digest-challenge.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://digest-challenge.b10-10113.example/ HTTP/1.1\r\nHost: digest-challenge.b10-10113.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Digest realm=x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-session-cookie",
+  "source": "crafted for rule 10113: session-cookie",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://session-cookie.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://session-cookie.b10-10113.example/ HTTP/1.1\r\nHost: session-cookie.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"admin\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-session-post",
+  "source": "crafted for rule 10113: session-post",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://session-post.b10-10113.example.*"
+    ]
+   },
+   {
+    "name": "ctx2",
+    "include": [
+     "https://session-post.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "POST https://session-post.b10-10113.example/ HTTP/1.1\r\nHost: session-post.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-session-put",
+  "source": "crafted for rule 10113: session-put",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://session-put.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "PUT https://session-put.b10-10113.example/ HTTP/1.1\r\nHost: session-put.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-logout",
+  "source": "crafted for rule 10113: logout",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://logout.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://logout.b10-10113.example/logout HTTP/1.1\r\nHost: logout.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-login",
+  "source": "crafted for rule 10113: login",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://login.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://login.b10-10113.example/login HTTP/1.1\r\nHost: login.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-no-context",
+  "source": "crafted for rule 10113: no-context",
+  "rules": [
+   10113
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://no-context.b10-10113.example/ HTTP/1.1\r\nHost: no-context.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: sid=abcdefghijkl\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10113-type-auth",
+  "source": "crafted for rule 10113: type-auth",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "https://type-auth.b10-10113.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://type-auth.b10-10113.example/ HTTP/1.1\r\nHost: type-auth.b10-10113.example\r\nCookie: sid=abcdefghijkl\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 11,
+    "tree": "structure"
+   }
+  ]
+ }
+]
