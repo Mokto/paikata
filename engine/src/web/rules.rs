@@ -35,6 +35,7 @@ mod params;
 mod pii;
 mod retrieved_from_cache;
 mod server_header;
+mod server_side_version;
 mod strict_transport_security;
 #[cfg(test)]
 mod tests;
@@ -62,6 +63,7 @@ fn rule<R: PassiveScanRule + Default + 'static>() -> Box<dyn PassiveScanRule> {
 /// Every ported rule, in any order (`PassiveScan::new` orders them as ZAP does).
 pub(crate) fn all() -> Vec<RuleFactory> {
     vec![
+        rule::<server_side_version::ServerSideVersion>,
         rule::<anti_clickjacking::AntiClickjacking>,
         rule::<csp_missing::CspMissing>,
         rule::<noop::ZapVersion>,

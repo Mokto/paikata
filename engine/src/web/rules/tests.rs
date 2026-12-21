@@ -8,7 +8,7 @@ use crate::web::pscan::alert::Alert;
 use crate::web::pscan::scan::{
     History, HttpMessage, Options, PassiveScan, PassiveScanRule, RuleError, RuleFactory,
 };
-use crate::web::pscan::store::AlertStore;
+use crate::web::pscan::store::{AlertStore, ContextUrl};
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -21,6 +21,26 @@ const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/web/rules/");
 struct Case {
     name: String,
     messages: Vec<Message>,
+    #[serde(default)]
+    contexts: Vec<CaseContext>,
+}
+
+#[derive(Deserialize)]
+struct CaseContext {
+    include: Vec<String>,
+}
+
+/// The cases' contexts all come from plan URLs, i.e. the include regex `url + ".*"`.
+fn contexts(case: &Case) -> Vec<ContextUrl> {
+    case.contexts
+        .iter()
+        .flat_map(|c| &c.include)
+        .map(|r| {
+            r.strip_suffix(".*")
+                .and_then(ContextUrl::new)
+                .unwrap_or_else(|| panic!("{}: unsupported context {r}", case.name))
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -265,7 +285,9 @@ fn replay(
             .or_default() += 1;
     }
     let ids: Vec<i32> = answer.messages.iter().map(|s| s.id).collect();
-    let mut scan = PassiveScan::new(factories, Options::default()).expect("known ids");
+    let mut scan = PassiveScan::new(factories, Options::default())
+        .expect("known ids")
+        .with_contexts(contexts(case));
     let mut store = AlertStore::default();
     let mut exceptions = Vec::new();
     let mut unsupported = None;

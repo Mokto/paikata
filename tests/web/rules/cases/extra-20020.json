@@ -1,0 +1,2711 @@
+[
+ {
+  "name": "extra-20020-xpb",
+  "source": "crafted for rule 20020: xpb",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://xpb.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-server-combined",
+  "source": "crafted for rule 20020: server-combined",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://server-combined.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache/2.4.41 (Ubuntu) PHP/7.4.3 OpenSSL/1.1.1f\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-lower",
+  "source": "crafted for rule 20020: lower",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://lower.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: php/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-mixed-case",
+  "source": "crafted for rule 20020: mixed-case",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://mixed-case.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: pHp/8.2.12\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-header-name-case",
+  "source": "crafted for rule 20020: header-name-case",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://header-name-case.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-powered-by: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-other-header",
+  "source": "crafted for rule 20020: other-header",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://other-header.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nVia: 1.1 PHP/8.3.5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-cookie-header",
+  "source": "crafted for rule 20020: cookie-header",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://cookie-header.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: v=PHP/8.0.5; Path=/\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-custom-header",
+  "source": "crafted for rule 20020: custom-header",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://custom-header.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Generator: PHP/7.3.30\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-mod-php",
+  "source": "crafted for rule 20020: mod-php",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://mod-php.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache mod_php/7.4.3\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dash-prefix",
+  "source": "crafted for rule 20020: dash-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dash-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: Some-PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-underscore-prefix",
+  "source": "crafted for rule 20020: underscore-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://underscore-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: _PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-digit-prefix",
+  "source": "crafted for rule 20020: digit-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://digit-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: 1PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-letter-prefix",
+  "source": "crafted for rule 20020: letter-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://letter-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: xPHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-paren-prefix",
+  "source": "crafted for rule 20020: paren-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://paren-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache (PHP/5.6.40)\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-slash-prefix",
+  "source": "crafted for rule 20020: slash-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://slash-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: lib/PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dot-prefix",
+  "source": "crafted for rule 20020: dot-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dot-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: a.PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-nonascii-prefix",
+  "source": "crafted for rule 20020: nonascii-prefix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nonascii-prefix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: éPHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-fullwidth",
+  "source": "crafted for rule 20020: fullwidth",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://fullwidth.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: ＰＨＰ/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-no-version",
+  "source": "crafted for rule 20020: no-version",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://no-version.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-no-slash",
+  "source": "crafted for rule 20020: no-slash",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://no-slash.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP 8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-space-version",
+  "source": "crafted for rule 20020: space-version",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://space-version.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/ 8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-distro-suffix",
+  "source": "crafted for rule 20020: distro-suffix",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://distro-suffix.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.4.3-4ubuntu2.19\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-four-components",
+  "source": "crafted for rule 20020: four-components",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://four-components.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2.3\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-trailing-dot",
+  "source": "crafted for rule 20020: trailing-dot",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://trailing-dot.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-leading-zeros",
+  "source": "crafted for rule 20020: leading-zeros",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://leading-zeros.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/08.01.02\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-seven-digits",
+  "source": "crafted for rule 20020: seven-digits",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://seven-digits.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/1234567.1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-zero-run",
+  "source": "crafted for rule 20020: zero-run",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://zero-run.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/0000008.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-six-digit-minor",
+  "source": "crafted for rule 20020: six-digit-minor",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://six-digit-minor.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.123456.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-seven-digit-minor",
+  "source": "crafted for rule 20020: seven-digit-minor",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://seven-digit-minor.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1234567.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-zero",
+  "source": "crafted for rule 20020: zero",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://zero.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-major-only",
+  "source": "crafted for rule 20020: major-only",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://major-only.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-major-minor",
+  "source": "crafted for rule 20020: major-minor",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://major-minor.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-major-minor-zero",
+  "source": "crafted for rule 20020: major-minor-zero",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://major-minor-zero.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-two-in-one",
+  "source": "crafted for rule 20020: two-in-one",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-in-one.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4 PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-two-same-in-one",
+  "source": "crafted for rule 20020: two-same-in-one",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-same-in-one.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2, PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-adjacent",
+  "source": "crafted for rule 20020: adjacent",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://adjacent.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-adjacent-dash",
+  "source": "crafted for rule 20020: adjacent-dash",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://adjacent-dash.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4-PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-comma-adjacent",
+  "source": "crafted for rule 20020: comma-adjacent",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://comma-adjacent.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4,PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-two-headers-same",
+  "source": "crafted for rule 20020: two-headers-same",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-same.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\nServer: Apache PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-two-headers-diff",
+  "source": "crafted for rule 20020: two-headers-diff",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://two-headers-diff.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nServer: Apache PHP/7.4.3\r\nX-Powered-By: PHP/8.2.12\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-same-number-diff-text",
+  "source": "crafted for rule 20020: same-number-diff-text",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://same-number-diff-text.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\nServer: php/08.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-repeated-header",
+  "source": "crafted for rule 20020: repeated-header",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://repeated-header.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\nX-Powered-By: PHP/8.3.1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-empty-xpb",
+  "source": "crafted for rule 20020: empty-xpb",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty-xpb.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-express",
+  "source": "crafted for rule 20020: express",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://express.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: Express\r\nServer: nginx/1.18.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-phpx",
+  "source": "crafted for rule 20020: phpx",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://phpx.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHPX/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-body-only",
+  "source": "crafted for rule 20020: body-only",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://body-only.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>Powered by PHP/8.1.2</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-status-404",
+  "source": "crafted for rule 20020: status-404",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://status-404.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-status-500",
+  "source": "crafted for rule 20020: status-500",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://status-500.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-status-302",
+  "source": "crafted for rule 20020: status-302",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://status-302.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\nLocation: /x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-status-304",
+  "source": "crafted for rule 20020: status-304",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://status-304.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 304 Not Modified\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-not-target",
+  "source": "crafted for rule 20020: not-target",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://not-target.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": false,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-request-only",
+  "source": "crafted for rule 20020: request-only",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://request-only.b8-20020.example/ HTTP/1.1\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-post",
+  "source": "crafted for rule 20020: post",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://post.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v5-4",
+  "source": "crafted for rule 20020: v5-4",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v5-4.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v5-6-40",
+  "source": "crafted for rule 20020: v5-6-40",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v5-6-40.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.6.40\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-0-0",
+  "source": "crafted for rule 20020: v7-0-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-0-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.0.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-1-0",
+  "source": "crafted for rule 20020: v7-1-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-1-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.1.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-1-32",
+  "source": "crafted for rule 20020: v7-1-32",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-1-32.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.1.32\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-1-33",
+  "source": "crafted for rule 20020: v7-1-33",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-1-33.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.1.33\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-2-23",
+  "source": "crafted for rule 20020: v7-2-23",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-2-23.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.2.23\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-2-24",
+  "source": "crafted for rule 20020: v7-2-24",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-2-24.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.2.24\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-3-10",
+  "source": "crafted for rule 20020: v7-3-10",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-3-10.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.3.10\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-3-11",
+  "source": "crafted for rule 20020: v7-3-11",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-3-11.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.3.11\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-3-27",
+  "source": "crafted for rule 20020: v7-3-27",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-3-27.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.3.27\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-3-33",
+  "source": "crafted for rule 20020: v7-3-33",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-3-33.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.3.33\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-3-34",
+  "source": "crafted for rule 20020: v7-3-34",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-3-34.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.3.34\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-4-14",
+  "source": "crafted for rule 20020: v7-4-14",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-4-14.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.4.14\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-4-15",
+  "source": "crafted for rule 20020: v7-4-15",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-4-15.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.4.15\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-4-33",
+  "source": "crafted for rule 20020: v7-4-33",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-4-33.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.4.33\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-4-34",
+  "source": "crafted for rule 20020: v7-4-34",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-4-34.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.4.34\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-1",
+  "source": "crafted for rule 20020: v8-0-1",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-1.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-2",
+  "source": "crafted for rule 20020: v8-0-2",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-2.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-27",
+  "source": "crafted for rule 20020: v8-0-27",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-27.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.27\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-28",
+  "source": "crafted for rule 20020: v8-0-28",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-28.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.28\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-29",
+  "source": "crafted for rule 20020: v8-0-29",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-29.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.29\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-30",
+  "source": "crafted for rule 20020: v8-0-30",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-30.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.30\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-0-31",
+  "source": "crafted for rule 20020: v8-0-31",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-0-31.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.0.31\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-0",
+  "source": "crafted for rule 20020: v8-1-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-11",
+  "source": "crafted for rule 20020: v8-1-11",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-11.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.11\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-12",
+  "source": "crafted for rule 20020: v8-1-12",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-12.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.12\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-15",
+  "source": "crafted for rule 20020: v8-1-15",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-15.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.15\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-16",
+  "source": "crafted for rule 20020: v8-1-16",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-16.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.16\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-27",
+  "source": "crafted for rule 20020: v8-1-27",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-27.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.27\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-28",
+  "source": "crafted for rule 20020: v8-1-28",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-28.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.28\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-29",
+  "source": "crafted for rule 20020: v8-1-29",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-29.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.29\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-33",
+  "source": "crafted for rule 20020: v8-1-33",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-33.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.33\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-1-34",
+  "source": "crafted for rule 20020: v8-1-34",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-1-34.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.34\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-0",
+  "source": "crafted for rule 20020: v8-2-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-2",
+  "source": "crafted for rule 20020: v8-2-2",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-2.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-3",
+  "source": "crafted for rule 20020: v8-2-3",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-3.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.3\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-12",
+  "source": "crafted for rule 20020: v8-2-12",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-12.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.12\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-13",
+  "source": "crafted for rule 20020: v8-2-13",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-13.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.13\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-29",
+  "source": "crafted for rule 20020: v8-2-29",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-29.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.29\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-34",
+  "source": "crafted for rule 20020: v8-2-34",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-34.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.34\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-35",
+  "source": "crafted for rule 20020: v8-2-35",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-35.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.35\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2-99",
+  "source": "crafted for rule 20020: v8-2-99",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2-99.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2.99\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-0",
+  "source": "crafted for rule 20020: v8-3-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-5",
+  "source": "crafted for rule 20020: v8-3-5",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-5.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-6",
+  "source": "crafted for rule 20020: v8-3-6",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-6.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.6\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-7",
+  "source": "crafted for rule 20020: v8-3-7",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-7.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.7\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-8",
+  "source": "crafted for rule 20020: v8-3-8",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-8.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.8\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-35",
+  "source": "crafted for rule 20020: v8-3-35",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-35.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.35\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3-36",
+  "source": "crafted for rule 20020: v8-3-36",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3-36.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3.36\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-0",
+  "source": "crafted for rule 20020: v8-4-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-4",
+  "source": "crafted for rule 20020: v8-4-4",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-4.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-5",
+  "source": "crafted for rule 20020: v8-4-5",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-5.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-23",
+  "source": "crafted for rule 20020: v8-4-23",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-23.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.23\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-24",
+  "source": "crafted for rule 20020: v8-4-24",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-24.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.24\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-26",
+  "source": "crafted for rule 20020: v8-4-26",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-26.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.26\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4-27",
+  "source": "crafted for rule 20020: v8-4-27",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4-27.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4.27\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-5-0",
+  "source": "crafted for rule 20020: v8-5-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-5-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.5.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-5-1",
+  "source": "crafted for rule 20020: v8-5-1",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-5-1.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.5.1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-5-11",
+  "source": "crafted for rule 20020: v8-5-11",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-5-11.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.5.11\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-5-12",
+  "source": "crafted for rule 20020: v8-5-12",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-5-12.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.5.12\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-5",
+  "source": "crafted for rule 20020: v8-5",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-5.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-6",
+  "source": "crafted for rule 20020: v8-6",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-6.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.6\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-6-0",
+  "source": "crafted for rule 20020: v8-6-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-6-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.6.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v9",
+  "source": "crafted for rule 20020: v9",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v9.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/9\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v9-0-0",
+  "source": "crafted for rule 20020: v9-0-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v9-0-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/9.0.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v10-0-0",
+  "source": "crafted for rule 20020: v10-0-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v10-0-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/10.0.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v999999-0-0",
+  "source": "crafted for rule 20020: v999999-0-0",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v999999-0-0.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/999999.0.0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7",
+  "source": "crafted for rule 20020: v7",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v7-4",
+  "source": "crafted for rule 20020: v7-4",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v7-4.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/7.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-2",
+  "source": "crafted for rule 20020: v8-2",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-2.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-3",
+  "source": "crafted for rule 20020: v8-3",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-3.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.3\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v8-4",
+  "source": "crafted for rule 20020: v8-4",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v8-4.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-v4-4-9",
+  "source": "crafted for rule 20020: v4-4-9",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://v4-4-9.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/4.4.9\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-same-site",
+  "source": "crafted for rule 20020: dedup-same-site",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-same-site.b8-20020.example/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-same-site.b8-20020.example/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-diff-version",
+  "source": "crafted for rule 20020: dedup-diff-version",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-diff-version.b8-20020.example/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-diff-version.b8-20020.example/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.3\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-zero-padded",
+  "source": "crafted for rule 20020: dedup-zero-padded",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-zero-padded.b8-20020.example/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-zero-padded.b8-20020.example/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/08.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-case",
+  "source": "crafted for rule 20020: dedup-case",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-case.b8-20020.example/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-case.b8-20020.example/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: php/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-unaffected-first",
+  "source": "crafted for rule 20020: dedup-unaffected-first",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-unaffected-first.b8-20020.example/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.5.12\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-unaffected-first.b8-20020.example/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-not-target-first",
+  "source": "crafted for rule 20020: dedup-not-target-first",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-not-target-first.b8-20020.example/a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": false,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-not-target-first.b8-20020.example/b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-ports",
+  "source": "crafted for rule 20020: dedup-ports",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-ports.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-ports.b8-20020.example:8080/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://dedup-ports.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET https://dedup-ports.b8-20020.example:443/x HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://dedup-ports.b8-20020.example:80/y HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-dedup-host-case",
+  "source": "crafted for rule 20020: dedup-host-case",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dedup-host-case.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   },
+   {
+    "request_header": "GET http://DEDUP-HOST-CASE.B8-20020.EXAMPLE/z HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-ipv6",
+  "source": "crafted for rule 20020: ipv6",
+  "rules": [
+   20020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://[fd00::b820:20]:8080/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-20020-context",
+  "source": "crafted for rule 20020: context",
+  "rules": [
+   20020
+  ],
+  "contexts": [
+   {
+    "name": "ctx",
+    "include": [
+     "http://context.b8-20020.example.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET http://context.b8-20020.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/8.1.2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

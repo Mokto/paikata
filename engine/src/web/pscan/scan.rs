@@ -2,10 +2,11 @@
 //! returns, `PluginPassiveScanner`'s rule contract and the `PassiveScanData` helper.
 
 use super::alert::{AlertBuilder, AlertMessage};
-use super::store::AlertStore;
+use super::store::{AlertStore, ContextUrl};
 use crate::web::jericho::Source;
 use crate::web::message::body::{HttpBody, Unsupported};
 use crate::web::message::header::{HttpRequestHeader, HttpResponseHeader, status};
+use std::any::{Any, TypeId};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub const TYPE_PROXIED: i32 = 1;
@@ -121,6 +122,8 @@ pub struct ScanContext<'a> {
     tags: Option<BTreeMap<String, String>>,
     store: &'a mut AlertStore,
     limits: &'a mut Limits,
+    contexts: &'a [ContextUrl],
+    state: &'a mut HashMap<TypeId, Box<dyn Any>>,
 }
 
 impl ScanContext<'_> {
@@ -181,6 +184,21 @@ impl ScanContext<'_> {
     pub fn users(&self) -> &'static [String] {
         &[]
     }
+    /// `Model.getSession().getContextsForUrl(url)`: the plan's contexts have no excludes.
+    pub fn contexts_for_url(&self, url: &str) -> Vec<&ContextUrl> {
+        self.contexts
+            .iter()
+            .filter(|c| c.is_included(url))
+            .collect()
+    }
+    /// State a ZAP rule keeps in static fields that its session listener clears: one per scan.
+    pub fn state<T: Default + 'static>(&mut self) -> &mut T {
+        self.state
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::new(T::default()))
+            .downcast_mut()
+            .expect("state is keyed by its type")
+    }
     /// `getTechSet().includes(tech)`: every technology is included.
     pub fn tech_includes(&self, _tech: &str) -> bool {
         true
@@ -199,6 +217,8 @@ pub struct Options {
 pub struct PassiveScan {
     rules: Vec<(i32, RuleFactory)>,
     limits: Limits,
+    contexts: Vec<ContextUrl>,
+    state: HashMap<TypeId, Box<dyn Any>>,
 }
 
 struct Limits {
@@ -255,7 +275,15 @@ impl PassiveScan {
                 alert_counts: HashMap::new(),
             },
             rules,
+            contexts: Vec::new(),
+            state: HashMap::new(),
         })
+    }
+
+    /// The session's contexts, which some rules consult.
+    pub fn with_contexts(mut self, contexts: Vec<ContextUrl>) -> Self {
+        self.contexts = contexts;
+        self
     }
 
     /// Plugin ids ZAP runs that have no port yet.
@@ -300,6 +328,8 @@ impl PassiveScan {
                 tags: rule.alert_tags(),
                 store,
                 limits: &mut self.limits,
+                contexts: &self.contexts,
+                state: &mut self.state,
             };
             let mut result = Ok(());
             if fits_request {
