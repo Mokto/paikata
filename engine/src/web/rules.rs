@@ -5,13 +5,23 @@
 //! their alerts with tests/web/rules/expected/<file>.jsonl, which tests/web/rules/oracle.sh records.
 
 mod anti_clickjacking;
+mod application_error;
+mod charset_mismatch;
 mod content_type_missing;
 mod csp_missing;
+mod debug_errors;
+mod hash_disclosure;
+mod heartbleed;
+mod insecure_jsf_view_state;
+mod jso;
 mod noop;
+mod pii;
 mod server_header;
 mod strict_transport_security;
 #[cfg(test)]
 mod tests;
+mod timestamp_disclosure;
+mod viewstate;
 mod x_asp_net_version;
 mod x_backend_server;
 mod x_chrome_logger_data;
@@ -42,5 +52,13 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<strict_transport_security::StrictTransportSecurity>,
         rule::<x_content_type_options::XContentTypeOptions>,
         rule::<x_powered_by::XPoweredBy>,
+        rule::<debug_errors::DebugErrors>,
+        rule::<application_error::ApplicationError>,
+        rule::<timestamp_disclosure::TimestampDisclosure>,
+        rule::<hash_disclosure::HashDisclosure>,
+        rule::<insecure_jsf_view_state::InsecureJsfViewState>,
+        rule::<jso::Jso>,
+        rule::<charset_mismatch::CharsetMismatch>,
+        rule::<heartbleed::HeartBleed>,
     ]
 }

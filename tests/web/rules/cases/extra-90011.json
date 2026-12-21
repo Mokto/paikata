@@ -1,0 +1,458 @@
+[
+ {
+  "name": "extra-90011-0-meta-ct-mismatch",
+  "source": "crafted for 90011: meta-ct-mismatch",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-0.example.com/ HTTP/1.1\r\nHost: x90011-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 108\r\n\r\n",
+    "response_body": "<html><head><META HTTP-EQUIV=\"Content-Type\" content=\"text/html; charset=EUC-JP\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-1-meta-ct-match-case",
+  "source": "crafted for 90011: meta-ct-match-case",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-1.example.com/ HTTP/1.1\r\nHost: x90011-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 107\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"content-TYPE\" content=\"text/html; charset=utf-8\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-2-meta-charset-mismatch",
+  "source": "crafted for 90011: meta-charset-mismatch",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-2.example.com/ HTTP/1.1\r\nHost: x90011-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 67\r\n\r\n",
+    "response_body": "<html><head><meta charset=\"iso-8859-1\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-3-meta-charset-blank-then",
+  "source": "crafted for 90011: meta-charset-blank-then",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-3.example.com/ HTTP/1.1\r\nHost: x90011-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 105\r\n\r\n",
+    "response_body": "<html><head><meta charset=\"  \"><meta charset=\"latin1\"><meta charset=\"koi8-r\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-4-meta-charset-blank-then-null",
+  "source": "crafted for 90011: meta-charset-blank-then-null",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-4.example.com/ HTTP/1.1\r\nHost: x90011-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 73\r\n\r\n",
+    "response_body": "<html><head><meta charset=\" \"><meta name=\"x\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-5-meta-charset-nbsp",
+  "source": "crafted for 90011: meta-charset-nbsp",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-5.example.com/ HTTP/1.1\r\nHost: x90011-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 80\r\n\r\n",
+    "response_body": "<html><head><meta charset=\" \"><meta charset=\"big5\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-6-both-mismatch",
+  "source": "crafted for 90011: both-mismatch",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-6.example.com/ HTTP/1.1\r\nHost: x90011-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 127\r\n\r\n",
+    "response_body": "<html><head><meta charset=\"ascii\"><meta http-equiv=\"Content-Type\" content=\"text/html;charset=sjis\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-7-ct-no-charset-overrides",
+  "source": "crafted for 90011: ct-no-charset-overrides",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-7.example.com/ HTTP/1.1\r\nHost: x90011-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 156\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=x1\"><meta http-equiv=\"Content-Type\" content=\"text/html\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-8-ct-empty-charset",
+  "source": "crafted for 90011: ct-empty-charset",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-8.example.com/ HTTP/1.1\r\nHost: x90011-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 104\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\" text/html; charset= \"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-9-ct-charset-trailing",
+  "source": "crafted for 90011: ct-charset-trailing",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-9.example.com/ HTTP/1.1\r\nHost: x90011-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 113\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8; foo\"> </head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-10-header-quoted-charset",
+  "source": "crafted for 90011: header-quoted-charset",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-10.example.com/ HTTP/1.1\r\nHost: x90011-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=\"windows-1252\"\r\nContent-Length: 69\r\n\r\n",
+    "response_body": "<html><head><meta charset=\"windows-1252\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-11-header-no-charset",
+  "source": "crafted for 90011: header-no-charset",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-11.example.com/ HTTP/1.1\r\nHost: x90011-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 58\r\n\r\n",
+    "response_body": "<html><head><meta charset=\"x\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-12-header-xhtml",
+  "source": "crafted for 90011: header-xhtml",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-12.example.com/ HTTP/1.1\r\nHost: x90011-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml; charset=utf-8\r\nContent-Length: 63\r\n\r\n",
+    "response_body": "<html><head><meta charset=\"utf-16\"></head><body>x</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-13-empty-body",
+  "source": "crafted for 90011: empty-body",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-13.example.com/ HTTP/1.1\r\nHost: x90011-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-14-xml-header-decl-mismatch",
+  "source": "crafted for 90011: xml-header-decl-mismatch",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-14.example.com/ HTTP/1.1\r\nHost: x90011-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: 47\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-15-xml-header-decl-match",
+  "source": "crafted for 90011: xml-header-decl-match",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-15.example.com/ HTTP/1.1\r\nHost: x90011-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml; charset=UTF-8\r\nContent-Length: 42\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><a/>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-16-xml-decl-no-encoding",
+  "source": "crafted for 90011: xml-decl-no-encoding",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-16.example.com/ HTTP/1.1\r\nHost: x90011-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: 25\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><a/>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-17-xml-no-decl",
+  "source": "crafted for 90011: xml-no-decl",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-17.example.com/ HTTP/1.1\r\nHost: x90011-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: 4\r\n\r\n",
+    "response_body": "<a/>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-18-source-xml-decl-at-0",
+  "source": "crafted for 90011: source-xml-decl-at-0",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-18.example.com/ HTTP/1.1\r\nHost: x90011-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 43\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"latin1\"?><a/>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-19-source-xml-decl-not-0",
+  "source": "crafted for 90011: source-xml-decl-not-0",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-19.example.com/ HTTP/1.1\r\nHost: x90011-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 44\r\n\r\n",
+    "response_body": " <?xml version=\"1.0\" encoding=\"latin1\"?><a/>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-20-source-doctype-xhtml",
+  "source": "crafted for 90011: source-doctype-xhtml",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-20.example.com/ HTTP/1.1\r\nHost: x90011-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 89\r\n\r\n",
+    "response_body": "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0//EN\"><?xml version=\"1.0\" encoding=\"latin1\"?>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-21-source-doctype-html",
+  "source": "crafted for 90011: source-doctype-html",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-21.example.com/ HTTP/1.1\r\nHost: x90011-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: 54\r\n\r\n",
+    "response_body": "<!DOCTYPE html><?xml version=\"1.0\" encoding=\"latin1\"?>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-22-two-decls",
+  "source": "crafted for 90011: two-decls",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-22.example.com/ HTTP/1.1\r\nHost: x90011-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml; charset=utf-8\r\nContent-Length: 81\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><x/><?xml version=\"1.0\" encoding=\"latin1\"?>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90011-23-json-ignored",
+  "source": "crafted for 90011: json-ignored",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90011-23.example.com/ HTTP/1.1\r\nHost: x90011-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: 46\r\n\r\n",
+    "response_body": "{\"a\":\"<?xml version=\\\"1.0\\\" encoding=\\\"x\\\"?>\"}"
+   }
+  ]
+ }
+]

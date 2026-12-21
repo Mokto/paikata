@@ -1,0 +1,308 @@
+[
+ {
+  "name": "extra-10023-0-case-insensitive",
+  "source": "crafted for 10023: case-insensitive",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-0.example.com/ HTTP/1.1\r\nHost: x10023-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>INTERNAL server ERROR</html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-1-js-path-upper",
+  "source": "crafted for 10023: js-path-upper",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-1.example.com/app.JS HTTP/1.1\r\nHost: x10023-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>Internal Server Error</html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-2-jsx-path",
+  "source": "crafted for 10023: jsx-path",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-2.example.com/a/b.jsx?x=1 HTTP/1.1\r\nHost: x10023-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>Internal Server Error</html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-3-js-in-query-only",
+  "source": "crafted for 10023: js-in-query-only",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-3.example.com/a?f=b.js HTTP/1.1\r\nHost: x10023-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 34\r\n\r\n",
+    "response_body": "<html>Internal Server Error</html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-4-js-content-type",
+  "source": "crafted for 10023: js-content-type",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-4.example.com/ HTTP/1.1\r\nHost: x10023-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-5-image",
+  "source": "crafted for 10023: image",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-5.example.com/ HTTP/1.1\r\nHost: x10023-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-6-no-content-type",
+  "source": "crafted for 10023: no-content-type",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-6.example.com/ HTTP/1.1\r\nHost: x10023-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Length: 21\r\n\r\n",
+    "response_body": "Internal Server Error"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-7-json",
+  "source": "crafted for 10023: json",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-7.example.com/ HTTP/1.1\r\nHost: x10023-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 17\r\n\r\n",
+    "response_body": "{\"e\":\"PHP Error\"}"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-8-list-order",
+  "source": "crafted for 10023: list-order",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-8.example.com/ HTTP/1.1\r\nHost: x10023-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 38\r\n\r\n",
+    "response_body": "PHP Warning then Internal Server Error"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-9-dotted-i-shift",
+  "source": "crafted for 10023: dotted-i-shift",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-9.example.com/ HTTP/1.1\r\nHost: x10023-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 31\r\n\r\n",
+    "response_body": "İİ internal server error here"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-10-dotted-i-oob",
+  "source": "crafted for 10023: dotted-i-oob",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-10.example.com/ HTTP/1.1\r\nHost: x10023-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 70\r\n\r\n",
+    "response_body": "İİİİİİİİİİİİİİİİİİİİİİİİİİİİİİ php error"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-11-status-404",
+  "source": "crafted for 10023: status-404",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-11.example.com/ HTTP/1.1\r\nHost: x10023-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 16\r\n\r\n",
+    "response_body": "servlet error: x"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-12-latin1",
+  "source": "crafted for 10023: latin1",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-12.example.com/ HTTP/1.1\r\nHost: x10023-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=ISO-8859-1\r\nContent-Length: 31\r\n\r\n",
+    "response_body": {
+     "base64": "Y2Fm6SBBY2Nlc3MgRGVuaWVkIEZvciBVc2VyICd4Jw=="
+    }
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-13-empty",
+  "source": "crafted for 10023: empty",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-13.example.com/ HTTP/1.1\r\nHost: x10023-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-14-sigma",
+  "source": "crafted for 10023: sigma",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-14.example.com/ HTTP/1.1\r\nHost: x10023-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 23\r\n\r\n",
+    "response_body": "ΣΣ Under Construction"
+   }
+  ]
+ },
+ {
+  "name": "extra-10023-15-supplementary",
+  "source": "crafted for 10023: supplementary",
+  "rules": [
+   10023
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10023-15.example.com/ HTTP/1.1\r\nHost: x10023-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 23\r\n\r\n",
+    "response_body": "𐐀 welcome to IIS 4.0"
+   }
+  ]
+ }
+]
