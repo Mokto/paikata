@@ -1,0 +1,4600 @@
+[
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['foo-10.0.0.0-bar', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "foo-10.0.0.0-bar",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['hello?10.10.10.10@world', '10.10.10.10']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "hello?10.10.10.10@world",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['never{10.255.255.255}again', '10.255.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "never{10.255.255.255}again",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['good(172.16.0.0)dog', '172.16.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "good(172.16.0.0)dog",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['happy<172.25.16.32>cat', '172.25.16.32']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "happy<172.25.16.32>cat",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['bouncing{172.31.255.255}ball', '172.31.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "bouncing{172.31.255.255}ball",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['crying[192.168.0.0]child', '192.168.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "crying[192.168.0.0]child",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['boyant@192.168.36.127$board', '192.168.36.127']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "boyant@192.168.36.127$board",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[8]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['laughing#192.168.255.255!bird', '192.168.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "laughing#192.168.255.255!bird",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[9]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['.10.0.0.0:.', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": ".10.0.0.0:.",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[10]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['apple.10.0.0.0:6553.jelly', '10.0.0.0:6553']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "apple.10.0.0.0:6553.jelly",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[11]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['10.0.0.0', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[12]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['/10.0.0.0.', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "/10.0.0.0.",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[13]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp [';10.0.0.0,', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": ";10.0.0.0,",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[14]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['10.0.0.0', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[15]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['10.0.0.0', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[16]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['10.0.0.0:bla', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[17]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['10.0.0.0:128', '10.0.0.0:128']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:128",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[18]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['ip-10.0.00.000:', '10.0.00.000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10.0.00.000:",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateIp[19]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateIp ['IP-10.0.0.0', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "IP-10.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['10.0.2.2:45876']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://10.0.2.2:45876 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.2.2:45876",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['10.0.2.2:8081']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://10.0.2.2:8081 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.2.2:8081",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['10.0.2.2:98']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://10.0.2.2:98 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.2.2:98",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['10.0.2.2']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://10.0.2.2 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.2.2",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['ip-10-0-2-2:45876']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ip-10-0-2-2:45876 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-2-2:45876",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['ip-10-0-2-2:8081']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ip-10-0-2-2:8081 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-2-2:8081",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['ip-10-0-2-2:98']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ip-10-0-2-2:98 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-2-2:98",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldIgnoreRequestedPrivateIpByDefault[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldIgnoreRequestedPrivateIpByDefault ['ip-10-0-2-2']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ip-10-0-2-2 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-2-2",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldAlertRequestedPrivateIpIfLowAlertThreshold",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldAlertRequestedPrivateIpIfLowAlertThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://192.168.36.127:8123/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "192.168.36.127",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.shouldNotAlertWhenImageResponse",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java shouldNotAlertWhenImageResponse",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: image/jpeg\r\n\r\n",
+    "response_body": "https://192.168.36.127/",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['9.255.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "9.255.255.255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['11.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "11.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['172.15.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "172.15.255.255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['172.32.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "172.32.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['192.167.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "192.167.255.255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['192.169.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "192.169.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['8.8.8.8']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "8.8.8.8",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['26.10.3.11']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "26.10.3.11",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[8]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['84.168.27.12']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "84.168.27.12",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[9]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['127.0.0.1']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "127.0.0.1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[10]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['186.27.16.2']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "186.27.16.2",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[11]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['255.255.255.255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "255.255.255.255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[12]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[13]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[14]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.0.0:0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0:0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[15]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10/0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10/0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[16]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.0\\n0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0\n0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[17]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.0.0 0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0 0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[18]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.0.0.a']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.a",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[19]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['999.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "999.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[20]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.999.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.999.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[21]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['10.0.756.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.756.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[22]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['ip-10-0-0-256']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-256",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[23]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['2050:10.0.0.0bla']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "2050:10.0.0.0bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[24]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['205010.0.0.0:bla']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "205010.0.0.0:bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[25]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['abcd10.0.0.0bla']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "abcd10.0.0.0bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[26]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['abcd10.0.0.999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "abcd10.0.0.999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[27]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['ip-10-0-0-9999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-9999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[28]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['ship-192-168-0-5']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ship-192-168-0-5",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[29]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['15.10.0.0.0.12.27']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "15.10.0.0.0.12.27",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[30]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['100.10.0.0.0.10.12']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "100.10.0.0.0.10.12",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[31]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['255.10.0.0.0:6555']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "255.10.0.0.0:6555",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[32]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['172.30.10.10.10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "172.30.10.10.10.0.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfNonPrivateOrInvalidIp[33]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfNonPrivateOrInvalidIp ['172.30.10.10.10.0.0.0:6555']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "172.30.10.10.10.0.0.0:6555",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:1']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:1']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:6']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:6",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:6']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:6",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:9']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:9",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:9']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:9",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[8]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:10']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:10",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[9]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:10']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:10",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[10]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:25']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:25",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[11]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:25']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:25",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[12]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:99']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:99",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[13]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:99']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:99",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[14]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:100']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:100",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[15]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:100']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:100",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[16]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:443']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:443",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[17]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:443']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:443",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[18]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[19]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[20]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:1000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:1000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[21]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:1000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:1000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[22]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:8080']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:8080",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[23]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:8080']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:8080",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[24]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:9999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:9999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[25]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:9999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:9999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[26]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:10000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:10000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[27]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:10000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:10000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[28]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:16443']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:16443",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[29]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:16443']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:16443",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[30]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:19999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:19999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[31]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:19999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:19999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[32]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:20000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:20000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[33]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:20000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:20000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[34]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:24128']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:24128",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[35]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:24128']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:24128",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[36]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:29999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:29999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[37]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:29999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:29999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[38]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:30000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:30000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[39]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:30000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:30000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[40]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:35097']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:35097",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[41]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:35097']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:35097",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[42]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:39999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:39999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[43]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:39999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:39999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[44]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:40000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:40000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[45]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:40000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:40000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[46]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:41962']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:41962",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[47]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:41962']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:41962",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[48]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:49999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:49999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[49]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:49999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:49999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[50]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:50000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:50000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[51]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:50000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:50000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[52]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:56481']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:56481",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[53]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:56481']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:56481",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[54]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:59999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:59999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[55]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:59999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:59999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[56]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:61000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:61000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[57]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:61000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:61000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[58]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:61443']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:61443",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[59]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:61443']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:61443",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[60]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:61999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:61999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[61]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:61999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:61999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[62]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:62000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:62000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[63]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:62000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:62000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[64]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:62128']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:62128",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[65]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:62128']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:62128",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[66]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:62999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:62999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[67]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:62999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:62999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[68]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:63000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:63000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[69]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:63000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:63000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[70]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:63097']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:63097",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[71]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:63097']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:63097",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[72]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:63999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:63999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[73]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:63999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:63999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[74]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:64000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:64000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[75]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:64000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:64000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[76]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:64962']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:64962",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[77]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:64962']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:64962",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[78]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:64999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:64999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[79]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:64999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:64999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[80]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[81]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65000']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[82]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65010']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65010",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[83]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65010']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65010",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[84]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65029']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65029",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[85]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65029']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65029",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[86]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65100']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65100",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[87]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65100']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65100",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[88]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65210']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65210",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[89]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65210']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65210",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[90]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65329']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65329",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[91]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65329']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65329",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[92]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65400']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65400",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[93]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65400']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65400",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[94]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65410']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65410",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[95]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65410']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65410",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[96]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65499']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65499",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[97]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65499']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65499",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[98]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65500']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65500",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[99]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65500']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65500",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[100]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65510']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65510",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[101]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65510']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65510",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[102]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65518']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65518",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[103]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65518']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65518",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[104]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65520']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65520",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[105]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65520']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65520",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[106]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65529']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65529",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[107]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65529']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65529",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[108]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['10.0.0.0:65535']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65535",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndAddsPortToEvidence[109]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndAddsPortToEvidence ['ip-10-0-0-0:65535']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65535",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:65536', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:65536",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:65536', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:65536",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:78736', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:78736",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:78736', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:78736",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:99999', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:99999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:99999', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:99999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:4A3', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:4A3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:4A3', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:4A3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[8]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:600000', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:600000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[9]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:600000', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:600000",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[10]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:649999', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:649999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[11]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:649999', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:649999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[12]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['10.0.0.0:64999A', '10.0.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:64999A",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivIpAndDropsPortNoInEvidence[13]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivIpAndDropsPortNoInEvidence ['ip-10-0-0-0:64999A', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:64999A",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-0-0-0', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-10-10-10', 'ip-10-10-10-10']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-10-10-10",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-255-255-255', 'ip-10-255-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-255-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-172-16-0-0', 'ip-172-16-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-172-16-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-172-25-16-32', 'ip-172-25-16-32']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-172-25-16-32",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-172-31-255-255', 'ip-172-31-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-172-31-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-192-168-0-0', 'ip-192-168-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-192-168-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-192-168-36-127', 'ip-192-168-36-127']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-192-168-36-127",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[8]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-192-168-255-255', 'ip-192-168-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-192-168-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[9]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-0-0-0:', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[10]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-0-0-0:6553', 'ip-10-0-0-0:6553']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:6553",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[11]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-0-0-0', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[12]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['/ip-10-0-0-0-', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "/ip-10-0-0-0-",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[13]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname [';ip-10-0-0-0,', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": ";ip-10-0-0-0,",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[14]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-0-0-0', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[15]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['ip-10-0-0-0:bla', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[16]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['15-ip-10-0-0-0-12-27', 'ip-10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "15-ip-10-0-0-0-12-27",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[17]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['255:ip-10-0-0-0:6555', 'ip-10-0-0-0:6555']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "255:ip-10-0-0-0:6555",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsIfPrivateAwsHostname[18]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsIfPrivateAwsHostname ['/ip-10-01-07-17.jpg', 'ip-10-01-07-17']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "/ip-10-01-07-17.jpg",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-9-255-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-9-255-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-11-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-11-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-172-15-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-172-15-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[3]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-172-32-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-172-32-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[4]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-192-167-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-192-167-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[5]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-192-169-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-192-169-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[6]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-8-8-8-8']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-8-8-8-8",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[7]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-26-10-3-11']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-26-10-3-11",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[8]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-84-168-27-12']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-84-168-27-12",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[9]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-127-0-0-1']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-127-0-0-1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[10]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-186-27-16-2']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-186-27-16-2",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[11]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-255-255-255-255']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-255-255-255-255",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[12]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[13]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[14]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-0:0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0:0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[15]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10/0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10/0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[16]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0\\n0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0\n0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[17]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-0 0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0 0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[18]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-0-a']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-a",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[19]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-999-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-999-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[20]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-999-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-999-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[21]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-756-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-756-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[22]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip- 10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip- 10-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[23]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-\\n10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-\n10-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[24]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['10-0-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10-0-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[25]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['2050ip-10-0-0-0bla']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "2050ip-10-0-0-0bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[26]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['gossip-10-0-0-0bla']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "gossip-10-0-0-0bla",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[27]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-0-999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[28]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['ip-10-0-0-9999999']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-9999999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[29]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['IP-10-0-0-0:']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "IP-10-0-0-0:",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.passesIfInvalidAwsHostname[30]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java passesIfInvalidAwsHostname ['/IP-10-01-07-17.jpg']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "/IP-10-01-07-17.jpg",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsWithJustTheFirstEvidenceIfPrivIpAndPrivHostname[0]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsWithJustTheFirstEvidenceIfPrivIpAndPrivHostname ['10.0.0.0:128 ip-192-168-0-0', '10.0.0.0:128', '10.0.0.0:128ip-192-168-0-0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.0:128 ip-192-168-0-0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsWithJustTheFirstEvidenceIfPrivIpAndPrivHostname[1]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsWithJustTheFirstEvidenceIfPrivIpAndPrivHostname ['ip-10-0-0-0:128:192.168.0.0', 'ip-10-0-0-0:128', 'ip-10-0-0-0:128192.168.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-0:128:192.168.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.alertsWithJustTheFirstEvidenceIfPrivIpAndPrivHostname[2]",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java alertsWithJustTheFirstEvidenceIfPrivIpAndPrivHostname ['172.16.0.0/ip-10-0-0-0:128:192.168.0.0', '172.16.0.0', '172.16.0.0ip-10-0-0-0:128192.168.0.0']",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "172.16.0.0/ip-10-0-0-0:128:192.168.0.0",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-2-InfoPrivateAddressDisclosureScanRuleUnitTest.testOfScanHttpRequestSend",
+  "source": "InfoPrivateAddressDisclosureScanRuleUnitTest.java testOfScanHttpRequestSend",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.2.2",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

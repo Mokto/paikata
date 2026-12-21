@@ -1,0 +1,1085 @@
+[
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[0]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['AmericanExpress', '370695954010459']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"370695954010459\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[1]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['AmericanExpress with spaces', '370 6959 5401 0459']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"370 6959 5401 0459\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[2]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['DinersClub', '30538761461899']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"30538761461899\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[3]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Discover', '6011377412263580']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"6011377412263580\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[4]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Jcb', '3589738566381370']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"3589738566381370\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[5]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Maestro', '6762355337694692']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"6762355337694692\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[6]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Mastercard', '5264810966944441']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"5264810966944441\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[7]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Mastercard with spaces', '5264 8109 66944441']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"5264 8109 66944441\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[8]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Visa', '4716186978544330']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"4716186978544330\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenCreditCardIsDetected[9]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenCreditCardIsDetected ['Visa with spaces', '4716 1869 7854 4330']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"4716 1869 7854 4330\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertWhenNumberDoesntHaveWordBoundaries",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertWhenNumberDoesntHaveWordBoundaries",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"8.46786664623715e-47\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertInLeadingLongExponentNumbers",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertInLeadingLongExponentNumbers",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.14111111111111111e-2\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertInTrailingLongNegativeExponentNumbers",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertInTrailingLongNegativeExponentNumbers",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.41111111111111111e-2\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertInTrailingLongPositiveExponentNumbers",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertInTrailingLongPositiveExponentNumbers",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.41111111111111111e2\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertInPositiveExponentNumbers",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertInPositiveExponentNumbers",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.4111111111111111e2\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertInDecimalNumbers[0]",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertInDecimalNumbers ['MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.4111111111111111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertInDecimalNumbers[1]",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertInDecimalNumbers ['HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.4111111111111111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertInDecimalNumbersAtLowThreshold",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertInDecimalNumbersAtLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"2.4111111111111111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertInPlausiblePeriodDelimitedContentAtLowThreshold",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertInPlausiblePeriodDelimitedContentAtLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"1121.4111111111111111.John Smith.808\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertInPlausibleCsvContent",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertInPlausibleCsvContent (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"1121,4111111111111111,John Smith,808\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertOnCssRequest",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertOnCssRequest",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/styles.css HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "body {background-color: powderblue;}\nh1 {color: blue;}\np {color: red;margin-left:85.36370249136206%}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertOnCssResponse",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertOnCssResponse",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/assets/styles HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/css\r\n\r\n",
+    "response_body": "body {background-color: powderblue;}\nh1 {color: blue;}\np {color: red;margin-left:85.36370249136206%}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertOnImageRequest",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertOnImageRequest",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/image.gif HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111111111111111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertOnImageResponse",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertOnImageResponse",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/assets/image HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: image/gif\r\n\r\n",
+    "response_body": "{\"cc\": \"4111111111111111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertOnResponseContainingCcLikeStyleAttribute",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertOnResponseContainingCcLikeStyleAttribute",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<h1 style=\"color:blue;margin-left:85.36370249136206%\">A Blue Heading</h1>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertOnResponseContainingCcStringInAdditionToCcLikeStyleAttribute",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertOnResponseContainingCcStringInAdditionToCcLikeStyleAttribute",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<h1 style=\"color:blue;margin-left:85.36370249136206%\">A Blue Heading</h1>\r\nCC: 4111111111111111",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold ['.pdf', 'MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/test.pdf HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold ['.pdf', 'HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/test.pdf HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold[2]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold ['.PDF', 'MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/test.PDF HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold[3]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold ['.PDF', 'HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/test.PDF HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenRequestUrlSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenRequestUrlSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold ['.pdf'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/test.pdf HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenRequestUrlSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenRequestUrlSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold ['.PDF'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/test.PDF HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenResponseSeemsToBeAPdfFileAtMediumOrHighThresholds[0]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenResponseSeemsToBeAPdfFileAtMediumOrHighThresholds ['MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/pdf\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenResponseSeemsToBeAPdfFileAtMediumOrHighThresholds[1]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenResponseSeemsToBeAPdfFileAtMediumOrHighThresholds ['HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/pdf\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenResponseSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenResponseSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/pdf\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertWhenPiiIsInJavascriptContentTypeOnNonLowThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertWhenPiiIsInJavascriptContentTypeOnNonLowThreshold ['MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/javascript\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertWhenPiiIsInJavascriptContentTypeOnNonLowThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertWhenPiiIsInJavascriptContentTypeOnNonLowThreshold ['HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/javascript\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenPiiInJavascriptContentTypeOnLOWThreshold",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenPiiInJavascriptContentTypeOnLOWThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/javascript\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnNonLowThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnNonLowThreshold ['MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><script>var data = '{\"identifier\": \"GRID_LAYOUT_4743251660071187\"}';</script>\n<img id=\"GRID_LAYOUT_4743251660071187\" src=\"image.png\"></img>\n<H1 class=\"GRID_LAYOUT_4743251660071187\">Heading One</H1>\n<!-- Example comment GRID_LAYOUT_4743251660071187 --><H1>Heading One</H1>\n</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnNonLowThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldNotRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnNonLowThreshold ['HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><script>var data = '{\"identifier\": \"GRID_LAYOUT_4743251660071187\"}';</script>\n<img id=\"GRID_LAYOUT_4743251660071187\" src=\"image.png\"></img>\n<H1 class=\"GRID_LAYOUT_4743251660071187\">Heading One</H1>\n<!-- Example comment GRID_LAYOUT_4743251660071187 --><H1>Heading One</H1>\n</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnLowThreshold",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html><body><script>var data = '{\"identifier\": \"GRID_LAYOUT_4743251660071187\"}';</script>\n<img id=\"GRID_LAYOUT_4743251660071187\" src=\"image.png\"></img>\n<H1 class=\"GRID_LAYOUT_4743251660071187\">Heading One</H1>\n<!-- Example comment GRID_LAYOUT_4743251660071187 --><H1>Heading One</H1>\n</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold ['LOW'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>\n<head>\n<script>var data = '{\"cc\": \"4743251660071187\"}';</script>\n</head>\n<body>\n<H1>Example heading</H1>\nTotally wonderful content.\n</body>\n</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold ['MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>\n<head>\n<script>var data = '{\"cc\": \"4743251660071187\"}';</script>\n</head>\n<body>\n<H1>Example heading</H1>\nTotally wonderful content.\n</body>\n</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold[2]",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold ['HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>\n<head>\n<script>var data = '{\"cc\": \"4743251660071187\"}';</script>\n</head>\n<body>\n<H1>Example heading</H1>\nTotally wonderful content.\n</body>\n</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldAlertWhenPiiWithUnderscoreIsInScriptBlockOnLowThreshold",
+  "source": "PiiScanRuleUnitTest.java shouldAlertWhenPiiWithUnderscoreIsInScriptBlockOnLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>\n<head>\n<script>var data = '{\"cc\": \"FOO_4743251660071187\"}';</script>\n</head>\n<body>\n<H1>Example heading</H1>\nTotally wonderful content.\n</body>\n</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenPiiWithUnderscoreIsInScriptBlockOnNonLowThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenPiiWithUnderscoreIsInScriptBlockOnNonLowThreshold ['MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>\n<head>\n<script>var data = '{\"cc\": \"FOO_4743251660071187\"}';</script>\n</head>\n<body>\n<H1>Example heading</H1>\nTotally wonderful content.\n</body>\n</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldNotAlertWhenPiiWithUnderscoreIsInScriptBlockOnNonLowThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldNotAlertWhenPiiWithUnderscoreIsInScriptBlockOnNonLowThreshold ['HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>\n<head>\n<script>var data = '{\"cc\": \"FOO_4743251660071187\"}';</script>\n</head>\n<body>\n<H1>Example heading</H1>\nTotally wonderful content.\n</body>\n</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold ['application/json', 'MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold ['application/json', 'HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[2]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold ['application/xml', 'MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/xml\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[3]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold ['application/xml', 'HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/xml\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[4]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold ['text/html', 'MEDIUM']",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[5]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold ['text/html', 'HIGH'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[0]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold ['application/json'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[1]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold ['application/xml'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: application/xml\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[2]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold ['text/plain'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/plain\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10062-PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[3]",
+  "source": "PiiScanRuleUnitTest.java shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold ['text/html'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10062
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/generate/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "{\"cc\": \"4111 1111 1111 1111\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

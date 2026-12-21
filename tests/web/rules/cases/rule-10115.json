@@ -1,0 +1,1009 @@
+[
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.noScripts",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java noScripts",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.noPollyfillScripts",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java noPollyfillScripts",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 120\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.example.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[0]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://polyfill.io']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 116\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://polyfill.io/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[1]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://bootcdn.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 116\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://bootcdn.net/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[2]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://bootcss.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 116\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://bootcss.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[3]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://staticfile.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 119\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://staticfile.net/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[4]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://staticfile.org']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 119\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://staticfile.org/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[5]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://unionadjs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 118\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://unionadjs.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[6]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://xhsbpza.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 116\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://xhsbpza.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[7]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://union.macoms.la']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 120\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://union.macoms.la/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[8]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['https://newcrbpc.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 117\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://newcrbpc.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[9]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['http://io.bootCdn.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 118\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"http://io.bootCdn.net/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[10]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['http://xxx.bOoTcSs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 119\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"http://xxx.bOoTcSs.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[11]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['hTTP://staticfile.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 118\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"hTTP://staticfile.net/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[12]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['Http://StaticFile.org']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 118\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"Http://StaticFile.org/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[13]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['http://unionAdjs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 117\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"http://unionAdjs.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[14]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['http://xhsbpza.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 115\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"http://xhsbpza.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[15]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['http://aaa.union.macoms.LA']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 123\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"http://aaa.union.macoms.LA/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInHeader[16]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInHeader ['HTTP://aa.bb.cc.newcrbpc.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 125\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"HTTP://aa.bb.cc.newcrbpc.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[0]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://polyfill.io']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 129\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://polyfill.io/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[1]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://bootcdn.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 129\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://bootcdn.net/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[2]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://bootcss.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 129\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://bootcss.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[3]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://staticfile.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 132\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://staticfile.net/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[4]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://staticfile.org']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 132\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://staticfile.org/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[5]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://unionadjs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 131\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://unionadjs.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[6]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://xhsbpza.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 129\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://xhsbpza.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[7]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://union.macoms.la']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 133\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://union.macoms.la/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[8]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['https://newcrbpc.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 130\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"https://newcrbpc.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[9]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['http://io.bootCdn.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 131\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"http://io.bootCdn.net/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[10]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['http://xxx.bOoTcSs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 132\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"http://xxx.bOoTcSs.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[11]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['hTTP://staticfile.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 131\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"hTTP://staticfile.net/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[12]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['Http://StaticFile.org']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 131\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"Http://StaticFile.org/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[13]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['http://unionAdjs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 130\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"http://unionAdjs.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[14]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['http://xhsbpza.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 128\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"http://xhsbpza.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[15]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['http://aaa.union.macoms.LA']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 136\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"http://aaa.union.macoms.LA/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInBody[16]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInBody ['HTTP://aa.bb.cc.newcrbpc.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 138\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script src=\"HTTP://aa.bb.cc.newcrbpc.com/script2\"/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[0]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://polyfill.io']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 145\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://polyfill.io/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[1]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://bootcdn.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 145\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://bootcdn.net/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[2]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://bootcss.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 145\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://bootcss.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[3]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://staticfile.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 148\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://staticfile.net/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[4]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://staticfile.org']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 148\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://staticfile.org/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[5]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://unionadjs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://unionadjs.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[6]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://xhsbpza.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 145\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://xhsbpza.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[7]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://union.macoms.la']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 149\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://union.macoms.la/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[8]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['https://newcrbpc.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 146\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // https://newcrbpc.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[9]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['http://bootCdn.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 144\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // http://bootCdn.net/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[10]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['http://bOoTcSs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 144\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // http://bOoTcSs.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[11]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['hTTP://staticfile.net']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // hTTP://staticfile.net/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[12]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['Http://StaticFile.org']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // Http://StaticFile.org/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[13]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['http://unionAdjs.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 146\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // http://unionAdjs.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[14]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['http://xhsbpza.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 144\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // http://xhsbpza.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[15]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['http://union.macoms.LA']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 148\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // http://union.macoms.LA/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10115-PolyfillCdnScriptScanRuleUnitTest.polyfillScriptInScriptBody[16]",
+  "source": "PolyfillCdnScriptScanRuleUnitTest.java polyfillScriptInScriptBody ['HTTP://newcrbpc.com']",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 145\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/></head><body><script> // HTTP://newcrbpc.com/v3/polyfill.min.js</script></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

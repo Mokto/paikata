@@ -1,0 +1,344 @@
+[
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpResource",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertIfHttpResource",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"https://example.com/script.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceContainsNoMixedContent",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertIfHttpsResourceContainsNoMixedContent",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"https://example.com/script.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceIsEmpty",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertIfHttpsResourceIsEmpty",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertForNonHtmlContent",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertForNonHtmlContent",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/script.js HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/javascript\r\n\r\n",
+    "response_body": "/** <img src=\"http://www.gravatar.com/avatar/{{hash}}\" alt=\"Description\"/> */",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInUnknownAttribute",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInUnknownAttribute",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag unknown=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[0]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['src']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag src=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[1]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['background']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag background=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[2]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['classid']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag classid=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[3]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['codebase']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag codebase=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[4]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['data']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag data=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[5]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['icon']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag icon=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[6]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['usemap']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag usemap=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[7]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['action']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag action=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes[8]",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseLowAlertIfHttpsResourceContainsMixedContentInKnownAttributes ['formaction']",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag formaction=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInActionAndFormActionAttributesWhenInHighAlertThreshold[0]",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInActionAndFormActionAttributesWhenInHighAlertThreshold ['action'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag action=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInActionAndFormActionAttributesWhenInHighAlertThreshold[1]",
+  "source": "MixedContentScanRuleUnitTest.java shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInActionAndFormActionAttributesWhenInHighAlertThreshold ['formaction'] (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<tag formaction=\"http://example.com/file\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseMediumAlertIfHttpsResourceContainsMixedContentInScriptTag",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseMediumAlertIfHttpsResourceContainsMixedContentInScriptTag",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://example.com/script.js\"></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10040-MixedContentScanRuleUnitTest.shouldRaiseOneAlertForMultipleMixedContent",
+  "source": "MixedContentScanRuleUnitTest.java shouldRaiseOneAlertForMultipleMixedContent",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://example.com/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src=\"http://example.com/script.js\"></script>\n<img src=\"http://example.com/image.png\" />",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

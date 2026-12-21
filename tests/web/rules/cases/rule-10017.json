@@ -1,0 +1,230 @@
+[
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.noScripts",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java noScripts",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.noCrossDomainScripts",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java noCrossDomainScripts",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 120\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.example.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScript",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScript",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptWithIntegrity",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScriptWithIntegrity",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 145\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\" integrity=\"12345678\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptWithNullIntegrity",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScriptWithNullIntegrity",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 137\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\" integrity=\"\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptNotInContext",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScriptNotInContext (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(asList(context)))",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.shouldIgnoreNonHtmlResponses",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java shouldIgnoreNonHtmlResponses",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/thing.js HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: application/javascript\r\nContent-Length: 379\r\n\r\n",
+    "response_body": "/* ------------------------------------------------------------\nSample usage:\n<script type=\"text/javascript\" src=\"http://code.jquery.com/jquery-1.8.2.min.js\"></script>\n<script type=\"text/javascript\" src=\"http://code.jquery.com/ui/1.9.0/jquery-ui.js\"></script>\n...\n----------------------------------------------------------- */\nfunction myFunction(p1, p2) {\n    return p1 * p2;\n}\n",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptInContextHigh",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScriptInContextHigh (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptInContextMed",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScriptInContextMed (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(asList(context)))",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptInContextLow",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java crossDomainScriptInContextLow (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.dontRaiseIssueWhenLinkIsTrustedDomain",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java dontRaiseIssueWhenLinkIsTrustedDomain (input only; not the test's scenario: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, \"https://www.example2.com/.*\"))",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 74\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example2.com/script1\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10017-CrossDomainScriptInclusionScanRuleUnitTest.raiseIssueWhenLinkIsNotTrustedDomain",
+  "source": "CrossDomainScriptInclusionScanRuleUnitTest.java raiseIssueWhenLinkIsNotTrustedDomain (input only; not the test's scenario: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, \"https://www.example2.com/.*\"))",
+  "rules": [
+   10017
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head><script src=\"https://www.example.com/script1\"/><script src=\"https://www.otherDomain.com/script2\"/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

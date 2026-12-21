@@ -1,0 +1,497 @@
+# Upstream unit tests whose scenario the corpus does not reproduce (written by gen.py).
+# 'not in corpus': the translation or ZAP failed to build its messages (mocks, test-only
+# classes, helpers called directly) or the test built a message ZAP cannot store from the
+# network (no request method, response header never set). 'input kept': the messages are a case, but the
+# threshold, configuration or mock the test relies on is not; ZAP's default answer applies.
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[0]: not in corpus: message 0: request line ' https://www.example.com/assets/style.css HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[1]: not in corpus: message 0: request line ' https://www.example.com/assets/style.scss HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[2]: not in corpus: message 0: request line ' https://www.example.com/assets/style.css HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[3]: not in corpus: message 0: request line ' https://www.example.com/assets/ HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[4]: not in corpus: message 0: request line ' https://www.example.com/assets/styles HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[5]: not in corpus: message 0: request line ' https://www.example.com/assets/foo.mp4 HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[6]: not in corpus: message 0: request line ' https://www.example.com/assets/ HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[7]: not in corpus: message 0: request line ' https://www.example.com/assets/foo.gif HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreIrrelevantResponseContentTypes[8]: not in corpus: message 0: request line ' https://www.example.com/assets/image/gif HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldIgnoreNon200OkMessages: not in corpus: message 0: request line ' http://example.com/ajax/libs/angularjs/1.2.19/angular.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldNotRaiseAlertOnDontCheckUrl: not in corpus: message 0: request line ' https://www.google-analytics.com/ga.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldNotRaiseAlertOnFilenameWithNonVersionIdentifier: not in corpus: message 0: request line ' http://example.com/CommonElements/js/npm.moment.7a06f256.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldNotRaiseAlertOnNonVulnerableContent: not in corpus: message 0: request line ' http://example.com/angular.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldNotRaiseAlertOnUrlWithNonVersionIdentifier: not in corpus: message 0: request line ' http://example.com/ajax/libs/000-000-0000-00/lodash.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldRaiseAlertOnHashOfVulnerableContent: not in corpus: message 0: request line ' http://example.com/hash.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldRaiseAlertOnVulnerableContent: not in corpus: message 0: request line ' http://example.com/angular.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldRaiseAlertOnVulnerableFilename[0]: not in corpus: message 0: request line ' http://example.com/CommonElements/js/jquery-3.1.1.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldRaiseAlertOnVulnerableFilename[1]: not in corpus: message 0: request line ' http://example.com/CommonElements/js/jquery-3_1_1.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldRaiseAlertOnVulnerableFilename[2]: not in corpus: message 0: request line ' http://example.com/CommonElements/js/jquery-3-1-1.min.js HTTP/1.0' is not one ZAP can store
+10003 RetireScanRuleUnitTest.shouldRaiseAlertOnVulnerableUrl: not in corpus: message 0: request line ' http://example.com/ajax/libs/angularjs/1.2.19/angular.min.js HTTP/1.0' is not one ZAP can store
+10009 InPageBannerInfoLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasRelevantContentWithCustomPage200: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10009 InPageBannerInfoLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasRelevantContentWithStatusOk: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10009 InPageBannerInfoLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsRedirect: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10009 InPageBannerInfoLeakScanRuleUnitTest.shouldRaiseAlertIfResponseHasRelevantContent: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10009 InPageBannerInfoLeakScanRuleUnitTest.shouldRaiseAlertIfThresholdLowResponseHasRelevantContentWithStatusOk: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10010 CookieHttpOnlyScanRuleUnitTest.cookieNotOnIgnoreList: not in corpus: null receiver
+10010 CookieHttpOnlyScanRuleUnitTest.cookieOnIgnoreList: not in corpus: null receiver
+10011 CookieSecureFlagScanRuleUnitTest.cookieNotOnIgnoreList: not in corpus: null receiver
+10011 CookieSecureFlagScanRuleUnitTest.cookieOnIgnoreList: not in corpus: null receiver
+10015 CacheControlScanRuleUnitTest.shouldAlertOnHttpsCssLowCacheRequest: input kept, scenario skipped: threshold LOW
+10015 CacheControlScanRuleUnitTest.shouldAlertOnHttpsErrorLowCacheRequest: input kept, scenario skipped: threshold LOW
+10015 CacheControlScanRuleUnitTest.shouldAlertOnHttpsRedirectLowCacheRequest: input kept, scenario skipped: threshold LOW
+10015 CacheControlScanRuleUnitTest.shouldAlertOnttpsJavaScriptLowCacheRequest: input kept, scenario skipped: threshold LOW
+10015 CacheControlScanRuleUnitTest.shouldNotAlertHttpsCssMedHighCacheRequest[1]: input kept, scenario skipped: threshold HIGH
+10015 CacheControlScanRuleUnitTest.shouldNotAlertOnHttpsErrorMedHighCacheRequest[1]: input kept, scenario skipped: threshold HIGH
+10015 CacheControlScanRuleUnitTest.shouldNotAlertOnHttpsJavaScriptMedHighCacheRequest[1]: input kept, scenario skipped: threshold HIGH
+10015 CacheControlScanRuleUnitTest.shouldNotAlertOnHttpsRedirectMedHighCacheRequest[1]: input kept, scenario skipped: threshold HIGH
+10017 CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptInContextHigh: input kept, scenario skipped: threshold HIGH
+10017 CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptInContextLow: input kept, scenario skipped: threshold LOW
+10017 CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptInContextMed: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(asList(context))
+10017 CrossDomainScriptInclusionScanRuleUnitTest.crossDomainScriptNotInContext: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(asList(context))
+10017 CrossDomainScriptInclusionScanRuleUnitTest.dontRaiseIssueWhenLinkIsTrustedDomain: input kept, scenario skipped: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, "https://www.example2.com/.*")
+10017 CrossDomainScriptInclusionScanRuleUnitTest.raiseIssueWhenLinkIsNotTrustedDomain: input kept, scenario skipped: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, "https://www.example2.com/.*")
+10020 AntiClickjackingScanRuleUnitTest.cspWithFaWithBadXframeOptionsHigh: input kept, scenario skipped: threshold HIGH
+10020 AntiClickjackingScanRuleUnitTest.cspWithFaWithBadXframeOptionsLow: input kept, scenario skipped: threshold LOW
+10020 AntiClickjackingScanRuleUnitTest.noXframeOptionsErrorHigh: input kept, scenario skipped: threshold HIGH
+10020 AntiClickjackingScanRuleUnitTest.noXframeOptionsErrorLow: input kept, scenario skipped: threshold LOW
+10020 AntiClickjackingScanRuleUnitTest.noXframeOptionsPlainTextHigh: input kept, scenario skipped: threshold HIGH
+10020 AntiClickjackingScanRuleUnitTest.noXframeOptionsPlainTextLow: input kept, scenario skipped: threshold LOW
+10021 XContentTypeOptionScanRuleUnitTest.shouldNotRaiseAlertIfHeaderValueHasDifferentCase: not in corpus: no class Locale.Builder
+10021 XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsAbsentRedirectHigh: input kept, scenario skipped: threshold HIGH
+10021 XContentTypeOptionScanRuleUnitTest.xContentTypeOptionsAbsentRedirectLow: input kept, scenario skipped: threshold LOW
+10023 InformationDisclosureDebugErrorsScanRuleUnitTest.changeDebugErrorsFile[0]: not in corpus: null receiver
+10023 InformationDisclosureDebugErrorsScanRuleUnitTest.changeDebugErrorsFile[1]: not in corpus: null receiver
+10023 InformationDisclosureDebugErrorsScanRuleUnitTest.shouldAlertIfJSResponseContainsErrorStringAtLowThreshold: input kept, scenario skipped: rule.setConfig(org.zaproxy.zap.utils.ZapXmlConfiguration@104972a0)
+10023 InformationDisclosureDebugErrorsScanRuleUnitTest.shouldNotAlertIfJSResponseContainsErrorStringAtHighThreshold: input kept, scenario skipped: rule.setConfig(org.zaproxy.zap.utils.ZapXmlConfiguration@72378bfd)
+10023 InformationDisclosureDebugErrorsScanRuleUnitTest.shouldNotAlertIfJSResponseContainsErrorStringAtMediumThreshold: input kept, scenario skipped: rule.setConfig(org.zaproxy.zap.utils.ZapXmlConfiguration@147c00c7)
+10024 InformationDisclosureInUrlScanRuleUnitTest.SsnDashesInURLParamValue: not in corpus: message 0: request line ' http://example.com/?docid=000-00-0000&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.creditCardDashesInURLParamValue: not in corpus: message 0: request line ' http://example.com/?docid=6011-0009-9013-9424&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.creditCardNoDashesInURLParamValue: not in corpus: message 0: request line ' http://example.com/?docid=6011000990139424&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.emailAddressInURLParamValue: not in corpus: message 0: request line ' http://example.com/?mailto=me&docid=example@gmail.com&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.noCreditCardInURLParamValue: not in corpus: message 0: request line ' http://example.com/?docid=123456&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.noEmailAddressInURLParamValue: not in corpus: message 0: request line ' http://example.com/?docid=exampleatgmail.com&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.noQueryParams: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.noSensitiveInfoInURLParamName: not in corpus: message 0: request line ' http://example.com/?notused=45365 HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.noSsnInURLParamValue: not in corpus: message 0: request line ' http://example.com/?docid=snn-no-test&hl=en HTTP/1.0' is not one ZAP can store
+10024 InformationDisclosureInUrlScanRuleUnitTest.sensitiveInfoInURLParamName: not in corpus: message 0: request line ' http://example.com/foo?bar=whodat&UserName=Jonathon&what=up HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.alertWhenMalformedRefererContainsSensitiveInfo: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.alertWhenNoHostInRefererContainsSensitiveInfo: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.noAlertOnNoRefererHeaderWithSensitiveInfoInUrl: not in corpus: message 0: request line ' http://example.com/?password=whatsup&hl=en HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.noAlertOnRefererSelfReferenceWithSensitiveInfo: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.noAlertWithUrlAbsolutePathInRefererWithSensitiveInfo: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldNotAlertWithNoCreditCardInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldNotAlertWithNoEmailAddressInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldNotAlertWithNoSensitiveInfoInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldNotAlertWithNoSsnInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldRaiseAlertWhenCreditCardInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldRaiseAlertWhenEmailAddressInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldRaiseAlertWhenSensitiveInfoInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10025 InformationDisclosureReferrerScanRuleUnitTest.shouldRaiseAlertWhenSsnInReferer: not in corpus: message 0: request line ' http://example.com/ HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentInHtmlComments: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentInHtmlScriptElementWithComment: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentInJavaScriptResponseWithComment[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentInJavaScriptResponseWithComment[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentInJavaScriptResponseWithComment[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentInJavaScriptResponseWithComment[3]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldAlertOnSuspiciousCommentProvidedByCustomPayload: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldCreateOneAlertforMultipleAndEqualSuspiciousCommentsHtml: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldCreateOneAlertforMultipleAndEqualSuspiciousCommentsJs: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertIfNeitherCustomNorStandardPayloadsFound: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertIfResponseIsEmpty: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertIfResponseIsNotText: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertIfResponseIsTextButReallyFontUrl: not in corpus: message 0: request line ' http://example.com/shop-icons.woof HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousCommentInNonJsCommentWithinScriptBlock[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousCommentInNonJsCommentWithinScriptBlock[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousCommentInNonJsCommentWithinScriptBlock[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousCommentIsPartOfWordInJavaScriptResponse: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousContentInHtmlScriptElement: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousValuesInJavaScriptResponse: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousValuesInJavascriptBlockComment: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertOnSuspiciousValuesInJavascriptSingleLineComment: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertWhenNoSuspiciousCommentInHtmlComments: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertWithoutSuspiciousCommentInHtmlScriptElements: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldNotAlertWithoutSuspiciousCommentInJavaScriptResponse: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldProvideContextualEvidenceAroundMatch[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldProvideContextualEvidenceAroundMatch[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldProvideContextualEvidenceAroundMatch[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10027 InformationDisclosureSuspiciousCommentsScanRuleUnitTest.shouldProvideContextualEvidenceAroundMatch[3]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldNotRaiseAlertAsTheParametersDoNotHaveEmailsOrIps: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldNotRaiseAlertAsThereIsAnUnknownVersionOfASP: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldNotRaiseAlertAsThereIsNoValidMACUnsureMediumOrHighThreshold[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldNotRaiseAlertAsThereIsNoValidMACUnsureMediumOrHighThreshold[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldNotRaiseAlertAsThereIsNoValidViewState: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldRaiseAlertAsThereIsNoValidMACSure: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldRaiseAlertAsThereIsNoValidMACUnsureLowThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldRaiseAlertAsViewstateIsSplit: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldRaiseAlertBecauseTheParametersDoesHaveEmail: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldRaiseAlertBecauseTheParametersDoesHaveIP: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10032 ViewStateScanRuleUnitTest.shouldRaiseAlertForOldASPVersion: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10033 DirectoryBrowsingScanRuleUnitTest.shouldNotRaiseAlertIfResponseBodyIsEmpty: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10033 DirectoryBrowsingScanRuleUnitTest.shouldNotRaiseAlertIfResponseBodyIsIrrelevant: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10033 DirectoryBrowsingScanRuleUnitTest.shouldRaiseAlertIfResponseContainsApacheStyleIndex: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10033 DirectoryBrowsingScanRuleUnitTest.shouldRaiseAlertIfResponseContainsIisStyleIndex: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10034 HeartBleedScannerUnitTest.givenNoServerHeaderThenNoAlertRaised: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10034 HeartBleedScannerUnitTest.givenServerHeaderWithSafeAndVulnerableOpenSSLVersionsThenAlertRaised: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10034 HeartBleedScannerUnitTest.givenServerHeaderWithSafeOpenSSLThenNoAlertRaised: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10034 HeartBleedScannerUnitTest.givenServerHeaderWithVulnerableAndSafeOpenSSLVersionsThenAlertRaised: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10034 HeartBleedScannerUnitTest.givenServerHeaderWithVulnerableLowercaseOpenSSLThenAlertRaised: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10034 HeartBleedScannerUnitTest.givenServerHeaderWithVulnerableOpenSSLThenAlertRaised: not in corpus: TypeError: undefined has no such function "iterator"
+10034 HeartBleedScannerUnitTest.givenServerHeaderWithoutOpenSSLThenNoAlertRaised: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasWellformedHeaderAndValue: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHttps: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldNotRaiseAlertIfThresholdLowNonSecureResponseNoHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldNotRaiseAlertIfThresholdNotLowRedirectRelativePath: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldNotRaiseAlertIfThresholdNotLowRedirectSameDomain: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfHeaderValueHasImproperQuotes: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfHeaderValueHasJunkContent: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfResponseContainsStsHeaderAndMeta: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfResponseHasMultipleHeaders: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfResponseHasStsDisablingHeader: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfResponseHasStsHeaderWithBlankValue: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfResponseMissingHeader: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfThresholdLowNonSecureResponseWithHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfThresholdLowRedirectRelativePath: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfThresholdLowRedirectSameDomain: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10035 StrictTransportSecurityScanRuleUnitTest.shouldRaiseAlertIfThresholdNotLowRedirectCrossDomain: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10036 ServerHeaderInfoLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10036 ServerHeaderInfoLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasRelevantContentButNoVersion: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10036 ServerHeaderInfoLeakScanRuleUnitTest.shouldRaiseAlertIfResponseHasRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10036 ServerHeaderInfoLeakScanRuleUnitTest.shouldRaiseAlertIfThresholdLowResponseHasRelevantContentButNoVersion: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenCspHeaderThenNoAlertRaised: not in corpus: org.parosproxy.paros.network.HttpMalformedHeaderException: Failed to find pattern: (HTTP/\d+(?:\.\d+)?) +(\d{3}) *([^\x00-\x1f\r\n]*)
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenMissingCspHeaderInRedirectAtLowAlertThresholdThenAlertRaised: input kept, scenario skipped: threshold LOW
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenReportOnlyAndCspHeadersThenInfoAlertRaised: not in corpus: TypeError: undefined has no such function "apply"
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenReportOnlyCspThenInfoAlertRaised: not in corpus: org.parosproxy.paros.network.HttpMalformedHeaderException: Failed to find pattern: (HTTP/\d+(?:\.\d+)?) +(\d{3}) *([^\x00-\x1f\r\n]*)
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeAtLowAlertThresholdThenAlertRaised: input kept, scenario skipped: threshold LOW
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithAllCspHeadersAtLowAlertThresholdThenAlertRaised: input kept, scenario skipped: threshold LOW
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithCspHeaderAtLowAlertThresholdThenNoAlertRaised: input kept, scenario skipped: threshold LOW
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithWebkitAtLowAlertThresholdThenAlertRaised: input kept, scenario skipped: threshold LOW
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenTextContentTypeWithXCspAtLowAlertThresholdThenAlertRaised: input kept, scenario skipped: threshold LOW
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenWebKitThenTwoAlertsRaised: not in corpus: org.parosproxy.paros.network.HttpMalformedHeaderException: Failed to find pattern: (HTTP/\d+(?:\.\d+)?) +(\d{3}) *([^\x00-\x1f\r\n]*)
+10038 ContentSecurityPolicyMissingScanRuleUnitTest.givenXCspThenTwoAlertsRaised: not in corpus: org.parosproxy.paros.network.HttpMalformedHeaderException: Failed to find pattern: (HTTP/\d+(?:\.\d+)?) +(\d{3}) *([^\x00-\x1f\r\n]*)
+10039 XBackendServerInformationLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10039 XBackendServerInformationLeakScanRuleUnitTest.shouldRaiseAlertIfResponseHasRelevantContent: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10040 MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInActionAndFormActionAttributesWhenInHighAlertThreshold[0]: input kept, scenario skipped: threshold HIGH
+10040 MixedContentScanRuleUnitTest.shouldNotRaiseAlertIfHttpsResourceContainsMixedContentInActionAndFormActionAttributesWhenInHighAlertThreshold[1]: input kept, scenario skipped: threshold HIGH
+10041 InsecureFormLoadScanRuleUnitTest.shouldNotRaiseAlertIfFormActionIsInsecure: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10041 InsecureFormLoadScanRuleUnitTest.shouldNotRaiseAlertIfResponseContentTypeIsNull: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10041 InsecureFormLoadScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsHttps: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10041 InsecureFormLoadScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHtml: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10041 InsecureFormLoadScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotStatusOk: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10041 InsecureFormLoadScanRuleUnitTest.shouldRaiseAlertIfFormActionIsSecure: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10042 InsecureFormPostScanRuleUnitTest.shouldNotRaiseAlertIfResponseContentTypeIsNull: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10042 InsecureFormPostScanRuleUnitTest.shouldNotRaiseAlertIfResponseFormIsSecure: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10042 InsecureFormPostScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHtml: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10042 InsecureFormPostScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHttps: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10042 InsecureFormPostScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotStatusOk: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10042 InsecureFormPostScanRuleUnitTest.shouldRaiseAlertIfResponseFormIsInsecure: not in corpus: message 0: request line ' https://example.com HTTP/1.0' is not one ZAP can store
+10044 BigRedirectsScanRuleUnitTest.givenNotFoundStatusCodeWithLargeBodyThenNoAlertRaised: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10044 BigRedirectsScanRuleUnitTest.givenNotModifiedStatusCodeWithLargeBodyThenNoAlertRaised: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10044 BigRedirectsScanRuleUnitTest.givenRedirectHeadersWithLargeBodyThenAlertRaised: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10044 BigRedirectsScanRuleUnitTest.givenRedirectHeadersWithSmallBodyButMultipleHrefsThenAlertRaised: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10044 BigRedirectsScanRuleUnitTest.givenRedirectStatusCodeWithoutLocationHeaderThenNoAlertRaised: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10044 BigRedirectsScanRuleUnitTest.givenRedirectWithSmallBodyThenItRaisesNoAlert: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldNotRaiseAlertIfAgeWasEmpty: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldNotRaiseAlertIfXCacheWasEmpty: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldNotRaiseAlertIfXCacheWasMiss: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldRaiseAlertIfAgePresentWithValue: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldRaiseAlertIfXCacheWasHit: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldRaiseAlertIfXCacheWasHitWithMultipleServerDetails: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10050 RetrievedFromCacheScanRuleUnitTest.shouldRaiseAlertIfXCacheWasHitWithServerDetails: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10052 XChromeLoggerDataInfoLeakScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10052 XChromeLoggerDataInfoLeakScanRuleUnitTest.shouldRaiseAlertIfResponseHasAlternateRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10052 XChromeLoggerDataInfoLeakScanRuleUnitTest.shouldRaiseAlertIfResponseHasAlternateRelevantHeaderEvenWithInvalidEncoding: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10052 XChromeLoggerDataInfoLeakScanRuleUnitTest.shouldRaiseAlertIfResponseHasRelevantHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10054 CookieSameSiteScanRuleUnitTest.shouldAlertWhenCookieNotOnIgnoreList: not in corpus: null receiver
+10054 CookieSameSiteScanRuleUnitTest.shouldNotAlertOnNoneSameSiteAttributeHighThreshold: input kept, scenario skipped: threshold HIGH
+10054 CookieSameSiteScanRuleUnitTest.shouldNotAlertWhenCookieOnIgnoreList: not in corpus: null receiver
+10055 ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnReasonableMetaCspWithoutFrameAncestors: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10055 ContentSecurityPolicyScanRuleUnitTest.shouldNotNpeOrAlertOnInvalidMetaCsp: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10055 ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertOnNonHtmlAtLowThreshold: input kept, scenario skipped: threshold LOW
+10055 ContentSecurityPolicyScanRuleUnitTest.shouldUseGenericParamWhenHeaderUnparseableAndMetaProvidesEffectivePolicy: not in corpus: unsupported: call on alertsRaised
+10057 UsernameIdorScanRuleUnitTest.shouldNotRaiseAlertForImageResponse: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldNotRaiseAlertIfResponseContainsIrrelevantHash: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoRelevantContent: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldRaiseAlertIfResponseContainsRelevantHashInHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldRaiseAlertIfResponseContainsRelevantMd5Hash: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldRaiseAlertIfResponseContainsRelevantSha1Hash: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldRaiseAlertIfResponseHasHashOfCustomPayload: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldRaiseAlertIfResponseHasHashOfDefaultPayload: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10057 UsernameIdorScanRuleUnitTest.shouldRaiseMultipleAlertsIfResponseContainsMultipleRelevantHashes: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10062 PiiScanRuleUnitTest.shouldAlertWhenPiiWithUnderscoreIsInScriptBlockOnLowThreshold: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold[0]: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldAlertWhenPiiWithoutUnderscoreIsInScriptBlockRegardlessOfThreshold[2]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldAlertWhenRequestUrlSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold[0]: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldAlertWhenRequestUrlSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold[1]: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldAlertWhenResponseSeemsToBeAPdfFileAndLookingForPdfsAtLowThreshold: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldNotAlertWhenPiiWithUnderscoreIsInScriptBlockOnNonLowThreshold[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldNotAlertWhenRequestUrlSeemsToBeAPdfFileAtMediumOrHighThreshold[3]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldNotAlertWhenResponseSeemsToBeAPdfFileAtMediumOrHighThresholds[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldNotRaiseAlertInDecimalNumbers[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldNotRaiseAlertWhenPiiIsInJavascriptContentTypeOnNonLowThreshold[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldNotRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnNonLowThreshold[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldRaiseAlertInDecimalNumbersAtLowThreshold: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertInPlausibleCsvContent: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertInPlausiblePeriodDelimitedContentAtLowThreshold: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertWhenPiiInJavascriptContentTypeOnLOWThreshold: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertWhenPiiIsInNonVisibleHtmlContentTypeOnLowThreshold: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[1]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[3]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithHtmlOrJsonOrXmlOnNonLowThreshold[5]: input kept, scenario skipped: threshold HIGH
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[0]: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[1]: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[2]: input kept, scenario skipped: threshold LOW
+10062 PiiScanRuleUnitTest.shouldRaiseAlertsOnPiiWithTextOrHtmlOrJsonOrXmlOnLowThreshold[3]: input kept, scenario skipped: threshold LOW
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnIgnorableHeaders: not in corpus: parameters: unsupported: method reference
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnIgnorableHeadersRegardlessOfCapitalization[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnIgnorableHeadersRegardlessOfCapitalization[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnIgnorableHeadersRegardlessOfCapitalization[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnTimeStampInJavaScriptFilesAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnTimeStampWhenFarInTheFutureAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnTimeStampWhenFarInThePastAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnTimeStampWhenThreeYearsAgoAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnTimeStampWhenThreeYearsFromNowAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[10]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[11]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[12]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[13]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[14]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[15]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[16]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[3]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[4]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[5]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[6]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[7]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[8]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnUnlikelyValues[9]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampInFontUrlRequest[0]: not in corpus: message 0: request line ' http://example.com/font.woff HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampInFontUrlRequest[1]: not in corpus: message 0: request line ' http://example.com/font.woff2 HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampInFontUrlRequest[2]: not in corpus: message 0: request line ' http://example.com/font.ttf HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampInFontUrlRequest[3]: not in corpus: message 0: request line ' http://example.com/font.otf HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampWhenInFontResponse[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampWhenInFontResponse[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampWhenInFontResponse[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnValidTimeStampWhenInFontResponse[3]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnZeroValues[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnZeroValues[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldNotRaiseAlertOnZeroValues[2]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertBelowHighThresholdOnTimeStampInJavaScriptFiles[0]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertBelowHighThresholdOnTimeStampInJavaScriptFiles[1]: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenFarInTheFuture: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenFarInThePast: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenThreeYearsAgo: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenThreeYearsFromNow: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenVeryFarInThePastAtLowThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenWithinNextYear: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenWithinNextYearAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenWithinPastYear: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnTimeStampWhenWithinPastYearAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnValidCurrentTimestamp: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertOnValidCurrentTimestampAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseAlertWithParamOnTimeStampWhenFarInTheFutureInHeader: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseOneAlertWhenOneOfTwoTimeStampWithinNextYearAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseOneAlertWhenOneOfTwoTimeStampWithinPastYearAtHighThreshold: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseTwoAlertsWhenOneOfTwoTimeStampWithinNextYear: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10096 TimestampDisclosureScanRuleUnitTest.shouldRaiseTwoAlertsWhenOneOfTwoTimeStampWithinPastYear: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10097 HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenImageResponse: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenJavascriptResponseContainsHashAtNonLowThreshold[0]: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenJavascriptResponseContainsHashAtNonLowThreshold[1]: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenResponseContainsNonMd5Hash: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldNotRaiseAlertWhenResponseContainsObviousJsessionid: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenJavascriptResponseContainsHashAtLowThreshold: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenResponseContainsCookieWithMd5Hash: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenResponseContainsLowerMd5Hash: input kept, scenario skipped: threshold LOW
+10097 HashDisclosureScanRuleUnitTest.shouldRaiseAlertWhenResponseContainsUpperMd5Hash: input kept, scenario skipped: threshold LOW
+10105 InsecureAuthenticationScanRuleUnitTest.shouldBeSecureIfHttpUsedWithSsl: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10105 InsecureAuthenticationScanRuleUnitTest.shouldRaiseAlertIfBasicAuthenticationOnlyUserWithNoSsl: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10105 InsecureAuthenticationScanRuleUnitTest.shouldRaiseAlertIfBasicAuthenticationResponseWithNoSsl: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10105 InsecureAuthenticationScanRuleUnitTest.shouldRaiseAlertIfBasicAuthenticationWithNoSsl: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10105 InsecureAuthenticationScanRuleUnitTest.shouldRaiseAlertIfDigestAuthenticationWithNoSsl: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10108 LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetInContext: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(Arrays.asList(context))
+10108 LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetSameDomain: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(Arrays.asList(context1))
+10108 LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetTrustedDomain: input kept, scenario skipped: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, "https://www.example2.com/.*")
+10108 LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithOtherTargetHighThreshold: input kept, scenario skipped: threshold HIGH
+10108 LinkTargetScanRuleUnitTest.raiseIssueWhenOneLinkWithBlankTargetNotInContext: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(Arrays.asList(context))
+10108 LinkTargetScanRuleUnitTest.raiseIssueWhenOneLinkWithBlankTargetUntrustedDomain: input kept, scenario skipped: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, "https://www.example2.com/.*")
+10109 ModernAppDetectionScanRuleUnitTest.shouldNotRaiseAlertWithBasicHtml: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+10111 AuthenticationDetectionScanRuleUnitTest.shouldAlertWithCsrfTokensOnPostWithFormAuthParams: input kept, scenario skipped: mocked/configured environment: mock(ExtensionAntiCSRF.class, withSettings().strictness(Strictness.LENIENT))
+10111 AuthenticationDetectionScanRuleUnitTest.shouldSetUpJsonBasedAuth: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(clist)
+10111 AuthenticationDetectionScanRuleUnitTest.shouldSetUpPostBasedAuth: input kept, scenario skipped: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(clist)
+10112 SessionDetectionScanRuleUnitTest.shouldCacheSessionToken: not in corpus: TypeError: (intermediate value)(...).createScanner is not a function
+10112 SessionDetectionScanRuleUnitTest.shouldDetectBodgeitSession: not in corpus: no class org.zaproxy.addon.authhelper.DiagnosticDataLoader
+10112 SessionDetectionScanRuleUnitTest.shouldDetectCtflearnSession: not in corpus: no class org.zaproxy.addon.authhelper.TestHistoryProvider
+10112 SessionDetectionScanRuleUnitTest.shouldDetectDefthewebSession: not in corpus: no class org.zaproxy.addon.authhelper.TestHistoryProvider
+10112 SessionDetectionScanRuleUnitTest.shouldDetectGinnjuiceSession: not in corpus: no class org.zaproxy.addon.authhelper.TestHistoryProvider
+10112 SessionDetectionScanRuleUnitTest.shouldDetectInfosecexSession: not in corpus: no class org.zaproxy.addon.authhelper.TestHistoryProvider
+10112 SessionDetectionScanRuleUnitTest.shouldFindTokenWhenOneIsPreviouslyUnknown: not in corpus: no class org.zaproxy.addon.authhelper.TestHistoryProvider
+10112 SessionDetectionScanRuleUnitTest.shouldSetHeaderBasedSessionManagment: not in corpus: no class org.zaproxy.addon.authhelper.TestHistoryProvider
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnorePoorCandidateUrl: not in corpus: parameters: unsupported: method reference
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[0]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[1]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[2]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[3]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[4]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldIgnoreUnknownOrUnwantedContentTypes[5]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[0]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[10]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[11]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[12]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[13]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[14]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[15]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[16]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[17]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[1]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[2]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[3]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[4]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[5]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[6]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[7]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[8]: not in corpus: unsupported: try-with-resources
+10113 VerificationDetectionScanRuleUnitTest.shouldVerifyPotentialCandidateUrl[9]: not in corpus: unsupported: try-with-resources
+10115 PolyfillCdnScriptScanRuleUnitTest.shouldRunQuickly: not in corpus: TypeError: (intermediate value)(...).getHtml is not a function
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertIfContentTypeIsNotHTML: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertIfFormHasNoParent: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertIfThereIsNoForm: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertIfThereIsNoHTML: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertOnGetAtNonLowThresholdRegardlessOfMethodCase: not in corpus: unsupported parameters: ArgumentsSource
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertOnGetAtNonLowThresholdRegardlessOfScope[0]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertOnGetAtNonLowThresholdRegardlessOfScope[1]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertOnGetAtNonLowThresholdRegardlessOfScope[2]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertOnGetAtNonLowThresholdRegardlessOfScope[3]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertWhenFormIdIsOnCsrfIgnoreList: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertWhenFormNameIsOnCsrfIgnoreList: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertWhenThereIsOnlyOneFormWithAKnownCSRFTokenUsingId: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertWhenThereIsOnlyOneFormWithFirstKnownCSRFTokenUsingName: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertWhenThereIsOnlyOneFormWithSecondKnownCSRFTokenUsingName: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldNotRaiseAlertWhenThresholdHighAndMessageOutOfScope: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertBelowHighThresholdAndOutOfScope[0]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertBelowHighThresholdAndOutOfScope[1]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertIfThereIsNoCSRFTokenFound: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertOnGetAtLowThresholdRegardlessOfMethodCase: not in corpus: unsupported parameters: ArgumentsSource
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertOnGetAtLowThresholdRegardlessOfScope[0]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertOnGetAtLowThresholdRegardlessOfScope[1]: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertOnPostRegardlessOfMethodCase: not in corpus: unsupported parameters: ArgumentsSource
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertWhenThresholdHighAndMessageInScope: not in corpus: unsupported: anonymous class
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertWithSortedFormFieldsInOtherInfoIfThereIsNoCSRFTokenFound: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseAlertWithSortedUniqueFormFieldsInOtherInfoIfThereIsNoCSRFTokenFound: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseInfoAlertWhenFormAttributeAndValueMatchRuleConfig: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseInfoAlertWhenFormAttributeIsOnCsrfAttributeIgnoreList: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseMediumAlertWhenFormAttributeAndRuleConfigMismatch: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseOneAlertForOneFormWhenFirstFormOfTwoHasAKnownCSRFToken: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseOneAlertForOneFormWhenOtherFormHasAKnownCSRFTokenAndFormsAreSkippedDueToNonPostMethod: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseOneAlertForOneFormWhenSecondFormHasAKnownCSRFToken: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+10202 CsrfCountermeasuresScanRuleUnitTest.shouldRaiseTwoAlertsForTwoFormsWhenOneOfThreeHasAKnownCSRFToken: not in corpus: message 0: request line ' http://example.com HTTP/1.0' is not one ZAP can store
+2 InfoPrivateAddressDisclosureScanRuleUnitTest.shouldAlertRequestedPrivateIpIfLowAlertThreshold: input kept, scenario skipped: threshold LOW
+20020 ServerSideVersionScanRuleUnitTest.shouldAlertAgainAfterClear: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldHaveNoKnownVulnerabilitiesWhenFileMissing: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldListCvesOfSameSeverityOnOneLine: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldNotFailOnHugeVersionNumbers: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldNotRaiseAlertWhenNoVersionDisclosed: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldNotRaiseAlertWhenPhpTechIsNotEnabled: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldNotRaiseAlertWhenVersionHasNoKnownVulnerabilities: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldRaiseAlertWhenTechSetIsNotAvailable: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldRaiseAlertWithRiskOfMostSevereVulnerabilityListingAllVulnerabilities: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldRaiseLowConfidenceAlertWhenAllMatchesAreAssumed: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldRaiseLowConfidenceAlertWhenVersionIsIncomplete: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldRaiseMediumRiskAlertWhenMostSevereVulnerabilityIsMedium: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+20020 ServerSideVersionScanRuleUnitTest.shouldRaiseOneAlertPerSiteTechnologyAndVersion: input kept, scenario skipped: mocked/configured environment: ServerSideVersionScanRule.setKnownVulnerabilitiesFile(Technology.PHP, Files.writeString(tempDir.resolve("vulnerabilities.json"), PROBLEMS))
+3 InfoSessionIdUrlScanRuleUnitTest.alertsWithoutJSessionidInOptions: not in corpus: null receiver
+3 InfoSessionIdUrlScanRuleUnitTest.containsCFIDAsUrlParameter: not in corpus: message 0: request line ' http://example.com/foo?CFiD=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.containsCFIDInResponseHREFBeforeParams: not in corpus: message 0: request line ' http://tld.gtld/fred?foo=bar HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.containsJsessionIdInUrlPathBeforeParams: not in corpus: message 0: request line ' http://tld.gtld/fred;JSESSIONID=asdfasdfasdf1234?foo=bar HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.containsSessionIdAsUrlParameter: not in corpus: message 0: request line ' http://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.containsSessionIdAsUrlParameterInHTTPS: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.containsSessionIdAsUrlParameterInHTTPSOnCustomPort: not in corpus: message 0: request line ' https://example.com:4443/foo?jsessionid=1a530637289b03x07199de8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.containsSessionIdInResponseHREFParams: not in corpus: message 0: request line ' http://tld.gtld/fred?foo=bar HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.detectExposureTo3rdPartyInHREF: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.detectExposureTo3rdPartyInHREFwCustomPort: not in corpus: message 0: request line ' https://example.com:8888/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.detectExposureTo3rdPartyInSRC: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.detectExposureTo3rdPartyUnquotedHREF: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.ignoreExposureToBookmark: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.ignoreExposureToSelf: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.ignoreExposureToSelfRelativeLink: not in corpus: message 0: request line ' https://example.com/foo?jsessionid=1A530637289A03B07199A44E8D531427 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.noAlertOnIDSmallerThanMinimum: not in corpus: message 0: request line ' http://example.com/foo?jsessionid=1A53063 HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.noSessionIDAsUrlParameter: not in corpus: message 0: request line ' https://example.com/session/foo?session=false HTTP/1.0' is not one ZAP can store
+3 InfoSessionIdUrlScanRuleUnitTest.noSessionIdInURL: not in corpus: message 0: request line ' https://example.com/ HTTP/1.0' is not one ZAP can store
+90001 InsecureJsfViewStatePassiveScanRuleUnitTest.shouldPassNoJavaWordInViewState: not in corpus: unsupported: try-with-resources
+90001 InsecureJsfViewStatePassiveScanRuleUnitTest.shouldRaiseAlertIfInsecureValueViewStateIdWithFormId: not in corpus: unsupported: try-with-resources
+90001 InsecureJsfViewStatePassiveScanRuleUnitTest.shouldRaiseAlertIfInsecureViewStateManyInputs: not in corpus: unsupported: try-with-resources
+90001 InsecureJsfViewStatePassiveScanRuleUnitTest.shouldRaiseAlertIfViewStateContainsJavaWordCompressed: not in corpus: unsupported: try-with-resources
+90002 JsoScanRuleUnitTest.shouldNotRaiseAlertGivenNoJsoHasBeenDetectedInRequest: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInBodyOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInBodyOfResponse: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInCookieOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInCookieOfResponse: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInHeaderOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInHeaderOfResponse: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenBase64JsoMagicBytesAreDetectedInRequestParameterOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenRawJsoMagicBytesAreDetectedInBodyOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenRawJsoMagicBytesAreDetectedInRawBodyOfResponse: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenUriEncodedJsoMagicBytesAreDetectedInCookieOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenUriEncodedJsoMagicBytesAreDetectedInHeaderOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90002 JsoScanRuleUnitTest.shouldRaiseAlertGivenUriEncodedJsoMagicBytesAreDetectedInRequestParameterOfRequest: not in corpus: no class org.zaproxy.zap.extension.pscanrules.AnObject
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldIgnoreInvalidFormattedHostname: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldIndicateElementGivenElementIsServedByTrustedDomainsWhenPatternMismatches: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldIndicateElementWithoutIntegrityAttribute: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotIndicateElementGivenElementIsServedByTrustedDomains: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenElementIsInline: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenElementIsServedByCurrentDomain: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenElementIsServedRelatively: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenHtmlAssetIsInline: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenIntegrityAttributeIsPresentInLinkElement: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenIntegrityAttributeIsPresentInScriptElement: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithIrrelevantRel[0]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithIrrelevantRel[1]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithIrrelevantRel[2]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldNotRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithIrrelevantRel[3]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenElementIsServedBySubDomain: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenIntegrityAttributeIsMissingForSupportedElement: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenIntegrityAttributeIsMissingForSupportedElementScriptNodeNotFound: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenIntegrityAttributeIsMissingForSupportedElementScriptResponseNotFromTarget: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElement: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithRelevantRel[0]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithRelevantRel[1]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithRelevantRel[2]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithRelevantRel[3]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithRelevantRel[4]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90003 SubResourceIntegrityAttributeScanRuleUnitTest.shouldRaiseAlertGivenMissingIntegrityAttributeInLinkElementWithRelevantRel[5]: not in corpus: message 0: response line 'HTTP/1.0 0' is not one ZAP can store
+90011 CharsetMismatchScanRuleUnitTest.shouldPassWhenNoHeaderCharset[0]: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldPassWhenNoHeaderCharset[1]: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldPassWhenTheSameEncodingAndHeaderXml: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldPassWhenTheSameMetaCharsetAndHeaderHtml: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldPassWhenZeroContentLength: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentBodyCharsetAndHeaderHtml: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentEncodingAndHeaderXml: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentMetaAndHeaderPlusAdditionalMetaParametersHtml: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentMetaCharsetAndContentType: input kept, scenario skipped: threshold LOW
+90011 CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentMetaCharsetAndHeaderHtml: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[0]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[1]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[2]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadAbsentWhenThresholdLow[3]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[0]: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[1]: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[2]: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdNotLow[3]: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndContentTypeWebAssemblyWhenFilePayloadPresent: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertForResponseCodeOkAndCustomPayloadNotDetected: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeIsInternalServerErrorHigh: input kept, scenario skipped: threshold HIGH
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeIsNotFound: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeOkAndEmptyBody: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertIfResponseCodeOkAndNoEvidenceDetected: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldNotRaiseAlertOnBinaryResponse: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[0]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[1]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[2]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndContentTypeJavaScriptOrCssWithFilePayloadPresentWhenThresholdLow[3]: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndCustomPayloadDetected: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndEvidenceDetectedWithMatcher: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndFilePayloadDetected: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertForResponseCodeOkAndStringEvidenceDetected: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertIfResponseCodeIsInternalServerErrorLow: input kept, scenario skipped: threshold LOW
+90022 ApplicationErrorScanRuleUnitTest.shouldRaiseAlertIfResponseCodeIsInternalServerErrorMed: input kept, scenario skipped: mocked/configured environment: setUpZap override: test data files
+90033 CookieLooselyScopedScanRuleUnitTest.shouldAlertWhenCookieNotOnIgnoreList: not in corpus: null receiver
+90033 CookieLooselyScopedScanRuleUnitTest.shouldNotAlertWhenCookieOnIgnoreList: not in corpus: null receiver

@@ -1,0 +1,78 @@
+[
+ {
+  "name": "rule-90001-InsecureJsfViewStatePassiveScanRuleUnitTest.shouldPassAsThereIsNoBody",
+  "source": "InsecureJsfViewStatePassiveScanRuleUnitTest.java shouldPassAsThereIsNoBody",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90001-InsecureJsfViewStatePassiveScanRuleUnitTest.shouldPassWhenViewStateContainsUnderscore",
+  "source": "InsecureJsfViewStatePassiveScanRuleUnitTest.java shouldPassWhenViewStateContainsUnderscore",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><input type='hidden' id='javax.faces.viewstate' value='_id1231'/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90001-InsecureJsfViewStatePassiveScanRuleUnitTest.shouldPassIfViewStateIsStoredOnServer",
+  "source": "InsecureJsfViewStatePassiveScanRuleUnitTest.java shouldPassIfViewStateIsStoredOnServer",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><input type='hidden' id='javax.faces.viewstate' value='123:123'/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90001-InsecureJsfViewStatePassiveScanRuleUnitTest.shouldRaiseAlertIfViewStateContainsJavaWord",
+  "source": "InsecureJsfViewStatePassiveScanRuleUnitTest.java shouldRaiseAlertIfViewStateContainsJavaWord",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><input type='hidden' id='javax.faces.viewstate' value='aW5zZWN1cmVWYWx1ZV9qYXZh'/></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

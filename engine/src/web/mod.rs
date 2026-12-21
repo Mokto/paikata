@@ -14,6 +14,8 @@ mod message;
 #[allow(dead_code)]
 mod pscan;
 #[allow(dead_code)]
+mod rules;
+#[allow(dead_code)]
 mod spider;
 
 pub fn origin(url: &str) -> Result<String> {

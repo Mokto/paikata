@@ -1,0 +1,629 @@
+[
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotRaiseAlertOnNonHtmlAtMediumThreshold",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotRaiseAlertOnNonHtmlAtMediumThreshold",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: report-uri /__cspreport__\r\ncontent-type: image/png\r\nContent-Length: 13\r\ncontent-type: image/png\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertOnNonHtmlAtLowThreshold",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertOnNonHtmlAtLowThreshold (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: report-uri /__cspreport__\r\ncontent-type: image/png\r\nContent-Length: 13\r\ncontent-type: image/png\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertWithCspWarningNoticesWhenApplicable",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertWithCspWarningNoticesWhenApplicable",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src none; report-to csp-endpoint\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnNoFallbackFrameAncestorsDirective",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertOnNoFallbackFrameAncestorsDirective",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: frame-ancestors *; default-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnWildcardConnectSourceDirective",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertOnWildcardConnectSourceDirective",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: connect-src *; default-src 'self'; form-action 'none'; frame-ancestors 'self'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnReasonableCsp",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnReasonableCsp",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertWhenHeaderAndMetaBothPresentAndReasonable",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertWhenHeaderAndMetaBothPresentAndReasonable",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"content-security-policy\" content=\"default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; worker-src 'self'; form-action 'none'\"></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnFrameAncestorsWhenHeaderRestrictsAndMetaHasWildcard",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnFrameAncestorsWhenHeaderRestrictsAndMetaHasWildcard",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"content-security-policy\" content=\"default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; worker-src 'self'; form-action 'none'; frame-ancestors *\"></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertWhenAllEnforcePoliciesAllowUnsafeInline",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertWhenAllEnforcePoliciesAllowUnsafeInline",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldIncludeMultiPolicyOtherInfoAndUseFirstPolicyAsEvidence",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldIncludeMultiPolicyOtherInfoAndUseFirstPolicyAsEvidence",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: default-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAndCommaSeparatedPoliciesInSingleHeader",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAndCommaSeparatedPoliciesInSingleHeader",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none', script-src 'unsafe-inline'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldReportParsedPolicyCountForCommaSeparatedCspList",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldReportParsedPolicyCountForCommaSeparatedCspList",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: script-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none', default-src 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnWildcardWhenSiblingPolicyRestrictsConnectSrc",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnWildcardWhenSiblingPolicyRestrictsConnectSrc",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: connect-src *; default-src 'self'; form-action 'none'; frame-ancestors 'self'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: connect-src 'self'; default-src 'self'; form-action 'none'; frame-ancestors 'self'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnWildcardWhenAllPoliciesAllowWildcardConnectSrc",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertOnWildcardWhenAllPoliciesAllowWildcardConnectSrc",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: connect-src *; default-src 'self'; form-action 'none'; frame-ancestors 'self'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: connect-src *; default-src 'self'; form-action 'none'; frame-ancestors 'self'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnUnsafeHashesWhenSiblingPolicyLacksThem",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnUnsafeHashesWhenSiblingPolicyLacksThem",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'unsafe-hashes' 'sha256-jzgBGA4UWFFmpOBq0JpdsySukE1FrEN5bUpoK8Z29fY='; form-action 'none'; frame-ancestors 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: default-src 'self'; script-src 'self'; form-action 'none'; frame-ancestors 'none'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertNoticesOnlyForHeaderWithSyntaxIssues",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertNoticesOnlyForHeaderWithSyntaxIssues",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: default-src none; form-action 'none'; frame-ancestors 'none'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnReasonableCspWithTrustedTypes[0]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnReasonableCspWithTrustedTypes [\"; require-trusted-types-for 'script'\"]",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'; require-trusted-types-for 'script'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnReasonableCspWithTrustedTypes[1]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnReasonableCspWithTrustedTypes [\"; trusted-types 'none'\"]",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'; trusted-types 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertWhenTrustedTypesDirectivesMissingValues[0]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertWhenTrustedTypesDirectivesMissingValues ['selfnonenone', 'Empty trusted-types directive allows all policy names']",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: selfnonenone\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertWhenTrustedTypesDirectivesMissingValues[1]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertWhenTrustedTypesDirectivesMissingValues ['selfnonenone', 'The require-trusted-types-for directive requires a value']",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: selfnonenone\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnWildcardTrustedTypes[0]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertOnWildcardTrustedTypes ['selfnonenone', 'Wildcard policy names (*) permit any policy name']",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: selfnonenone\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnWildcardTrustedTypes[1]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertOnWildcardTrustedTypes ['selfnonenoneallow-duplicates', 'Wildcard policy names (*) permit any policy name']",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: selfnonenoneallow-duplicates\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertOnLegacyCspHeader[0]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertOnLegacyCspHeader ['X-Content-Security-Policy', '1']",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Content-Security-Policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertOnLegacyCspHeader[1]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertOnLegacyCspHeader ['X-WebKit-CSP', '2']",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-WebKit-CSP: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertWhenCspIncludesScriptUnsafeInline",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertWhenCspIncludesScriptUnsafeInline",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: script-src 'unsafe-inline'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertOnScriptUnsafeInlineWhenStrictDynamicPresent",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertOnScriptUnsafeInlineWhenStrictDynamicPresent",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: script-src 'strict-dynamic' 'unsafe-inline'; form-action 'none'; frame-ancestors 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertWhenCspIncludesScriptUnsafeEval",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertWhenCspIncludesScriptUnsafeEval",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: script-src 'unsafe-eval'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldNotAlertWhenSecondCspHasIssueButFirstIsReasonable",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldNotAlertWhenSecondCspHasIssueButFirstIsReasonable",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\ncontent-security-policy: style-src 'unsafe-inline'\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertOnUnsafeHashesInScriptSrc",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertOnUnsafeHashesInScriptSrc",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'unsafe-hashes' 'sha256-jzgBGA4UWFFmpOBq0JpdsySukE1FrEN5bUpoK8Z29fY='\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldRaiseAlertOnUnsafeHashesInStyleSrc",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldRaiseAlertOnUnsafeHashesInStyleSrc",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; style-src 'unsafe-hashes' 'sha256-xyz4zkCjuC3lZcD2UmnqDG0vurmq12W/XKM5Vd0+MlQ='\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertOnReasonableCspWhichIncludesPrefetchsrc",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertOnReasonableCspWhichIncludesPrefetchsrc",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self'; form-action 'none'; prefetch-src *\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertWhenMissingRelevantDirectiveWithoutFallback[0]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertWhenMissingRelevantDirectiveWithoutFallback [\"default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self';\"]",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; frame-ancestors 'none'; worker-src 'self';\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10055-ContentSecurityPolicyScanRuleUnitTest.shouldAlertWhenMissingRelevantDirectiveWithoutFallback[1]",
+  "source": "ContentSecurityPolicyScanRuleUnitTest.java shouldAlertWhenMissingRelevantDirectiveWithoutFallback [\"default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; worker-src 'self'; form-action 'none'\"]",
+  "rules": [
+   10055
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\ncontent-security-policy: default-src 'self'; script-src 'self' storage.googleapis.com cdn.temasys.io cdn.tiny.cloud *.google-analytics.com; style-src 'self' *.googleapis.com; font-src 'self' data: *.googleapis.com fonts.gstatic.com; worker-src 'self'; form-action 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

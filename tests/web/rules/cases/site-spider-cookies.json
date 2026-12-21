@@ -1,0 +1,98 @@
+[
+ {
+  "name": "site-spider-cookies",
+  "source": "tests/web/sites/spider-cookies",
+  "rules": [],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "http://127.0.0.1:8081/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "job",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: first=1\r\nSet-Cookie: pathA=2; Path=/ck/a\r\nSet-Cookie: secure=3; Secure\r\nSet-Cookie: dom=4; Domain=other.invalid\r\nSet-Cookie: dom2=5; Domain=127.0.0.1\r\nSet-Cookie: gone=6; Max-Age=0\r\nSet-Cookie: expired=7; Expires=Thu, 01 Jan 1970 00:00:00 GMT\r\nSet-Cookie: future=8; Expires=Fri, 01 Jan 2100 00:00:00 GMT; HttpOnly\r\nSet-Cookie: =noname\r\nSet-Cookie: novalue\r\nSet-Cookie: q=\"quoted value\"; path=/\r\nSet-Cookie: spaced = v w ; Path = / \r\nSet-Cookie: ck=defaultpath\r\nContent-Length: 122\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/ck/a/x\">a</a>\n<a href=\"/ck/b\">b</a>\n<a href=\"/ck/set2\">s</a>\n<a href=\"/other\">o</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: first=1\r\nSet-Cookie: pathA=2; Path=/ck/a\r\nSet-Cookie: secure=3; Secure\r\nSet-Cookie: dom=4; Domain=other.invalid\r\nSet-Cookie: dom2=5; Domain=127.0.0.1\r\nSet-Cookie: gone=6; Max-Age=0\r\nSet-Cookie: expired=7; Expires=Thu, 01 Jan 1970 00:00:00 GMT\r\nSet-Cookie: future=8; Expires=Fri, 01 Jan 2100 00:00:00 GMT; HttpOnly\r\nSet-Cookie: =noname\r\nSet-Cookie: novalue\r\nSet-Cookie: q=\"quoted value\"; path=/\r\nSet-Cookie: spaced = v w ; Path = / \r\nSet-Cookie: ck=defaultpath\r\nContent-Length: 122\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/ck/a/x\">a</a>\n<a href=\"/ck/b\">b</a>\n<a href=\"/ck/set2\">s</a>\n<a href=\"/other\">o</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/robots.txt HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nCookie: first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/sitemap.xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nCookie: first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ck/a/x HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\nCookie: pathA=2; first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: first=updated\r\nSet-Cookie: deep=9\r\nContent-Length: 28\r\n\r\n",
+    "response_body": "<html><body>ax</body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ck/b HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\nCookie: first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: first=; Max-Age=0\r\nContent-Length: 14\r\n\r\n",
+    "response_body": "<html>b</html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ck/set2 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\nCookie: first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nSet-Cookie: zlast=10\r\nSet-Cookie: aearly=11; Path=/ck\r\nContent-Length: 58\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/ck/after\">after</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/other HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\nCookie: first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ck/after HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ck/set2\r\nCookie: zlast=10; aearly=11; first=1; dom2=5; future=8; noname; q=\"quoted value\"; spaced=v w; ck=defaultpath\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   }
+  ]
+ }
+]

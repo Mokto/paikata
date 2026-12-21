@@ -1,0 +1,249 @@
+[
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertIfThereIsNoCookieInResponseHeader",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertIfThereIsNoCookieInResponseHeader",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://null/admin/roles/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertIfCookieDomainIsNotSet",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertIfCookieDomainIsNotSet",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://null/admin/roles/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertIfHostDomainStartsWithDotAndCookieDomainIsNotSet",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertIfHostDomainStartsWithDotAndCookieDomainIsNotSet",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://null.local.test.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertIfHostDomainIsDifferentFromCookieDomain",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertIfHostDomainIsDifferentFromCookieDomain",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://dev.test.org HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=local.yahoo.com;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldDomainComparisonBeCaseInsensitive",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldDomainComparisonBeCaseInsensitive",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://TesT.org HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=tEst.org;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertIfHostDomainAndCookieDomainAreTheSameAndDomainsAreNotSecondLevel",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertIfHostDomainAndCookieDomainAreTheSameAndDomainsAreNotSecondLevel",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://test.example.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=test.example.com;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldRaiseAlertIfHostDomainHasMoreSubDomainsThanCookieDomain",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldRaiseAlertIfHostDomainHasMoreSubDomainsThanCookieDomain",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://test.example.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=example.com;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertIfHostDomainHasLessSubDomainsThanCookieDomain",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertIfHostDomainHasLessSubDomainsThanCookieDomain",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=stage.example.com;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldRaiseAlertIfRightMostDomainsMatch",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldRaiseAlertIfRightMostDomainsMatch",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://test.example.com/admin/roles HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;Domain = .example.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldNotRaiseAlertForExactMatchIgnoringLeadingDot",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldNotRaiseAlertForExactMatchIgnoringLeadingDot",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://test.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=.test.com;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldRaiseAlertForNestedSubdomainIfCookieDomainIsHigherOrder",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldRaiseAlertForNestedSubdomainIfCookieDomainIsHigherOrder",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://deep.sub.example.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=Example.com;\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldAlertWithMultipleCookieNames",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldAlertWithMultipleCookieNames",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://test.example.com/admin/roles HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=.example.com\r\nset-cookie: c=d;domain=.example.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90033-CookieLooselyScopedScanRuleUnitTest.shouldAlertWithRightEvidenceWhenMultipleCookies",
+  "source": "CookieLooselyScopedScanRuleUnitTest.java shouldAlertWithRightEvidenceWhenMultipleCookies",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://test.example.com/admin/roles HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nset-cookie: a=b;domain=.example.com\r\nset-cookie: c=d;domain=test.example.com\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

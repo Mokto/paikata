@@ -1,0 +1,192 @@
+[
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldPassWhenZeroContentLength",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldPassWhenZeroContentLength (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 0\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldPassWhenNoHeaderCharset[0]",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldPassWhenNoHeaderCharset [None] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldPassWhenNoHeaderCharset[1]",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldPassWhenNoHeaderCharset ['text/html'] (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldPassWhenTheSameMetaCharsetAndHeaderHtml",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldPassWhenTheSameMetaCharsetAndHeaderHtml (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 108\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv='Content-Type' content='charset=UTF-8' /><meta charset='UTF-8' /></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentMetaCharsetAndHeaderHtml",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldRaiseAlertWhenDifferentMetaCharsetAndHeaderHtml (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 52\r\n\r\n",
+    "response_body": "<html><head><meta charset='ISO-123' /></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentBodyCharsetAndHeaderHtml",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldRaiseAlertWhenDifferentBodyCharsetAndHeaderHtml (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 86\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv='Content-Type' content='charset=ISO-123' /></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentMetaAndHeaderPlusAdditionalMetaParametersHtml",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldRaiseAlertWhenDifferentMetaAndHeaderPlusAdditionalMetaParametersHtml (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 101\r\n\r\n",
+    "response_body": "<html><head><meta charset='ISO-123' /><meta name='CUSTOM_NAME' content='CUSTOM_VALUE'/></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentMetaCharsetAndContentType",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldRaiseAlertWhenDifferentMetaCharsetAndContentType (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 110\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv='Content-Type' content='charset=UTF-8' /><meta charset='ISO-123' /></head></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldPassWhenTheSameEncodingAndHeaderXml",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldPassWhenTheSameEncodingAndHeaderXml (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=UTF-8\r\"\r\nContent-Length: 49\r\n\r\n",
+    "response_body": "<?xml version='1.0' encoding='UTF-8'?><zap></zap>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90011-CharsetMismatchScanRuleUnitTest.shouldRaiseAlertWhenDifferentEncodingAndHeaderXml",
+  "source": "CharsetMismatchScanRuleUnitTest.java shouldRaiseAlertWhenDifferentEncodingAndHeaderXml (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   90011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/xml;charset=UTF-8\r\nContent-Length: 51\r\n\r\n",
+    "response_body": "<?xml version='1.0' encoding='ISO-123'?><zap></zap>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]
