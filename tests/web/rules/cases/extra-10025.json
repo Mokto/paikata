@@ -1,0 +1,382 @@
+[
+ {
+  "name": "extra-10025-relative",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-0.example/p HTTP/1.1\r\nReferer: /x?password=1&e=foo@example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-same-host",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-1.example/p HTTP/1.1\r\nReferer: http://R25-1.EXAMPLE/x?password=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-other-host-sensitive",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-2.example/p HTTP/1.1\r\nReferer: http://other.example/x?PassWord=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-other-host-email-ssn",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-3.example/p HTTP/1.1\r\nReferer: http://other.example/x?e=foo@example.com&s=123-45-6789\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-cc-not-luhn",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-4.example/p HTTP/1.1\r\nReferer: http://other.example/x?c=4111111111111112&e=a@b.cd\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-cc-short-other",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-5.example/p HTTP/1.1\r\nReferer: http://other.example/x?c=411111111111\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-multi-first-same",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-6.example/p HTTP/1.1\r\nReferer: /a\r\nReferer: http://evil.example/?token=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-multi-first-other",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-7.example/p HTTP/1.1\r\nReferer: http://evil.example/?ticket=1\r\nReferer: /b?session=2\r\nReferer: http://x.example/?e=x@y.zz\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-unparsable",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-8.example/p HTTP/1.1\r\nReferer: http://exa mple/?user=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-no-host",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-9.example/p HTTP/1.1\r\nReferer: foo?user=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-empty",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-10.example/p HTTP/1.1\r\nReferer: \r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-dotted-i-oob",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-11.example/p HTTP/1.1\r\nReferer: http://evil.example/İuser\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-dotted-i-shift",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-12.example/p HTTP/1.1\r\nReferer: http://evil.example/İxuserxx\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-dotted-i-two",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-13.example/p HTTP/1.1\r\nReferer: http://evil.example/İİuser\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-sigma",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-14.example/p HTTP/1.1\r\nReferer: http://evil.example/ΣTOKEN\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-ssn-boundary",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-15.example/p HTTP/1.1\r\nReferer: http://evil.example/?a=x123-45-6789&b=123-45-6789x&c=_123-45-6789 d=123-45-6789\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-email-first",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-16.example/p HTTP/1.1\r\nReferer: http://evil.example/?a=foo@example.c&b=bar@example.org&c=baz@example.net\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-https-other",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-17.example/p HTTP/1.1\r\nReferer: https://evil.example:8443/path;jsessionid=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-host-port",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-18.example/p HTTP/1.1\r\nReferer: http://r25-18.example:8080/x?password=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10025-ipv6",
+  "source": "crafted for rule 10025",
+  "rules": [
+   10025
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r25-19.example/p HTTP/1.1\r\nReferer: http://[::1]/x?pwd=1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

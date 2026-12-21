@@ -8,19 +8,31 @@ mod anti_clickjacking;
 mod application_error;
 mod charset_mismatch;
 mod content_type_missing;
+mod cross_domain_script_inclusion;
 mod csp_missing;
 mod debug_errors;
 mod hash_disclosure;
 mod heartbleed;
+mod in_page_banner_info_leak;
+mod info_private_address;
+mod info_session_id_url;
+mod information_disclosure_in_url;
+mod information_disclosure_referrer;
 mod insecure_jsf_view_state;
 mod jso;
 mod noop;
+mod params;
 mod pii;
 mod server_header;
 mod strict_transport_security;
 #[cfg(test)]
 mod tests;
 mod timestamp_disclosure;
+mod user_controlled_charset;
+mod user_controlled_cookie;
+mod user_controlled_html_attributes;
+mod user_controlled_javascript_event;
+mod username_idor;
 mod viewstate;
 mod x_asp_net_version;
 mod x_backend_server;
@@ -60,5 +72,16 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<jso::Jso>,
         rule::<charset_mismatch::CharsetMismatch>,
         rule::<heartbleed::HeartBleed>,
+        rule::<info_private_address::InfoPrivateAddressDisclosure>,
+        rule::<info_session_id_url::InfoSessionIdUrl>,
+        rule::<information_disclosure_in_url::InformationDisclosureInUrl>,
+        rule::<information_disclosure_referrer::InformationDisclosureReferrer>,
+        rule::<user_controlled_cookie::UserControlledCookie>,
+        rule::<user_controlled_charset::UserControlledCharset>,
+        rule::<user_controlled_html_attributes::UserControlledHtmlAttributes>,
+        rule::<user_controlled_javascript_event::UserControlledJavascriptEvent>,
+        rule::<cross_domain_script_inclusion::CrossDomainScriptInclusion>,
+        rule::<in_page_banner_info_leak::InPageBannerInfoLeak>,
+        rule::<username_idor::UsernameIdor>,
     ]
 }

@@ -1,0 +1,458 @@
+[
+ {
+  "name": "extra-10024-names-0",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-0.example/p?User=1&myPassWord=2&PWD=&ticketid=x HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-names-1",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-1.example/p?SESSIONID=y&tok=z&TOKEN_x=1&username=a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-names-2",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-2.example/p?jsessionid=1&Session=1&xpassx&pass%77ord=1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-names-3",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-3.example/p?%55SER=2&x%zz=3&US%C4%B0R=1&%C4%B0user=1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-cc-0",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-4.example/p?a=4111111111111111&b=x4111111111111111&c=4111111111111&d=41111111111111 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-cc-1",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-5.example/p?e=5500000000000004&f=6011000000000004&g=6500000000000002&h=340000000000009 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-cc-2",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-6.example/p?i=370000000000002&j=30000000000004&k=36000000000008&l=38000000000006 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-cc-3",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-7.example/p?m=213100000000000&n=180000000000000&o=3528000000000000&p=4111-1111 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-cc-4",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-8.example/p?q=1234567890123&r=5600000000000000&s=30600000000000&t=4111111111111111111 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-ccb-0",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-9.example/p?a=%C3%A94111111111111111&b=4111111111111111%C3%A9&c=4111111111111111_&d=-4111111111111111- HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-ccb-1",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-10.example/p?e=41111111111111112&f=%CC%814111111111111111&g=4111111111111111%CC%81&h=%F0%9F%98%804111111111111111 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-ccb-2",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-11.example/p?i=a%CC%814111111111111111&j=%D9%A14111111111111111 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-email-0",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-12.example/p?a=foo%40example.com&b=foo@example.c&c=foo@example.comm&d=foo@example.commm HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-email-1",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-13.example/p?e=a.b%2Bc@d-e.f.gh&f=@example.com&g=foo@.com&h=foo@a.b.c.d.museum HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-email-2",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-14.example/p?i=%C3%A9foo@example.com&j=foo@example.com%C3%A9&k=foo@example.co1&l=x@y.z.ab-cd HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-email-3",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-15.example/p?m=.foo@example.com&n=foo@example..com&o=foo@-.ab&p=%foo@ex.am HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-ssn-0",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-16.example/p?a=123-45-6789&b=x123-45-6789&c=123-45-67890&d=1234-56-7890 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-ssn-1",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-17.example/p?e=%20123-45-6789%20&f=123-456-789&g=123-45-6789-1&h=%C2%B2123-45-6789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-all",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-18.example/p?password=4111111111111111%20foo@example.com%20123-45-6789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-all-other",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-19.example/p?q=4111111111111111%20foo@example.com%20123-45-6789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-no-query",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-20.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-empty-query",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-21.example/p? HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-form-not-url",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://u24-form.example/p HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "password=1&e=foo@example.com",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10024-not-200",
+  "source": "crafted for rule 10024",
+  "rules": [
+   10024
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://u24-500.example/p?token=1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\ncontent-type: image/png\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

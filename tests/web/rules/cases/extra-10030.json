@@ -1,0 +1,667 @@
+[
+ {
+  "name": "extra-10030-meta",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-0.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-header-too",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-1.example/p?cs=utf-8&x=1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-header-only",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-2.example/p?cs=iso-8859-1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=ISO-8859-1\r\n\r\n",
+    "response_body": "<p>x</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-header-only-quoted",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-3.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=\"utf-8\"\r\n\r\n",
+    "response_body": "<p>x</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-trim",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-4.example/p?cs=koi8-r HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"  text/html; charset=koi8-r  \">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-charset-space",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-5.example/p?cs=koi8-r HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"text/html; charset = koi8-r\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-charset-upper",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-6.example/p?cs=koi8-r HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"text/html; Charset=koi8-r\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-empty-charset",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-7.example/p?cs= HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"CONTENT-TYPE\" content=\"text/html; charset=\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-empty-charset-noeq",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-8.example/p?cs HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"CONTENT-TYPE\" content=\"text/html; charset=\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-no-httpequiv",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-9.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta content=\"text/html; charset=utf-8\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-other-httpequiv",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-10.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"text/html; charset=utf-8\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-charset-attr",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-11.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta charset=\"utf-8\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-multi",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-12.example/p?a=utf-8&b=UTF-8&c=latin1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"><meta http-equiv=\"Content-Type\" content=\"charset=latin1\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-meta-in-comment",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-13.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<!-- <meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\"> --><p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xhtml-ctype",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-14.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-html-uppercase-ctype",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-15.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: Text/HTML; charset=utf-8\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-decl",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-16.example/p?enc=ISO-8859-1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"iso-8859-1\"?><a/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-decl-header",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-17.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xml; charset=utf-8\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><a/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-decl-empty-enc",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-18.example/p?enc= HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/xml; charset=x\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"\"?><a/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-decl-no-enc",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-19.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/xml; charset=utf-8\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><a/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-decl-not-at-0",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-20.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/xml; charset=utf-8\r\n\r\n",
+    "response_body": " <?xml version=\"1.0\" encoding=\"utf-8\"?><a/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-decl-meta-in-xml",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-21.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"utf-8\"?><meta http-equiv=\"content-type\" content=\"charset=utf-8\"/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-doctype-xhtml",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-22.example/p?enc=utf-8&e2=latin1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=UTF-8\r\n\r\n",
+    "response_body": "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\"><?xml version=\"1.0\" encoding=\"latin1\"?><html/>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-doctype-xhtml-upper",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-23.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/octet-stream; charset=utf-8\r\n\r\n",
+    "response_body": "\n<!DOCTYPE XHTML>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-doctype-not-xhtml",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-24.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\n\r\n",
+    "response_body": "<!DOCTYPE html><?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-doctype-second-xhtml",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-25.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\n\r\n",
+    "response_body": "<!DOCTYPE html><!DOCTYPE xhtml>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-doctype-in-comment",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-26.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\n\r\n",
+    "response_body": "<!-- <!DOCTYPE xhtml> -->",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-not-xml-not-html",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-27.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=utf-8\r\n\r\n",
+    "response_body": "plain",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-no-ctype",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-28.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-xml-pi-not-decl",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-29.example/p?enc=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/xml; charset=utf-8\r\n\r\n",
+    "response_body": "<?xml-stylesheet href=\"a\"?><?xml version=\"1.0\" encoding=\"utf-8\"?>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-form-post",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c30-30.example/p HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "cs=UTF-16",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-16\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-no-params",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-31.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=utf-8\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-not-200",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-32.example/p?cs=utf-8 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\"></head><body>x</body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-braces",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-33.example/p?cs=%7B0%7D HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"charset={0}\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10030-unicode-ci",
+  "source": "crafted for rule 10030",
+  "rules": [
+   10030
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c30-34.example/p?cs=%C3%9F HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"charset=SS\">\n<meta http-equiv=\"content-type\" content=\"charset=ẞ\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

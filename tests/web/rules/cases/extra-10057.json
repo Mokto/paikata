@@ -1,0 +1,325 @@
+[
+ {
+  "name": "extra-10057-all-admin",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-0.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "3e3e6b0e5c1c68644fc5ce3cf060211d 21232f297a57a5a743894a0e4a801fc3 d033e22ae348aeb5660fc2140aec35850c4da997 8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918 9ca694a90285c034432c9550421b7b9dbd5c0f4b6673f05f6dbce58052ba20e4248041956ee8c9a2ec9f10290cdc0782 c7ad44cbad762a5da0a452f9e854fdc1e0e7a52a38015f23f3eab1d80b931dd472634dfac71cd34ebc35d16ab7fb8a90c81f975113d6c7538dc69dd8de9077ec",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-all-Admin",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-1.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "c1c224b03cd9bc7b6a86d77f5dace40191766c485cd55dc48caf9ac873335d6f | 4e7afebcfbae000b22c7c85e5560f89a2a0280b4 | cb25ed2781626b3ab0c1de865e7cc7e6db8908f6d6046d96a284c8f95e1edee6da77588358648e0508a7725f1a777778 | 7bf4bda0e6b908b916362161be15a92f | 887375daec62a9f02d32a63c9e14c7641a9a8a42e4fa8f6590eb928d9744b57bb5057a1d227e4d40ef911ac030590bbce2bfdb78103ff0b79094cee8425601f5 | e3afed0047b08059d0fada10f400c1e5",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-both-users-mixed",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-2.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "e3afed0047b08059d0fada10f400c1e5 d033e22ae348aeb5660fc2140aec35850c4da997 3e3e6b0e5c1c68644fc5ce3cf060211d 887375daec62a9f02d32a63c9e14c7641a9a8a42e4fa8f6590eb928d9744b57bb5057a1d227e4d40ef911ac030590bbce2bfdb78103ff0b79094cee8425601f5",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-upper-case",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-3.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "21232F297A57A5A743894A0E4A801FC3 4E7AFEBCFBAE000B22C7C85E5560F89A2A0280B4",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-first-occurrence",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-4.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "x21232F297A57A5A743894A0E4A801FC3y21232f297a57a5a743894a0e4a801fc3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-in-header",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-5.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\nX-User: 8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918\r\n\r\n",
+    "response_body": "nothing",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-in-header-only-non-text",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-6.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\nX-User: 8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918\r\n\r\n",
+    "response_body": "nothing",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-json",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-7.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "{\"u\":\"d033e22ae348aeb5660fc2140aec35850c4da997\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-javascript",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-8.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/javascript\r\n\r\n",
+    "response_body": "var u=\"21232f297a57a5a743894a0e4a801fc3\";",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-xml",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-9.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xml\r\n\r\n",
+    "response_body": "<u>21232f297a57a5a743894a0e4a801fc3</u>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-plain",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-10.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n",
+    "response_body": "21232f297a57a5a743894a0e4a801fc3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-no-ctype",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-11.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "21232f297a57a5a743894a0e4a801fc3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-not-200",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-12.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "21232f297a57a5a743894a0e4a801fc3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-substring-of-longer",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-13.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "8c6976e5b5410415bde908bd4dee15dfb167a9c873fc4bb8a81f6f2ab448a918ff",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-partial",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-14.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "21232f297a57a5a743894a0e4a801fc",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-non-ascii-around",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-15.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "é21232f297a57a5a743894a0e4a801fc3é",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10057-fullwidth",
+  "source": "crafted for rule 10057",
+  "rules": [
+   10057
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c57-16.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "21232f297ａ57ａ5ａ743894ａ0e4ａ801fc3",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

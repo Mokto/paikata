@@ -1,0 +1,327 @@
+[
+ {
+  "name": "extra-2-host-skip",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://10.1.2.3/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "a 10.1.2.3 b 10.1.2.4 c 10.1.2.3:80",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-host-skip-only",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://10.1.2.5/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.1.2.5",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-host-aws",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ip-10-0-0-1/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-1.ec2.internal IP-10-0-0-1 ip-10-0-0-1:8080",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-host-aws-upper",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://IP-10-0-0-9/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "ip-10-0-0-9",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-unicode-left",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-1.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "é10.0.0.1 ١10.0.0.2 á10.0.0.3 ́10.0.0.4 x́́10.0.0.20 _10.0.0.21 x10.0.0.22",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-unicode-right",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-2.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.5́ 10.0.0.55́ 10.0.0.23é 10.0.0.24_ 10.0.0.25-",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-supplementary",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-3.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "𝐀10.0.0.6 😀10.0.0.7 10.0.0.8𝟎 10.0.0.26😀 𝐀́10.0.0.27",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-ports",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-4.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.9:8080 10.0.0.10:65535 10.0.0.11:65536 10.0.0.12:0 10.0.0.13:00 10.0.0.14: 10.0.0.15:6553 10.0.0.16:65529 10.0.0.17:64999x 10.0.0.18:99999 10.0.0.19:1é",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-lookaround",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-5.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "1.10.0.0.1 a.10.0.0.15 10.0.0.16.5 10.0.0.17.x ip-10-1-2-3.4 ip-10-1-2-4-5 ip-172-16-1-1-2 ip-172-16-1-2.3 ip-192-168-1-1. -ip-10-0-0-1 aip-10-0-0-2",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-ranges",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-6.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "172.16.0.1 172.32.0.1 172.15.0.1 172.31.255.255 ip-172-31-255-255 192.168.001.001 192.168.256.1 10.300.0.1 10.249.250.251 10.199.019.9 192.168.0.1999",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-backtrack",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-7.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.255 10.0.0.256 10.0.0.2555 10.25.5.1 10.1.1.1a 10.01.01.01",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-multiline",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-10.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "first 10.0.0.1\nsecond\r\n192.168.1.1\n\n172.20.1.1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-non-text",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-nt.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: image/png\r\n\r\n",
+    "response_body": "10.0.0.1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-no-content-type",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-nct.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "10.0.0.1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-json",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-json.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "{\"a\":\"10.0.0.1\"}",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-not-200",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-404.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "10.0.0.1",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-2-latin1",
+  "source": "crafted for rule 2",
+  "rules": [
+   2
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r2-l1.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain; charset=iso-8859-1\r\n\r\n",
+    "response_body": {
+     "base64": "6TEwLjAuMC4xIKAxMC4wLjAuMg=="
+    },
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]
