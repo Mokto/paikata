@@ -1,4 +1,6 @@
 use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{TcpListener, TcpStream};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
 
 const REVISION: &str = "eda971839e4407f83af4280b5ccace8019d25370";
@@ -212,8 +214,60 @@ fn deployed_images(root: &Path) {
     );
 }
 
+/// `tests/web/server.py` for the recorded `fixture` site, which `paikata web` crawls.
+fn serve_fixture_site() {
+    let listener = TcpListener::bind("127.0.0.1:8081").expect("port 8081 for the web fixture");
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || serve(stream));
+        }
+    });
+}
+
+fn serve(stream: TcpStream) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut out = stream;
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line).unwrap_or(0) == 0 {
+            return;
+        }
+        let target = line.split(' ').nth(1).unwrap_or_default().to_string();
+        loop {
+            let mut header = String::new();
+            if reader.read_line(&mut header).unwrap_or(0) == 0 || header == "\r\n" {
+                break;
+            }
+        }
+        let quoted: String = target
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' => {
+                    char::from(b).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect();
+        let file = Path::new("tests/web/sites/fixture").join(format!("{quoted}.http"));
+        let data = match fs::read(file) {
+            Ok(raw) => {
+                let split = raw.windows(2).position(|w| w == b"\n\n").unwrap();
+                let body = &raw[split + 2..];
+                let head = String::from_utf8_lossy(&raw[..split]).replace('\n', "\r\n");
+                let mut data =
+                    format!("{head}\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+                data.extend_from_slice(body);
+                data
+            }
+            Err(_) => b"HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\nNot Found".to_vec(),
+        };
+        if out.write_all(&data).is_err() {
+            return;
+        }
+    }
+}
+
 fn imported_web(root: &Path, web: &[Value]) {
-    fs::remove_file(root.join("zap.sh")).unwrap();
     let mut saved = read(Path::new("fixtures/json/web.json"));
     saved["site"][0]["alerts"][0]["instances"] =
         json!([{"uri":"/?token=SENTINEL","evidence":"SENTINEL"}]);
@@ -236,8 +290,8 @@ fn imported_web(root: &Path, web: &[Value]) {
     saved["site"][1]["alerts"][0]["alertRef"] = json!("SENTINEL");
     fs::write(&file, saved.to_string()).unwrap();
     let partial = replay(root, "partial-web", &import, &["web:fixture"]);
-    assert_eq!(partial.len(), 1);
-    assert!(web.contains(&partial[0]));
+    assert_eq!(partial.len(), 2);
+    assert!(partial.iter().all(|f| web.contains(f)));
     saved["site"][0]["@name"] = saved["site"][1]["@name"].clone();
     fs::write(&file, saved.to_string()).unwrap();
     assert!(replay(root, "ambiguous-web", &import, &["web:fixture"]).is_empty());
@@ -271,7 +325,6 @@ fn recorded_findings_survive_job_boundaries() {
         "opengrep",
         "osv-scanner",
         "curl",
-        "zap.sh",
     ] {
         let path = root.join(tool);
         fs::write(&path, &script).unwrap();
@@ -457,6 +510,7 @@ fn recorded_findings_survive_job_boundaries() {
         &["cluster", "--kubeconfig", "fixture.bundle"],
         &[],
     );
+    serve_fixture_site();
     let web = replay(root, "web", &["web", "http://127.0.0.1:8081"], &[]);
     imported_web(root, &web);
     let mut baseline: Vec<_> = [scan, image, cluster, web]
