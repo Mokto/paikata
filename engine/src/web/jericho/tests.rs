@@ -200,6 +200,31 @@ fn mode(text: &str, full: bool) -> Value {
     m.insert("text".into(), source().text_extractor().into());
     m.insert("rendered".into(), source().render().into());
     let s = source();
+    let shared = source();
+    let forms: Vec<Value> = shared
+        .all_elements_named("form")
+        .iter()
+        .map(|form| {
+            let mut row = vec![span(form.begin(), form.end())];
+            for input in form.all_elements_named("input") {
+                let mut cell = vec![span(input.begin(), input.end())];
+                for key in ["value", "id", "name"] {
+                    cell.push(input.attribute_value(key).map_or(Value::Null, Value::from));
+                }
+                row.push(Value::Array(cell));
+            }
+            Value::Array(row)
+        })
+        .collect();
+    m.insert("antiCsrf".into(), Value::Array(forms));
+    m.insert(
+        "afterAntiCsrf".into(),
+        json!([
+            spans(&shared.all_elements(), element_span),
+            spans(&shared.all_elements_named("a"), element_span),
+            spans(&shared.all_start_tags(), tag_span),
+        ]),
+    );
     m.insert(
         "elementText".into(),
         Value::Array(

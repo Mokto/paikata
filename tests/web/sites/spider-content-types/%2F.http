@@ -1,0 +1,17 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/ct/plain">plain</a>
+<a href="/ct/js">js</a>
+<a href="/ct/css">css</a>
+<a href="/ct/json">json</a>
+<a href="/ct/xml">xml</a>
+<a href="/ct/odata">odata</a>
+<a href="/ct/png">png</a>
+<a href="/ct/none">none</a>
+<a href="/ct/svg">svg</a>
+<a href="/ct/svgfile.svg">svgfile.svg</a>
+<a href="/ct/xhtml">xhtml</a>
+<a href="/ct/octet">octet</a>
+</body></html>

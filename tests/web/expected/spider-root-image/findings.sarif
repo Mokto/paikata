@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "paikata",
+          "version": "0.21.0"
+        }
+      },
+      "properties": {
+        "diagnostics": [],
+        "failed_scopes": []
+      },
+      "results": [
+        {
+          "level": "note",
+          "message": {
+            "text": "X-Content-Type-Options Header Missing: https://www.zaproxy.org/docs/alerts/10021/ Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "6400d8df3f09baa400df0ecdf5dc54a12de15f477586d55fa78894ff03ff946f"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "689376b8cea218ca4e27507324acb26e8b101bb88649d9752fc8baf0b6b758e7",
+            "kev": null,
+            "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "LOW"
+          },
+          "ruleId": "zap/10021"
+        }
+      ]
+    }
+  ]
+}

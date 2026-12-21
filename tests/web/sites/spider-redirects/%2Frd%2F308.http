@@ -1,0 +1,4 @@
+HTTP/1.1 308 Permanent Redirect
+Content-Type: text/html
+Location: /rd/target-308#frag
+

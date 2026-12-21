@@ -1,0 +1,6 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/sm3">x</a>
+</body></html>

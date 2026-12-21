@@ -1605,16 +1605,32 @@ impl Parser {
 
     /// `Segment.getAllStartTags(name)` over the whole source.
     pub(super) fn all_start_tags_named(&mut self, name: &str) -> Vec<TagId> {
+        self.segment_start_tags_named(0, self.end, name)
+    }
+
+    /// `Segment.getAllStartTags(name)` for the segment `[begin, end)`, including `checkEnclosure`.
+    pub(super) fn segment_start_tags_named(
+        &mut self,
+        begin: Pos,
+        end: Pos,
+        name: &str,
+    ) -> Vec<TagId> {
         let is_xml = is_xml_name(name);
         let name = java_lower_str(name);
         let mut list = Vec::new();
-        let Some(mut tag) = self.next_start_tag_named(0, &name, TagType::Normal, is_xml) else {
+        let enclosed = |p: &Self, t: Option<TagId>| t.filter(|&t| p.tags[t].end <= end);
+        let first = self.next_start_tag_named(begin, &name, TagType::Normal, is_xml);
+        let Some(mut tag) = enclosed(self, first) else {
             return list;
         };
         list.push(tag);
         if self.was_full_sequential_parse_called() && is_xml {
             let partial = is_partial_name_search_match(&name);
-            while let Some(next) = self.tag_next_of_type(tag, Some(TagType::Normal)) {
+            loop {
+                let next = self.tag_next_of_type(tag, Some(TagType::Normal));
+                let Some(next) = enclosed(self, next) else {
+                    break;
+                };
                 tag = next;
                 let tag_name = &self.tags[tag].name;
                 if **tag_name == *name || (tag_name.starts_with(&*name) && partial) {
@@ -1622,9 +1638,16 @@ impl Parser {
                 }
             }
         } else {
-            while let Some(next) =
-                self.next_start_tag_named(self.tags[tag].begin + 1, &name, TagType::Normal, is_xml)
-            {
+            loop {
+                let next = self.next_start_tag_named(
+                    self.tags[tag].begin + 1,
+                    &name,
+                    TagType::Normal,
+                    is_xml,
+                );
+                let Some(next) = enclosed(self, next) else {
+                    break;
+                };
                 tag = next;
                 list.push(tag);
             }

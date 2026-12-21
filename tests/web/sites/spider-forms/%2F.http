@@ -1,0 +1,9 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<form action="/f/get" method="get"><input name="q" value="1"><input type="submit"></form>
+<form action="/f/post" method="post"><input name="p" value="2"></form>
+<form><input name="noaction"></form>
+<a href="/f/link">link</a>
+</body></html>

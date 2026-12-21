@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Location: /rd/content-location
+Refresh: 3; url=/rd/refresh-header
+Link: </rd/link1>; rel=preload, </rd/link2>; rel=next
+Link: <http://127.0.0.1:8081/rd/link3>
+
+ok

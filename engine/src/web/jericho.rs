@@ -341,6 +341,27 @@ impl Element {
         self.start_tag().attribute_value(name)
     }
 
+    /// `getAllElements(name)` on this element as a segment, including the element itself.
+    pub fn all_elements_named(&self, name: &str) -> Vec<Element> {
+        let ids = {
+            let mut p = self.p.borrow_mut();
+            let (begin, end) = (p.elems[self.id].begin, p.elems[self.id].end);
+            let starts = p.segment_start_tags_named(begin, end, name);
+            let elements: Vec<ElemId> =
+                starts.into_iter().map(|t| p.start_tag_element(t)).collect();
+            elements
+                .into_iter()
+                .filter(|&e| p.elems[e].end <= end)
+                .collect::<Vec<_>>()
+        };
+        ids.into_iter()
+            .map(|id| Element {
+                p: self.p.clone(),
+                id,
+            })
+            .collect()
+    }
+
     /// `getTextExtractor().toString()`.
     pub fn text_extractor(&self) -> String {
         let (begin, end) = (self.begin() as Pos, self.end() as Pos);

@@ -1,0 +1,5 @@
+HTTP/1.1 301 Moved Permanently
+Content-Type: text/html
+Location: /hop1
+Set-Cookie: rootc=1
+

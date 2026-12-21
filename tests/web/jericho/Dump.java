@@ -106,6 +106,33 @@ public class Dump {
         str(b, source(text, full).getTextExtractor().toString());
         b.append(",\"rendered\":");
         str(b, source(text, full).getRenderer().setMaxLineLength(0).toString());
+        b.append(",\"antiCsrf\":[");
+        Source shared = source(text, full);
+        boolean firstForm = true;
+        for (Element form : shared.getAllElements("form")) {
+            if (!firstForm) b.append(",");
+            firstForm = false;
+            b.append("[");
+            span(b, form);
+            for (Element input : form.getAllElements("input")) {
+                b.append(",[");
+                span(b, input);
+                for (String key : new String[] {"value", "id", "name"}) {
+                    b.append(",");
+                    String v = input.getAttributeValue(key);
+                    if (v == null) b.append("null"); else str(b, v);
+                }
+                b.append("]");
+            }
+            b.append("]");
+        }
+        b.append("],\"afterAntiCsrf\":[");
+        spans(b, shared.getAllElements());
+        b.append(",");
+        spans(b, shared.getAllElements("a"));
+        b.append(",");
+        spans(b, shared.getAllStartTags());
+        b.append("]");
         b.append(",\"elementText\":[");
         Source s = source(text, full);
         boolean first = true;

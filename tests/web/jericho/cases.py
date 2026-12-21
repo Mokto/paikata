@@ -46,6 +46,9 @@ CASES = {
     "noscript": "<noscript><img src=ns.png><a href=ns>n</a></noscript><noembed>x</noembed><template><a href=t>t</a></template>",
     "html-in-attr": "<div title=\"<a href='attr'>x</a>\">y</div><a href=\"javascript:void('<b>')\">j</a>",
     "end-tag-attrs": "<p>x</p class=z><div>y</div   ><span>z</ span>",
+    "forms-nested": "<form id=f1><input name=a value=1><div><input id=b></div><form id=inner><input name=c></form></form><input name=outside><form><input value=x>",
+    "forms-unclosed": "<form action=/a><input name=csrf value=t><p><form action=/b><INPUT NAME=x VALUE=y><input type=hidden name=__RequestVerificationToken value=z></form>",
+    "forms-in-script": "<script>var f = '<form><input name=s></form>';</script><form><!-- <input name=c> --><input name=real></form>",
     "lt-variants": "<1a><-x><!x><?x><%x><&x><a href=ok>ok</a><a\u00a0href=nbsp>n</a><A\thref=tab>t</a>",
 }
 

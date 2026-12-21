@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK
+Content-Type: text/html; charset=ISO-8859-1
+
+<html><body><a href="/café">c</a> <a href="/q?k=é">q</a></body></html>

@@ -1,0 +1,15 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/rd/301">301</a>
+<a href="/rd/302">302</a>
+<a href="/rd/303">303</a>
+<a href="/rd/307">307</a>
+<a href="/rd/308">308</a>
+<a href="/rd/300">300</a>
+<a href="/rd/304">304</a>
+<a href="/rd/loc-empty">loc-empty</a>
+<a href="/rd/headers">headers</a>
+<a href="/rd/html-body">html-body</a>
+</body></html>

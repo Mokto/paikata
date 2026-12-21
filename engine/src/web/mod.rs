@@ -9,6 +9,10 @@ use std::{fs, path::Path};
 mod jericho;
 #[allow(dead_code)]
 mod message;
+#[allow(dead_code)]
+mod pscan;
+#[allow(dead_code)]
+mod spider;
 
 pub fn origin(url: &str) -> Result<String> {
     let (scheme, authority) = url

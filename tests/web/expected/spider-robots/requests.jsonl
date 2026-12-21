@@ -1,0 +1,14 @@
+{"method": "GET", "target": "/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/robots.txt", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/sitemap.xml", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/r/disallowed", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/allowed", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/lower", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/upper-allow", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/wild", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/mid*dle", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/commented", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/tagged", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/crlf", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}
+{"method": "GET", "target": "/r/relative", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/robots.txt"]], "body": ""}

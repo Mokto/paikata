@@ -1,0 +1,12 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><head><title>T /t-title</title></head><body>
+<p>Visit http://127.0.0.1:8081/t-http or HTTPS://127.0.0.1:8081/t-https here.</p>
+<h1>/t-h1</h1><h2>./t-h2</h2><h3>../t-h3</h3><h4>//127.0.0.1:8081/t-h4</h4><h5>x/t-h5</h5><h6> /t-h6?q=1#f</h6>
+<ul><li>item /t-li</li><li>a.b/t-li2</li></ul>
+<blockquote>quoted /t-bq</blockquote>
+<p>tags <b>/t-bold</b> and <a href="/t-a">/t-atext</a> and &amp; /t-amp&amp;x=1</p>
+<div>/t-div-ignored</div>
+<p>path/sub/t-mid ok</p>
+<a href="/sub/">sub</a></body></html>
