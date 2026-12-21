@@ -1,0 +1,167 @@
+[
+ {
+  "name": "basic-close",
+  "uri": "/basic-close"
+ },
+ {
+  "name": "after-peer-close",
+  "uri": "/basic"
+ },
+ {
+  "name": "keepalive-timeout",
+  "uri": "/keepalive-timeout"
+ },
+ {
+  "name": "after-keepalive-expired",
+  "uri": "/basic",
+  "sleep": 1.5
+ },
+ {
+  "name": "refused",
+  "uri": "http://127.0.0.1:1/x"
+ },
+ {
+  "name": "switching",
+  "uri": "/switching"
+ },
+ {
+  "name": "event-stream",
+  "uri": "/event-stream"
+ },
+ {
+  "name": "event-stream-chunked",
+  "uri": "/event-stream-chunked"
+ },
+ {
+  "name": "head-chunked",
+  "uri": "/head-chunked",
+  "method": "HEAD"
+ },
+ {
+  "name": "after-head-chunked",
+  "uri": "/basic"
+ },
+ {
+  "name": "request-close",
+  "uri": "/basic",
+  "set": [
+   [
+    "Connection",
+    "close"
+   ]
+  ]
+ },
+ {
+  "name": "after-request-close",
+  "uri": "/basic"
+ },
+ {
+  "name": "no-content-body",
+  "uri": "/no-content-body"
+ },
+ {
+  "name": "after-no-content-body",
+  "uri": "/basic"
+ },
+ {
+  "name": "redirect-307-post",
+  "uri": "/redirect-307",
+  "method": "POST",
+  "sender": "requestor",
+  "body": "a=1",
+  "set": [
+   [
+    "content-length",
+    "3"
+   ]
+  ]
+ },
+ {
+  "name": "redirect-302-post",
+  "uri": "/redirect-302",
+  "method": "POST",
+  "sender": "requestor",
+  "body": "a=1",
+  "set": [
+   [
+    "content-length",
+    "3"
+   ]
+  ]
+ },
+ {
+  "name": "redirect-no-location",
+  "uri": "/redirect-no-location",
+  "sender": "requestor"
+ },
+ {
+  "name": "redirect-bad-location",
+  "uri": "/redirect-bad-location",
+  "sender": "requestor"
+ },
+ {
+  "name": "redirect-loop",
+  "uri": "/loop",
+  "sender": "requestor"
+ },
+ {
+  "name": "redirect-dots",
+  "uri": "/dir/sub/redirect-dots",
+  "sender": "requestor"
+ },
+ {
+  "name": "redirect-unencoded",
+  "uri": "/redirect-unencoded",
+  "sender": "requestor"
+ },
+ {
+  "name": "redirect-host",
+  "uri": "/redirect-host",
+  "sender": "requestor"
+ },
+ {
+  "name": "status-99",
+  "uri": "/status-99"
+ },
+ {
+  "name": "large-cl",
+  "uri": "/large-cl"
+ },
+ {
+  "name": "trailer-bad",
+  "uri": "/trailer-bad"
+ },
+ {
+  "name": "chunk-negative",
+  "uri": "/chunk-negative"
+ },
+ {
+  "name": "chunk-crlf",
+  "uri": "/chunk-crlf"
+ },
+ {
+  "name": "http10-te",
+  "uri": "/http10-te"
+ },
+ {
+  "name": "proxy-connection",
+  "uri": "/proxy-connection"
+ },
+ {
+  "name": "after-proxy-connection",
+  "uri": "/basic"
+ },
+ {
+  "name": "cl-dup-same",
+  "uri": "/cl-dup-same"
+ },
+ {
+  "name": "malformed-cl-head",
+  "uri": "/malformed-cl-head",
+  "method": "HEAD"
+ },
+ {
+  "name": "after-malformed-cl-head",
+  "uri": "/basic"
+ }
+]

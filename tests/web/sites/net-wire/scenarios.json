@@ -1,0 +1,309 @@
+[
+ {
+  "name": "basic",
+  "uri": "/basic"
+ },
+ {
+  "name": "basic-again",
+  "uri": "/basic"
+ },
+ {
+  "name": "requestor-basic",
+  "uri": "/basic",
+  "sender": "requestor"
+ },
+ {
+  "name": "close",
+  "uri": "/close"
+ },
+ {
+  "name": "after-close",
+  "uri": "/basic"
+ },
+ {
+  "name": "http10",
+  "uri": "/http10"
+ },
+ {
+  "name": "after-http10",
+  "uri": "/basic"
+ },
+ {
+  "name": "http10-keepalive",
+  "uri": "/http10-keepalive"
+ },
+ {
+  "name": "after-keepalive",
+  "uri": "/basic"
+ },
+ {
+  "name": "eof-body",
+  "uri": "/eof-body"
+ },
+ {
+  "name": "short-cl",
+  "uri": "/short-cl"
+ },
+ {
+  "name": "chunked",
+  "uri": "/chunked"
+ },
+ {
+  "name": "after-chunked",
+  "uri": "/basic"
+ },
+ {
+  "name": "chunked-cl",
+  "uri": "/chunked-cl"
+ },
+ {
+  "name": "chunked-truncated",
+  "uri": "/chunked-truncated"
+ },
+ {
+  "name": "chunked-eof",
+  "uri": "/chunked-eof"
+ },
+ {
+  "name": "chunked-bad",
+  "uri": "/chunked-bad"
+ },
+ {
+  "name": "chunked-upper",
+  "uri": "/chunked-upper"
+ },
+ {
+  "name": "te-gzip",
+  "uri": "/te-gzip"
+ },
+ {
+  "name": "te-gzip-chunked",
+  "uri": "/te-gzip-chunked"
+ },
+ {
+  "name": "cl-multi",
+  "uri": "/cl-multi"
+ },
+ {
+  "name": "cl-invalid",
+  "uri": "/cl-invalid"
+ },
+ {
+  "name": "cl-negative",
+  "uri": "/cl-negative"
+ },
+ {
+  "name": "cl-padded",
+  "uri": "/cl-padded"
+ },
+ {
+  "name": "headers-odd",
+  "uri": "/headers-odd"
+ },
+ {
+  "name": "leading-empty",
+  "uri": "/leading-empty"
+ },
+ {
+  "name": "status-noreason",
+  "uri": "/status-noreason"
+ },
+ {
+  "name": "status-spaces",
+  "uri": "/status-spaces"
+ },
+ {
+  "name": "status-lower",
+  "uri": "/status-lower"
+ },
+ {
+  "name": "status-garbage",
+  "uri": "/status-garbage"
+ },
+ {
+  "name": "status-http2",
+  "uri": "/status-http2"
+ },
+ {
+  "name": "status-lf",
+  "uri": "/status-lf"
+ },
+ {
+  "name": "status-reason-version",
+  "uri": "/status-reason-version"
+ },
+ {
+  "name": "continue",
+  "uri": "/continue"
+ },
+ {
+  "name": "head",
+  "uri": "/head",
+  "method": "HEAD"
+ },
+ {
+  "name": "after-head",
+  "uri": "/basic"
+ },
+ {
+  "name": "no-content",
+  "uri": "/no-content"
+ },
+ {
+  "name": "not-modified",
+  "uri": "/not-modified"
+ },
+ {
+  "name": "not-found-eof",
+  "uri": "/not-found-eof"
+ },
+ {
+  "name": "empty",
+  "uri": "/empty"
+ },
+ {
+  "name": "redirect",
+  "uri": "/redirect"
+ },
+ {
+  "name": "redirect-follow",
+  "uri": "/redirect",
+  "sender": "requestor"
+ },
+ {
+  "name": "redirect-abs",
+  "uri": "/redirect-abs",
+  "sender": "requestor"
+ },
+ {
+  "name": "see-other-post",
+  "uri": "/see-other",
+  "method": "POST",
+  "sender": "requestor",
+  "body": "a=1",
+  "set": [
+   [
+    "content-length",
+    "3"
+   ]
+  ]
+ },
+ {
+  "name": "set-cookie",
+  "uri": "/set-cookie"
+ },
+ {
+  "name": "cookie-sent",
+  "uri": "/basic"
+ },
+ {
+  "name": "cookie-requestor",
+  "uri": "/basic",
+  "sender": "requestor"
+ },
+ {
+  "name": "cookie-path",
+  "uri": "/other/x"
+ },
+ {
+  "name": "post-body",
+  "uri": "/basic",
+  "method": "POST",
+  "body": "x=1&y=%20",
+  "set": [
+   [
+    "content-length",
+    "9"
+   ]
+  ]
+ },
+ {
+  "name": "post-no-length",
+  "uri": "/basic",
+  "method": "POST",
+  "body": ""
+ },
+ {
+  "name": "request-http10",
+  "uri": "/basic",
+  "version": "HTTP/1.0"
+ },
+ {
+  "name": "no-host",
+  "uri": "/basic",
+  "set": [
+   [
+    "host",
+    null
+   ]
+  ]
+ },
+ {
+  "name": "host-mixed",
+  "uri": "/basic",
+  "set": [
+   [
+    "host",
+    null
+   ]
+  ],
+  "add": [
+   [
+    "Host",
+    "other.example"
+   ]
+  ]
+ },
+ {
+  "name": "host-dup",
+  "uri": "/basic",
+  "add": [
+   [
+    "host",
+    "dup.example"
+   ]
+  ]
+ },
+ {
+  "name": "query",
+  "uri": "/basic?a=b%20c&d=%7e"
+ },
+ {
+  "name": "header-vt",
+  "uri": "/basic",
+  "add": [
+   [
+    "X-Odd",
+    "a\u000bb\fc"
+   ]
+  ]
+ },
+ {
+  "name": "ua-empty",
+  "uri": "/basic",
+  "set": [
+   [
+    "user-agent",
+    ""
+   ]
+  ]
+ },
+ {
+  "name": "no-path",
+  "uri": "/no-path"
+ },
+ {
+  "name": "userinfo",
+  "uri": "http://u:p@127.0.0.1:8082/basic"
+ },
+ {
+  "name": "hang",
+  "uri": "/hang",
+  "timeout": 2
+ },
+ {
+  "name": "hang-body",
+  "uri": "/hang-body",
+  "timeout": 2
+ }
+]

@@ -6,6 +6,8 @@ use std::{fs, path::Path};
 
 // ponytail: unused until the Rust scanner replaces ZAP; drop these allows at the switch-over.
 #[allow(dead_code)]
+mod client;
+#[allow(dead_code)]
 mod jericho;
 #[allow(dead_code)]
 mod message;

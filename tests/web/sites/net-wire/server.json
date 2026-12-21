@@ -1,0 +1,164 @@
+{
+ "/basic": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/close": {
+  "raw": "close.raw",
+  "then": "keep"
+ },
+ "/http10": {
+  "raw": "http10.raw",
+  "then": "keep"
+ },
+ "/http10-keepalive": {
+  "raw": "http10-keepalive.raw",
+  "then": "keep"
+ },
+ "/eof-body": {
+  "raw": "eof-body.raw",
+  "then": "close"
+ },
+ "/short-cl": {
+  "raw": "short-cl.raw",
+  "then": "close"
+ },
+ "/chunked": {
+  "raw": "chunked.raw",
+  "then": "keep"
+ },
+ "/chunked-cl": {
+  "raw": "chunked-cl.raw",
+  "then": "keep"
+ },
+ "/chunked-truncated": {
+  "raw": "chunked-truncated.raw",
+  "then": "close"
+ },
+ "/chunked-eof": {
+  "raw": "chunked-eof.raw",
+  "then": "close"
+ },
+ "/chunked-bad": {
+  "raw": "chunked-bad.raw",
+  "then": "close"
+ },
+ "/chunked-upper": {
+  "raw": "chunked-upper.raw",
+  "then": "keep"
+ },
+ "/te-gzip": {
+  "raw": "te-gzip.raw",
+  "then": "close"
+ },
+ "/te-gzip-chunked": {
+  "raw": "te-gzip-chunked.raw",
+  "then": "close"
+ },
+ "/cl-multi": {
+  "raw": "cl-multi.raw",
+  "then": "close"
+ },
+ "/cl-invalid": {
+  "raw": "cl-invalid.raw",
+  "then": "close"
+ },
+ "/cl-negative": {
+  "raw": "cl-negative.raw",
+  "then": "close"
+ },
+ "/cl-padded": {
+  "raw": "cl-padded.raw",
+  "then": "keep"
+ },
+ "/headers-odd": {
+  "raw": "headers-odd.raw",
+  "then": "close"
+ },
+ "/leading-empty": {
+  "raw": "leading-empty.raw",
+  "then": "close"
+ },
+ "/status-noreason": {
+  "raw": "status-noreason.raw",
+  "then": "keep"
+ },
+ "/status-spaces": {
+  "raw": "status-spaces.raw",
+  "then": "keep"
+ },
+ "/status-lower": {
+  "raw": "status-lower.raw",
+  "then": "close"
+ },
+ "/status-garbage": {
+  "raw": "status-garbage.raw",
+  "then": "close"
+ },
+ "/status-http2": {
+  "raw": "status-http2.raw",
+  "then": "close"
+ },
+ "/status-lf": {
+  "raw": "status-lf.raw",
+  "then": "keep"
+ },
+ "/status-reason-version": {
+  "raw": "status-reason-version.raw",
+  "then": "keep"
+ },
+ "/continue": {
+  "raw": "continue.raw",
+  "then": "keep"
+ },
+ "/head": {
+  "raw": "head.raw",
+  "then": "keep"
+ },
+ "/no-content": {
+  "raw": "no-content.raw",
+  "then": "keep"
+ },
+ "/not-modified": {
+  "raw": "not-modified.raw",
+  "then": "keep"
+ },
+ "/not-found-eof": {
+  "raw": "not-found-eof.raw",
+  "then": "close"
+ },
+ "/empty": {
+  "raw": "empty.raw",
+  "then": "close"
+ },
+ "/redirect": {
+  "raw": "redirect.raw",
+  "then": "keep"
+ },
+ "/redirect-abs": {
+  "raw": "redirect-abs.raw",
+  "then": "keep"
+ },
+ "/see-other": {
+  "raw": "see-other.raw",
+  "then": "keep"
+ },
+ "/basic?from=303": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/set-cookie": {
+  "raw": "set-cookie.raw",
+  "then": "keep"
+ },
+ "/hang": {
+  "raw": "hang.raw",
+  "then": "hang",
+  "seconds": 6
+ },
+ "/hang-body": {
+  "raw": "hang-body.raw",
+  "then": "hang",
+  "seconds": 6
+ }
+}

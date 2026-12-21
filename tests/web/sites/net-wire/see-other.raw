@@ -1,0 +1,4 @@
+HTTP/1.1 303 See Other
+Location: basic?from=303
+Content-Length: 0
+
