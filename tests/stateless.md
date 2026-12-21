@@ -2063,10 +2063,13 @@ build metadata and malformed parts: 3,808 agreed, 8,192 were declined and
 none differed. Every constraint that made Go return an error or panic was
 declined.
 
-Against `3e59d74`, no Trivy command ran in any of the 35 inventories, scans
+Against `8052644`, no Trivy command ran in any of the 35 inventories, scans
 or saved rechecks, up from 18, 17 and 33. Completeness stayed at 18, 13 and
 18; Hono and Brakeman are still partial. OSV extraction counts stayed at 20,
-26 and zero. `library`, Hono and Brakeman matched forced Trivy on JSON,
+26 and zero. Of 210 report pairs, 207 matched byte for byte. The forced
+`marked` scan and its two rechecks differed. Both outputs had already
+appeared on earlier builds: forced Trivy cycles through several dependency
+paths for this tree. An earlier run against `3e59d74` matched all 210. `library`, Hono and Brakeman matched forced Trivy on JSON,
 SARIF and normalized graphs in both source modes.
 
 Trivy remains the fallback. A saved inventory with a prerelease gem and

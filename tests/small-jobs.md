@@ -765,6 +765,28 @@ Both inventories were faster in all seven pairs. The large worker saved
 CPU and peak memory but was slower in six pairs (wall changes from −0.5
 to +8.3 ms per job). The installed control still ran `trivy fs`.
 
+### Installed prerelease timings
+
+Same method and baseline (`3e59d74`) as the Bun timings. The synthetic lock has one
+prerelease gem and one stable gem. `library` is a pinned public snapshot
+whose only prerelease is an npm package. All 98 measured jobs were
+complete, and JSON, SARIF and normalized inventories matched. Other scanner
+containers ran on the host, so treat small wall changes as noise.
+
+| Input and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gem lock, `scan` | +6.6 | −50.9 | −54.7 | −19.4 | 3 |
+| Gem lock, `run` | −3.4 | −55.9 | −54.4 | −23.9 | 5 |
+| Gem lock, worker ×3 | −10.1 | −51.6 | −54.1 | −25.6 | 4 |
+| `library`, `scan` | −3.4 | −44.9 | +0.7 | −0.1 | 5 |
+| `library`, saved recheck | −34.2 | −39.0 | −72.4 | −17.2 | 7 |
+
+Only the saved recheck was faster in every pair. In a scan, Trivy overlaps
+other work, so removing it saves CPU without reliably shortening the job.
+The gem `scan` was slower in four of seven pairs, by up to 29 ms. Peak
+memory in the `library` scan is set by another process and didn't change.
+Hono and Brakeman are excluded because their coverage is incomplete.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.
