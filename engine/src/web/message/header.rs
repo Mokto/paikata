@@ -189,6 +189,16 @@ impl Deref for HttpResponseHeader {
 }
 
 impl HttpResponseHeader {
+    /// `new HttpResponseHeader()`: a message without response yet.
+    pub fn empty() -> Self {
+        HttpResponseHeader {
+            header: HttpHeader::parse("").expect("empty header"),
+            version: String::new(),
+            status_code: 0,
+            reason_phrase: String::new(),
+        }
+    }
+
     /// `new HttpResponseHeader(data)`.
     pub fn parse(data: &str) -> Result<Self, HttpMalformedHeader> {
         let header = HttpHeader::parse(data)?;

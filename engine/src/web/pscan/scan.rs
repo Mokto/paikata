@@ -68,6 +68,10 @@ pub struct Session {
     sites: SiteTree,
     /// The Sites tree cannot be told after a record whose leaf name is unknown.
     sites_unknown: bool,
+    /// Set while records are scanned concurrently with their writing: the id of the record being
+    /// scanned. The session then holds every record of the run, so a lookup whose answer depends
+    /// on when ZAP's scanner got to the record is unsupported.
+    concurrent: Option<i32>,
 }
 
 /// A Sites tree node's history reference.
@@ -127,13 +131,40 @@ impl Session {
             .filter(move |m| m.history.is_some_and(|h| (first..=last).contains(&h.id)))
     }
 
+    /// Marks the session as holding the whole run and `id` as the record being scanned, which
+    /// ZAP's passive scanner reads at some point between its writing and the end of the run.
+    pub fn set_scanning(&mut self, id: i32) {
+        self.concurrent = Some(id);
+    }
+
+    /// The record being scanned, when records are scanned concurrently with their writing.
+    pub fn scanning(&self) -> Option<i32> {
+        self.concurrent
+    }
+
+    /// The top-level Sites tree node names (`ExtensionReports.getSites()`).
+    pub fn sites(&self) -> Vec<&str> {
+        self.sites.roots()
+    }
+
     /// `SiteMap.findNode(uri).getHistoryReference()`; `Ok(None)` when there is no node.
     pub fn find_node(&self, uri: &Uri) -> Result<Option<SiteRef<'_>>, RuleError> {
         let unknown = || RuleError::Unsupported("Sites tree node with an unknown name".into());
         if self.sites_unknown {
             return Err(unknown());
         }
-        Ok(match self.sites.find_node(uri).map_err(|_| unknown())? {
+        let node = self.sites.find_node(uri).map_err(|_| unknown())?;
+        // The tree only grows and a node's reference only moves to newer records, so a node
+        // whose reference predates the scanned record answers the same whenever ZAP looked.
+        if let (Some(scanning), Some(Href::Record(id, _) | Href::Temporary(id))) =
+            (self.concurrent, node)
+            && id >= scanning
+        {
+            return Err(RuleError::Unsupported(
+                "Sites tree node written while ZAP scanned concurrently".into(),
+            ));
+        }
+        Ok(match node {
             None => None,
             Some(Href::Record(id, _)) => self.history(id).map(SiteRef::Record),
             Some(Href::Temporary(_) | Href::None) => Some(SiteRef::Temporary),

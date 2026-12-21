@@ -343,6 +343,8 @@ impl PassiveScanRule for SessionDetection {
 }
 
 const MAX_NUM_RECORDS_TO_CHECK: i32 = 200;
+const TYPE_SPIDER_TASK: i32 = 9;
+const TYPE_SPIDER_TEMPORARY: i32 = 19;
 
 /// `HistoryProvider.findSessionTokenSource(value, -1)`: the newest of the last 200 history records
 /// (`getLastHistoryId()` when the scan runs, so possibly records not scanned yet) that its SQL
@@ -359,9 +361,17 @@ fn find_session_token_source<'s>(
             "HSQLDB POSITION of an empty session token".into(),
         ));
     }
-    let first = (last - MAX_NUM_RECORDS_TO_CHECK).max(1);
+    // Scanned concurrently, ZAP's `last` is anywhere from the scanned record to the run's end.
+    let scanning = session.scanning();
+    let first = (scanning.unwrap_or(last) - MAX_NUM_RECORDS_TO_CHECK).max(1);
     let (encoded, escaped) = (url_encode(value), escape_json(value));
     for msg in session.records_desc(first, last) {
+        let (id, kind) = msg.history.map_or((0, 0), |h| (h.id, h.kind));
+        if kind == TYPE_SPIDER_TEMPORARY {
+            return Err(RuleError::Unsupported(
+                "10112: spider error record in the history window".into(),
+            ));
+        }
         let body = msg.response_body.bytes();
         let request = msg.request_header.to_string();
         let selected = msg.response_header.to_string().contains(value)
@@ -373,6 +383,18 @@ fn find_session_token_source<'s>(
             continue;
         }
         match find_token(msg, value) {
+            // The newest match is ZAP's answer for every `last` only if it is visible from the
+            // scanned record on and stays in the window until the end: spider task records are
+            // deleted when their task runs.
+            Ok(Some(_))
+                if scanning.is_some_and(|s| {
+                    id > s || id < last - MAX_NUM_RECORDS_TO_CHECK || kind == TYPE_SPIDER_TASK
+                }) =>
+            {
+                return Err(RuleError::Unsupported(
+                    "10112: session token source depends on passive scan timing".into(),
+                ));
+            }
             Ok(Some(token)) => return Ok(Some((msg, token))),
             Ok(None) | Err(RuleError::Exception(_)) => {}
             Err(e) => return Err(e),

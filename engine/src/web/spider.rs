@@ -54,6 +54,22 @@ pub trait Fetch {
 pub struct Exchange {
     pub request: Request,
     pub response: io::Result<Response>,
+    /// The tasks submitted right after this message (the seeds after the first, then the
+    /// resources its parsing found), each of which writes a `TYPE_SPIDER_TASK` record.
+    pub queued: Vec<Request>,
+    /// A spider parser this port lacks would have parsed the response.
+    pub unported: Option<&'static str>,
+}
+
+impl Exchange {
+    fn new(request: Request, response: io::Result<Response>) -> Self {
+        Self {
+            request,
+            response,
+            queued: Vec::new(),
+            unported: None,
+        }
+    }
 }
 
 impl Request {
@@ -67,13 +83,13 @@ impl Request {
                 String::new()
             };
             headers.push((
-                "Host".into(),
+                "host".into(),
                 format!("{}{port}", host.as_deref().unwrap_or("null")),
             ));
         }
-        headers.push(("User-Agent".into(), user_agent.into()));
-        headers.push(("Pragma".into(), "no-cache".into()));
-        headers.push(("Cache-Control".into(), "no-cache".into()));
+        headers.push(("user-agent".into(), user_agent.into()));
+        headers.push(("pragma".into(), "no-cache".into()));
+        headers.push(("cache-control".into(), "no-cache".into()));
         Request {
             method: method.into(),
             uri,
@@ -172,10 +188,7 @@ impl Spider<'_> {
         loop {
             let response = self.fetch.fetch(&current);
             let Ok(response) = response else {
-                self.exchanges.push(Exchange {
-                    request: original,
-                    response,
-                });
+                self.exchanges.push(Exchange::new(original, response));
                 return None;
             };
             last = response;
@@ -197,10 +210,7 @@ impl Spider<'_> {
             redirects += 1;
         }
         let image = message(&last).is_some_and(|m| m.header.is_image());
-        self.exchanges.push(Exchange {
-            request: original,
-            response: Ok(last),
-        });
+        self.exchanges.push(Exchange::new(original, Ok(last)));
         self.tree.add(&uri);
         (!image).then_some(uri)
     }
@@ -227,7 +237,7 @@ impl Spider<'_> {
         seeds.retain(|uri| self.fetch_filter(uri));
         for uri in seeds {
             if self.visited.insert(format!("GET {uri}\n\n")) {
-                self.queue.push_back(Task {
+                self.submit(Task {
                     request: Request::new("GET", uri, DEFAULT_USER_AGENT),
                     depth: 0,
                 });
@@ -247,7 +257,7 @@ impl Spider<'_> {
         request.headers.retain(|(n, _)| {
             !n.eq_ignore_ascii_case("if-modified-since") && !n.eq_ignore_ascii_case("if-none-match")
         });
-        request.set_header("User-Agent", "");
+        request.set_header("user-agent", "");
         let origin = cookie_origin(&request.uri);
         if let Some(cookie) = origin
             .as_ref()
@@ -263,7 +273,7 @@ impl Spider<'_> {
                 .store(values.iter().map(String::as_str), origin, now_millis());
         }
         let uri = request.uri.clone();
-        self.exchanges.push(Exchange { request, response });
+        self.exchanges.push(Exchange::new(request, response));
         let Some(m) = parsed else {
             return;
         };
@@ -276,6 +286,11 @@ impl Spider<'_> {
             return;
         }
         let text = m.body.to_string().unwrap_or_default().to_string();
+        if let Some(parser) = unported_parser(&uri, &m.header, &text)
+            && let Some(last) = self.exchanges.last_mut()
+        {
+            last.unported = Some(parser);
+        }
         let source = Source::new(&text);
         let page = parsers::Page {
             uri: &uri,
@@ -304,8 +319,16 @@ impl Spider<'_> {
             return;
         }
         let mut request = Request::new("GET", uri, DEFAULT_USER_AGENT);
-        request.set_header("Referer", referer);
-        self.queue.push_back(Task { request, depth });
+        request.set_header("referer", referer);
+        self.submit(Task { request, depth });
+    }
+
+    /// `Spider.submitTask`: the `SpiderTask` constructor writes the task's record.
+    fn submit(&mut self, task: Task) {
+        if let Some(last) = self.exchanges.last_mut() {
+            last.queued.push(task.request.clone());
+        }
+        self.queue.push_back(task);
     }
 
     /// `DefaultFetchFilter` then `MaxChildrenFetchFilter`.
@@ -325,6 +348,50 @@ impl Spider<'_> {
         };
         self.context.is_match(s) && !self.tree.too_many_children(uri)
     }
+}
+
+/// The spider parser of the graphql (0.35.0), openapi (58) or soap (32) add-on that would parse
+/// the response: their `canParseResource` (for soap also a non-blank body, as `WSDLParser`
+/// is not reproduced). Their parsers send requests of their own.
+fn unported_parser(uri: &Uri, header: &HttpResponseHeader, text: &str) -> Option<&'static str> {
+    let url = uri.to_string();
+    let left = |n: usize| -> String {
+        let mut units = 0;
+        text.chars()
+            .take_while(|c| {
+                units += c.len_utf16();
+                units <= n
+            })
+            .collect::<String>()
+            .to_lowercase()
+    };
+    let content_type = header.header("content-type").map(str::to_lowercase);
+    if let Some(ct) = &content_type
+        && !url.ends_with(".graphql")
+        && !url.ends_with(".graphqls")
+        && ct.starts_with("application/json")
+    {
+        let start: String = left(50)
+            .chars()
+            .filter(|c| !matches!(c, ' ' | '\t' | '\n' | '\u{b}' | '\u{c}' | '\r'))
+            .collect();
+        if ["{\"errors\":", "{\"data\":", "{\"extensions\":"]
+            .iter()
+            .any(|p| start.starts_with(p))
+        {
+            return Some("GraphQL");
+        }
+    }
+    if let Some(ct) = &content_type {
+        let start = left(250);
+        if ct.starts_with("application/vnd.oai.openapi")
+            || ((ct.contains("json") || ct.contains("yaml"))
+                && (start.contains("swagger") || start.contains("openapi")))
+        {
+            return Some("OpenAPI");
+        }
+    }
+    (url.ends_with(".wsdl") && !text.trim_matches(|c| c <= ' ').is_empty()).then_some("WSDL")
 }
 
 /// `URI.getRawHost()`: the escaped host of the authority.
@@ -574,6 +641,11 @@ impl SiteTree {
         Ok(node)
     }
 
+    /// The top-level node names.
+    pub(crate) fn roots(&self) -> Vec<&str> {
+        self.roots.iter().map(|&i| self.names[i].as_str()).collect()
+    }
+
     /// `SiteMap.findNode(uri)`: the structural node, else the GET leaf.
     pub(crate) fn find_node(&self, uri: &Uri) -> Result<Option<Href>, Unknown> {
         let node = match self.find_node_with(uri, false)? {
@@ -683,6 +755,28 @@ fn host_name(uri: &Uri) -> Option<String> {
     Some(name)
 }
 
+/// `SessionStructure.getNodeName(model, msg)` for a GET without body; `None` where it throws.
+pub(crate) fn node_name(uri: &Uri) -> Option<String> {
+    let url = site_url(uri)?;
+    let leaf = leaf_name("", uri);
+    let params = leaf.strip_prefix("GET:").unwrap_or_default();
+    Some(if params.is_empty() {
+        url
+    } else {
+        format!("{url} {params}")
+    })
+}
+
+/// The node name without parameters: a Sites tree node's `getHierarchicNodeName(false)`.
+pub(crate) fn site_url(uri: &Uri) -> Option<String> {
+    Some(paths_to_url(&host_name(uri)?, &tree_path(uri)?))
+}
+
+/// The status code ZAP reads from a response, 0 when its header is malformed.
+pub(crate) fn status_code(response: &Response) -> i32 {
+    message(response).map_or(0, |m| m.header.status_code())
+}
+
 /// `SessionStructure.pathsToUrl(host, paths, paths.size())`.
 fn paths_to_url(host: &str, path: &[String]) -> String {
     let mut url = host.to_string();
@@ -789,7 +883,7 @@ fn url_decode(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 mod site_tree_tests {
@@ -1000,5 +1094,40 @@ mod site_tree_tests {
         );
         assert_eq!(get(&t, &format!("{H}/d")), Some(Href::Temporary(last)));
         assert_eq!(get(&t, &format!("{H}/d/")), Some(Href::Record(slash, 200)));
+    }
+}
+
+#[cfg(test)]
+mod unported_tests {
+    use super::*;
+
+    fn check(url: &str, content_type: &str, body: &str) -> Option<&'static str> {
+        let header = HttpResponseHeader::parse(&format!(
+            "HTTP/1.1 200 OK\r\ncontent-type: {content_type}\r\n\r\n"
+        ))
+        .unwrap();
+        unported_parser(&Uri::new(url, true).unwrap(), &header, body)
+    }
+
+    #[test]
+    fn add_on_parser_triggers() {
+        let u = "http://h/x";
+        assert_eq!(
+            check(u, "application/json", "{ \"data\" : {}}"),
+            Some("GraphQL")
+        );
+        assert_eq!(
+            check("http://h/s.graphql", "application/json", "{\"data\":1}"),
+            None
+        );
+        assert_eq!(check(u, "text/yaml", "openapi: 3.0.0"), Some("OpenAPI"));
+        assert_eq!(check(u, "application/vnd.oai.openapi", ""), Some("OpenAPI"));
+        assert_eq!(check(u, "text/html", "swagger openapi"), None);
+        assert_eq!(
+            check("http://h/a.wsdl", "text/plain", " <x/>"),
+            Some("WSDL")
+        );
+        assert_eq!(check("http://h/a.wsdl", "text/plain", " \n"), None);
+        assert_eq!(check(u, "application/json", "{\"items\":[]}"), None);
     }
 }

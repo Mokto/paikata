@@ -1,10 +1,12 @@
-use crate::{Analysis, Context, Finding, Reason, Severity, tool};
+use crate::{Analysis, Context, Finding, Reason, Severity};
 use anyhow::{Context as _, Result, ensure};
 use serde::{Deserialize, Deserializer, de};
-use serde_json::{json, value::RawValue};
-use std::{fs, path::Path};
+use serde_json::value::RawValue;
+use std::path::Path;
 
-// ponytail: unused until the Rust scanner replaces ZAP; drop these allows at the switch-over.
+mod baseline;
+// ponytail: these ports keep upstream API surface the baseline does not call (oracle-tested
+// helpers, unused accessors); prune it item by item instead of these module-wide allows.
 #[allow(dead_code)]
 mod client;
 #[allow(dead_code)]
@@ -15,7 +17,6 @@ mod message;
 mod pscan;
 #[allow(dead_code)]
 mod rules;
-#[allow(dead_code)]
 mod spider;
 
 pub fn origin(url: &str) -> Result<String> {
@@ -56,40 +57,8 @@ impl Analysis for Passive<'_> {
         if let Some(path) = self.0 {
             return parse(ctx, &crate::evidence(path, 16 << 20)?, findings);
         }
-        let dir = tempfile::tempdir()?;
-        let root = dir.path();
-        let plan = json!({
-            "env":{"contexts":[{"name":"site","urls":[format!("{}/",ctx.input)]}],
-                "parameters":{"failOnError":true,"failOnWarning":false}},
-            "jobs":[
-                {"type":"passiveScan-config","parameters":{"scanOnlyInScope":true}},
-                {"type":"spider","parameters":{"context":"site","maxDuration":1,"maxDepth":3,
-                    "maxChildren":15,"threadCount":1,"processForm":false,"postForm":false}},
-                {"type":"passiveScan-wait","parameters":{"maxDuration":2}},
-                {"type":"report","parameters":{"template":"traditional-json","reportDir":root,
-                    "reportFile":"report.json","displayReport":false}}
-            ]
-        });
-        let file = root.join("plan.yaml");
-        fs::write(&file, serde_json::to_vec(&plan)?)?;
-        let mut cmd = tool::binary("zap.sh");
-        cmd.current_dir(root)
-            .args([
-                "-cmd",
-                "-silent",
-                "-notel",
-                "-config",
-                "callhome.tel.enabled=false",
-                // ZAP 2.17 drops passive alerts nondeterministically with concurrent scan threads.
-                "-config",
-                "pscans.threads=1",
-                "-dir",
-            ])
-            .arg(root.join("home"))
-            .arg("-autorun")
-            .arg(file);
-        tool::run(&mut cmd, ctx.cli.timeout, &[0])?;
-        parse(ctx, &fs::read(root.join("report.json"))?, findings)
+        let mut sender = baseline::Sender(client::Client::default());
+        baseline::run(ctx, &mut sender, findings)
     }
 }
 
@@ -246,6 +215,9 @@ fn parse(ctx: &Context, bytes: &[u8], findings: &mut Vec<Finding>) -> Result<()>
     ensure!(complete, Reason::ExtractionFailed);
     Ok(())
 }
+
+#[cfg(test)]
+use serde_json::json;
 
 #[test]
 fn validate_the_whole_report_before_emitting_alerts() {

@@ -7,19 +7,19 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/web");
-const ORIGIN: &str = "http://127.0.0.1:8081";
+pub(crate) const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/web");
+pub(crate) const ORIGIN: &str = "http://127.0.0.1:8081";
 
-struct Logged {
+pub(crate) struct Logged {
     method: String,
     target: String,
     headers: Vec<(String, String)>,
     body: String,
 }
 
-struct Site {
-    dir: PathBuf,
-    log: Vec<Logged>,
+pub(crate) struct Site {
+    pub(crate) dir: PathBuf,
+    pub(crate) log: Vec<Logged>,
 }
 
 /// `urllib.parse.quote(target, safe="")`.
@@ -96,7 +96,7 @@ impl Fetch for Site {
     }
 }
 
-fn first_difference(expected: &Path, log: &[Logged]) -> Option<String> {
+pub(crate) fn first_difference(expected: &Path, log: &[Logged]) -> Option<String> {
     let text = fs::read_to_string(expected).ok()?;
     let want: Vec<Value> = text
         .lines()
@@ -119,10 +119,7 @@ fn first_difference(expected: &Path, log: &[Logged]) -> Option<String> {
             })
             .collect();
         let same_headers = headers.len() == got.headers.len()
-            && headers
-                .iter()
-                .zip(&got.headers)
-                .all(|(a, b)| a.0.eq_ignore_ascii_case(&b.0) && a.1 == b.1);
+            && headers.iter().zip(&got.headers).all(|(a, b)| a == b);
         if w["method"] != got.method.as_str()
             || w["target"] != got.target.as_str()
             || !same_headers
