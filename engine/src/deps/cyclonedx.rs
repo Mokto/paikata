@@ -1233,7 +1233,8 @@ fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
         let pkg = read(version).unwrap();
         assert_eq!(pkg.metadata["Version"], version);
         assert_eq!(pkg.id.unwrap(), format!("demo@{version}"));
-        assert!(native::package("gem", "demo", version, None, vec![]).is_none());
+        let checked = native::package("gem", "demo", version, None, vec![]).unwrap();
+        assert_eq!(checked.metadata["Version"], version);
     }
     for version in [
         "5.2.beta2",

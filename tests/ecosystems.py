@@ -444,6 +444,8 @@ snapshots:
                                env=env, check=True, timeout=120)
                 calls = trace.read_text().splitlines()
                 assert "extract" in calls and ("fs" in calls) == forced, (name, calls)
+                if name == "bun-deno" and not forced:
+                    assert "sbom" not in calls, calls
                 bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/"))
                 outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
             assert outputs[0] == outputs[1], (name, mode)
@@ -506,14 +508,14 @@ def check_saved_gem_prereleases(root, probe):
             if forced:
                 env["TRIVY_BIN"] = str(probe)
             subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
-            assert (markers / "fs").exists() == (forced or mode == "scan")
+            assert (markers / "fs").exists() == forced
             outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
                             (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], mode
     saved = root / "saved-gems-sbom-False/sbom.cdx.json"
     bom = json.loads(saved.read_bytes())
     gem = next(c for c in bom["components"] if c.get("purl") == "pkg:gem/demo@5.2.0.beta2")
-    for label, scanners in [("plain", "vuln"), ("licensed", "vuln,license")]:
+    for label in ("plain", "licensed"):
         if label == "licensed":
             gem["licenses"] = [{"license": {"id": "MIT"}}]
             saved.write_text(json.dumps(bom, indent=2))
@@ -527,7 +529,11 @@ def check_saved_gem_prereleases(root, probe):
                 env["TRIVY_BIN"] = str(probe)
             subprocess.run(["paikata", "sbom", saved, "--offline", "--target", "gems", "--out", dest],
                            check=True, env=env, timeout=90)
-            assert (markers / "recheck").read_text().strip() == ("vuln,license" if forced else scanners)
+            # A licensed gem in a saved inventory still goes to Trivy.
+            if forced or label == "licensed":
+                assert (markers / "recheck").read_text().strip() == "vuln,license"
+            else:
+                assert not (markers / "recheck").exists()
             reports.append([(dest / f).read_bytes() for f in ("findings.json", "findings.sarif")])
         assert reports[0] == reports[1]
         report = json.loads(reports[0][0])

@@ -181,8 +181,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     (if uv { "uv" } else { "poetry" }, packages, true)
                 }
                 "Gemfile.lock" => {
-                    let inventory = matches!(ctx.cli.command, crate::Mode::Sbom { .. });
-                    let (mut packages, shared) = super::bundler::parse(&text, limit, inventory)?;
+                    let (mut packages, shared) = super::bundler::parse(&text, limit)?;
                     sort(&mut packages);
                     ("bundler", packages, shared)
                 }
@@ -364,11 +363,11 @@ pub(super) fn gem(
         && number.bytes().all(|b| b.is_ascii_digit())
     {
         Release::numeric_parts(base, 3..=3)?;
-        // Inventory only. The advisory check still needs Trivy's original version comparison.
-        return Some((
-            package_metadata("gem", name, version, relation, deps),
-            false,
-        ));
+        // OSV's own extraction must read the prerelease spelling.
+        return Some((package("gem", name, version, relation, deps)?, false));
+    }
+    if version.bytes().any(|b| b.is_ascii_alphabetic()) {
+        return None;
     }
     Some((package("gem", name, version, relation, deps)?, true))
 }

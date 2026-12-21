@@ -186,6 +186,17 @@ impl Release {
             }
             number = base;
         }
+        // An installed RubyGems prerelease keeps its release for the package key; Trivy's
+        // comparison of the full version is ported in `advisories::exact`.
+        if installed && eco == "gem" && raw.bytes().any(|b| b.is_ascii_alphabetic()) {
+            if raw.len() > 64 || !advisories::exact::handled(eco, raw) {
+                return None;
+            }
+            number = raw
+                .split(|c: char| c.is_ascii_alphabetic())
+                .next()?
+                .trim_end_matches('.');
+        }
         // Preserve padded Maven versions in inventories, never synthesize them for upgrades.
         let version = if installed && eco == "maven" && number.len() <= 40 {
             Self::numeric_parts(number, parts)?

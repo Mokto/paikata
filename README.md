@@ -1611,11 +1611,12 @@ in `Gemfile.lock`, not the requirements in `Gemfile`. It preserves direct
 declarations even when another gem depends on them. Platform variants must
 agree on the version and children; the last variant supplies the source
 line. Repeated constraints retain repeated edges. `BUNDLED WITH` identifies
-the resolver, not an installed gem. For inventory generation only, Rust can
-also read the legacy HTTP RubyGems source spelling, unresolved direct
-names, an absent `bundler` child without `BUNDLED WITH` and the [prerelease
-spellings](tests/stateless.md#saved-bundler-prereleases) supported on recheck.
-These cases keep OSV extraction and use Trivy for full scans. Missing children
+the resolver, not an installed gem. Rust also reads the legacy HTTP
+RubyGems source spelling, unresolved direct names, an absent `bundler` child
+without `BUNDLED WITH` and the [prerelease
+spellings](tests/stateless.md#saved-bundler-prereleases) supported on recheck,
+in inventories and full scans. These cases keep independent OSV extraction.
+Missing children
 other than the resolver, Git revisions, local paths, private registries,
 `gems.locked` and gemspecs stay with the reference tools. No Ruby code runs.
 
@@ -1713,11 +1714,11 @@ native lookup retries the complete inventory with Trivy.
 
 For saved `Gemfile.lock` applications the reader also preserves three-part
 versions ending in `.alpha`, `.beta` or `.rc`, optionally followed by digits.
-These are not stable releases. Trivy still checks the original file for
-advisories. If the validated inventory contains only Bundler applications
-and no licence evidence, Rust can establish that there are no licence rows,
-so the fallback requests only advisories. A licence declaration or an
-unsupported shape keeps the combined Trivy check. See the [Brakeman
+These are not stable releases and never become upgrade candidates; the
+[prerelease comparison](#installed-prerelease-advisories) checks them. If the
+validated inventory contains only Bundler applications and no licence
+evidence, a Trivy fallback requests only advisories. A licence declaration
+or an unsupported shape keeps the combined Trivy check. See the [Brakeman
 comparison](tests/stateless.md#saved-bundler-prereleases).
 
 Source extraction requires the **entire tree** to be accounted for.
@@ -1748,12 +1749,29 @@ retain Trivy's normal database refresh behavior.
 Rust matches the installed versions against Trivy DB and selects the vendor
 severity, aliases and original fixed versions. These are still `tool: "trivy"`
 findings. Go module advisories are not filtered by the scanner host's
-OS or architecture. Installed npm prereleases and uncertain range comparisons
-go to `trivy sbom` in a single batch when advisory records need matching.
+OS or architecture. Uncertain range comparisons go to `trivy sbom` in a
+single batch when advisory records need matching.
 A failed lookup or incomplete fallback batch retries the whole tree with `trivy fs`.
 OSV still runs independently. See the [differential checks](tests/ecosystems.py)
 and [measurements](tests/stateless.md#native-inventory-and-range-coverage),
 including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity).
+
+<a id="installed-prerelease-advisories"></a>Installed npm and RubyGems
+prereleases, such as `2.0.0-beta11` and `5.2.0.beta2`, use
+[ports](engine/src/upgrade/advisories/exact.rs) of the comparers Trivy 0.77.0
+applies to them: go-npm-version with prereleases included, and go-gem-version.
+Both rest on go-version's parts (all [Apache-2.0](engine/src/image/trivy.LICENSE),
+the same text as Trivy's). The ports keep the
+libraries' quirks. For example, `^1.2.3` admits `2.0.0-beta` because the
+bump becomes `2.0.0` rather than node-semver's `2.0.0-0`. RubyGems splits
+`beta10` into `beta` and `10`, so it sorts after `beta2`. A constraint the Go
+libraries reject is read by Trivy as not vulnerable; the ports decline it
+instead, as they do Seal Security version suffixes and `seal-` gems, so
+those stay on Trivy. See the [differential comparison](tests/stateless.md#installed-prerelease-advisories).
+
+Flat npm packages that OSV finds in files Trivy doesn't read, such as
+`deno.lock`, are checked in Rust as Trivy checks them: unreferenced
+components under `Node.js`. Other ecosystems still go to `trivy sbom`.
 
 ### Native image checks
 

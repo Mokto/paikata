@@ -118,6 +118,34 @@ pub fn recheck(
     Ok(findings)
 }
 
+/// Findings for flat npm packages, which Trivy checks under `Node.js` like a saved inventory's
+/// unreferenced components, or None to leave them to Trivy.
+pub(crate) fn flat_npm(ctx: &Context, packages: &[(&str, &str)]) -> Option<Vec<Finding>> {
+    if !ctx.cli.cached_databases() || crate::upgrade::advisories::custom_settings() {
+        return None;
+    }
+    let mut rows = vec![Row {
+        target: "Node.js".into(),
+        package_type: Some("node-pkg".into()),
+        class: Some("lang-pkgs".into()),
+        packages: Some(
+            packages
+                .iter()
+                .map(|(name, version)| {
+                    (node::valid_name(name) && version.len() <= 64)
+                        .then(|| native::package("npm", name, version, None, vec![]))?
+                })
+                .collect::<Option<_>>()?,
+        ),
+        vulnerabilities: None,
+        licenses: None,
+    }];
+    let deadline =
+        std::time::Instant::now() + std::time::Duration::from_secs(ctx.cli.timeout.min(600));
+    native::detect(ctx, &mut rows, deadline)?;
+    take_findings(ctx, &mut rows, "deps", true).ok()
+}
+
 /// Paths that cannot change dependency, license, lifecycle or remediation results. Unknown names can.
 pub fn unrelated(path: &str) -> bool {
     let name = path

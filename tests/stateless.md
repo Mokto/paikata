@@ -1737,8 +1737,8 @@ both report files, status and fallback reason, including a repeat of the
 first file after the licence and partial-coverage controls.
 
 The [35-snapshot development panel](#reference-file-coverage) now has no
-saved rechecks declining on inventory shape. `brakeman` still calls Trivy
-for advisories. The same 17 saved rechecks reported incomplete `deps`.
+saved rechecks declining on inventory shape. `brakeman` then still called
+Trivy for advisories, until the [prerelease port](#installed-prerelease-advisories). The same 17 saved rechecks reported incomplete `deps`.
 Across six modes, 207 of 210 JSON and SARIF pairs matched. Both builds
 reproduced both original `marked` variants in the forced scan and its two
 saved rechecks. Dependency paths and remediation varied, but fingerprints
@@ -1961,7 +1961,7 @@ inventories and four saved rechecks matched. No edge exception applied.
 | nyc | 710 | 115 | The only files in `node_modules` were three `index.js` fixtures. |
 | Excalidraw | 2,516 | 526 | Two pnpm locks, including a 13-importer workspace, overrides, a prerelease pin and multiple peer sets. |
 | Vue | 614 | 67 | A pnpm 11 environment document, 18 project importers, default catalog, workspace links and a workspace peer. |
-| Brakeman | 246 | 864 | Only placeholders and a README under `vendor`. The five Bundler locks can supply inventories, but full scans still need Trivy. |
+| Brakeman | 246 | 864 | Only placeholders and a README under `vendor`. The five Bundler locks now supply inventories and, after the [prerelease port](#installed-prerelease-advisories), full scans. |
 
 Only nyc and Excalidraw had complete scans and inventories. On Vue the
 17 environment snapshots aren't project packages. The project document
@@ -1977,7 +1977,8 @@ retains repeated constraints on the same gem. Preserving multiplicity rather
 than using a set restored exact parity. The legacy RubyGems URL is data,
 not permission to fetch it. A resolver requirement without a resolved
 `bundler` spec does not create an installed package. The reader keeps
-prerelease spellings unchanged; advisory comparisons still use Trivy.
+prerelease spellings unchanged. Advisory comparisons used Trivy until the
+[prerelease port](#installed-prerelease-advisories).
 
 In 28 synthetic trees both source modes matched forced reports and graphs.
 Controls included real installed metadata, a vendored README with `go.mod`,
@@ -1985,7 +1986,8 @@ invalid and dangling workspace references, repeated gem edges and the
 extraction failure above. Separate traces compared 40 reports across `sbom`,
 `scan`, hosted `run`, worker and saved recheck. The workspace kept OSV and
 ran no Trivy command. An installed `package.json` still forced `trivy fs`.
-The prerelease tree kept `trivy fs` for full scans and `trivy sbom` on recheck.
+The prerelease tree then kept `trivy fs` for full scans and `trivy sbom` on
+recheck; see the [prerelease port](#installed-prerelease-advisories).
 
 ## Mixed Bun source inventories
 
@@ -2040,6 +2042,37 @@ and two Mocha variants per mode. All 32 reference graphs passed the lock
 oracle above. Eight Axios runs also changed an application attachment.
 See [Bun source timings](small-jobs.md#bun-source-timings) for complete
 synthetic jobs, including the larger worker's latency regression.
+
+## Installed prerelease advisories
+
+Three trees on the development panel still ran Trivy after the Bun change.
+`library` has `pug@2.0.0-beta11`, and `brakeman` has 20 prerelease gems. The
+advisory matcher declined both. Hono's scan sent two npm packages that OSV
+reads from a file Trivy doesn't to `trivy sbom`.
+
+Rust now has [ports](../engine/src/upgrade/advisories/exact.rs) of the
+go-npm-version and go-gem-version comparers pinned by Trivy 0.77.0. A Go
+program called Trivy's own `IsVulnerable` for every distinct npm and
+RubyGems range in the offline database: 4,572 and 1,825 ranges, with
+versions derived from each range's bounds. Of 319,894 cases, 319,298
+agreed, none differed and 596 were declined. The Go libraries themselves
+reject the range in 75 of those. Trivy reads a rejected range as not
+vulnerable; the port declines it, so the package stays on Trivy.
+Another 12,000 generated constraints covered wildcards, tildes, carets,
+build metadata and malformed parts: 3,808 agreed, 8,192 were declined and
+none differed. Every constraint that made Go return an error or panic was
+declined.
+
+Against `3e59d74`, no Trivy command ran in any of the 35 inventories, scans
+or saved rechecks, up from 18, 17 and 33. Completeness stayed at 18, 13 and
+18; Hono and Brakeman are still partial. OSV extraction counts stayed at 20,
+26 and zero. `library`, Hono and Brakeman matched forced Trivy on JSON,
+SARIF and normalized graphs in both source modes.
+
+Trivy remains the fallback. A saved inventory with a prerelease gem and
+licence evidence still runs `trivy sbom`. So do Seal Security builds,
+constraints outside the grammar and supplemental packages from ecosystems
+other than npm. See the [timings](small-jobs.md#installed-prerelease-timings).
 
 ## Native Dockerfile policies
 

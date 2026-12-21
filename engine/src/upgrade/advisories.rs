@@ -1,4 +1,5 @@
 mod bolt;
+pub(super) mod exact;
 use super::{Checked, Release};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -59,7 +60,8 @@ pub(crate) fn key(release: &Release) -> Option<String> {
         }
         "nuget" if plain(name) => Some(format!("nuget::{lower}")),
         "pub" if plain(name) => Some(format!("pub::{lower}")),
-        "gem" if plain(name) => Some(format!("rubygems::{lower}")),
+        // Trivy reads `seal-` gems from Seal Security's bucket.
+        "gem" if plain(name) && !lower.starts_with("seal-") => Some(format!("rubygems::{lower}")),
         "pypi" if plain(name) => {
             let normalized = lower.replace('_', "-");
             (!normalized.starts_with("seal-")).then(|| format!("pip::{normalized}"))
@@ -585,8 +587,11 @@ impl Advisory {
         // Trivy's Go module detector checks the full advisory, not the scanner host's OS or architecture.
         if (release.eco != "golang" && (self.oses.is_some() || self.arches.is_some()))
             || release.suffix == "-SNAPSHOT"
-            || (release.eco == "npm" && release.text.contains('-'))
         {
+            return None;
+        }
+        let exact = exact::handled(release.eco, &release.text);
+        if release.eco == "npm" && release.text.contains('-') && !exact {
             return None;
         }
         let vulnerable = &self.vulnerable_versions;
@@ -596,6 +601,9 @@ impl Advisory {
         }
         if vulnerable.is_empty() && patched.is_empty() && self.unaffected_versions.is_empty() {
             return None;
+        }
+        if exact {
+            return exact::affects(release.eco, &release.text, self);
         }
         let mut affected = vulnerable.is_empty();
         for range in vulnerable {
@@ -711,7 +719,15 @@ mod tests {
         assert_eq!(matches(&go, version), Some(true));
         let npm = Release::installed("npm", "demo", "1.2.3-rc.1").unwrap();
         let adv: Advisory = serde_json::from_str(r#"{"VulnerableVersions":["<1.2.3"]}"#).unwrap();
-        assert_eq!(adv.affects(&npm), None);
+        assert_eq!(adv.affects(&npm), Some(true));
+        // Seal Security's npm builds use another bucket.
+        let sealed = Release::installed("npm", "demo", "1.2.3-sp1").unwrap();
+        assert_eq!(adv.affects(&sealed), None);
+        let gem = Release::installed("gem", "rails", "5.2.0.beta2").unwrap();
+        assert_eq!(adv.affects(&gem), Some(false));
+        let adv: Advisory = serde_json::from_str(r#"{"VulnerableVersions":["< 5.2.0"]}"#).unwrap();
+        assert_eq!(adv.affects(&gem), Some(true));
+        assert!(key(&Release::installed("gem", "seal-rack", "2.0.5").unwrap()).is_none());
         let snapshot = Release::installed("maven", "org.example:app", "1.2.3-SNAPSHOT").unwrap();
         assert_eq!(snapshot.number(), "1.2.3-SNAPSHOT");
         assert!(Release::new("maven", "org.example:app", "1.2.3-SNAPSHOT").is_none());

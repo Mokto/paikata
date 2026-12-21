@@ -2,7 +2,7 @@ use super::{Package, native};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn parse(text: &str, limit: usize, inventory: bool) -> Option<(Vec<Package>, bool)> {
+pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     let mut shared = true;
     let mut section = "";
     let mut specs = false;
@@ -104,36 +104,35 @@ pub(super) fn parse(text: &str, limit: usize, inventory: bool) -> Option<(Vec<Pa
         packages.push(pkg);
     }
     native::rooted(&graph, &roots)?;
-    (inventory || shared).then_some((packages, shared))
+    Some((packages, shared))
 }
 
 #[test]
 fn platform_variants_must_agree_on_versions_and_edges() {
     let lock = "GEM\n  specs:\n    app (1.0)\n      rack (~> 2.0)\n    rack (2.0.5)\n    rack (2.0.5-java)\n\nDEPENDENCIES\n  app\n";
-    let (rows, shared) = parse(lock, 3, false).unwrap();
+    let (rows, shared) = parse(lock, 3).unwrap();
     assert!(shared);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
     assert_eq!(rows[1].metadata["Locations"][0]["StartLine"], 6);
     let repeated = lock.replace("      rack", "      rack (>= 2)\n      rack");
-    let (rows, _) = parse(&repeated, 3, true).unwrap();
+    let (rows, _) = parse(&repeated, 3).unwrap();
     assert_eq!(
         rows[0].metadata["DependsOn"],
         json!(["rack@2.0.5", "rack@2.0.5"])
     );
-    assert!(parse(lock, 2, true).is_none());
+    assert!(parse(lock, 2).is_none());
     let tool = lock.replace("      rack", "      bundler (>= 1.0)\n      rack");
-    assert!(parse(&tool, 3, false).is_none());
-    let (rows, _) = parse(&format!("{tool}\nBUNDLED WITH\n   2.2.0\n"), 3, false).unwrap();
+    let (rows, _) = parse(&format!("{tool}\nBUNDLED WITH\n   2.2.0\n"), 3).unwrap();
     assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
+    // These read the same packages but leave OSV to extract the lock itself.
     for inventory in [
         tool,
         format!("{lock}  missing\n"),
         lock.replace("2.0.5", "2.0.5.rc1"),
         lock.replace("GEM\n", "GEM\n  remote: http://rubygems.org/\n"),
     ] {
-        assert!(parse(&inventory, 3, false).is_none());
-        let (rows, shared) = parse(&inventory, 3, true).unwrap();
+        let (rows, shared) = parse(&inventory, 3).unwrap();
         assert!(!shared);
         assert_eq!(rows.len(), 2);
     }
@@ -145,6 +144,6 @@ fn platform_variants_must_agree_on_versions_and_edges() {
         lock.replace("GEM", "PATH"),
         lock.replace("  specs:", "  revision: 0123\n  specs:"),
     ] {
-        assert!(parse(&bad, 3, true).is_none());
+        assert!(parse(&bad, 3).is_none());
     }
 }
