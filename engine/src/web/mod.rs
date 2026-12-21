@@ -283,7 +283,7 @@ fn no_request_data_in_reports() {
     let mut ctx = crate::fixture();
     ctx.input = origin("http://127.0.0.1:8081/").unwrap();
     let mut v: serde_json::Value =
-        serde_json::from_str(include_str!("../../fixtures/json/web.json")).unwrap();
+        serde_json::from_str(include_str!("../../../fixtures/json/web.json")).unwrap();
     v["site"][0]["alerts"][0]["instances"] =
         json!([{"uri":"/?token=SENTINEL","evidence":"Cookie: SENTINEL"}]);
     let mut f = Vec::new();
