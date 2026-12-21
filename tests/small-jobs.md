@@ -567,9 +567,10 @@ or package ID within a manifest. For npm and Yarn, a missing child key is
 dropped and a parent with only missing children has no dependency row.
 Direct packages attach to the application only when there is no root.
 
-The extraction decision is separate. An unpaired manifest still requires
-`trivy fs`, even if the package report is empty. `tests/ecosystems.py`
-checks the flat OSV additions and incomplete scopes on such trees, plus a
+The extraction decision is separate. At this revision an unpaired manifest
+still required `trivy fs`, even if the package report was empty. See the
+[later extraction comparison](stateless.md#unpaired-source-manifests).
+`tests/ecosystems.py` checks flat OSV additions and incomplete scopes, plus a
 mixed tree with repeated URLs, a missing Yarn edge and an unsupported
 licence control. The Rust Gradle reader now handles `buildscript-gradle.lockfile`
 under the same cache and syntax restrictions as `gradle.lockfile`. The
@@ -647,6 +648,45 @@ less time than removing both subprocesses. The extras scan used less CPU
 and memory but took longer in five pairs; the README control also slowed.
 The mixed `run` wall difference ranged from −31 to +27 ms. These are local
 synthetic results, not worker capacity estimates. No runtime was retired.
+
+### Unpaired manifest timings
+
+Compared with `3e59d74` using the [same paired setup](#mixed-source-inventories)
+above: Linux arm64, offline, two CPUs, 3 GiB, seven alternating measured
+pairs after a warm-up pair. All 294 measured jobs were complete and matched
+JSON, SARIF and normalized inventories. Changes are median paired differences
+(new minus old). Wall and cgroup CPU are per job after worker readiness or
+from fresh CLI launch. Largest child RSS and cgroup peak are per container,
+including setup; cgroup peak also includes charged file cache. Worker counts
+are sequential single-commit bundle jobs per worker.
+
+| Fixture and command | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One npm pin, `sbom` | −26.3 | −30.1 | −52.9 | −15.3 | 7 |
+| One npm pin, `scan` | −1.9 | −30.8 | −1.3 | −20.0 | 5 |
+| One npm pin, worker ×3 | −4.4 | −32.1 | −1.1 | −14.6 | 5 |
+| 101 npm manifests plus other declarations, `sbom` | −29.5 | −32.4 | −55.0 | −16.8 | 7 |
+| Mixed with 2,000 Gradle entries, `sbom` | −41.8 | −49.0 | −65.0 | −12.5 | 7 |
+| Mixed with 2,000 Gradle entries, worker ×2 | −20.3 | −68.7 | −26.8 | −24.5 | 7 |
+| Mixed with three Gradle entries, `run` | +3.1 | −27.0 | +0.2 | −15.2 | 3 |
+| Mixed with three Gradle entries, worker ×3 | −0.9 | −28.4 | −1.2 | −15.0 | 4 |
+| Same with `node_modules`, worker ×2 | +5.3 | +11.1 | +0.3 | −0.6 | 2 |
+| README only, worker ×6 | 0.0 | 0.0 | −0.1 | +0.7 | 5 |
+
+Mixed used exact npm, Ruby, Python and Composer declarations, a Pub manifest
+and a buildscript lock. The 101-manifest case omitted the lock. A standalone
+`go.sum` left coverage incomplete, so it stayed in correctness checks only.
+Latency gains were consistent for inventories and the larger worker job,
+not small scans. The installed control retained the same subprocesses and
+was slower in five pairs. These local samples do not measure production
+capacity or retire a runtime.
+
+Separate process traces of the single, mixed, 101-manifest, installed and
+README cases matched all 25 report pairs across `sbom`, `scan`, `run`, a
+one-job worker and saved rechecks. The first three cases skipped `trivy fs`
+but kept OSV extraction. Their full scans still ran `trivy sbom` on
+supplemental packages. The [repository audit](stateless.md#unpaired-source-manifests)
+includes incomplete jobs and is separate from these timings.
 
 ## Streaming worker inventories and archive layers
 

@@ -1480,7 +1480,8 @@ reason they needed Trivy. `nyc` has three JavaScript files under
 `node_modules` but also 16 unpaired `package.json` files. `brakeman` has
 only placeholders and a README under `vendor`, plus three unpaired Gemfiles
 and an unpaired `package.json` elsewhere. Allowing those directories alone
-would not remove a call. Both gates stay in place.
+would not have removed a call at this revision. Both still need the
+installed-directory check after the [unpaired manifest change](#unpaired-source-manifests).
 
 For `outline`, Trivy 0.77.0 keeps `Business Source License 1.1` in source
 findings but writes `Business-Source-License-1.1` as `license.name` in
@@ -1853,6 +1854,70 @@ On the panel all five rechecks ran without Trivy and their JSON and SARIF
 equalled the forced recheck's. At that point brakeman (RubyGems prereleases),
 hono ([Bun and Deno](#saved-bun-and-deno-inventories)) and outline (a
 free-text licence) still used Trivy.
+
+## Unpaired source manifests
+
+Trivy 0.77.0 disables individual package analyzers for `fs`. Bundler and
+Pub read locks, not standalone `Gemfile` or `pubspec.yaml` declarations.
+The Go, Composer and Poetry analyzers consult `go.sum`, `composer.json`
+and `pyproject.toml` beside the corresponding lock or module. A standalone
+`package.json` outside an installed tree adds no Trivy package, but Yarn
+can walk workspace directories. A tree with any `yarn.lock` and an unpaired
+`package.json` still goes to Trivy. So do unpaired .NET projects, links,
+installed directories, special system paths and unsupported locks.
+
+Skipping `trivy fs` does **not** make a lockless tree eligible for shared
+OSV extraction. Even if the native inventory has zero rows, OSV-Scanner
+still extracts the full tree. `tests/ecosystems.py` compares ordinary and
+forced `scan` and `sbom`, including flat components from exact pins,
+unresolved declarations, a separate resolved manifest and saved rechecks.
+The mixed flat Ruby, PHP and Python inventory still needs `trivy sbom`.
+
+Compared with `3e59d74` on the same 35 public development snapshots, both
+`sbom` and `scan` went from 17 `trivy fs` calls to five. Neither ran
+`trivy convert`. With the production `PATH`, no Trivy command ran on 30
+inventories, 29 scans and 33 saved rechecks. These counts include partial
+jobs. Completeness stayed at 18 inventories, 13 scans and 18 saved rechecks;
+16, 10 and 17 respectively were complete without a Trivy command. Of the 12
+changed trees only Mocha had a complete inventory and none had a complete
+scan. OSV extraction counts stayed at 20 for inventories and 26 for scans.
+The lockless ky, jwks and fastify trees still had 15, 33 and 52 libraries.
+Putting the test Python interpreter on `PATH` adds two unrelated Flask
+fallbacks on both builds, so the comparison used absolute test tool paths.
+
+Of the 210 ordinary and forced comparisons, 207 matched JSON and SARIF
+byte for byte. Both builds reproduced both `marked` variants in the forced
+scan and its two saved rechecks. Only paths and remediation varied, not
+fingerprints. All 28 ordinary reruns matched. Comparing the 17 original
+filesystem cases against forced extraction also matched all 34 report pairs
+and 17 saved rechecks. Normalized inventories matched except for the two
+npm graphs below.
+
+The five remaining filesystem calls were nyc and Brakeman (installed
+directories), Vue and Excalidraw (the pnpm reader declined) and Hono
+(unsupported inputs including a Bun lock). The pnpm cases changed fallback
+reason, not process count. This is not a production coverage estimate.
+
+An additional 16 synthetic cases compared ordinary and forced source
+inventories and scans. These included malformed declarations, installed
+and Yarn workspace controls, and a failed OSV extraction. With extraction
+unavailable both paths retained eight findings and incomplete dependency
+and malware scopes on a pinned npm declaration. Breaking **all** OSV calls
+also left remediation incomplete on the forced path, which uses external
+lookups. Both builds reproduced that distinction.
+
+For the [duplicate npm installations](#duplicate-npm-installations) in
+Axios and Mocha, ran each whole tree twice normally and eight times with
+both tools forced, in each source mode. All JSON and SARIF pairs matched,
+including 532 and 370 findings respectively on `scan`, and the saved
+rechecks matched. Both native runs gave the same normalized graph. Every
+forced package edge was in that graph and every native package edge was in
+the independent nearest-installation lock oracle (3,357 edges for Axios,
+2,007 for Mocha). Components and omitted rows matched. Forced Axios gave
+four package graphs for `sbom` and three for `scan`; Mocha gave two each.
+In eight of the 16 forced Axios runs, losing a parent edge also attached a
+now-parentless library to the application. The native union kept its parent
+instead. No other application attachment changed.
 
 ## Native Dockerfile policies
 

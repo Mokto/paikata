@@ -212,7 +212,7 @@ def commit(repo):
                     "-c", "commit.gpgsign=false", "commit", "-qm", "language fixtures"], cwd=repo, check=True)
 
 
-def normalized_inventory(folder, fallback):
+def normalized_inventory(folder, fallback, flat_prefixes=("pkg:cargo/", "pkg:pypi/")):
     bom = json.loads((folder / "sbom.cdx.json").read_bytes())
     del bom["serialNumber"], bom["metadata"]["timestamp"]
     tool, = bom["metadata"].pop("tools")["components"]
@@ -220,7 +220,7 @@ def normalized_inventory(folder, fallback):
     refs = {bom["metadata"]["component"]["bom-ref"]: "root"}
     by_ref = {item["bom-ref"]: item for item in bom["components"] if "bom-ref" in item}
     flat = [item for item in bom["components"] if "bom-ref" not in item]
-    assert all(c["type"] == "library" and c["purl"].startswith(("pkg:cargo/", "pkg:pypi/")) for c in flat)
+    assert all(c["type"] == "library" and c["purl"].startswith(flat_prefixes) for c in flat)
     edges = {d["ref"]: d.get("dependsOn", []) for d in bom["dependencies"]}
     for component in bom["components"]:
         if component["type"] != "application":
@@ -351,8 +351,19 @@ def check_recheck_gaps(root):
     shims.mkdir()
     (shims / "trivy").write_text('#!/bin/sh\necho "$1" >> "$CALLS"\nexec /usr/local/bin/trivy "$@"\n')
     (shims / "trivy").chmod(0o700)
+    (shims / "osv-scanner").write_text(
+        '#!/bin/sh\ncase " $* " in *" --recursive "*) echo extract >> "$CALLS";; esac\n'
+        'exec /usr/local/bin/osv-scanner "$@"\n')
+    (shims / "osv-scanner").chmod(0o700)
     for name, files in [
         ("gaps", {"api/requirements.txt": "flask==2.2.2\ngunicorn\n"}),
+        ("unpaired", {
+            "Gemfile": 'source "https://rubygems.org"\ngem "rack", "2.0.5"\n',
+            "pubspec.yaml": "name: example\n",
+            "pyproject.toml": '[project]\nname="demo"\nversion="1.0"\ndependencies=["requests==2.21.0"]\n',
+            "composer.json": '{"require":{"symfony/http-foundation":"4.4.0"}}',
+            "go.sum": "example.org/dep v1.0.0 h1:" + "A" * 43 + "=\n",
+        }),
         ("gaps-only", {}),
         ("bun-deno", {
             "bun.lock": json.dumps({"lockfileVersion": 1,
@@ -370,10 +381,21 @@ def check_recheck_gaps(root):
             (repo / path).write_text(text)
         subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
         commit(repo)
-        trace = root / f"{name}-source.calls"
-        subprocess.run(["paikata", "sbom", repo, "--offline", "--target", name, "--out", root / f"{name}-sbom"],
-                       env={**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "CALLS": str(trace)}, timeout=120)
-        assert trace.read_text().splitlines() == ["fs"], name
+        for mode in ("sbom", "scan"):
+            outputs = []
+            for forced in (False, True):
+                out = root / f"{name}-{mode}{'-ref' if forced else ''}"
+                trace = root / f"{out.name}.calls"
+                env = {**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "CALLS": str(trace)}
+                if forced:
+                    env["TRIVY_BIN"] = str(shims / "trivy")
+                subprocess.run(["paikata", mode, repo, "--offline", "--target", name, "--out", out],
+                               env=env, check=True, timeout=120)
+                calls = trace.read_text().splitlines()
+                assert "extract" in calls and ("fs" in calls) == (forced or name == "bun-deno"), (name, calls)
+                bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/"))
+                outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
+            assert outputs[0] == outputs[1], (name, mode)
         saved = root / f"{name}-sbom" / "sbom.cdx.json"
         bom = json.loads(saved.read_bytes())
         assert {"name": "paikata:manifest:incomplete", "value": "unresolved_dependency"} in bom["metadata"]["properties"]
@@ -381,6 +403,8 @@ def check_recheck_gaps(root):
         expected = {"pkg:npm/vite", "pkg:npm/%40types/node"}
         if "api/requirements.txt" in files:
             expected.add("pkg:pypi/gunicorn")
+        if "Gemfile" in files:
+            expected.update({"pkg:pypi/requests@2.21.0", "pkg:gem/rack@2.0.5", "pkg:composer/symfony/http-foundation@4.4.0"})
         if "deno.lock" in files:
             expected.update({"pkg:npm/minimist@1.2.0", "pkg:npm/%40demo/flat@1.2.3"})
         assert flat == expected, flat
@@ -393,7 +417,9 @@ def check_recheck_gaps(root):
                 env["TRIVY_BIN"] = "/usr/local/bin/trivy"
             subprocess.run(["paikata", "sbom", saved, "--offline", "--target", name, "--metrics", "--out", out],
                            env=env, timeout=120)
-            if not forced:
+            if not forced and name == "unpaired":
+                assert calls.read_text().splitlines() == ["sbom"]
+            elif not forced:
                 assert not calls.exists(), calls.read_text()
                 assert "reference_fallbacks{" not in (out / "metrics.prom").read_text()
             reports.append([(out / f).read_bytes() for f in ("findings.json", "findings.sarif")])

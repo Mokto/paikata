@@ -17,7 +17,7 @@ use std::{
 pub(crate) fn dependency_manifests(
     root: &Path,
     deadline: Instant,
-) -> Result<Vec<PathBuf>, &'static str> {
+) -> Result<(Vec<PathBuf>, bool), &'static str> {
     let mut dirs = vec![root.to_owned()];
     let mut files = Vec::new();
     let mut remaining = 100_000usize;
@@ -103,6 +103,8 @@ pub(crate) fn dependency_manifests(
         }
     }
     files.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+    let yarn = files.iter().any(|file| file.ends_with("yarn.lock"));
+    let mut share_osv = true;
     for file in &files {
         let has = |name: &str| {
             let path = file.with_file_name(name);
@@ -125,7 +127,13 @@ pub(crate) fn dependency_manifests(
             _ => true,
         };
         if !paired {
-            return Err("unpaired_manifest");
+            // Yarn can use manifests outside the lock directory. OSV always needs the whole tree.
+            if (yarn && file.ends_with("package.json"))
+                || read_by_reference(file.to_str().ok_or("unreadable")?)
+            {
+                return Err("unpaired_manifest");
+            }
+            share_osv = false;
         }
         let conflict = match file.file_name().and_then(|n| n.to_str()) {
             Some("poetry.lock") => has("uv.lock"),
@@ -137,7 +145,7 @@ pub(crate) fn dependency_manifests(
             return Err("conflicting_locks");
         }
     }
-    Ok(files)
+    Ok((files, share_osv))
 }
 
 /// Whether `trivy fs --scanners vuln,license` or `osv-scanner scan source --offline` reads a file

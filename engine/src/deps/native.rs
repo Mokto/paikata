@@ -64,7 +64,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     }
     let root = Path::new(&ctx.input);
     let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-    let files = providers::dependency_manifests(root, deadline)
+    let (files, share_osv) = providers::dependency_manifests(root, deadline)
         .map_err(|r| *reason = r)
         .ok()?;
     let mut budget = 16 << 20;
@@ -242,7 +242,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     }
     Some(Prepared {
         deadline,
-        osv,
+        osv: if share_osv { osv } else { None },
         report: TrivyReport {
             schema_version: 2,
             results: Some(rows),
@@ -1552,14 +1552,39 @@ mod tests {
         let files =
             || providers::dependency_manifests(&root, Instant::now() + Duration::from_secs(2));
         fs::write(root.join("requirements.txt"), "demo==1").unwrap();
-        assert_eq!(files().unwrap().len(), 1);
+        assert_eq!(
+            files().unwrap(),
+            (vec![PathBuf::from("requirements.txt")], true)
+        );
+        for file in [
+            "Gemfile",
+            "pubspec.yaml",
+            "go.sum",
+            "pyproject.toml",
+            "composer.json",
+            "package.json",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+            assert!(!files().unwrap().1, "{file}");
+            fs::remove_file(root.join(file)).unwrap();
+        }
+        for (dir, file) in [
+            ("var/lib/dpkg/status.d", "Gemfile"),
+            (".yarn", "package.json"),
+            ("usr/share/buildinfo", "composer.json"),
+        ] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join(file), "").unwrap();
+            assert_eq!(files().err(), Some("unpaired_manifest"));
+            fs::remove_dir_all(root.join(dir)).unwrap();
+        }
+        fs::create_dir(root.join("member")).unwrap();
+        fs::write(root.join("member/package.json"), "{}").unwrap();
+        fs::write(root.join("yarn.lock"), "").unwrap();
+        assert_eq!(files().err(), Some("unpaired_manifest"));
+        fs::remove_file(root.join("yarn.lock")).unwrap();
+        fs::remove_dir_all(root.join("member")).unwrap();
         for (file, reason) in [
-            ("Gemfile", "unpaired_manifest"),
-            ("pubspec.yaml", "unpaired_manifest"),
-            ("go.sum", "unpaired_manifest"),
-            ("pyproject.toml", "unpaired_manifest"),
-            ("composer.json", "unpaired_manifest"),
-            ("package.json", "unpaired_manifest"),
             ("gems.locked", "unsupported_file"),
             ("package_config.json", "unsupported_file"),
             ("Dockerfile.cdx.json", "unsupported_file"),
@@ -1610,9 +1635,9 @@ mod tests {
         let binary = root.join("tool");
         fs::write(&binary, b"\x7fELF\0").unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(files().unwrap().len(), 1);
+        assert_eq!(files().unwrap().0.len(), 1);
         fs::remove_file(root.join("requirements.txt")).unwrap();
-        assert!(files().unwrap().is_empty());
+        assert!(files().unwrap().0.is_empty());
         fs::create_dir(root.join("node_modules")).unwrap();
         assert_eq!(files().err(), Some("installed"));
         fs::remove_dir(root.join("node_modules")).unwrap();

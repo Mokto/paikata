@@ -1605,6 +1605,17 @@ Pub cache may supply edges. It triggers fallback, as do Git, path and custom
 registry packages. Paikata never runs `pub get`. See the [Bundler and Pub
 comparisons](tests/stateless.md#native-bundler-and-pub-checks).
 
+An unpaired `package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
+`pubspec.yaml` or `go.sum` still sends the **whole tree** to OSV-Scanner
+for extraction. When the pinned Trivy filesystem analyzers get no packages
+from those files, they need not also trigger `trivy fs`. Paikata still
+reviews declarations for exact pins and gaps. An empty Trivy inventory is
+not evidence of an empty OSV inventory. If the tree contains both a
+`yarn.lock` and an unpaired `package.json`, Paikata keeps Trivy extraction:
+Yarn can read workspace manifests outside the lock directory. Installed
+directories, special system paths and unsupported locks still cause
+fallback. See [unpaired source manifests](tests/stateless.md#unpaired-source-manifests).
+
 Shared OSV extraction supports a mix of these Python inputs, Composer and
 Gradle locks, Maven POMs, NuGet inputs, Bundler, Pub, Go modules, npm, pnpm and
 Yarn locks, or the Cargo layout below. The entire tree must qualify. Python package names
@@ -1685,11 +1696,11 @@ so the fallback requests only advisories. A licence declaration or an
 unsupported shape keeps the combined Trivy check. See the [Brakeman
 comparison](tests/stateless.md#saved-bundler-prereleases).
 
-This path requires the **entire tree** to be accounted for. A file either
-reference tool reads that the readers don't support, local caches that may
-supply licences or edges, installed modules, links and ambiguous syntax leave
-the tree to Trivy. The [file rule](engine/src/scanners/providers.rs) is a
-superset of the pinned `trivy fs --scanners vuln,license` analyzers'
+Source extraction requires the **entire tree** to be accounted for.
+Unsupported Trivy inputs, local caches that may supply licences or edges,
+installed modules, links and ambiguous syntax leave the tree to Trivy.
+The [file rule](engine/src/scanners/providers.rs) is a superset of the
+pinned `trivy fs --scanners vuln,license` analyzers'
 `Required` checks and the `osv-scanner scan source --offline` extractors'
 `FileRequired` checks: other lock files, SBOMs, other .NET inputs such as
 `*.deps.json` and `Directory.Build.props`, `*requirements*.txt`,
