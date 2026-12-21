@@ -208,22 +208,36 @@ fi
 SH
 
 if [ "$shard" = all ] || [ "$shard" = parity ]; then
-    ./tests/docker-test.sh -i --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
-        --tmpfs /tmp:rw,noexec,nosuid,nodev --tmpfs /zap --tmpfs /usr/lib/jvm \
-        -v "$PWD/fixtures/json/web.json:/report.json:ro" "$image" - <<'PY'
+    web_imports() {
+        ./tests/docker-test.sh -i --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
+            --tmpfs /tmp:rw,noexec,nosuid,nodev -v "$PWD/fixtures/json/web.json:/report.json:ro" \
+            "$@" "$image" - <<'PY'
+import hashlib
 import json
+import os
 import subprocess
 from pathlib import Path
 
-assert not Path('/usr/bin/java').exists() and not Path('/zap/zap.sh').exists()
-subprocess.run(['/usr/local/bin/paikata', 'web', 'http://127.0.0.1:8081',
-                '--zap-report', '/report.json', '--out', '/tmp/import'],
-               env={'PATH': '/nonexistent'}, check=True, timeout=15)
-report = json.loads(Path('/tmp/import/findings.json').read_bytes())
-run = json.loads(Path('/tmp/import/findings.sarif').read_bytes())['runs'][0]
-assert report['failed_scopes'] == run['properties']['failed_scopes'] == []
-assert len(report['findings']) == len(run['results']) == 2
+masked = 'NO_JVM' in os.environ
+if masked:
+    assert not Path('/usr/bin/java').exists() and not Path('/zap/zap.sh').exists()
+origin = 'http://127.0.0.1:8081'
+out = Path('/tmp/import')
+for path, count, failed in [('/report.json', 2, []), ('/missing.json', 0, ['web:' + origin])]:
+    subprocess.run(['/usr/local/bin/paikata', 'web', origin, '--zap-report', path, '--out', out],
+                   env={'PATH': '/nonexistent'} if masked else None, check=True, timeout=15)
+    data = (out / 'findings.json').read_bytes()
+    sarif = (out / 'findings.sarif').read_bytes()
+    report = json.loads(data)
+    run = json.loads(sarif)['runs'][0]
+    assert report['failed_scopes'] == run['properties']['failed_scopes'] == failed
+    assert len(report['findings']) == len(run['results']) == count
+    print(hashlib.sha256(data).hexdigest(), hashlib.sha256(sarif).hexdigest())
 PY
+    }
+    web_imports > "$reference/imports"
+    web_imports -e NO_JVM=1 --tmpfs /zap --tmpfs /usr/lib/jvm > "$reference/imports-no-jvm"
+    cmp "$reference/imports" "$reference/imports-no-jvm"
     ./tests/docker-test.sh --network none --read-only --cap-drop ALL --security-opt=no-new-privileges \
         --tmpfs /tmp:rw,noexec,nosuid,nodev --tmpfs /usr/local/lib/paikata \
         -v "$PWD/tests:/tests:ro" "$image" /tests/evidence.py --missing-evp
