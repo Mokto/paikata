@@ -263,10 +263,13 @@ def check_trivy_conversion(root, probe):
                                  " example.org/Dep v1.0.0\n example.org/other v0.2.0 // indirect\n)\n")
     (repo / "go.sum").write_text("example.org/Dep v1.0.0 h1:" + "A" * 43 + "=\n")
     (repo / "one/go.mod").write_text("module example.org/empty\n\ngo 1.22\n")
+    (repo / "Cargo.lock").write_text(manifests["Cargo.lock"])
+    (repo / "gradle.lockfile").write_text(manifests["gradle.lockfile"])
     commit(repo)
     for mode in ("scan", "sbom", "mixed"):
         if mode == "mixed":
-            (repo / "gradle.lockfile").write_text(manifests["gradle.lockfile"])
+            lock = repo / "two/package-lock.json"
+            lock.write_text(lock.read_text().replace('"MIT"', '"NON-STANDARD LONG FREE TEXT"'))
             commit(repo)
         outputs = []
         for forced in (False, True):
@@ -367,8 +370,10 @@ def check_recheck_gaps(root):
             (repo / path).write_text(text)
         subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
         commit(repo)
+        trace = root / f"{name}-source.calls"
         subprocess.run(["paikata", "sbom", repo, "--offline", "--target", name, "--out", root / f"{name}-sbom"],
-                       timeout=120)
+                       env={**os.environ, "PATH": f"{shims}:{os.environ['PATH']}", "CALLS": str(trace)}, timeout=120)
+        assert trace.read_text().splitlines() == ["fs"], name
         saved = root / f"{name}-sbom" / "sbom.cdx.json"
         bom = json.loads(saved.read_bytes())
         assert {"name": "paikata:manifest:incomplete", "value": "unresolved_dependency"} in bom["metadata"]["properties"]
@@ -524,11 +529,12 @@ def check_uppercase_npm(root):
     assert rechecks[0] == rechecks[1], "native uppercase recheck differs from Trivy's"
 
 
-def check_unpinned_requirement(root):
-    """An unpinned requirement adds no package, and leaves the same coverage gap OSV-Scanner reports."""
+def check_unpinned_requirement(root, extras=False):
+    """An unpinned requirement leaves the same gap even when another pin needs OSV extraction."""
     repo = root / "unpinned"
     repo.mkdir()
-    (repo / "requirements.txt").write_text("Flask==2.2.2\ngunicorn\nWerkzeug==2.2.2\n")
+    flask = "Flask[async,dotenv]" if extras else "Flask"
+    (repo / "requirements.txt").write_text(f"{flask}==2.2.2\ngunicorn\nWerkzeug==2.2.2\n")
     subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     commit(repo)
     shims = root / "unpinned-bin"
@@ -554,7 +560,7 @@ def check_unpinned_requirement(root):
             assert {d["code"] for d in report["diagnostics"]} == {"unresolved_python_version"}
             if not forced:
                 used = calls.read_text() if calls.exists() else ""
-                assert "fs " not in used and "--recursive" not in used, used
+                assert "fs " not in used and ("--recursive" in used) == extras, used
             bom = json.loads((out / "sbom.cdx.json").read_bytes())
             assert {"type": "library", "name": "gunicorn", "purl": "pkg:pypi/gunicorn"} in bom["components"]
             outputs.append((normalized_inventory(out, forced), (out / "findings.json").read_bytes(),
@@ -874,6 +880,17 @@ source = {{ registry = "https://pypi.org/simple" }}
             assert children - {row["ref"] for row in bom["dependencies"]} == {omitted}
             outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
         assert outputs[0] == outputs[1], f"native {args} differs from Trivy"
+    installed = repo / "node_modules"
+    installed.mkdir()
+    (installed / "README").write_text("external extraction\n")
+    markers = root / "pins-external-markers"
+    markers.mkdir()
+    out = root / "pins-external"
+    subprocess.run(["paikata", "sbom", repo, "--offline", "--out", out], check=True, timeout=90,
+                   env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
+    assert (markers / "fs").exists() and not (markers / "convert").exists()
+    assert normalized_inventory(out, False) == normalized_inventory(root / "pins-2-True", True)
+    shutil.rmtree(installed)
     rechecks = []
     for generated_by_trivy in (False, True):
         source = root / f"pins-0-{generated_by_trivy}" / "sbom.cdx.json"
@@ -901,6 +918,7 @@ source = {{ registry = "https://pypi.org/simple" }}
             rechecks.append([(out / name).read_bytes() for name in ("findings.json", "findings.sarif")])
     assert all(r == rechecks[0] for r in rechecks), "rechecking native and Trivy inventories differed"
 
+    (repo / "buildscript-gradle.lockfile").write_text(manifests["gradle.lockfile"])
     (repo / "sub/requirements.txt").write_bytes(b"# pins\r\nPyYAML == 5.3\r\nrequests==2.21.0\r\n")
     test_lock = repo / "sub/gradle.lockfile"
     test_lock.write_text(manifests["gradle.lockfile"].replace("compileClasspath", "testRuntimeClasspath"))
@@ -927,13 +945,15 @@ exec /usr/local/bin/osv-scanner "$@"
                 env["OSV_SCANNER_BIN"] = str(full_osv)
             subprocess.run(["paikata", mode, repo, "--offline", "--out", out], env=env, check=True, timeout=90)
             assert (markers / "extract").exists() == forced
+            assert not (markers / "fs").exists()
             report = json.loads((out / "findings.json").read_bytes())
             assert not report["failed_scopes"]
             if mode == "scan":
                 files = {f.get("file") for f in report["findings"] if f["scope"].startswith("deps:")}
                 assert {"go.mod", "legacy/go.mod", "package-lock.json", "sub/package-lock.json",
                         "legacy/package-lock.json", "requirements.txt", "sub/requirements.txt",
-                        "gradle.lockfile", "sub/gradle.lockfile", "classic/yarn.lock", "berry/yarn.lock",
+                        "gradle.lockfile", "sub/gradle.lockfile", "buildscript-gradle.lockfile",
+                        "classic/yarn.lock", "berry/yarn.lock",
                         "berry4/yarn.lock", "pnpm/pnpm-lock.yaml", "poetry/poetry.lock", "virtual/uv.lock", "editable/uv.lock",
                         "php/composer.lock", "pom.xml", "Gemfile.lock", "pubspec.lock"} <= files
             outputs.append((normalized_inventory(out, False), (out / "findings.json").read_bytes(),
@@ -1214,6 +1234,8 @@ exec /usr/local/bin/trivy "$@"
     check_native_source(root, probe)
     check_uppercase_npm(root)
     check_unpinned_requirement(root)
+    with tempfile.TemporaryDirectory() as extra_root:
+        check_unpinned_requirement(Path(extra_root), extras=True)
     check_package_budget(root)
     check_recheck_gaps(root)
     check_saved_gem_prereleases(root, probe)

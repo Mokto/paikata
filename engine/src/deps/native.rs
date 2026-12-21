@@ -87,7 +87,10 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
         if Instant::now() >= deadline || count > PACKAGES {
             return None;
         }
-        let name = file.file_name()?.to_str()?;
+        let name = match file.file_name()?.to_str()? {
+            "buildscript-gradle.lockfile" => "gradle.lockfile",
+            name => name,
+        };
         if matches!(
             name,
             "go.sum"
@@ -493,6 +496,20 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
                 let mut pkg = if pip {
                     let (name, version) = line.split_once("==")?;
                     let name = name.trim_end_matches(' ');
+                    let name = if let Some((base, extras)) = name.split_once('[') {
+                        if extras.contains("--")
+                            || !extras
+                                .strip_suffix(']')?
+                                .split(',')
+                                .all(|s| plain(s.trim_matches(' ')))
+                        {
+                            return None;
+                        }
+                        shared = false;
+                        base
+                    } else {
+                        name
+                    };
                     if !plain(name)
                         || name.contains("--")
                         || !seen.insert(name.to_ascii_lowercase().replace('_', "-"))
@@ -1272,6 +1289,18 @@ mod tests {
     }
 
     #[test]
+    fn pinned_extras_keep_the_base_package_and_independent_osv_extraction() {
+        let (_, packages, shared) =
+            parse("requirements.txt", "# pins\nDemo[one, two]==1.0", 2).unwrap();
+        assert!(!shared);
+        assert_eq!(packages[0].metadata["Name"], "Demo");
+        assert_eq!(packages[0].metadata["Locations"][0]["StartLine"], 2);
+        for extra in ["[]", "[one,]", "[one][two]", "[one--two]", "[one"] {
+            assert!(parse("requirements.txt", &format!("demo{extra}==1.0"), 2).is_none());
+        }
+    }
+
+    #[test]
     fn unpinned_requirements_add_no_package() {
         let (_, packages, shared) =
             parse("requirements.txt", "Flask==2.2.2\ngunicorn\n", 2).unwrap();
@@ -1537,7 +1566,7 @@ mod tests {
             ("environment.yml", "unsupported_file"),
             ("inventory.SpDX.yaml", "unsupported_file"),
             ("requirements-dev.txt", "unsupported_file"),
-            ("buildscript-gradle.lockfile", "unsupported_file"),
+            ("settings-gradle.lockfile", "unsupported_file"),
             ("app.csproj", "unpaired_manifest"),
             ("App.CSPROJ", "unsupported_file"),
             ("Directory.Build.props", "unsupported_file"),
