@@ -6,8 +6,16 @@
 
 mod anti_clickjacking;
 mod application_error;
+mod big_redirects;
+mod binlist;
+mod cache_control;
 mod charset_mismatch;
 mod content_type_missing;
+mod cookie_http_only;
+mod cookie_loosely_scoped;
+mod cookie_same_site;
+mod cookie_secure_flag;
+mod cross_domain_misconfiguration;
 mod cross_domain_script_inclusion;
 mod csp_missing;
 mod debug_errors;
@@ -18,11 +26,14 @@ mod info_private_address;
 mod info_session_id_url;
 mod information_disclosure_in_url;
 mod information_disclosure_referrer;
+mod insecure_authentication;
 mod insecure_jsf_view_state;
 mod jso;
+mod link_target;
 mod noop;
 mod params;
 mod pii;
+mod retrieved_from_cache;
 mod server_header;
 mod strict_transport_security;
 #[cfg(test)]
@@ -32,6 +43,7 @@ mod user_controlled_charset;
 mod user_controlled_cookie;
 mod user_controlled_html_attributes;
 mod user_controlled_javascript_event;
+mod user_controlled_open_redirect;
 mod username_idor;
 mod viewstate;
 mod x_asp_net_version;
@@ -83,5 +95,17 @@ pub(crate) fn all() -> Vec<RuleFactory> {
         rule::<cross_domain_script_inclusion::CrossDomainScriptInclusion>,
         rule::<in_page_banner_info_leak::InPageBannerInfoLeak>,
         rule::<username_idor::UsernameIdor>,
+        rule::<cookie_http_only::CookieHttpOnly>,
+        rule::<cookie_secure_flag::CookieSecureFlag>,
+        rule::<cookie_same_site::CookieSameSite>,
+        rule::<cookie_loosely_scoped::CookieLooselyScoped>,
+        rule::<cache_control::CacheControl>,
+        rule::<retrieved_from_cache::RetrievedFromCache>,
+        rule::<cross_domain_misconfiguration::CrossDomainMisconfiguration>,
+        rule::<insecure_authentication::InsecureAuthentication>,
+        rule::<big_redirects::BigRedirects>,
+        rule::<user_controlled_open_redirect::UserControlledOpenRedirect>,
+        rule::<link_target::LinkTarget>,
+        rule::<pii::Pii>,
     ]
 }

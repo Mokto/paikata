@@ -1,0 +1,1997 @@
+[
+ {
+  "name": "extra-10028-contains",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-0.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-contains-longer",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-1.example.com/p?u=http%3A%2F%2Fevil.example%2Fx%3Fy%3D1%26z HTTP/1.1\r\nHost: c10028-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-domain-equal",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-2.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-domain-equal-case",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-3.example.com/p?d=EVIL.Example HTTP/1.1\r\nHost: c10028-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-domain-with-port",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-4.example.com/p?d=evil.example:8080 HTTP/1.1\r\nHost: c10028-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:8080/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-domain-no-port-param",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-5.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:8080/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-status-301",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-6.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-status-303",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-7.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 303 See Other\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-status-307",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-8.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 307 Temp\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-status-200",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-9.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-no-query",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-10.example.com/p HTTP/1.1\r\nHost: c10028-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-empty-query",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-11.example.com/p? HTTP/1.1\r\nHost: c10028-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-amp-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-12.example.com/p?& HTTP/1.1\r\nHost: c10028-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-empty-value",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-13.example.com/p?u= HTTP/1.1\r\nHost: c10028-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-name-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-14.example.com/p?evil.example HTTP/1.1\r\nHost: c10028-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-same-origin",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://same10028.example/p?u=http%3A%2F%2FSAME10028.example%2Fx HTTP/1.1\r\nHost: same10028.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://same10028.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-same-origin-port-diff",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://same2-10028.example/p?u=http%3A%2F%2Fsame2-10028.example%3A81%2Fx HTTP/1.1\r\nHost: same2-10028.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://same2-10028.example:81/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-same-origin-port-same",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://same3-10028.example:81/p?u=http%3A%2F%2Fsame3-10028.example%3A81%2Fx HTTP/1.1\r\nHost: same3-10028.example\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://same3-10028.example:81/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-relative",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-18.example.com/p?u=/images HTTP/1.1\r\nHost: c10028-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: /images\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-protocol-relative",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-19.example.com/p?u=%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: //evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-sep-at-0",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-20.example.com/p?u=%3A%2F%2Fevil.example HTTP/1.1\r\nHost: c10028-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: ://evil.example\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-relative-with-sep",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-21.example.com/p?u=%2Fa%3Fu%3Dhttp%3A%2F%2Fevil.example HTTP/1.1\r\nHost: c10028-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: /a?u=http://evil.example\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-relative-with-sep-path",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-22.example.com/p?u=a%3A%2F%2Fb HTTP/1.1\r\nHost: c10028-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: a://b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-space",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-23.example.com/p?u=http%3A%2F%2Fevil.example%2Fa%20b HTTP/1.1\r\nHost: c10028-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/a b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-bad-escape",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-24.example.com/p?u=http%3A%2F%2Fevil.example%2F%25zz HTTP/1.1\r\nHost: c10028-24.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/%zz\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-good-escape",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-25.example.com/p?u=http%3A%2F%2Fevil.example%2F%2541 HTTP/1.1\r\nHost: c10028-25.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/%41\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-non-ascii",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-26.example.com/p?u=http%3A%2F%2Fevil.example%2F%C3%A9 HTTP/1.1\r\nHost: c10028-26.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/é\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-u0080",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-27.example.com/p?u=http%3A%2F%2Fevil.example%2F%C2%80 HTTP/1.1\r\nHost: c10028-27.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-u00a0",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-28.example.com/p?u=http%3A%2F%2Fevil.example%2F%C2%A0 HTTP/1.1\r\nHost: c10028-28.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/ \r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-u0085",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-29.example.com/p?u=http%3A%2F%2Fevil.example%2Fa%C2%85 HTTP/1.1\r\nHost: c10028-29.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/a\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-u3000",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-30.example.com/p?u=http%3A%2F%2Fevil.example%2F%E3%80%80 HTTP/1.1\r\nHost: c10028-30.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/　\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-pipe",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-31.example.com/p?u=http%3A%2F%2Fevil.example%2Fa%7Cb HTTP/1.1\r\nHost: c10028-31.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/a|b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-brace-query",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-32.example.com/p?u=http%3A%2F%2Fevil.example%2F%3Fa%3D%7Bb%7D HTTP/1.1\r\nHost: c10028-32.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/?a={b}\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-fragment",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-33.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-33.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/#frag\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-bad-fragment",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-34.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-34.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/#fr ag\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-uri-double-hash",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-35.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-35.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/#a#b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-36.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-36.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: HTTP://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-https",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-37.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-37.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-ftp",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-38.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-38.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: ftp://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-file",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-39.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-39.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: file://evil.example/etc\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-foo",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-40.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-40.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: foo://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-ws",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-41.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-41.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: ws://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-javascript",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-42.example.com/p?u=javascript%3A%2F%2Fevil.example%2F%250aalert%281%29 HTTP/1.1\r\nHost: c10028-42.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: javascript://evil.example/%0aalert(1)\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-digit",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-43.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-43.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: 1http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-scheme-plus",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-44.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-44.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: a+b://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-url-prefix",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-45.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-45.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: url:http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-url-prefix-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-46.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-46.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: URL:https://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-url-prefix-noproto",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-47.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-47.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: url://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-opaque-with-sep",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-48.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-48.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: mailx:a://evil.example\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-userinfo",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-49.example.com/p?d=user%40evil.example HTTP/1.1\r\nHost: c10028-49.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://user@evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-userinfo-pass",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-50.example.com/p?d=u%3Ap%40evil.example HTTP/1.1\r\nHost: c10028-50.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://u:p@evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-double-at",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-51.example.com/p?d=a%40b%40evil.example HTTP/1.1\r\nHost: c10028-51.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://a@b@evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-alpha",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-52.example.com/p?d=evil.example%3Aabc HTTP/1.1\r\nHost: c10028-52.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:abc/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-minus1",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-53.example.com/p?d=evil.example%3A-1 HTTP/1.1\r\nHost: c10028-53.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:-1/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-minus5",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-54.example.com/p?d=evil.example%3A-5 HTTP/1.1\r\nHost: c10028-54.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:-5/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-plus5",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-55.example.com/p?d=evil.example%3A%2B5 HTTP/1.1\r\nHost: c10028-55.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:+5/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-overflow",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-56.example.com/p?d=evil.example%3A99999999999 HTTP/1.1\r\nHost: c10028-56.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:99999999999/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-57.example.com/p?d=evil.example%3A HTTP/1.1\r\nHost: c10028-57.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-port-arabic",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-58.example.com/p?d=evil.example%3A%D9%A3 HTTP/1.1\r\nHost: c10028-58.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example:٣/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-59.example.com/p?d=%5B%3A%3A1%5D HTTP/1.1\r\nHost: c10028-59.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[::1]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-port",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-60.example.com/p?d=%5B2001%3Adb8%3A%3A1%5D%3A8080 HTTP/1.1\r\nHost: c10028-60.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[2001:db8::1]:8080/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-full",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-61.example.com/p?d=%5B1%3A2%3A3%3A4%3A5%3A6%3A7%3A8%5D HTTP/1.1\r\nHost: c10028-61.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[1:2:3:4:5:6:7:8]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-trailing",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-62.example.com/p?d=%5B%3A%3A1%5Dx HTTP/1.1\r\nHost: c10028-62.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[::1]x/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-colon-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-63.example.com/p?d=%5B%3A%3A1%5D%3A HTTP/1.1\r\nHost: c10028-63.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[::1]:/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-bad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-64.example.com/p?d=%5B1.2.3.4%5D HTTP/1.1\r\nHost: c10028-64.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[1.2.3.4]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-too-long",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-65.example.com/p?d=%5B1%3A2%3A3%3A4%3A5%3A6%3A7%3A8%3A9%5D HTTP/1.1\r\nHost: c10028-65.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[1:2:3:4:5:6:7:8:9]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-compressed-full",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-66.example.com/p?d=%5B1%3A2%3A3%3A4%3A5%3A6%3A7%3A%3A8%5D HTTP/1.1\r\nHost: c10028-66.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[1:2:3:4:5:6:7::8]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-nfe",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-67.example.com/p?d=%5B%3A%3A99999999999.1.1.1%5D HTTP/1.1\r\nHost: c10028-67.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[::99999999999.1.1.1]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-unclosed",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-68.example.com/p?d=%5B%3A%3A1 HTTP/1.1\r\nHost: c10028-68.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[::1/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv6-empty-scope",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-69.example.com/p?d=%5B%3A%3A1%25%5D HTTP/1.1\r\nHost: c10028-69.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://[::1%]/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv4",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-70.example.com/p?d=1.2.3.4 HTTP/1.1\r\nHost: c10028-70.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://1.2.3.4/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv4-256",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-71.example.com/p?d=1.2.3.256 HTTP/1.1\r\nHost: c10028-71.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://1.2.3.256/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-ipv4-short",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-72.example.com/p?d=1.2.3 HTTP/1.1\r\nHost: c10028-72.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://1.2.3/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-digit-label",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-73.example.com/p?d=1a.example HTTP/1.1\r\nHost: c10028-73.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://1a.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-digit-last",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-74.example.com/p?d=a.1b HTTP/1.1\r\nHost: c10028-74.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://a.1b/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-dash-end",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-75.example.com/p?d=a-.example HTTP/1.1\r\nHost: c10028-75.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://a-.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-trailing-dot",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-76.example.com/p?d=evil.example. HTTP/1.1\r\nHost: c10028-76.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example./\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-underscore",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-77.example.com/p?d=a_b.example HTTP/1.1\r\nHost: c10028-77.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://a_b.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-escape",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-78.example.com/p?d=a%2541.example HTTP/1.1\r\nHost: c10028-78.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://a%41.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-non-ascii",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-79.example.com/p?d=%C3%A9vil.example HTTP/1.1\r\nHost: c10028-79.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://évil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-bracket-close-first",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-80.example.com/p?d=%5Da HTTP/1.1\r\nHost: c10028-80.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://]a/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-host-percent-bad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-81.example.com/p?d=a%25zz HTTP/1.1\r\nHost: c10028-81.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://a%zz/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-authority-query",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-82.example.com/p?d=evil.example HTTP/1.1\r\nHost: c10028-82.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example?x=/y\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-authority-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-83.example.com/p?u=http%3A%2F%2F%2Fx HTTP/1.1\r\nHost: c10028-83.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http:///x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-authority-empty-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-84.example.com/p?u=http%3A%2F%2F HTTP/1.1\r\nHost: c10028-84.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-unc",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-85.example.com/p?u=http%3A%2F%2F%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-85.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http:////evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-single-slash",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-86.example.com/p?u=http%3A%2Fevil.example%3A%2F%2Fx HTTP/1.1\r\nHost: c10028-86.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http:/evil.example://x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-empty-scheme-specific",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-87.example.com/p?u=http%3A%23%3A%2F%2F HTTP/1.1\r\nHost: c10028-87.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http:#://\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-multiple-params",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-88.example.com/p?a=1&d=evil.example&u=http%3A%2F%2Fevil.example%2Fx&z=EVIL.EXAMPLE HTTP/1.1\r\nHost: c10028-88.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-dup-params",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-89.example.com/p?d=evil.example&d=evil.example HTTP/1.1\r\nHost: c10028-89.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-plus-decoding",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-90.example.com/p?u=http%3A%2F%2Fevil.example%2Fa+b HTTP/1.1\r\nHost: c10028-90.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/a b\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-bad-decode-keeps-raw",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-91.example.com/p?u=http://evil.example/%zz%41 HTTP/1.1\r\nHost: c10028-91.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-decode-minus0",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-92.example.com/p?d=evil.example%-0 HTTP/1.1\r\nHost: c10028-92.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-decode-incomplete",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-93.example.com/p?d=evil.example%4 HTTP/1.1\r\nHost: c10028-93.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-encoded-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-94.example.com/p?%64%3d=evil.example HTTP/1.1\r\nHost: c10028-94.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-empty-pair",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-95.example.com/p?&&d=evil.example&& HTTP/1.1\r\nHost: c10028-95.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-post-form",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c10028-96.example.com/p HTTP/1.1\r\nHost: c10028-96.example.com\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "u=http%3A%2F%2Fevil.example%2Fx",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-post-form-charset",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c10028-97.example.com/p HTTP/1.1\r\nHost: c10028-97.example.com\r\nContent-Type:   Application/X-WWW-Form-Urlencoded; charset=UTF-8\r\n\r\n",
+    "request_body": "u=http%3A%2F%2Fevil.example%2Fx",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-post-form-wrong-ct",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c10028-98.example.com/p HTTP/1.1\r\nHost: c10028-98.example.com\r\nContent-Type: text/plain\r\n\r\n",
+    "request_body": "u=http%3A%2F%2Fevil.example%2Fx",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-post-form-dotless",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c10028-99.example.com/p HTTP/1.1\r\nHost: c10028-99.example.com\r\nContent-Type: applıcation/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "u=http%3A%2F%2Fevil.example%2Fx",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-post-both",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c10028-100.example.com/p?a=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-100.example.com\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "b=http%3A%2F%2Fevil.example%2Fx",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-put-method",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "PUT http://c10028-101.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-101.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-get-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "get http://c10028-102.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-102.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-https-request",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10028-103.example.com/p?u=http%3A%2F%2Fevil.example%2Fx HTTP/1.1\r\nHost: c10028-103.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/x\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10028-location-braces",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10028
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10028-104.example.com/p?u=http%3A%2F%2Fevil.example%2F%7B0%7D%27x%27 HTTP/1.1\r\nHost: c10028-104.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nLocation: http://evil.example/{0}'x'\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

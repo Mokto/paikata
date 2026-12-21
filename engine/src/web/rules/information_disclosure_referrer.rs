@@ -1,10 +1,11 @@
 //! 10025 `InformationDisclosureReferrerScanRule`.
 
+use super::binlist;
 use super::params::{
     URL_SENSITIVE_INFORMATION, find_credit_card, find_email, find_ssn, lower, tag,
 };
 use crate::web::message::uri::Uri;
-use crate::web::pscan::alert::{AlertBuilder, CONFIDENCE_MEDIUM, RISK_INFO};
+use crate::web::pscan::alert::{AlertBuilder, CONFIDENCE_HIGH, CONFIDENCE_MEDIUM, RISK_INFO};
 use crate::web::pscan::messages;
 use crate::web::pscan::scan::{HttpMessage, PassiveScanRule, RuleError, ScanContext};
 use std::collections::BTreeMap;
@@ -127,11 +128,18 @@ impl PassiveScanRule for InformationDisclosureReferrer {
             if let Some((s, e)) = find_credit_card(&t)
                 && is_valid_luhn(&t[s..e])
             {
-                // ponytail: BinList.get needs commonlib's 27 MB binlist-data.csv, which this
-                // port does not ship; the BIN decides the confidence and other info.
-                return Err(RuleError::Unsupported(
-                    "credit card BIN lookup (commonlib binlist-data.csv)".into(),
-                ));
+                let evidence = span(&t, (s, e));
+                let mut other = text("otherinfo.cc");
+                let rec = binlist::get(&evidence);
+                if let Some(rec) = &rec {
+                    other = format!("{other}\n{}", binlist::record_string(PREFIX, rec));
+                }
+                let confidence = if rec.is_some() {
+                    CONFIDENCE_HIGH
+                } else {
+                    CONFIDENCE_MEDIUM
+                };
+                cx.raise(build_alert(cx, &evidence, other).set_confidence(confidence))?;
             }
             if let Some(m) = find_email(&t) {
                 cx.raise(build_alert(cx, &span(&t, m), text("otherinfo.email")))?;

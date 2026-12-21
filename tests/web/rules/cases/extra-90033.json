@@ -1,0 +1,515 @@
+[
+ {
+  "name": "extra-90033-dot-parent",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-0.example.com/p HTTP/1.1\r\nHost: sub.c90033-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=.c90033-0.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-parent",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-1.example.com/p HTTP/1.1\r\nHost: sub.c90033-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=c90033-1.example.com; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-parent-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-2.example.com/p HTTP/1.1\r\nHost: sub.c90033-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; DOMAIN=C90033-2.EXAMPLE.COM\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-same",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-3.example.com/p HTTP/1.1\r\nHost: sub.c90033-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=sub.c90033-3.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-longer",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-4.example.com/p HTTP/1.1\r\nHost: sub.c90033-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=x.sub.c90033-4.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-unrelated",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-5.example.com/p HTTP/1.1\r\nHost: sub.c90033-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=other.org\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-suffix-no-dot",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-6.example.com/p HTTP/1.1\r\nHost: sub.c90033-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=b.c90033-6.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-tld",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-7.example.com/p HTTP/1.1\r\nHost: sub.c90033-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-two-loose",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-8.example.com/p HTTP/1.1\r\nHost: sub.c90033-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=c90033-8.example.com\r\nSet-Cookie: b=1\r\nSet-Cookie: c=1; Domain=.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-domain-twice",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-9.example.com/p HTTP/1.1\r\nHost: sub.c90033-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=foo.org; domain=c90033-9.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-xdomain",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-10.example.com/p HTTP/1.1\r\nHost: sub.c90033-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; xdomain=zz; Domain = c90033-10.example.com \r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-quoted",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-11.example.com/p HTTP/1.1\r\nHost: sub.c90033-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=\"c90033-11.example.com\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-npe-earlier",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-12.example.com/p HTTP/1.1\r\nHost: sub.c90033-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\nSet-Cookie: a=2; Domain=c90033-12.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-illegal-earlier",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-13.example.com/p HTTP/1.1\r\nHost: sub.c90033-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: $bad=1\r\nSet-Cookie: a=2; Domain=c90033-13.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-cookie2",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-14.example.com/p HTTP/1.1\r\nHost: sub.c90033-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie2: a=1; Version=1; Domain=c90033-14.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-cookie2-multi",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-15.example.com/p HTTP/1.1\r\nHost: sub.c90033-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie2: a=1; Version=1; Domain=c90033-15.example.com, b=2; Version=1; Domain=c90033-15.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-comma-retry",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-16.example.com/p HTTP/1.1\r\nHost: sub.c90033-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Max-Age=5, Domain=c90033-16.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-empty-domain",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-17.example.com/p HTTP/1.1\r\nHost: sub.c90033-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-dot-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-18.example.com/p HTTP/1.1\r\nHost: sub.c90033-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=.\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-port-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-19.example.com:8443/p HTTP/1.1\r\nHost: sub.c90033-19.example.com:8443\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=c90033-19.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-upper-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://SUB.C90033-20.EXAMPLE.COM/p HTTP/1.1\r\nHost: SUB.C90033-20.EXAMPLE.COM\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=c90033-20.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-ip-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://10.0.0.1/p HTTP/1.1\r\nHost: 10.0.0.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=0.1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-evidence-other-attr",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-22.example.com/p HTTP/1.1\r\nHost: sub.c90033-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; mydomain=x; Domain=c90033-22.example.com; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-no-evidence",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-23.example.com/p HTTP/1.1\r\nHost: sub.c90033-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain=c90033-23.example.com\r\nSet-Cookie: b=1; Domain=.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-name-different-case",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-24.example.com/p HTTP/1.1\r\nHost: sub.c90033-24.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: A=1; Domain=c90033-24.example.com\r\nSet-Cookie: a=1; Domain=c90033-24.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-domain-underscore",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-25.example.com/p HTTP/1.1\r\nHost: sub.c90033-25.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; _domain=1; Domain=c90033-25.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-90033-domain-spaces-eq",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   90033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sub.c90033-26.example.com/p HTTP/1.1\r\nHost: sub.c90033-26.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Domain\t =\tc90033-26.example.com\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

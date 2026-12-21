@@ -1,12 +1,13 @@
 //! 10062 `PiiScanRule` (credit card numbers).
 
+use super::binlist;
 use super::charset_mismatch::java_whitespace;
 use super::debug_errors::{
     OWASP_2017_A03, POLICY_PENTEST, POLICY_QA_STD, ends_with_ascii_ci, tags,
 };
 use super::hash_disclosure::{OWASP_2021_A04, OWASP_2025_A06};
 use crate::web::jericho::Source;
-use crate::web::pscan::alert::{CONFIDENCE_MEDIUM, RISK_HIGH};
+use crate::web::pscan::alert::{CONFIDENCE_HIGH, CONFIDENCE_MEDIUM, RISK_HIGH};
 use crate::web::pscan::messages;
 use crate::web::pscan::scan::{HttpMessage, PassiveScanRule, RuleError, ScanContext};
 use regex::Regex;
@@ -117,18 +118,6 @@ fn is_sci(containing: &[u16]) -> bool {
     FLOAT.is_match(&kept)
 }
 
-/// `BinList.getSingleton().get(evidence) == null`. Every key of commonlib's binlist-data.csv is
-/// six ASCII digits, so only such a prefix needs the list, which this port does not embed.
-fn bin_record_absent(evidence: &str) -> Result<(), RuleError> {
-    let prefix: Vec<u16> = evidence.encode_utf16().take(6).collect();
-    if prefix.len() == 6 && prefix.iter().all(|u| (0x30..=0x39).contains(u)) {
-        return Err(RuleError::Unsupported(
-            "PII credit card BIN lookup (binlist-data.csv not embedded)".into(),
-        ));
-    }
-    Ok(())
-}
-
 fn suitable(msg: &HttpMessage) -> bool {
     let h = &msg.response_header;
     let pdf = h.has_content_type(&["pdf"])
@@ -188,17 +177,22 @@ impl PassiveScanRule for Pii {
                         return Ok(());
                     }
                     if is_valid_luhn(&c.candidate) && !is_sci(&c.containing) {
-                        bin_record_absent(&c.original)?;
+                        let rec = binlist::get(&c.original);
+                        let mut other = messages::format(&format!("{PREFIX}extrainfo"), &[name]);
+                        if let Some(rec) = &rec {
+                            other = format!("{other}\n{}", binlist::record_string(PREFIX, rec));
+                        }
                         let s = |k: &str| messages::string(&format!("{PREFIX}{k}"));
                         let a = cx
                             .new_alert()
                             .set_risk(RISK_HIGH)
-                            .set_confidence(CONFIDENCE_MEDIUM)
+                            .set_confidence(if rec.is_some() {
+                                CONFIDENCE_HIGH
+                            } else {
+                                CONFIDENCE_MEDIUM
+                            })
                             .set_description(s("desc"))
-                            .set_other_info(messages::format(
-                                &format!("{PREFIX}extrainfo"),
-                                &[name],
-                            ))
+                            .set_other_info(other)
                             .set_evidence(c.original.clone())
                             .set_solution(s("soln"))
                             .set_cwe_id(359)

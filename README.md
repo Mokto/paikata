@@ -2805,6 +2805,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | k8s, rbac | Rust with [ureq](https://crates.io/crates/ureq) · MIT/Apache-2.0 and [rustls](https://crates.io/crates/rustls) · Apache-2.0/ISC/MIT; Trivy fallback | Workload configuration and RBAC. |
 | psa-… | Rust with [serde-saphyr](https://crates.io/crates/serde-saphyr) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0; policy behavior pinned to [Kubernetes Pod Security Admission v0.34.13](https://github.com/kubernetes/pod-security-admission/tree/v0.34.13) · Apache-2.0 | [Versioned Baseline and Restricted policy checks](#kubernetes-pod-security). |
 | web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) · Apache-2.0 | Automation Framework spider and passive rules only. |
+| web | [bin-list-data](https://github.com/venelinkochev/bin-list-data) · CC BY 4.0 | Card issuer data for the PII and referrer rules, as ZAP commonlib ships it. |
 | epss, kev | [FIRST EPSS](https://www.first.org/epss/) and [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Optional CVE metadata; no severity changes. Missing data is not a negative result. |
 
 The upstream [Opengrep rules licence](https://github.com/opengrep/opengrep-rules/blob/f1d2b562b414783763fd02a6ed2736eaed622efa/LICENSE)

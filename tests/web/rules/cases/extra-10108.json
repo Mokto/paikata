@@ -1,0 +1,1642 @@
+[
+ {
+  "name": "extra-10108-empty-body",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-text-plain",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<a href=\"https://other.example.org/p\" rel=\"opener\" target=\"_blank\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-no-ct",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "<a href=\"https://other.example.org/p\" rel=\"opener\" target=\"_blank\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ct-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: TEXT/HTML\r\n\r\n",
+    "response_body": "<a href=\"https://other.example.org/p\" rel=\"opener\" target=\"_blank\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ct-xhtml",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<a href=\"https://other.example.org/p\" rel=\"opener\" target=\"_blank\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-status-404",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://other.example.org/p\" rel=\"opener\" target=\"_blank\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"OPENER\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-openers",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"openers\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-noref-opener",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"noreferrer opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-noopener",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"noopener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-both",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"noopener opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-noopener-mixed",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"NoOpEnEr\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-novalue",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-absent",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-cyrillic",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"Оpener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-entity",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"&#111;pener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-unquoted",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=opener target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-attr-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" REL=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-noopener-entity",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"no&#111;pener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-rel-dup",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"noopener\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-target-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" target=\"\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-target-novalue",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" target>t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-target-absent",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-target-self",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" target=\"_self\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-target-upper-attr",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" TARGET=\"_BLANK\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-target-dup",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" target=\"a\" target>t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-absent",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-protorel",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"//other.example.org/x\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-root",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"/other.example.org\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-dot",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"./x\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-dotdot",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"../x\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-relative",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"other.example.org/x\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-query",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"?q=1\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-frag",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"#f\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-same-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"HTTPS://P.EXAMPLE.COM/y\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-same-port",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://p.example.com:8443/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-same-http",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"http://p.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-userinfo",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://p.example.com@other.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-userinfo-same",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org@p.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-space",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-leading-space",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\" https://other.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-bad-escape",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://%zz.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-escaped-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://%70.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-escaped-other",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://%6Fther.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-long-s",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://%C5%BF.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-mailto",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"mailto:a@other.example.org\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-javascript",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"javascript:void(0)\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-noslash",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https:other.example.org\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-ipv6",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://[::1]/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-empty-authority",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"//\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-backslash",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"\\\\other.example.org\\x\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-entity-amp",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/?a=1&amp;b=2\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-entity-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://&#x6F;ther.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-ftp",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"ftp://other.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-suffix",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://p.example.com.evil.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-tab",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\t\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-pct-dot",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://p%2Eexample.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-port-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org:99999/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-href-unicode",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://öther.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-long-s-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://s.example.com/x HTTP/1.1\r\nHost: s.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://%C5%BF.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-kelvin-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://k.example.com/x HTTP/1.1\r\nHost: k.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"http://%E2%84%AA.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-dotless-i-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://i.example.com/x HTTP/1.1\r\nHost: i.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"http://%C4%B1.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-upper-page-host",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://P.EXAMPLE.COM/x HTTP/1.1\r\nHost: P.EXAMPLE.COM\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://p.example.com/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ipv4-page",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://127.0.0.1/x HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"http://127.0.0.2/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-area",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><map><area href=\"https://other.example.org/\" rel=\"opener\" target=\"_blank\"></map></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-area-before-a",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><map><area href=\"https://area.example.org/\" rel=\"opener\" target=\"_blank\"></map><a href=\"https://a.example.org/\" rel=\"opener\" target=\"_blank\">a</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-two-a",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://one.example.org/\" rel=\"opener\" target=\"_blank\">1</a><a href=\"https://two.example.org/\" rel=\"opener\" target=\"_blank\">2</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-upper-tags",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<HTML><A HREF=\"https://other.example.org/\" REL=\"Opener\" TARGET=\"_blank\">X</A></HTML>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-unclosed-a",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><a href=\"https://other.example.org/\" rel=\"opener\" target=\"_blank\">text<p>more</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-nested-a",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://one.example.org/\" rel=\"opener\" target=\"_blank\">1<a href=\"https://two.example.org/\">2</a></a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-comment",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<!-- <a href=\"https://other.example.org/\" rel=\"opener\" target=\"_blank\">x</a> --><p>hi</p>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-first-same-then-other",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://p.example.com/\" rel=\"opener\" target=\"_blank\">s</a><a href=\"https://o.example.org/\" rel=\"opener\" target=\"_blank\">o</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-first-other-noopener-then-other",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://o.example.org/\" rel=\"noopener\" target=\"_blank\">a</a><a href=\"https://o2.example.org/\" rel=\"opener\" target=\"x\">b</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-evidence-multiline",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a\nhref=\"https://other.example.org/\"\nrel=\"opener\"\ntarget=\"_blank\"\n>line1\nline2</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-evidence-unicode",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://other.example.org/\" rel=\"opener\" target=\"_blank\">é😀</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-latin1-body",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=ISO-8859-1\r\n\r\n",
+    "response_body": {
+     "base64": "PGEgaHJlZj0iaHR0cHM6Ly9vdGhlci5leGFtcGxlLm9yZy8iIHJlbD0ib3BlbmVyIiB0YXJnZXQ9Il9ibGFuayI+6TwvYT4="
+    },
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ctx-other",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://p.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ctx-suffix",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://p.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://p.example.com.evil.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ctx-dot-host-no-target",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://p.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://pxexample.com/\">a</a><a href=\"https://o.example.org/\" rel=\"opener\" target=\"_blank\">b</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ctx-dot-host-noopener",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://p.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<a href=\"https://pxexample.com/\" rel=\"noopener\" target=\"_blank\">a</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ctx-scheme",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://p.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"http://p.example.com.x/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10108-ctx-page-outside",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10108
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://q.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "request_header": "GET https://p.example.com/x HTTP/1.1\r\nHost: p.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><a href=\"https://other.example.org/\" rel=\"opener\" target=\"_blank\">t</a></body></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

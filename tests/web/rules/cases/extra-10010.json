@@ -1,0 +1,1864 @@
+[
+ {
+  "name": "extra-10010-plain",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-0.example.com/p HTTP/1.1\r\nHost: c10010-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-httponly-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-1.example.com/p HTTP/1.1\r\nHost: c10010-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; httponly\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-httponly-value",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-2.example.com/p HTTP/1.1\r\nHost: c10010-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; HttpOnly=no; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-httponly-in-first",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-3.example.com/p HTTP/1.1\r\nHost: c10010-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: HttpOnly; a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-httponly-spaced",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-4.example.com/p HTTP/1.1\r\nHost: c10010-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1;   HTTPONLY  ;secure\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-trailing-semicolon",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-5.example.com/p HTTP/1.1\r\nHost: c10010-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1;\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-only-semicolons",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-6.example.com/p HTTP/1.1\r\nHost: c10010-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: ;;\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-no-equals",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-7.example.com/p HTTP/1.1\r\nHost: c10010-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: justaname\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-no-equals-attr",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-8.example.com/p HTTP/1.1\r\nHost: c10010-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: justaname; Path=/x=y\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-blank-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-9.example.com/p HTTP/1.1\r\nHost: c10010-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: =value; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-blank-name-no-semi",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-10.example.com/p HTTP/1.1\r\nHost: c10010-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: =value\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-empty-value",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-11.example.com/p HTTP/1.1\r\nHost: c10010-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie:\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-name-is-cookie",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-12.example.com/p HTTP/1.1\r\nHost: c10010-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: Cookie=1; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-name-is-set",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-13.example.com/p HTTP/1.1\r\nHost: c10010-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: Set=1; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-name-spaces",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-14.example.com/p HTTP/1.1\r\nHost: c10010-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie:   spaced name  = v ; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-set-cookie2",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-15.example.com/p HTTP/1.1\r\nHost: c10010-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie2: b=2; Version=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-both",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-16.example.com/p HTTP/1.1\r\nHost: c10010-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie2: b=2; Version=1\r\nSet-Cookie: a=1\r\nSet-Cookie: c=3; HttpOnly\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-lowercase-header",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-17.example.com/p HTTP/1.1\r\nHost: c10010-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nset-cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-case-twins",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-18.example.com/p HTTP/1.1\r\nHost: c10010-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: A=1\r\nSET-COOKIE: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-earlier-mention",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-19.example.com/p HTTP/1.1\r\nHost: c10010-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Note: see Set-Cookie: z=9 later\r\nSet-Cookie: z=9\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-same-value-twice",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-20.example.com/p HTTP/1.1\r\nHost: c10010-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-value-prefix-of-other",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-21.example.com/p HTTP/1.1\r\nHost: c10010-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Path=/; Secure\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-unicode-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-22.example.com/p HTTP/1.1\r\nHost: c10010-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: café=1; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-nbsp-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-23.example.com/p HTTP/1.1\r\nHost: c10010-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie:  =1; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-http-scheme",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10010-24.example.com/p HTTP/1.1\r\nHost: c10010-24.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-status-404",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-25.example.com/p HTTP/1.1\r\nHost: c10010-25.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-status-302",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-26.example.com/p HTTP/1.1\r\nHost: c10010-26.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-samesite-none",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-27.example.com/p HTTP/1.1\r\nHost: c10010-27.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; SameSite=None\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-samesite-lax",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-28.example.com/p HTTP/1.1\r\nHost: c10010-28.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; samesite=lax\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-samesite-strict",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-29.example.com/p HTTP/1.1\r\nHost: c10010-29.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; SameSite = Strict \r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-samesite-bad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-30.example.com/p HTTP/1.1\r\nHost: c10010-30.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; SameSite=Bogus\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-samesite-empty",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-31.example.com/p HTTP/1.1\r\nHost: c10010-31.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; SameSite=\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-samesite-noeq",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-32.example.com/p HTTP/1.1\r\nHost: c10010-32.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; SameSite\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-secure-flag",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-33.example.com/p HTTP/1.1\r\nHost: c10010-33.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Secure; HttpOnly; SameSite=Lax\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-secure-value",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-34.example.com/p HTTP/1.1\r\nHost: c10010-34.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; secure=false\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-0",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-35.example.com/p HTTP/1.1\r\nHost: c10010-35.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d0=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-1",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-36.example.com/p HTTP/1.1\r\nHost: c10010-36.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d1=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-2",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-37.example.com/p HTTP/1.1\r\nHost: c10010-37.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d2=1; Expires=Tue, 21 Dec 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-3",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-38.example.com/p HTTP/1.1\r\nHost: c10010-38.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d3=1; Expires=21 Dec 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-4",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-39.example.com/p HTTP/1.1\r\nHost: c10010-39.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d4=1; Expires=Tue, 21 Dec 2027 16:31 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-5",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-40.example.com/p HTTP/1.1\r\nHost: c10010-40.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d5=1; Expires=tue, 21 dec 2027 16:31:30 gmt; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-6",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-41.example.com/p HTTP/1.1\r\nHost: c10010-41.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d6=1; Expires=Tue, 1 Dec 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-7",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-42.example.com/p HTTP/1.1\r\nHost: c10010-42.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d7=1; Expires=Wed, 1 Dec 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-8",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-43.example.com/p HTTP/1.1\r\nHost: c10010-43.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d8=1; Expires=Wed, 01 Dec 2027 6:1:3 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-9",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-44.example.com/p HTTP/1.1\r\nHost: c10010-44.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d9=1; Expires=Wed, 01 Dec 02027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-10",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-45.example.com/p HTTP/1.1\r\nHost: c10010-45.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d10=1; Expires=Wed, 01 Dec 27 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-11",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-46.example.com/p HTTP/1.1\r\nHost: c10010-46.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d11=1; Expires=Wed, 01 Dec 2027 16:31:30 +0100; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-12",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-47.example.com/p HTTP/1.1\r\nHost: c10010-47.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d12=1; Expires=Wed, 01 Dec 2027 16:31:30 -0130; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-13",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-48.example.com/p HTTP/1.1\r\nHost: c10010-48.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d13=1; Expires=Wed, 01 Dec 2027 16:31:30 +01; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-14",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-49.example.com/p HTTP/1.1\r\nHost: c10010-49.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d14=1; Expires=Wed, 01 Dec 2027 16:31:30 +01:00; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-15",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-50.example.com/p HTTP/1.1\r\nHost: c10010-50.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d15=1; Expires=Wed, 01 Dec 2027 16:31:30 +2400; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-16",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-51.example.com/p HTTP/1.1\r\nHost: c10010-51.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d16=1; Expires=Wed, 01 Dec 2027 16:31:30 UTC; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-17",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-52.example.com/p HTTP/1.1\r\nHost: c10010-52.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d17=1; Expires=Wed, 01 Dec 2027 16:31:30 Z; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-18",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-53.example.com/p HTTP/1.1\r\nHost: c10010-53.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d18=1; Expires=Wed, 01 Dec 2027 24:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-19",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-54.example.com/p HTTP/1.1\r\nHost: c10010-54.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d19=1; Expires=Tue, 30 Nov 2027 24:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-20",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-55.example.com/p HTTP/1.1\r\nHost: c10010-55.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d20=1; Expires=Wed, 01 Dec 2027 23:59:60 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-21",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-56.example.com/p HTTP/1.1\r\nHost: c10010-56.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d21=1; Expires=Wed, 31 Feb 2027 10:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-22",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-57.example.com/p HTTP/1.1\r\nHost: c10010-57.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d22=1; Expires=Sun, 28 Feb 2027 10:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-23",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-58.example.com/p HTTP/1.1\r\nHost: c10010-58.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d23=1; Expires=Fri, 01 Jan 2027 10:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-24",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-59.example.com/p HTTP/1.1\r\nHost: c10010-59.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d24=1; Expires=3, 01 Dec 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-25",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-60.example.com/p HTTP/1.1\r\nHost: c10010-60.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d25=1; Expires=Wed, +1 Dec 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-26",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-61.example.com/p HTTP/1.1\r\nHost: c10010-61.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d26=1; Expires=Wed, 01 12 2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-27",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-62.example.com/p HTTP/1.1\r\nHost: c10010-62.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d27=1; Expires=Wed, 01 Dec 123456789 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-28",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-63.example.com/p HTTP/1.1\r\nHost: c10010-63.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d28=1; Expires=Wed, 01 Dec 2027 16:31:30 GMT0; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-29",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-64.example.com/p HTTP/1.1\r\nHost: c10010-64.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d29=1; Expires=Wed, 01-Dec-2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-30",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-65.example.com/p HTTP/1.1\r\nHost: c10010-65.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d30=1; Expires=Wed, 1-Dec-2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-31",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-66.example.com/p HTTP/1.1\r\nHost: c10010-66.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d31=1; Expires=wed, 01-Dec-2027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-32",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-67.example.com/p HTTP/1.1\r\nHost: c10010-67.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d32=1; Expires=Wed, 01-Dec-27 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-33",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-68.example.com/p HTTP/1.1\r\nHost: c10010-68.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d33=1; Expires=Wed, 01-Dec-2027 16:31:30 UT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-34",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-69.example.com/p HTTP/1.1\r\nHost: c10010-69.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d34=1; Expires=Wed, 01-Dec-2027 16:31:30 gmt; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-35",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-70.example.com/p HTTP/1.1\r\nHost: c10010-70.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d35=1; Expires=Wed, 01-Dec-2027 16:31:30 GMTx; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-36",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-71.example.com/p HTTP/1.1\r\nHost: c10010-71.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d36=1; Expires=Wed, 01-Dec-+12027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-37",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-72.example.com/p HTTP/1.1\r\nHost: c10010-72.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d37=1; Expires=Wed, 01-Dec-12027 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-38",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-73.example.com/p HTTP/1.1\r\nHost: c10010-73.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d38=1; Expires=Wednesday, 01-Dec-27 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-39",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-74.example.com/p HTTP/1.1\r\nHost: c10010-74.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d39=1; Expires=wednesday, 01-dec-27 16:31:30 gmt; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-40",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-75.example.com/p HTTP/1.1\r\nHost: c10010-75.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d40=1; Expires=Wednesday, 01-December-27 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-41",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-76.example.com/p HTTP/1.1\r\nHost: c10010-76.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d41=1; Expires=Wednesday, 01-Dec-75 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-42",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-77.example.com/p HTTP/1.1\r\nHost: c10010-77.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d42=1; Expires=Monday, 01-Dec-76 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-43",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-78.example.com/p HTTP/1.1\r\nHost: c10010-78.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d43=1; Expires=Thursday, 01-Jan-70 00:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-44",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-79.example.com/p HTTP/1.1\r\nHost: c10010-79.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d44=1; Expires=Wednesday, 01-Dec-27 16:31:30 Z; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-45",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-80.example.com/p HTTP/1.1\r\nHost: c10010-80.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d45=1; Expires=Wednesday, 01-Junee-27 16:31:30 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-46",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-81.example.com/p HTTP/1.1\r\nHost: c10010-81.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d46=1; Expires=Wed Dec  1 16:31:30 2027; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-47",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-82.example.com/p HTTP/1.1\r\nHost: c10010-82.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d47=1; Expires=Wed Dec 01 16:31:30 2027; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-48",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-83.example.com/p HTTP/1.1\r\nHost: c10010-83.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d48=1; Expires=Wed Dec 1 16:31:30 2027; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-49",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-84.example.com/p HTTP/1.1\r\nHost: c10010-84.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d49=1; Expires=Sat Dec 11 16:31:30 2027; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-50",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-85.example.com/p HTTP/1.1\r\nHost: c10010-85.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d50=1; Expires=Wed Dec  1 16:31:30 +12027; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-51",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-86.example.com/p HTTP/1.1\r\nHost: c10010-86.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d51=1; Expires=Thu Jan  1 00:00:00 1970; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-52",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-87.example.com/p HTTP/1.1\r\nHost: c10010-87.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d52=1; Expires=; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-53",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-88.example.com/p HTTP/1.1\r\nHost: c10010-88.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d53=1; Expires=0; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-54",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-89.example.com/p HTTP/1.1\r\nHost: c10010-89.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d54=1; Expires=now; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-55",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-90.example.com/p HTTP/1.1\r\nHost: c10010-90.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d55=1; Expires=Thu, 01 Jan 1970 00:00:00; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-56",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-91.example.com/p HTTP/1.1\r\nHost: c10010-91.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d56=1; Expires=Frı, 01 Jan 2100 00:00:00 GMT; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-57",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-92.example.com/p HTTP/1.1\r\nHost: c10010-92.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: d57=1; Expires=Wed, 01 Dec 2027 16:31:30 GMT+1; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-noeq",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-93.example.com/p HTTP/1.1\r\nHost: c10010-93.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Expires\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-spaced",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-94.example.com/p HTTP/1.1\r\nHost: c10010-94.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1;  expires =  Fri, 01 Jan 2100 00:00:00 GMT  ; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-mixed",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-95.example.com/p HTTP/1.1\r\nHost: c10010-95.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: old=1; Expires=Thu, 01 Jan 1970 00:00:00 GMT\r\nSet-Cookie: new=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-twice",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-96.example.com/p HTTP/1.1\r\nHost: c10010-96.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; Expires=Fri, 01 Jan 2100 00:00:00 GMT; Expires=Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10010-expires-first-elem",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10010
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10010-97.example.com/p HTTP/1.1\r\nHost: c10010-97.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: Expires=Thu, 01 Jan 1970 00:00:00 GMT\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]
