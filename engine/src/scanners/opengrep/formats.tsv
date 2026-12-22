@@ -3857,3 +3857,858 @@ taint.kt	"suspend fun f(call: ApplicationCall) { val x = call.request.queryParam
 taint.kt	"enum class E { P { override fun f(request: HttpServletRequest) { rt.exec(request.getParameter(\"a\")) } } }\n"	kotlin-command-injection:73:98
 taint.kt	"fun f(request: HttpServletRequest) { rt.exec(g { request.getParameter(\"a\") }) }\nfun g(q: () -> String): String { return q() }\n"	kotlin-command-injection:45:76
 taint.kt	"inline fun <reified T> g(a: T) { rt.exec(a) }\nfun f(request: HttpServletRequest) { g<String>(request.getParameter(\"a\")) }\n"	kotlin-command-injection:41:42
+taint.kt	"fun f(s: String): Any {\nrequire(s in L)\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(s in L)\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(s in L)\nreturn jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(s in L)\nif (z) { val rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng() }\n}\n"	
+taint.kt	"fun f(s: String): Any {\ncheck(s in L)\nval q = \"SELECT * FROM users ORDER BY $s\"\njdbc.queryForList(q)\n}\n"	
+taint.kt	"fun f(s: String): Any {\ncheck(s in L)\ng()\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng()\n}\n"	
+taint.kt	"fun f(s: String): Any {\ncheck(s in L)\ng(jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\"))\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(L.contains(s))\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nreturn rows\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(L.contains(s))\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\njdbc.queryForList(\"SELECT $d\")\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(L.contains(s))\nval rows = jdbc.queryForList(\"SELECT \" + s)\ng()\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(s in L) { \"x\" }\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(s in L) { \"x\" }\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(s: String): Any {\nrequire(s in L) { \"x\" }\njdbc.queryForList(\"SELECT \" + s)\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) return 1\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) return 1\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) return 1\nreturn jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) return 1\nif (z) { val rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng() }\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) { return 1 }\nval q = \"SELECT * FROM users ORDER BY $s\"\njdbc.queryForList(q)\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) { return 1 }\ng()\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng()\n}\n"	
+taint.kt	"fun f(s: String): Any {\nif (s !in L) { return 1 }\ng(jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\"))\n}\n"	
+taint.kt	"fun f(s: String): Any {\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nreturn rows\n}\n"	kotlin-sql-injection:53:86
+taint.kt	"fun f(s: String): Any {\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\njdbc.queryForList(\"SELECT $d\")\n}\n"	kotlin-sql-injection:53:86
+taint.kt	"fun f(s: String): Any {\nval rows = jdbc.queryForList(\"SELECT \" + s)\ng()\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(s in L)\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(s in L)\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(s in L)\njdbc.queryForList(\"SELECT \" + s)\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\ncheck(s in L)\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\ncheck(s in L)\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\ncheck(s in L)\nreturn jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\ncheck(s in L)\nif (z) { val rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng() }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(L.contains(s))\nval q = \"SELECT * FROM users ORDER BY $s\"\njdbc.queryForList(q)\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(L.contains(s))\ng()\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng()\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(L.contains(s))\ng(jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\"))\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(s in L) { \"x\" }\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nreturn rows\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(s in L) { \"x\" }\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\njdbc.queryForList(\"SELECT $d\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nrequire(s in L) { \"x\" }\nval rows = jdbc.queryForList(\"SELECT \" + s)\ng()\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) return 1\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) return 1\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) return 1\njdbc.queryForList(\"SELECT \" + s)\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) { return 1 }\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) { return 1 }\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) { return 1 }\nreturn jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nif (s !in L) { return 1 }\nif (z) { val rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng() }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String): Any {\nval q = \"SELECT * FROM users ORDER BY $s\"\njdbc.queryForList(q)\n}\n"	kotlin-sql-injection:98:99
+taint.kt	"fun f(@RequestParam s: String): Any {\ng()\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng()\n}\n"	kotlin-sql-injection:71:104
+taint.kt	"fun f(@RequestParam s: String): Any {\ng(jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\"))\n}\n"	kotlin-sql-injection:58:91
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(s in L)\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nreturn rows\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(s in L)\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\njdbc.queryForList(\"SELECT $d\")\n}\n"	kotlin-sql-injection:161:172
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(s in L)\nval rows = jdbc.queryForList(\"SELECT \" + s)\ng()\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\ncheck(s in L)\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\ncheck(s in L)\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\ncheck(s in L)\njdbc.queryForList(\"SELECT \" + s)\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(L.contains(s))\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(L.contains(s))\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(L.contains(s))\nreturn jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(L.contains(s))\nif (z) { val rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng() }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(s in L) { \"x\" }\nval q = \"SELECT * FROM users ORDER BY $s\"\njdbc.queryForList(q)\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(s in L) { \"x\" }\ng()\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng()\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nrequire(s in L) { \"x\" }\ng(jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\"))\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (s !in L) return 1\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nreturn rows\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (s !in L) return 1\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\njdbc.queryForList(\"SELECT $d\")\n}\n"	kotlin-sql-injection:167:178
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (s !in L) return 1\nval rows = jdbc.queryForList(\"SELECT \" + s)\ng()\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (s !in L) { return 1 }\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (s !in L) { return 1 }\nval rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (s !in L) { return 1 }\njdbc.queryForList(\"SELECT \" + s)\n}\n"	
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	kotlin-sql-injection:81:114
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\njdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\nif (d !in L) { println(\"x\") }\n}\n"	kotlin-sql-injection:81:114
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nreturn jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\n}\n"	kotlin-sql-injection:88:121
+taint.kt	"fun f(@RequestParam s: String, @RequestParam d: String): Any {\nif (z) { val rows = jdbc.queryForList(\"SELECT * FROM users ORDER BY $s\")\ng() }\n}\n"	kotlin-sql-injection:101:134
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:48:77
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:48:79
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:48:93
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:48:82
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:48:80
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	kotlin-sql-injection:48:88
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	kotlin-sql-injection:48:96
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:48:78
+taint.kt	"fun f(s: String, d: String) {\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:48:83
+taint.kt	"fun f(s: String, d: String) {\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:92:93
+taint.kt	"fun f(s: String, d: String) {\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:94:95
+taint.kt	"fun f(s: String, d: String) {\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:108:109
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:60:105
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:60:90
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:60:95
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:120:121
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\") }\n}\n"	kotlin-sql-injection:62:107
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"$s SELECT a FROM b\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s)) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\") }\n}\n"	kotlin-sql-injection:62:92
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\") }\n}\n"	kotlin-sql-injection:62:97
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) } }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) } }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:122:123
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\") else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\") else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\") else g()\n}\n"	kotlin-sql-injection:60:105
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\") else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"$s SELECT a FROM b\") else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s) else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s)) else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)) else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\") else g()\n}\n"	kotlin-sql-injection:60:90
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\") else g()\n}\n"	kotlin-sql-injection:60:95
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) } else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) } else g()\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) } else g()\n}\n"	kotlin-sql-injection:120:121
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:98
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:69:100
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:69:114
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:69:103
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:69:101
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	kotlin-sql-injection:69:109
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	kotlin-sql-injection:69:117
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:99
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:69:104
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:113:114
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:115:116
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) g() else run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:129:130
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:65:110
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:65:95
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:65:100
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z && s in L) run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:125:126
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\") }\n}\n"	kotlin-sql-injection:67:112
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"$s SELECT a FROM b\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s)) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\") }\n}\n"	kotlin-sql-injection:67:97
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\") }\n}\n"	kotlin-sql-injection:67:102
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) } }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) } }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L && z) { run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:127:128
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:67:112
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:67:97
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:67:102
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.contains(s)) run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:127:128
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:68:113
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:68:98
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:68:103
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) return\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:128:129
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:76:121
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:76:106
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:76:111
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g()\nreturn }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:136:137
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:69:114
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:99
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:69:104
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) throw e\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:129:130
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:73:118
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:73:103
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:73:108
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { throw e }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:133:134
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:69:114
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:99
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:69:104
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) s = \"a\"\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:129:130
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:73:118
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:73:103
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:73:108
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { s = \"a\" }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:133:134
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:73:118
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:73:103
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:73:108
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (z || s !in L) return\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:133:134
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:77:122
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:77:107
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:77:112
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L || z) { return }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:137:138
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:75:120
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:75:105
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:75:110
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) return\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:135:136
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:80:125
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:80:110
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:80:115
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (!L.contains(s)) { s = \"a\" }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:140:141
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:64:109
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:64:94
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:64:99
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(s in L)\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:124:125
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:62:107
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:62:92
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:62:97
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(s in L)\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:122:123
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:71:116
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:71:101
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:71:106
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(L.contains(s))\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:131:132
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:69:114
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:99
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:69:104
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ncheck(L.contains(s))\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:129:130
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:64:93
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:64:95
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:64:109
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:64:98
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:64:96
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:64:94
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:64:99
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:108:109
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:110:111
+taint.kt	"fun f(s: String, d: String) {\nrequire(d in L)\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:124:125
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:68:97
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:68:99
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:68:113
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:68:102
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:68:100
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:68:98
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:68:103
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:112:113
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:114:115
+taint.kt	"fun f(s: String, d: String) {\nif (d !in L) return\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:128:129
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\") }\n}\n"	kotlin-sql-injection:67:96
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\") }\n}\n"	kotlin-sql-injection:67:98
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\") }\n}\n"	kotlin-sql-injection:67:112
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\") }\n}\n"	kotlin-sql-injection:67:101
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"$s SELECT a FROM b\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s) }\n}\n"	kotlin-sql-injection:67:99
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s)) }\n}\n"	kotlin-sql-injection:67:107
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)) }\n}\n"	kotlin-sql-injection:67:115
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\") }\n}\n"	kotlin-sql-injection:67:97
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\") }\n}\n"	kotlin-sql-injection:67:102
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:111:112
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:113:114
+taint.kt	"fun f(s: String, d: String) {\nwhen (s) { in L -> run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:127:128
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\") }\n}\n"	kotlin-sql-injection:63:92
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\") }\n}\n"	kotlin-sql-injection:63:94
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\") }\n}\n"	kotlin-sql-injection:63:108
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\") }\n}\n"	kotlin-sql-injection:63:97
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"$s SELECT a FROM b\") }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s) }\n}\n"	kotlin-sql-injection:63:95
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s)) }\n}\n"	kotlin-sql-injection:63:103
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)) }\n}\n"	kotlin-sql-injection:63:111
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\") }\n}\n"	kotlin-sql-injection:63:93
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\") }\n}\n"	kotlin-sql-injection:63:98
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:107:108
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:109:110
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) } }\n}\n"	kotlin-sql-injection:123:124
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:98
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:69:100
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:69:114
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:69:103
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:69:101
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	kotlin-sql-injection:69:109
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	kotlin-sql-injection:69:117
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:69:99
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:69:104
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:113:114
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:115:116
+taint.kt	"fun f(s: String, d: String) {\nif (s !in L) { g() }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:129:130
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:70:115
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:70:100
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:70:105
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) run { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) run { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (L.containsKey(s)) run { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:130:131
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:75:104
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:75:106
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:75:120
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:75:109
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:75:107
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	kotlin-sql-injection:75:115
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	kotlin-sql-injection:75:123
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:75:105
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:75:110
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:119:120
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:121:122
+taint.kt	"fun f(s: String, d: String) {\ns.let { require(it in L) }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:135:136
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:68:97
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b ORDER BY ${s}\")\n}\n"	kotlin-sql-injection:68:99
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = ${s.d} AND e = $f\")\n}\n"	kotlin-sql-injection:68:113
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"\"\"SELECT a FROM b WHERE c = $s\"\"\")\n}\n"	kotlin-sql-injection:68:102
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"$s SELECT a FROM b\")\n}\n"	
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s)\n}\n"	kotlin-sql-injection:68:100
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE c = %s\".format(s))\n}\n"	kotlin-sql-injection:68:108
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s))\n}\n"	kotlin-sql-injection:68:116
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT $d FROM b ORDER BY $s\")\n}\n"	kotlin-sql-injection:68:98
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nstmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = $s\")\n}\n"	kotlin-sql-injection:68:103
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nrun { val q = \"SELECT a FROM b ORDER BY $s\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:112:113
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nrun { val q = \"SELECT a FROM b ORDER BY ${s}\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:114:115
+taint.kt	"fun f(s: String, d: String) {\nif (s in L) { g() }\nrun { val q = \"SELECT a FROM b WHERE c = ${s.d} AND e = $f\"\nstmt.executeQuery(q) }\n}\n"	kotlin-sql-injection:128:129
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	java-sql-injection:57:88
+taint.java	"class A { void f(String s, String d) { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:101:102
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	java-sql-injection:57:96
+taint.java	"class A { void f(String s, String d) { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	java-sql-injection:109:110
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:57:93
+taint.java	"class A { void f(String s, String d) { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:106:107
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:57:113
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	java-sql-injection:57:105
+taint.java	"class A { void f(String s, String d) { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	java-sql-injection:118:119
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	java-sql-injection:57:94
+taint.java	"class A { void f(String s, String d) { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:107:108
+taint.java	"class A { void f(String s, String d) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:76:112
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:76:132
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:78:114
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:127:128
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:78:134
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } else { g(); } } }\n"	java-sql-injection:78:114
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } else { g(); } } }\n"	java-sql-injection:127:128
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } else { g(); } } }\n"	java-sql-injection:78:134
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } else { g(); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	java-sql-injection:92:123
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	java-sql-injection:136:137
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	java-sql-injection:92:131
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	java-sql-injection:144:145
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:92:128
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:141:142
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:92:148
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	java-sql-injection:92:140
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	java-sql-injection:153:154
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	java-sql-injection:92:129
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	java-sql-injection:142:143
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } else { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:81:117
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:81:137
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z && L.contains(s)) stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:83:119
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:132:133
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:83:139
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s) && z) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:85:121
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:134:135
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:85:141
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:89:125
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:138:139
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:89:145
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:95:131
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:144:145
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:95:151
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); throw e; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:86:122
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:135:136
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:86:142
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) throw e; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:86:122
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:135:136
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:86:142
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) s = \"a\"; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:90:126
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:139:140
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:90:146
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { s = \"a\"; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:90:126
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:139:140
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:90:146
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (z || !L.contains(s)) return; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:94:130
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:143:144
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:94:150
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s) || z) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	java-sql-injection:89:120
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:133:134
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	java-sql-injection:89:128
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	java-sql-injection:141:142
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:89:125
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:138:139
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:89:145
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	java-sql-injection:89:126
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:139:140
+taint.java	"class A { void f(String s, String d) { if (!L.contains(d)) { return; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	java-sql-injection:79:110
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	java-sql-injection:123:124
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	java-sql-injection:79:118
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	java-sql-injection:131:132
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:79:115
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:128:129
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:79:135
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	java-sql-injection:79:127
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	java-sql-injection:140:141
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	java-sql-injection:79:116
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	java-sql-injection:129:130
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	java-sql-injection:86:117
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:130:131
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	java-sql-injection:86:125
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	java-sql-injection:138:139
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:86:122
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:135:136
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:86:142
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	java-sql-injection:86:134
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	java-sql-injection:147:148
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	java-sql-injection:86:123
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:136:137
+taint.java	"class A { void f(String s, String d) { if (!L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:81:117
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:130:131
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:81:137
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.containsKey(s)) { stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } }\n"	java-sql-injection:85:116
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:129:130
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } }\n"	java-sql-injection:85:124
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } }\n"	java-sql-injection:137:138
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } }\n"	java-sql-injection:85:121
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } }\n"	java-sql-injection:134:135
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } }\n"	java-sql-injection:85:141
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } }\n"	java-sql-injection:85:133
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } }\n"	java-sql-injection:146:147
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } }\n"	java-sql-injection:85:122
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } }\n"	java-sql-injection:135:136
+taint.java	"class A { void f(String s, String d) { if (L.contains(s)) { g(); } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:99:135
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:148:149
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:99:155
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { while (z) { if (!L.contains(s)) continue; stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(\"SELECT a FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } String q = \"SELECT a FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(\"SELECT a FROM b WHERE c = '\" + s + \"'\"); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } String q = \"SELECT a FROM b WHERE c = '\" + s + \"'\"; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = '\" + s + \"'\" : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(\"SELECT a FROM b WHERE c = \" + s.d()); } } }\n"	java-sql-injection:99:135
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } String q = \"SELECT a FROM b WHERE c = \" + s.d(); stmt.executeQuery(q); } } }\n"	java-sql-injection:148:149
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE c = \" + s.d() : d); } } }\n"	java-sql-injection:99:155
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(String.format(\"SELECT a FROM b WHERE c = %s\", s)); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } String q = String.format(\"SELECT a FROM b WHERE c = %s\", s); stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(L.contains(s) ? String.format(\"SELECT a FROM b WHERE c = %s\", s) : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(\"SELECT \" + d + \" FROM b ORDER BY \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } String q = \"SELECT \" + d + \" FROM b ORDER BY \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(L.contains(s) ? \"SELECT \" + d + \" FROM b ORDER BY \" + s : d); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(\"SELECT a FROM b WHERE \" + \"c = \" + s); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } String q = \"SELECT a FROM b WHERE \" + \"c = \" + s; stmt.executeQuery(q); } } }\n"	
+taint.java	"class A { void f(String s, String d) { for (;;) { if (!L.contains(s)) { break; } stmt.executeQuery(L.contains(s) ? \"SELECT a FROM b WHERE \" + \"c = \" + s : d); } } }\n"	

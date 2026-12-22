@@ -520,7 +520,7 @@ fn formats_match_recorded_opengrep_results() {
         assert!(failed || error.is_none(), "{name}: {src}");
         files += 1;
     }
-    assert!(files > 3800);
+    assert!(files > 4700);
 }
 
 /// Opengrep misses these, or reads the lines after them as part of the same instruction.

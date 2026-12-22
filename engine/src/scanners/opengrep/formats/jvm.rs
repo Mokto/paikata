@@ -1,5 +1,5 @@
 //! Lowers Java and Kotlin to one tree, so a policy for both languages is a single pattern.
-use super::matcher::{Kind, Language, Node, Text, far};
+use super::matcher::{Kind, Language, Node, SEGMENT, Text, far};
 use program::{Build, Program};
 use regex::Regex;
 use std::{
@@ -1684,9 +1684,9 @@ impl<'s> Lower<'s> {
                 out.push(self.word(k))
             } else if let Some(last) = out.last_mut().filter(|l| l.kind == Kind::Lit) {
                 last.end = k.end_byte();
-                last.text = self.src[last.start..last.end].into();
+                last.text = format!("{SEGMENT}{}", &self.src[last.start..last.end]).into();
             } else {
-                let mut text = self.node(self.text(k), k, Vec::new());
+                let mut text = self.node(&format!("{SEGMENT}{}", self.text(k)), k, Vec::new());
                 text.kind = Kind::Lit;
                 out.push(text)
             }

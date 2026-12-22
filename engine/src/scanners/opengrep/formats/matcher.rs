@@ -117,6 +117,9 @@ impl Node {
     }
 }
 
+/// Starts the text between the values of a Kotlin string template.
+pub(super) const SEGMENT: char = '\u{1}';
+
 type Env<'t> = Vec<(String, &'t Node)>;
 
 fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
@@ -299,7 +302,8 @@ fn matches<'t>(
             sequence(left, &p.kids, &n.kids, env, then)
         }
         (Kind::Meta, _) => {
-            if n.text != "named" && bind(env, &p.text, n) {
+            // The text between a template's values isn't a value.
+            if n.text != "named" && !n.text.starts_with(SEGMENT) && bind(env, &p.text, n) {
                 then(env);
             }
             // A cast also counts as the value in it.
