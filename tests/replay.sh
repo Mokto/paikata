@@ -13,7 +13,10 @@ case "${0##*/}:$1" in
     git:*)
         case " $* " in
             *" init "*) /bin/mkdir .git ;;
-            *" checkout "*) echo 'FROM scratch' > Dockerfile; printf '\n%s\n' AKIAQ3EGRIP5TBCWH7KD > example.env ;;
+            *" checkout "*)
+                /bin/mkdir -p .github/workflows
+                /bin/cp '@WORKFLOW@' .github/workflows/
+                echo 'FROM scratch' > Dockerfile; printf '\n%s\n' AKIAQ3EGRIP5TBCWH7KD > example.env ;;
             *" rev-parse "*) echo @REVISION@ ;;
             *" log "*)
                 echo 'commit @REVISION@'
@@ -35,7 +38,7 @@ case "${0##*/}:$1" in
         result=repo.cdx ;;
     paikata-trivy:manifests) echo '{"Checks":[],"Private":{},"Issues":[],"Incomplete":false}'; exit 0 ;;
     paikata-decode:*)
-        echo '{"files":[null,[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"inert":[false,false,false],"ansible":false,"terraform":null,"reviewed_manifests":0,"rules":{},"private":{}}'
+        echo '{"files":[null,null,[{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"demo"}}],null],"inert":[false,false,false,false],"ansible":false,"terraform":null,"reviewed_manifests":0,"rules":{},"private":{}}'
         exit 0 ;;
     paikata-trivy:config)
         if [ -f "$last/native.yaml" ]; then

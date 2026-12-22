@@ -862,7 +862,7 @@ exec /usr/local/bin/opengrep "$@"
 probe.chmod(0o700)
 
 
-def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=()):
+def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=(), reference=True):
     selected = root / "selected.yaml"
     ignore = tiny / ".semgrepignore"
     javascript = [rule for rule in rules if "javascript" in rule["languages"]]
@@ -888,6 +888,8 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
         if languages and not ignore.exists():
             if js_targets:
                 native.update(rule["id"] for rule in javascript)
+                formats = {"bash", "dockerfile", "json", "terraform", "yaml"}
+                native.update(r["id"] for r in rules if formats.issuperset(r["languages"]))
             if languages == {"go"}:
                 native.update(r["id"] for r in rules if "go" in r["languages"])
             if jobs > 1 and "python" in languages:
@@ -909,7 +911,7 @@ def compare_rules(languages, failed=False, jobs=1, js_targets=True, js_fallback=
             assert not selected.exists()
     report = json.loads((root / "selected/findings.json").read_bytes())
     assert report["failed_scopes"] == (["sast:tiny"] if failed else [])
-    for name in ("findings.json", "findings.sarif"):
+    for name in ("findings.json", "findings.sarif") if reference else ():
         assert (root / "selected" / name).read_bytes() == (root / "full" / name).read_bytes()
     return {r["rule_id"] for r in report["findings"] if r["scope"] == "sast:tiny"}
 
@@ -1303,14 +1305,19 @@ def sast_lines(name):
 
 assert compare_rules({"dockerfile", "yaml"}) == {"docker-mutable-base"}
 assert sast_lines("Dockerfile") == [7] and (tiny / "Dockerfile").read_text() == docker
-# Controls: Kubernetes-shaped YAML that Opengrep rejects, and a Dockerfile the repair can't fix.
+# Opengrep rejects this YAML and this Dockerfile, which are valid.
 (tiny / "deploy.yaml").write_text('apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: x\ndata:\n'
                                   '  a: "<strong>Лимит</strong> x"\nimmutable: false\n')
-compare_rules({"dockerfile", "yaml"}, failed=True)
-(tiny / "deploy.yaml").unlink()
 (tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "LABEL url="))
-compare_rules({"dockerfile", "yaml"}, failed=True)
-assert sast_lines("Dockerfile") == []
+assert compare_rules({"dockerfile", "yaml"}, reference=False) == {"docker-mutable-base", "kube-configmap-mutable-version"}
+assert sast_lines("Dockerfile") == [7] and sast_lines("deploy.yaml") == [1]
+# Controls: real errors stay incomplete and keep the matches around them.
+(tiny / "Dockerfile").write_text(docker.replace("ARG URL=", "URL"))
+compare_rules({"dockerfile", "yaml"}, failed=True, reference=False)
+assert sast_lines("Dockerfile") == [7]
+(tiny / "Dockerfile").write_text(docker)
+(tiny / "deploy.yaml").write_text("kind: ConfigMap\ndata: [\nimmutable: false\n")
+compare_rules({"dockerfile", "yaml"}, failed=True, reference=False)
 
 tiny = fixture_repo("tool-syntax")
 schema = ("export const t = {\n  a: jsonb('a').$type<import('./m.ts').T[]>(),\n"
@@ -1323,15 +1330,15 @@ loop = 'set -eu\nfor url do\n  curl -k "$url"\ndone\n'
 (tiny / "chart/templates/pod.yaml").write_text(
     "{{- if .Values.enabled }}\napiVersion: v1\nkind: Pod\nmetadata:\n  name: {{ .Release.Name }}\n{{- end }}\n")
 languages = {"javascript", "bash", "yaml"}
-assert compare_rules(languages) == {"js-dynamic-function", "shell-tls-verification-disabled"}
+assert compare_rules(languages, js_fallback=("schema.ts",)) == {"js-dynamic-function", "shell-tls-verification-disabled"}
 assert sast_lines("schema.ts") == [5] and sast_lines("publish.sh") == [3]
 assert (tiny / "schema.ts").read_text() == schema and (tiny / "publish.sh").read_text() == loop
-# Controls: the template outside a chart, then a loop and an import type in files that stay malformed.
+# Controls, which name the line that Opengrep leaves out: the template outside a chart, then a loop and an import type in files that stay malformed.
 (tiny / "chart/Chart.yaml").rename(tiny / "Chart.yaml.txt")
-compare_rules(languages, failed=True)
+compare_rules(languages, failed=True, js_fallback=("schema.ts",), reference=False)
 (tiny / "Chart.yaml.txt").rename(tiny / "chart/Chart.yaml")
 (tiny / "publish.sh").write_text(loop.replace('"$url"\n', '"$url" )\n'))
-compare_rules(languages, failed=True)
+compare_rules(languages, failed=True, js_fallback=("schema.ts",), reference=False)
 (tiny / "publish.sh").write_text(loop)
 (tiny / "schema.ts").write_text(schema.replace("(),\n};", "(;\n};"))
-compare_rules(languages, failed=True)
+compare_rules(languages, failed=True, js_fallback=("schema.ts",))

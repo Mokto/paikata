@@ -1,0 +1,791 @@
+//! Matches `rules.yaml` patterns: a small tree per format, patterns lowered to the same tree, and
+//! the rule operators over the matched ranges.
+use fancy_regex::Regex;
+use granit_parser::{Event, Parser, ScalarStyle, Span};
+use std::{
+    cell::Cell,
+    collections::{BTreeSet, HashMap},
+    time::{Duration, Instant},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Kind {
+    /// `$X`
+    Meta,
+    /// `...`
+    Dots,
+    /// Unordered fields: a YAML mapping or a Terraform body.
+    Map,
+    Pair,
+    /// Ordered items.
+    List,
+    Str,
+    Num(f64),
+    Bool(bool),
+    Null,
+    /// A Terraform block: its labels, then its body.
+    Block,
+    /// A pipeline's stages.
+    Pipe,
+    /// A value no pattern spells out.
+    Other,
+}
+
+#[derive(Clone, Debug)]
+pub(super) struct Node {
+    pub(super) kind: Kind,
+    pub(super) text: String,
+    pub(super) kids: Vec<Node>,
+    pub(super) start: usize,
+    pub(super) end: usize,
+}
+
+impl Node {
+    pub(super) fn new(kind: Kind, text: impl Into<String>, start: usize, end: usize) -> Self {
+        Node {
+            kind,
+            text: text.into(),
+            kids: Vec::new(),
+            start,
+            end,
+        }
+    }
+    fn same(&self, other: &Node) -> bool {
+        self.kind == other.kind
+            && self.text == other.text
+            && self.kids.len() == other.kids.len()
+            && self.kids.iter().zip(&other.kids).all(|(a, b)| a.same(b))
+    }
+    fn get(&self, key: &str) -> Option<&Node> {
+        self.kids
+            .iter()
+            .find(|p| p.kind == Kind::Pair && p.kids[0].text == key)
+            .map(|p| &p.kids[1])
+    }
+}
+
+type Env<'t> = Vec<(String, &'t Node)>;
+
+fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
+    if let Some((_, old)) = env.iter().find(|(n, _)| n == name) {
+        return old.same(node);
+    }
+    env.push((name.into(), node));
+    true
+}
+
+/// Work left for a file. Repeated keys could otherwise multiply the ways to match.
+pub(super) struct Budget(Cell<u64>);
+
+impl Budget {
+    pub(super) fn new() -> Self {
+        Budget(Cell::new(50_000_000))
+    }
+    fn spend(&self) -> bool {
+        self.0.set(self.0.get().saturating_sub(1));
+        self.0.get() > 0
+    }
+    pub(super) fn exhausted(&self) -> bool {
+        self.0.get() == 0
+    }
+}
+
+/// Calls `then` once per way `p` matches `n`.
+fn matches<'t>(
+    left: &Budget,
+    p: &Node,
+    n: &'t Node,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    if !left.spend() {
+        return;
+    }
+    let mark = env.len();
+    match (p.kind, n.kind) {
+        (Kind::Meta, _) => {
+            if bind(env, &p.text, n) {
+                then(env);
+            }
+        }
+        (Kind::Map, Kind::Map) => {
+            let want: Vec<_> = p.kids.iter().filter(|k| k.kind != Kind::Dots).collect();
+            if want.len() == n.kids.len()
+                || (want.len() < p.kids.len() && want.len() <= n.kids.len())
+            {
+                fields(left, &want, n, &mut Vec::new(), env, then);
+            }
+        }
+        (Kind::Str, Kind::Str) if !p.kids.is_empty() && p.text == n.text => {
+            sequence(left, &p.kids, &n.kids, env, then)
+        }
+        (Kind::List | Kind::Block, _) if p.kind == n.kind && p.text == n.text => {
+            sequence(left, &p.kids, &n.kids, env, then)
+        }
+        (Kind::Pair, Kind::Pair) => matches(left, &p.kids[0], &n.kids[0], env, &mut |env| {
+            matches(left, &p.kids[1], &n.kids[1], env, then)
+        }),
+        (Kind::Num(a), Kind::Num(b)) if a == b => then(env),
+        _ if p.kind == n.kind && p.text == n.text && p.kids.is_empty() && n.kids.is_empty() => {
+            then(env)
+        }
+        _ => {}
+    }
+    env.truncate(mark);
+}
+
+fn fields<'t>(
+    left: &Budget,
+    want: &[&Node],
+    n: &'t Node,
+    used: &mut Vec<usize>,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    let Some((first, rest)) = want.split_first() else {
+        return then(env);
+    };
+    // `...` skips into nested Terraform blocks as well.
+    if first.kind == Kind::Block {
+        for kid in n.kids.iter().filter(|k| k.kind == Kind::Block) {
+            matches(left, first, kid, env, &mut |env| {
+                fields(left, rest, n, used, env, then)
+            });
+            if let Some(body) = kid.kids.last() {
+                fields(left, want, body, &mut Vec::new(), env, then)
+            }
+        }
+        return;
+    }
+    for (i, kid) in n.kids.iter().enumerate() {
+        if used.contains(&i) {
+            continue;
+        }
+        used.push(i);
+        matches(left, first, kid, env, &mut |env| {
+            fields(left, rest, n, used, env, then)
+        });
+        used.pop();
+    }
+}
+
+fn sequence<'t>(
+    left: &Budget,
+    p: &[Node],
+    n: &'t [Node],
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    match p.split_first() {
+        None => {
+            if n.is_empty() {
+                then(env)
+            }
+        }
+        Some((dots, rest)) if dots.kind == Kind::Dots => {
+            for i in 0..=n.len() {
+                sequence(left, rest, &n[i..], env, then);
+            }
+        }
+        Some((first, rest)) => {
+            if let Some((head, tail)) = n.split_first() {
+                matches(left, first, head, env, &mut |env| {
+                    sequence(left, rest, tail, env, then)
+                });
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Language {
+    Bash,
+    Docker,
+    Json,
+    Terraform,
+    Yaml,
+}
+
+#[derive(Debug)]
+enum Formula {
+    Pattern(Node),
+    Regex(Regex),
+    Or(Vec<Formula>),
+    And {
+        all: Vec<Formula>,
+        not: Vec<Formula>,
+        tests: Vec<(String, Regex)>,
+        focus: Option<String>,
+    },
+}
+
+#[derive(Debug)]
+pub(super) struct Rule {
+    pub(super) id: String,
+    include: Vec<String>,
+    formula: Formula,
+}
+
+struct Range<'t> {
+    start: usize,
+    end: usize,
+    env: Env<'t>,
+}
+
+fn formula(n: &Node, lang: Language) -> Option<Formula> {
+    let list = |n: &Node| {
+        n.kids
+            .iter()
+            .map(|k| formula(k, lang))
+            .collect::<Option<Vec<_>>>()
+    };
+    if let Some(v) = n.get("pattern") {
+        return Some(Formula::Pattern(pattern(&v.text, lang)?));
+    }
+    if let Some(v) = n.get("pattern-regex") {
+        return Some(Formula::Regex(Regex::new(&format!("(?m){}", v.text)).ok()?));
+    }
+    if let Some(v) = n.get("pattern-either") {
+        return Some(Formula::Or(list(v)?));
+    }
+    let (mut all, mut not, mut tests, mut focus) = (vec![], vec![], vec![], None);
+    for k in &n.get("patterns")?.kids {
+        let [pair] = &k.kids[..] else { return None };
+        let v = &pair.kids[1];
+        match &pair.kids[0].text[..] {
+            "pattern-not" => not.push(Formula::Pattern(pattern(&v.text, lang)?)),
+            "metavariable-regex" => tests.push((
+                v.get("metavariable")?.text.clone(),
+                Regex::new(&v.get("regex")?.text).ok()?,
+            )),
+            "focus-metavariable" => focus = Some(v.text.clone()),
+            _ => all.push(formula(k, lang)?),
+        }
+    }
+    Some(Formula::And {
+        all,
+        not,
+        tests,
+        focus,
+    })
+}
+
+/// The policies of an embedded-layout config.
+pub(super) fn rules(text: &str, lang: Language) -> Option<Vec<Rule>> {
+    yaml(text, false)
+        .ok()?
+        .first()?
+        .get("rules")?
+        .kids
+        .iter()
+        .map(|r| {
+            let include = r.get("paths").and_then(|p| p.get("include"));
+            Some(Rule {
+                id: r.get("id")?.text.clone(),
+                include: include.map_or(Vec::new(), |n| {
+                    n.kids.iter().map(|k| k.text.clone()).collect()
+                }),
+                formula: formula(r, lang)?,
+            })
+        })
+        .collect()
+}
+
+fn pattern(text: &str, lang: Language) -> Option<Node> {
+    match lang {
+        Language::Yaml | Language::Json => {
+            let mut docs = yaml(&dots(text), true).ok()?;
+            let mut n = docs.pop()?;
+            // A pattern of one key matches that entry; several keys match their mapping.
+            if lang == Language::Yaml && n.kind == Kind::Map && n.kids.len() == 1 {
+                n = n.kids.pop()?;
+            }
+            Some(n)
+        }
+        Language::Terraform => {
+            let mut n = super::hcl::parse(text, true, far())?.0;
+            (n.kids.len() == 1).then(|| n.kids.pop())?
+        }
+        Language::Bash => {
+            let mut n = super::shell::parse(text.trim(), true, far())?.0;
+            (n.kids.len() == 1).then(|| n.kids.pop())?
+        }
+        Language::Docker => {
+            let mut n = super::docker::parse(text.trim(), true)?.0;
+            (n.kids.len() == 1).then(|| n.kids.pop())?
+        }
+    }
+}
+
+/// `...` as a key of its own, which YAML would read as a document end or join to the next line.
+fn dots(text: &str) -> String {
+    let mut out = String::new();
+    let lines: Vec<_> = text.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    for (i, line) in lines.iter().enumerate() {
+        let pad = &line[..indent(line)];
+        // `- ...` with fields below it is an item with other fields, not skipped items.
+        let item = lines.get(i + 1).is_some_and(|l| indent(l) > indent(line));
+        out += &match line.trim() {
+            "..." => format!("{pad}__DOTS__: 0"),
+            "- ..." if item => format!("{pad}- __DOTS__: 0"),
+            _ => line.to_string(),
+        };
+        out.push('\n');
+    }
+    for (a, b) in [
+        ("[..., ", "[__DOTS__, "),
+        (", ...]", ", __DOTS__]"),
+        (", ...}", ", __DOTS__: 0}"),
+    ] {
+        out = out.replace(a, b)
+    }
+    out
+}
+
+/// Patterns are our own and short; they need no deadline.
+fn far() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
+
+fn node_pattern(n: &mut Node) {
+    if n.kind == Kind::Pair && n.kids[0].text == "__DOTS__"
+        || n.kind == Kind::Str && (n.text == "__DOTS__" || n.text == "...")
+    {
+        *n = Node::new(Kind::Dots, "", n.start, n.end);
+    } else if n.kind == Kind::Str
+        && n.text.starts_with('$')
+        && n.text[1..]
+            .bytes()
+            .all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit())
+    {
+        n.kind = Kind::Meta;
+    }
+    n.kids.iter_mut().for_each(node_pattern);
+}
+
+/// A plain scalar's type under YAML 1.1.
+fn plain(text: &str) -> Kind {
+    match text {
+        "" | "~" | "null" | "Null" | "NULL" => return Kind::Null,
+        "y" | "Y" | "yes" | "Yes" | "YES" | "true" | "True" | "TRUE" | "on" | "On" | "ON" => {
+            return Kind::Bool(true);
+        }
+        "n" | "N" | "no" | "No" | "NO" | "false" | "False" | "FALSE" | "off" | "Off" | "OFF" => {
+            return Kind::Bool(false);
+        }
+        _ => {}
+    }
+    let t = text.trim_start_matches(['-', '+']);
+    let sign = if text.starts_with('-') { -1.0 } else { 1.0 };
+    if let Some(v) = t.strip_prefix("0x") {
+        return i64::from_str_radix(v, 16).map_or(Kind::Str, |v| Kind::Num(sign * v as f64));
+    }
+    if t.starts_with(|c: char| c.is_ascii_digit() || c == '.')
+        && t.bytes()
+            .all(|b| b.is_ascii_digit() || b"._eE+-".contains(&b))
+        && let Ok(v) = t.replace('_', "").parse::<f64>()
+    {
+        return Kind::Num(sign * v);
+    }
+    Kind::Str
+}
+
+/// The documents of a YAML stream, or the offset where it doesn't parse.
+pub(super) fn yaml(text: &str, is_pattern: bool) -> Result<Vec<Node>, usize> {
+    let mut at = 0;
+    documents(text, is_pattern, &mut at).ok_or(at)
+}
+
+fn documents(text: &str, is_pattern: bool, at: &mut usize) -> Option<Vec<Node>> {
+    let mut docs = Vec::new();
+    let mut stack: Vec<(Node, usize)> = Vec::new();
+    let mut anchors: HashMap<usize, Node> = HashMap::new();
+    let mut budget = 2_000_000usize;
+    for item in Parser::new_from_str(text) {
+        let (event, span): (Event, Span) = item
+            .inspect_err(|e| *at = e.marker().byte_offset().unwrap_or(*at))
+            .ok()?;
+        let range = span.byte_range()?;
+        *at = range.start;
+        let (node, anchor) = match event {
+            Event::MappingStart {
+                anchor_id: anchor, ..
+            } => {
+                stack.push((Node::new(Kind::Map, "", range.start, range.end), anchor));
+                continue;
+            }
+            Event::SequenceStart {
+                anchor_id: anchor, ..
+            } => {
+                stack.push((Node::new(Kind::List, "", range.start, range.end), anchor));
+                continue;
+            }
+            Event::MappingEnd { .. } | Event::SequenceEnd { .. } => {
+                let (mut n, anchor) = stack.pop()?;
+                if n.kind == Kind::Map {
+                    if n.kids.len() % 2 != 0 {
+                        return None;
+                    }
+                    let mut kids = std::mem::take(&mut n.kids).into_iter();
+                    while let (Some(k), Some(v)) = (kids.next(), kids.next()) {
+                        let mut end = v.end.max(k.end);
+                        if v.start == v.end {
+                            let rest = &text[k.end..];
+                            let gap = rest.len() - rest.trim_start_matches(' ').len();
+                            if rest[gap..].starts_with(':') {
+                                end = end.max(k.end + gap + 1)
+                            }
+                        }
+                        let mut pair = Node::new(Kind::Pair, "", k.start, end);
+                        pair.kids = vec![k, v];
+                        n.kids.push(pair);
+                    }
+                }
+                // Opengrep ends a flow collection before its closing bracket.
+                n.end = n.kids.last().map_or(n.start + 1, |last| last.end);
+                (n, anchor)
+            }
+            Event::Scalar {
+                value,
+                style,
+                anchor_id: anchor,
+                ..
+            } => {
+                // Opengrep ignores tags and types block scalars like plain ones.
+                let block = matches!(
+                    style,
+                    ScalarStyle::Literal { .. } | ScalarStyle::Folded { .. }
+                );
+                let kind = if block || matches!(style, ScalarStyle::Plain { .. }) {
+                    plain(&value)
+                } else {
+                    Kind::Str
+                };
+                let mut end = range.end;
+                if block {
+                    let raw = &text[range.start..range.end];
+                    end = range.start + raw.trim_end_matches([' ', '\t']).len();
+                }
+                let value = if matches!(kind, Kind::Bool(_) | Kind::Null) {
+                    String::new()
+                } else {
+                    value.into_owned()
+                };
+                // Its scalars start at their anchor.
+                let start = if anchor == 0 {
+                    range.start
+                } else {
+                    text[..range.start].rfind('&')?
+                };
+                (Node::new(kind, value, start, end), anchor)
+            }
+            Event::Alias { anchor_id: id, .. } => {
+                let mut n = anchors.get(&id)?.clone();
+                budget = budget.checked_sub(size(&n))?;
+                (n.start, n.end) = (range.start, range.end);
+                (n, 0)
+            }
+            Event::UnresolvedAlias { .. } => return None,
+            _ => continue,
+        };
+        if anchor != 0 {
+            anchors.insert(anchor, node.clone());
+        }
+        match stack.last_mut() {
+            Some((parent, _)) => parent.kids.push(node),
+            None => docs.push(node),
+        }
+    }
+    if is_pattern {
+        docs.iter_mut().for_each(node_pattern)
+    }
+    Some(docs)
+}
+
+fn size(n: &Node) -> usize {
+    1 + n.kids.iter().map(size).sum::<usize>()
+}
+
+fn visit<'t>(n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
+    f(n);
+    for k in &n.kids {
+        visit(k, f)
+    }
+}
+
+fn unify<'t>(a: &Env<'t>, b: &Env<'t>) -> Option<Env<'t>> {
+    let mut env = a.clone();
+    b.iter().all(|(n, v)| bind(&mut env, n, v)).then_some(env)
+}
+
+fn eval<'t>(
+    left: &Budget,
+    f: &Formula,
+    roots: &'t [Node],
+    src: &str,
+    lang: Language,
+) -> Vec<Range<'t>> {
+    match f {
+        Formula::Pattern(p) => {
+            let mut out = Vec::new();
+            for root in roots {
+                visit(root, &mut |n| {
+                    // A pattern of some stages matches the first ones.
+                    if p.kind == Kind::Pipe && n.kind == Kind::Pipe {
+                        for j in 1..=n.kids.len() {
+                            sequence(left, &p.kids, &n.kids[..j], &mut Vec::new(), &mut |env| {
+                                out.push(Range {
+                                    start: n.start,
+                                    end: n.kids[j - 1].end,
+                                    env: env.clone(),
+                                })
+                            });
+                        }
+                        return;
+                    }
+                    matches(left, p, n, &mut Vec::new(), &mut |env| {
+                        out.push(Range {
+                            start: n.start,
+                            end: n.end,
+                            env: env.clone(),
+                        })
+                    });
+                });
+            }
+            out
+        }
+        Formula::Regex(r) => r
+            .find_iter(src)
+            .flatten()
+            .map(|m| Range {
+                start: m.start(),
+                end: m.end(),
+                env: vec![],
+            })
+            .collect(),
+        Formula::Or(list) => list
+            .iter()
+            .flat_map(|f| eval(left, f, roots, src, lang))
+            .collect(),
+        Formula::And {
+            all,
+            not,
+            tests,
+            focus,
+        } => {
+            let mut parts = all.iter().map(|f| eval(left, f, roots, src, lang));
+            let mut out = parts.next().unwrap_or_default();
+            for next in parts {
+                let mut both = Vec::new();
+                for a in &out {
+                    for b in &next {
+                        let small = if a.start >= b.start && a.end <= b.end {
+                            a
+                        } else if b.start >= a.start && b.end <= a.end {
+                            b
+                        } else {
+                            continue;
+                        };
+                        if let Some(env) = unify(&a.env, &b.env) {
+                            both.push(Range {
+                                start: small.start,
+                                end: small.end,
+                                env,
+                            })
+                        }
+                    }
+                }
+                out = both;
+            }
+            for f in not {
+                let bad = eval(left, f, roots, src, lang);
+                out.retain(|a| {
+                    !bad.iter().any(|b| {
+                        a.start == b.start && a.end == b.end && unify(&a.env, &b.env).is_some()
+                    })
+                });
+            }
+            out.retain(|r| {
+                tests.iter().all(|(name, re)| {
+                    r.env
+                        .iter()
+                        .find(|(n, _)| *n == name[..])
+                        .is_some_and(|(_, v)| re.is_match(content(v, src, lang)).unwrap_or(false))
+                })
+            });
+            if let Some(name) = focus {
+                for r in &mut out {
+                    if let Some((_, v)) = r.env.iter().find(|(n, _)| n == name) {
+                        (r.start, r.end) = (v.start, v.end)
+                    }
+                }
+            }
+            out
+        }
+    }
+}
+
+fn content<'a>(n: &'a Node, src: &'a str, lang: Language) -> &'a str {
+    // Bash words drop their double quotes.
+    if lang == Language::Bash
+        && n.kind == Kind::Str
+        && !n.text.is_empty()
+        && src[n.start..].starts_with('"')
+        && !n.text.starts_with('"')
+    {
+        return &n.text;
+    }
+    // Opengrep's text for a bare `${x}` fits none of the policies.
+    if n.kind == Kind::Str && n.text == "${" {
+        return "";
+    }
+    &src[n.start..n.end]
+}
+
+/// The rule ids and byte ranges that match, or `None` when the search ran out of budget.
+pub(super) fn search<'r>(
+    rules: &'r [Rule],
+    lang: Language,
+    path: &str,
+    src: &str,
+    roots: &[Node],
+) -> Option<BTreeSet<(usize, usize, &'r str)>> {
+    let left = Budget::new();
+    let mut out = BTreeSet::new();
+    for rule in rules
+        .iter()
+        .filter(|r| r.include.is_empty() || r.include.iter().any(|g| included(g, path)))
+    {
+        for r in eval(&left, &rule.formula, roots, src, lang) {
+            out.insert((r.start, r.end, &rule.id[..]));
+        }
+    }
+    (!left.exhausted()).then_some(out)
+}
+
+/// The two shapes of `paths.include` in our rules: `**/name` and `**/dir/*.ext`.
+fn included(glob: &str, path: &str) -> bool {
+    let tail = glob.strip_prefix("**/").unwrap_or(glob);
+    let full = format!("/{path}");
+    match tail.split_once('*') {
+        Some((dir, ext)) => full.rsplit_once('/').is_some_and(|(d, name)| {
+            format!("{d}/").ends_with(&format!("/{dir}")) && name.ends_with(ext)
+        }),
+        None => full.ends_with(&format!("/{tail}")),
+    }
+}
+
+/// One JSON document or the offset where it doesn't parse, with the comments and trailing commas Opengrep accepts. Strings keep their
+/// escapes, which its patterns compare.
+pub(super) fn json(src: &str) -> Result<Node, usize> {
+    let mut p = Json { src, at: 0 };
+    let n = p.value(0).ok_or(p.at)?;
+    p.space();
+    if p.at == src.len() { Ok(n) } else { Err(p.at) }
+}
+
+struct Json<'a> {
+    src: &'a str,
+    at: usize,
+}
+
+impl Json<'_> {
+    fn rest(&self) -> &str {
+        &self.src[self.at..]
+    }
+
+    fn space(&mut self) {
+        loop {
+            let rest = self.rest();
+            let t = rest.trim_start();
+            self.at += rest.len() - t.len();
+            let t = self.rest();
+            self.at += if t.starts_with("//") {
+                t.find('\n').unwrap_or(t.len())
+            } else if t.starts_with("/*") {
+                t.find("*/").map_or(t.len(), |i| i + 2)
+            } else {
+                return;
+            };
+        }
+    }
+
+    fn eat(&mut self, c: char) -> bool {
+        let ok = self.rest().starts_with(c);
+        self.at += usize::from(ok);
+        ok
+    }
+
+    fn value(&mut self, depth: usize) -> Option<Node> {
+        if depth > 512 {
+            return None;
+        }
+        self.space();
+        let start = self.at;
+        let mut n = match self.rest().chars().next()? {
+            '"' => {
+                self.at += 1;
+                let mut escaped = false;
+                let len = self.rest().bytes().position(|b| {
+                    let end = b == b'"' && !escaped;
+                    escaped = b == b'\\' && !escaped;
+                    end
+                })?;
+                let n = Node::new(Kind::Str, &self.src[self.at..self.at + len], start, 0);
+                self.at += len + 1;
+                n
+            }
+            open @ ('{' | '[') => {
+                self.at += 1;
+                let (close, kind) = if open == '{' {
+                    ('}', Kind::Map)
+                } else {
+                    (']', Kind::List)
+                };
+                let mut n = Node::new(kind, "", start, 0);
+                loop {
+                    self.space();
+                    if self.eat(close) {
+                        break;
+                    }
+                    let item = self.value(depth + 1)?;
+                    if kind == Kind::Map {
+                        self.space();
+                        if item.kind != Kind::Str || !self.eat(':') {
+                            return None;
+                        }
+                        let v = self.value(depth + 1)?;
+                        let mut pair = Node::new(Kind::Pair, "", item.start, v.end);
+                        pair.kids = vec![item, v];
+                        n.kids.push(pair);
+                    } else {
+                        n.kids.push(item)
+                    }
+                    self.space();
+                    if !self.eat(',') && !self.rest().starts_with(close) {
+                        return None;
+                    }
+                }
+                n
+            }
+            _ => {
+                let len = self
+                    .rest()
+                    .find(|c: char| !c.is_ascii_alphanumeric() && !"+-.".contains(c))
+                    .unwrap_or(self.rest().len());
+                let t = &self.src[start..start + len];
+                self.at += len;
+                let kind = match t {
+                    "true" => Kind::Bool(true),
+                    "false" => Kind::Bool(false),
+                    "null" => Kind::Null,
+                    _ => Kind::Num(t.parse().ok()?),
+                };
+                Node::new(kind, t, start, 0)
+            }
+        };
+        n.end = self.at;
+        Some(n)
+    }
+}

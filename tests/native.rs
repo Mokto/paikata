@@ -679,7 +679,7 @@ fn csharp_only_gaps_do_not_look_partially_complete() {
 fn broad_language_selection_does_not_invalidate_csharp_discovery() {
     for (name, body) in [
         ("report", "#!/usr/bin/env python3\n"),
-        ("composer.json", "{"),
+        ("Main.java", "class Main {}"),
     ] {
         let run = scan(
             &[("Good.cs", "class Good {}"), (name, body)],

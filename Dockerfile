@@ -192,6 +192,9 @@ COPY engine/src/parsers/js/oxc.LICENSE /usr/share/doc/oxc/copyright
 COPY engine/src/parsers/ruby.LICENSE /usr/share/doc/prism/copyright
 COPY engine/src/parsers/php.LICENSE /usr/share/doc/mago/copyright
 COPY engine/src/parsers/scala.LICENSE /usr/share/doc/tree-sitter-scala/copyright
+COPY engine/src/scanners/opengrep/formats/bash.LICENSE /usr/share/doc/tree-sitter-bash/copyright
+COPY engine/src/scanners/opengrep/formats/hcl.LICENSE /usr/share/doc/tree-sitter-hcl/copyright
+COPY engine/src/scanners/opengrep/formats/fancy-regex.LICENSE /usr/share/doc/fancy-regex/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
 COPY engine/src/runner/gitoxide.LICENSE /usr/share/doc/paikata-gitoxide/copyright
 COPY engine/src/openssl.LICENSE /usr/share/doc/paikata-rust-openssl/copyright

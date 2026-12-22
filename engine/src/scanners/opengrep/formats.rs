@@ -1,0 +1,481 @@
+//! Configuration and shell policies. Unlike the language providers, these run every policy straight
+//! from `rules.yaml` and never leave a file to Opengrep.
+use super::{MAX_BYTES, MAX_DATA_BYTES, RULES, policies};
+use crate::scanners::providers::{Match, Provider, Tool};
+use matcher::{Language, Rule, search};
+use regex::{Captures, Regex};
+use std::{
+    borrow::Cow,
+    collections::BTreeSet,
+    ops::ControlFlow,
+    path::{Path, PathBuf},
+    sync::{LazyLock, Mutex},
+    time::Instant,
+};
+
+mod docker;
+mod hcl;
+mod matcher;
+mod shell;
+
+pub(super) const BASH: &[&str] = &[
+    "shell-tls-verification-disabled",
+    "shell-download-piped-to-shell",
+    "shell-eval-injection",
+    "shell-world-writable-permissions",
+    "shell-ssh-host-key-disabled",
+    "shell-insecure-temp-file",
+];
+pub(super) const DOCKER: &[&str] = &[
+    "docker-mutable-base",
+    "docker-remote-add-checksum",
+    "docker-remote-http-add",
+];
+pub(super) const JSON: &[&str] = &["npm-floating-dependency", "npm-missing-integrity"];
+pub(super) const TERRAFORM: &[&str] = &[
+    "terraform-aws-rds-final-snapshot",
+    "terraform-aws-ebs-default-encryption",
+    "terraform-aws-rds-deletion",
+    "terraform-aws-s3-force-destroy",
+    "terraform-aws-dynamodb-deletion",
+    "terraform-aws-ecr-force-delete",
+    "terraform-azure-blob-versioning",
+    "terraform-azure-registry-admin",
+    "terraform-azure-sql-encryption",
+    "terraform-gcp-bucket-force-destroy",
+    "terraform-gcp-database-deletion",
+    "terraform-gcp-cluster-deletion",
+    "terraform-gcp-project-deletion",
+    "terraform-aws-backup-vault-removal",
+    "terraform-aws-ebs-final-snapshot",
+    "terraform-aws-load-balancer-deletion",
+    "terraform-aws-load-balancer-default",
+    "terraform-azure-storage-shared-key",
+    "terraform-azure-postgres-regional-backup",
+    "terraform-azure-aks-local-accounts",
+    "terraform-azure-aks-local-default",
+    "terraform-gcp-dataset-removal",
+    "terraform-gcp-instance-deletion",
+    "terraform-gcp-cloud-run-deletion",
+];
+pub(super) const YAML: &[&str] = &[
+    "actions-shell-event",
+    "actions-script-event",
+    "actions-mutable-ref",
+    "actions-mutable-container",
+    "actions-workflow-write",
+    "actions-write-all",
+    "actions-checkout-credentials",
+    "kube-no-rollout-history",
+    "kube-stateful-scale-down-storage",
+    "kube-stateful-removal-storage",
+    "kube-disruption-budget-empty",
+    "kube-cronjob-no-failure-history",
+    "kube-configmap-mutable-version",
+    "kube-pod-nonroot-override",
+    "kube-rbac-wildcard",
+    "kube-pod-legacy-cephfs",
+];
+
+static STATE: LazyLock<State> = LazyLock::new(State::default);
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 5]> = LazyLock::new(|| formats(&STATE));
+
+/// What one scan knows about its files beyond their paths.
+#[derive(Default)]
+pub(super) struct State {
+    /// Extensionless shell scripts, relative to the root.
+    pub(super) scripts: BTreeSet<PathBuf>,
+    /// Files with a syntax error, and its line.
+    pub(super) errors: Mutex<Vec<(PathBuf, usize)>>,
+}
+
+pub(crate) struct Format<'a> {
+    language: Language,
+    state: &'a State,
+}
+
+pub(super) fn formats(state: &State) -> [Format<'_>; 5] {
+    use Language::*;
+    [Bash, Docker, Json, Terraform, Yaml].map(|language| Format { language, state })
+}
+
+pub(super) fn owns(policies: &[&str]) -> bool {
+    [BASH, DOCKER, JSON, TERRAFORM, YAML].contains(&policies)
+}
+
+fn rules(language: Language) -> &'static [Rule] {
+    use Language::*;
+    static ALL: [LazyLock<Vec<Rule>>; 5] = [
+        LazyLock::new(|| load(BASH, Bash)),
+        LazyLock::new(|| load(DOCKER, Docker)),
+        LazyLock::new(|| load(JSON, Json)),
+        LazyLock::new(|| load(TERRAFORM, Terraform)),
+        LazyLock::new(|| load(YAML, Yaml)),
+    ];
+    &ALL[language as usize]
+}
+
+fn load(ids: &'static [&'static str], language: Language) -> Vec<Rule> {
+    let text = policies(RULES, |id| ids.contains(&id));
+    matcher::rules(&text, language).expect("embedded policies compile")
+}
+
+impl Provider for Format<'_> {
+    fn tool(&self) -> Tool {
+        Tool::Opengrep
+    }
+
+    fn policies(&self) -> &'static [&'static str] {
+        match self.language {
+            Language::Bash => BASH,
+            Language::Docker => DOCKER,
+            Language::Json => JSON,
+            Language::Terraform => TERRAFORM,
+            Language::Yaml => YAML,
+        }
+    }
+
+    fn selects(&self, path: &Path) -> bool {
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext);
+        match self.language {
+            Language::Bash => matches!(ext, "sh" | "bash") || self.state.scripts.contains(path),
+            Language::Docker => {
+                matches!(name, "Dockerfile" | "dockerfile")
+                    || matches!(ext, "Dockerfile" | "dockerfile")
+            }
+            // Both policies name their files.
+            Language::Json => matches!(
+                name,
+                "package.json" | "package-lock.json" | "npm-shrinkwrap.json"
+            ),
+            Language::Terraform => matches!(ext, "tf" | "tfvars" | "hcl"),
+            Language::Yaml => matches!(ext, "yml" | "yaml"),
+        }
+    }
+
+    fn max_bytes(&self) -> u64 {
+        match self.language {
+            Language::Json | Language::Yaml => MAX_DATA_BYTES,
+            _ => MAX_BYTES,
+        }
+    }
+
+    fn analyse(&self, path: &Path, src: &[u8], deadline: Instant) -> Option<Vec<Match>> {
+        let src = text(src);
+        let rel = path.to_str()?;
+        let (roots, error) = match self.language {
+            Language::Yaml => match matcher::yaml(&src, false) {
+                Ok(roots) => (roots, None),
+                Err(at) => (Vec::new(), Some(at)),
+            },
+            Language::Json => match matcher::json(&src) {
+                Ok(root) => (vec![root], None),
+                Err(at) => (Vec::new(), Some(at)),
+            },
+            Language::Docker => one(docker::parse(&src, false)?),
+            Language::Bash => one(script(&src, deadline)?),
+            Language::Terraform => {
+                let mut parsed = hcl::parse(&src, false, deadline)?;
+                // Like Opengrep, accept a file that ends before its last block does.
+                if parsed.1.is_some() {
+                    let closed = hcl::parse(&format!("{src}}}"), false, deadline)?;
+                    if closed.1.is_none() {
+                        parsed = closed;
+                    }
+                }
+                // Every policy reads a `resource`; without one an error hides nothing.
+                one((parsed.0, parsed.1.filter(|_| src.contains("resource"))))
+            }
+        };
+        let found = search(rules(self.language), self.language, rel, &src, &roots)?;
+        let lines: Vec<_> = memchr::memchr_iter(b'\n', src.as_bytes()).collect();
+        let position = |at: usize| {
+            let line = lines.partition_point(|end| *end < at);
+            let start = line.checked_sub(1).map_or(0, |i| lines[i] + 1);
+            (line + 1, src[start..at].chars().count() + 1)
+        };
+        if let Some(at) = error {
+            let mut at = at.min(src.len());
+            while !src.is_char_boundary(at) {
+                at -= 1;
+            }
+            let line = position(at).0;
+            let mut errors = self.state.errors.lock().unwrap();
+            errors.push((path.to_owned(), line));
+        }
+        Some(
+            found
+                .into_iter()
+                .map(|(start, end, id)| {
+                    let (line, column) = position(start);
+                    let end = end.min(src.len());
+                    let rule = self.policies().iter().find(|p| **p == id).unwrap();
+                    Match {
+                        start,
+                        end,
+                        rule,
+                        line,
+                        column,
+                    }
+                })
+                .collect(),
+        )
+    }
+}
+
+/// Parses a script, repairing valid syntax that the grammar rejects. Repairs keep every offset.
+fn script(src: &str, deadline: Instant) -> Option<(matcher::Node, Option<usize>)> {
+    static COMMENT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]`#[^`\n]*`").unwrap());
+    static CASE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r#"(?m)^[ \t]*[^\s()$`][^$`\n]*"\*"[^$`\n]*\)[ \t]*$"#).unwrap()
+    });
+    static NESTED: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\$\(\(([^()]*)\)[^()]+\)").unwrap());
+    // The grammar reads past the backquote that ends an inline comment.
+    let src = COMMENT.replace_all(src, |m: &Captures| " ".repeat(m[0].len()));
+    let src = &src[..];
+    let parsed = shell::parse(src, false, deadline)?;
+    if parsed.1.is_none() {
+        return Some(parsed);
+    }
+    // Two joined strings in a `case` pattern, which runs nothing.
+    let case = |src: &str| {
+        let word = |m: &Captures| {
+            let text = m[0].trim_end();
+            let start = text.len() - text.trim_start().len();
+            let word = "x".repeat(text.len() - start - 1);
+            format!("{}{word}{}", &text[..start], &m[0][text.len() - 1..])
+        };
+        CASE.is_match(src)
+            .then(|| CASE.replace_all(src, word).into_owned())
+    };
+    // `$((a) b)` runs a subshell; it isn't arithmetic.
+    let nested = |src: &str| {
+        let open = |m: &Captures| {
+            let inner = &m[1];
+            let rest = &m[0][inner.len() + 4..];
+            format!("$( {inner};{rest}")
+        };
+        NESTED
+            .is_match(src)
+            .then(|| NESTED.replace_all(src, open).into_owned())
+    };
+    type Fix<'a> = &'a dyn Fn(&str) -> Option<String>;
+    let fixes: [Fix; 5] = [
+        &super::implicit_for,
+        &super::brace_words,
+        &super::expansion_operands,
+        &case,
+        &nested,
+    ];
+    let fixed = fixes.iter().fold(None, |done: Option<String>, fix| {
+        fix(done.as_deref().unwrap_or(src)).or(done)
+    });
+    let repaired = match fixed {
+        Some(fixed) => Some(shell::parse(&fixed, false, deadline)?),
+        None => None,
+    };
+    Some(repaired.filter(|r| r.1.is_none()).unwrap_or(parsed))
+}
+
+fn one((root, error): (matcher::Node, Option<usize>)) -> (Vec<matcher::Node>, Option<usize>) {
+    (vec![root], error)
+}
+
+/// The source with each byte that isn't UTF-8 replaced, which keeps every offset.
+fn text(src: &[u8]) -> Cow<'_, str> {
+    if let Ok(src) = std::str::from_utf8(src) {
+        return Cow::Borrowed(src);
+    }
+    let mut out = String::with_capacity(src.len());
+    for chunk in src.utf8_chunks() {
+        out.push_str(chunk.valid());
+        out.extend(chunk.invalid().iter().map(|_| '?'));
+    }
+    Cow::Owned(out)
+}
+
+/// A syntax tree shallow enough to walk recursively, or `None` past the deadline.
+fn tree(
+    src: &str,
+    language: &tree_sitter::Language,
+    deadline: Instant,
+) -> Option<tree_sitter::Tree> {
+    let mut parser = tree_sitter::Parser::new();
+    parser.set_language(language).ok()?;
+    let mut cancel = |_: &tree_sitter::ParseState| {
+        if Instant::now() >= deadline {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let tree = parser.parse_with_options(
+        &mut |offset, _| &src.as_bytes()[offset..],
+        None,
+        Some(tree_sitter::ParseOptions::new().progress_callback(&mut cancel)),
+    )?;
+    let mut cursor = tree.walk();
+    let mut depth = 0;
+    loop {
+        if cursor.goto_first_child() {
+            depth += 1;
+            if depth > 2000 {
+                return None;
+            }
+            continue;
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                drop(cursor);
+                return Some(tree);
+            }
+            depth -= 1;
+        }
+    }
+}
+
+/// The offset of the first text the grammar couldn't read. Like Opengrep, input that only ends too
+/// early is not an error.
+fn error(tree: &tree_sitter::Tree) -> Option<usize> {
+    let mut n = tree.root_node();
+    if !n.has_error() {
+        return None;
+    }
+    while !n.is_error() {
+        let mut cursor = n.walk();
+        let Some(next) = n
+            .children(&mut cursor)
+            .find(|k| k.has_error() || k.is_missing())
+        else {
+            break;
+        };
+        n = next;
+    }
+    Some(n.start_byte())
+}
+
+#[cfg(test)]
+fn found(name: &str, src: &str) -> (Vec<(&'static str, usize, usize)>, Option<usize>) {
+    let state = State {
+        scripts: ["script".into()].into(),
+        ..Default::default()
+    };
+    let formats = formats(&state);
+    let path = Path::new(name);
+    let format = formats.iter().find(|f| f.selects(path)).unwrap();
+    let end = Instant::now() + std::time::Duration::from_secs(30);
+    let rows = format.analyse(path, src.as_bytes(), end).unwrap();
+    let error = state.errors.lock().unwrap().first().map(|e| e.1);
+    let rows = rows.into_iter().map(|m| (m.rule, m.start, m.end));
+    (rows.collect(), error)
+}
+
+/// Opengrep's own answers for awkward input, one file per line of `formats.tsv`: the name, the
+/// source and its matches. `!` marks a file it couldn't parse.
+#[test]
+fn formats_match_recorded_opengrep_results() {
+    let mut files = 0;
+    for line in include_str!("formats.tsv").lines() {
+        let [name, src, want] = line.split('\t').collect::<Vec<_>>()[..] else {
+            panic!("{line}");
+        };
+        let src: String = serde_json::from_str(src).unwrap();
+        let (rows, error) = found(name, &src);
+        let rows: Vec<_> = rows
+            .iter()
+            .map(|(r, a, b)| format!("{r}:{a}:{b}"))
+            .collect();
+        let (failed, want) = want.strip_prefix('!').map_or((false, want), |w| (true, w));
+        assert_eq!(rows.join(" "), want, "{name}: {src}");
+        assert!(failed || error.is_none(), "{name}: {src}");
+        files += 1;
+    }
+    assert!(files > 399);
+}
+
+/// Opengrep misses these, or reads the lines after them as part of the same instruction.
+#[test]
+fn reads_files_opengrep_misreads() {
+    let kube = "kube-configmap-mutable-version";
+    let bom = "\u{feff}kind: ConfigMap\nimmutable: false\n";
+    assert_eq!(found("a.yaml", bom), (vec![(kube, 3, 35)], None));
+    let piped = "a <<EOF | curl x | sh\nb\nEOF\n";
+    let rule = "shell-download-piped-to-shell";
+    assert_eq!(found("a.sh", piped), (vec![(rule, 8, 21)], None));
+    let add = "ADD [\"https://e/a\",\"/a\"]\nADD https://e/a /a\n";
+    let rule = "docker-remote-add-checksum";
+    assert_eq!(found("Dockerfile", add), (vec![(rule, 25, 43)], None));
+    let rule = "docker-remote-http-add";
+    for src in [
+        "# x\n# escape = `\nENV A \\\nb\nADD http://e/a /a\n",
+        "# escape=`\nENV A `\nb\nADD http://e/a /a\n",
+        "CMD [\n  \"a\",\n  \"b\"\n]\nADD http://e/a /a\n",
+    ] {
+        let at = src.find("ADD").unwrap();
+        let want = (vec![(rule, at, at + 17)], None);
+        assert_eq!(found("Dockerfile", src), want, "{src}");
+    }
+    // A later resource survives a syntax error, which still leaves the file incomplete.
+    let late = "x = = 1\nresource \"aws_s3_bucket\" \"a\" {\n  force_destroy = true\n}\n";
+    let open = "resource \"aws_s3_bucket\" \"a\" {\n  force_destroy = true\n";
+    let rule = "terraform-aws-s3-force-destroy";
+    assert_eq!(found("a.tf", open), (vec![(rule, 0, 54)], None));
+    assert_eq!(found("a.hcl", "a = = 1\n"), (vec![], None));
+    let (rows, error) = found("a.tf", late);
+    assert_eq!(rows, [("terraform-aws-s3-force-destroy", 8, 63)]);
+    assert_eq!(error, Some(1));
+}
+
+#[test]
+fn joined_lines_and_hostile_input_stay_complete() {
+    // The grammar joins the lines after a pipeline of three commands when a list follows.
+    let src = "a | b | c\ncurl -k x\nd && e\n";
+    let rule = "shell-tls-verification-disabled";
+    assert_eq!(found("a.sh", src), (vec![(rule, 10, 19)], None));
+    let src = "a=$(b) 2>/dev/null; curl -k x\na=1 > b\ncurl -k x\n";
+    assert_eq!(
+        found("a.sh", src),
+        (vec![(rule, 20, 29), (rule, 38, 47)], None)
+    );
+    for (src, at) in [
+        ("for url do\n  curl -k x\ndone\n", 13),
+        ("echo \"${v:-<unset>}\" \"${w%;}\"\ncurl -k x\n", 30),
+        ("{{,us-}ascii,arabic}\ncurl -k x\n", 21),
+        (
+            "case $a in\n *\"b (c) \"*\" d.\")\n  curl -k x;;\nesac\n",
+            31,
+        ),
+        ("a $((b -p $* >/dev/null) 2>&1) | c\ncurl -k x\n", 35),
+        ("a \\\n  b `# it's c` \\\n  c\ncurl -k x\n", 25),
+    ] {
+        assert_eq!(
+            found("a.sh", src),
+            (vec![(rule, at, at + 9)], None),
+            "{src}"
+        );
+        let broken = src.replace("k x", "k x )");
+        assert!(found("a.sh", &broken).1.is_some(), "{broken}");
+    }
+    assert_eq!(found("script", "curl -k x\n").0, [(rule, 0, 9)]);
+    assert_eq!(text(b"a\xe9\xffb"), "a??b");
+
+    let state = State::default();
+    let formats = formats(&state);
+    let run = |name: &str, src: &str| {
+        let format = formats.iter().find(|f| f.selects(Path::new(name))).unwrap();
+        let end = Instant::now() + std::time::Duration::from_secs(5);
+        format.analyse(Path::new(name), src.as_bytes(), end)
+    };
+    // Repeated keys multiply the ways to match, and deep nesting the stack.
+    let pod = "kind: Pod\nspec: {securityContext: {runAsNonRoot: true}, volumes: [a]}\n";
+    assert!(run("a.yaml", &pod.repeat(6000)).is_none());
+    assert!(
+        run(
+            "a.sh",
+            &format!("{}a{}", "$(".repeat(100_000), ")".repeat(100_000))
+        )
+        .is_none()
+    );
+}

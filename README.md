@@ -2793,7 +2793,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | --- | --- | --- |
 | deps, license | [Native package checks](#native-package-checks), [roxmltree 0.20](https://crates.io/crates/roxmltree/0.20.0) · MIT or Apache-2.0, and [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
 | secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) policy and detection, ported to Rust · MIT | Working tree and Git history, default rules plus an original YAML credential check. |
-| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings, GitHub Actions and Terraform. |
+| sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings. GitHub Actions, Kubernetes, Terraform, shell, Dockerfile and npm policies run in Rust. |
 | provenance | Paikata, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), and OpenSSL 3 · Apache-2.0 | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
 | agent | Paikata · MIT | [Agent settings](#agent-settings), tool approvals, MCP transport and launcher version pins. |
@@ -2827,6 +2827,21 @@ original Opengrep policies and recovery path. Uncertain target selection or
 a custom ignore file leaves selection to Opengrep. A policy change must
 also update the [provider](engine/src/scanners/opengrep/javascript.rs)
 and its Opengrep parity tests. See [the JS/TS parity and timing results](tests/small-jobs.md#all-36-javascript-and-typescript-policies).
+
+All 51 Terraform, YAML, Bash, Dockerfile and JSON policies also run in Rust.
+Instead of a provider per policy, a [matcher](engine/src/scanners/opengrep/formats/matcher.rs)
+reads their patterns from rules.yaml, so changing one needs no Rust change
+beyond the pinned digest. YAML uses the existing granit parser, Dockerfiles
+and JSON small parsers of their own, and the others
+[tree-sitter-bash](https://github.com/tree-sitter/tree-sitter-bash) (MIT) and
+[tree-sitter-hcl](https://github.com/tree-sitter-grammars/tree-sitter-hcl)
+(Apache-2.0). Opengrep never gets these files: one that doesn't parse, or
+exceeds the matching budget, is a gap that leaves `sast` incomplete. Only a
+root ignore file or uncertain discovery still leaves their selection to
+Opengrep. [Recorded Opengrep results](engine/src/scanners/opengrep/formats.tsv)
+for awkward input are checked by `cargo test`. The new code also reads some
+files Opengrep rejects or misreads, such as Cyrillic text in YAML, YAML with a
+byte order mark and `LABEL a=` in a Dockerfile.
 
 The [Go provider](engine/src/scanners/opengrep/go.rs) evaluates all 21 Go
 policies in Rust. It parses each selected file with Tree-sitter, without
@@ -3069,7 +3084,7 @@ python3 /tests/native_execution.py --baseline /usr/local/bin/paikata-before
 This checks JSON and SARIF byte for byte against the reference in each
 mode. Any candidate Opengrep open fails the check. The full command still
 fails for PHP, Python and Ruby, which need fallback. The source CI job
-enforces zero opens on the C#, Go, JS/TS, Perl and Rust fixtures alongside
+enforces zero opens on the Bash, C#, Go, JS/TS, Perl and Rust fixtures alongside
 the mixed-language checks. Passing a fixture does not establish that all
 inputs in that language run natively.
 
@@ -3083,6 +3098,7 @@ even if another file improved. New fixtures must run natively by default.
 
 | Fixture group | Minimum fixture files | Files allowed to open Opengrep |
 | --- | ---: | ---: |
+| Bash | 2 | 0 |
 | C# | 9 | 0 |
 | Go | 10 | 0 |
 | JavaScript / TypeScript | 19 | 0 |
@@ -3130,8 +3146,7 @@ are outside the scope, not gaps. A root ignore file replaces the built-in
 list for Opengrep. Source files over 1,000,000 bytes are not analysed: each
 is named with `source_analysis_limit_reached` and leaves `sast` incomplete.
 JSON and YAML files up to 8,000,000 bytes that a rule reads (npm manifests
-and lockfiles, workflows, YAML with a `kind` key) are scanned again on their
-own instead, and larger ones that no rule reads are not gaps. Analysing them
+and lockfiles, workflows, YAML with a `kind` key) are analysed, and larger ones that no rule reads are not gaps. Analysing them
 was measured and rejected: on OrchardCore, whose oversized files are bundled
 JavaScript, it took 832 s instead of 49 s and 9.3 GB of memory for 8 more
 findings.

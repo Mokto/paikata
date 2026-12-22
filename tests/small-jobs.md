@@ -6818,3 +6818,38 @@ The Rust path was slower in one `sbom` pair and two `deployed` pairs. Alpine
 control medians rose by 2.3 and 1.8 ms. Rocky `sbom` peak RSS rose by 2.0 MiB
 and its cgroup peak by 1.7 MiB. Moving licence classification into Rust did
 not consistently reduce latency or remove a runtime dependency.
+
+## Configuration and shell policies in Rust
+
+The 51 Terraform, YAML, Bash, Dockerfile and JSON policies now run in Rust.
+Before, one such file in a repository started Opengrep. Opengrep stays in
+the image for C, C++, Java, Kotlin and the remaining fallbacks, so this
+retires no dependency yet. The stripped arm64 executable grew by 3,146,160
+bytes (51,131,656 to 54,277,816).
+
+Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
+2 GiB, no network. The baseline is `3e59d74`, which differs from this
+change's parent only in live web analysis. Medians, before → after. Worker
+rows run ten jobs per container. CPU includes children, RSS is the largest
+process peak and cgroup peak includes the harness and file cache. JSON and
+SARIF were byte-identical in every pair.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 3.9 → 3.8 | 6.1 → 6.5 | 17.9 → 17.0 | 11.8 → 12.0 |
+| `scan` | Dockerfile | 62.8 → 6.3 | 65.3 → 9.4 | 94.4 → 21.3 | 45.5 → 13.0 |
+| `scan` | Workflow | 65.7 → 6.6 | 67.8 → 9.7 | 95.0 → 20.9 | 46.2 → 12.9 |
+| `scan` | Terraform | 67.0 → 6.7 | 69.3 → 9.6 | 95.5 → 21.4 | 45.8 → 12.5 |
+| `scan` | Shell | 60.2 → 6.7 | 61.7 → 9.2 | 95.6 → 21.9 | 44.7 → 12.3 |
+| `scan` | All four | 68.3 → 9.3 | 71.5 → 15.0 | 97.2 → 24.6 | 47.2 → 14.1 |
+| `run` | All four | 68.5 → 10.6 | 72.0 → 16.0 | 97.3 → 24.9 | 47.8 → 14.5 |
+| `worker` | Dockerfile | 59.1 → 7.6 | 61.4 → 10.4 | 94.6 → 22.0 | 69.2 → 26.4 |
+| `worker` | Workflow | 59.5 → 7.6 | 62.4 → 10.2 | 95.3 → 21.7 | 69.5 → 22.9 |
+| `worker` | All four | 65.4 → 10.5 | 69.1 → 16.7 | 97.6 → 25.6 | 66.6 → 22.4 |
+| `scan` | All four and Python | 217.5 → 165.3 | 225.5 → 174.5 | 133.1 → 132.7 | 84.9 → 86.6 |
+
+The Python fixtures still open Opengrep, so that row saves less, and its
+cgroup peak rose by 1.7 MiB. These repositories hold a few tiny files. On
+6,762 public configuration and shell files, one run each took 41.0 s before
+and 39.0 s after, with the same 6,393 findings in the same order. Issues
+for files that could not be fully read fell from 242 to 222.
