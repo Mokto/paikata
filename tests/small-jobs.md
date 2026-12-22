@@ -570,9 +570,10 @@ or package ID within a manifest. For npm and Yarn, a missing child key is
 dropped and a parent with only missing children has no dependency row.
 Direct packages attach to the application only when there is no root.
 
-The extraction decision is separate. An unpaired manifest still requires
-`trivy fs`, even if the package report is empty. `tests/ecosystems.py`
-checks the flat OSV additions and incomplete scopes on such trees, plus a
+The extraction decision is separate. At this revision an unpaired manifest
+still required `trivy fs`, even if the package report was empty. See the
+[later extraction comparison](stateless.md#unpaired-source-manifests).
+`tests/ecosystems.py` checks flat OSV additions and incomplete scopes, plus a
 mixed tree with repeated URLs, a missing Yarn edge and an unsupported
 licence control. The Rust Gradle reader now handles `buildscript-gradle.lockfile`
 under the same cache and syntax restrictions as `gradle.lockfile`. The
@@ -650,6 +651,144 @@ less time than removing both subprocesses. The extras scan used less CPU
 and memory but took longer in five pairs; the README control also slowed.
 The mixed `run` wall difference ranged from −31 to +27 ms. These are local
 synthetic results, not worker capacity estimates. No runtime was retired.
+
+### Unpaired manifest timings
+
+Compared the unpaired manifest change alone (`8e484af`) with `3e59d74`
+using the [same paired setup](#mixed-source-inventories) above: Linux
+arm64, offline, two CPUs, 3 GiB, seven alternating measured
+pairs after a warm-up pair. All 294 measured jobs were complete and matched
+JSON, SARIF and normalized inventories. Changes are median paired differences
+(new minus old). Wall and cgroup CPU are per job after worker readiness or
+from fresh CLI launch. Largest child RSS and cgroup peak are per container,
+including setup; cgroup peak also includes charged file cache. Worker counts
+are sequential single-commit bundle jobs per worker.
+
+| Fixture and command | Wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One npm pin, `sbom` | −26.3 | −30.1 | −52.9 | −15.3 | 7 |
+| One npm pin, `scan` | −1.9 | −30.8 | −1.3 | −20.0 | 5 |
+| One npm pin, worker ×3 | −4.4 | −32.1 | −1.1 | −14.6 | 5 |
+| 101 npm manifests plus other declarations, `sbom` | −29.5 | −32.4 | −55.0 | −16.8 | 7 |
+| Mixed with 2,000 Gradle entries, `sbom` | −41.8 | −49.0 | −65.0 | −12.5 | 7 |
+| Mixed with 2,000 Gradle entries, worker ×2 | −20.3 | −68.7 | −26.8 | −24.5 | 7 |
+| Mixed with three Gradle entries, `run` | +3.1 | −27.0 | +0.2 | −15.2 | 3 |
+| Mixed with three Gradle entries, worker ×3 | −0.9 | −28.4 | −1.2 | −15.0 | 4 |
+| Same with `node_modules/README`, worker ×2 | +5.3 | +11.1 | +0.3 | −0.6 | 2 |
+| README only, worker ×6 | 0.0 | 0.0 | −0.1 | +0.7 | 5 |
+
+Mixed used exact npm, Ruby, Python and Composer declarations, a Pub manifest
+and a buildscript lock. The 101-manifest case omitted the lock. A standalone
+`go.sum` left coverage incomplete, so it stayed in correctness checks only.
+Latency gains were consistent for inventories and the larger worker job,
+not small scans. The installed control retained the same subprocesses and
+was slower in five pairs. These local samples do not measure production
+capacity or retire a runtime.
+
+Separate process traces of the single, mixed, 101-manifest, installed and
+README cases matched all 25 report pairs across `sbom`, `scan`, `run`, a
+one-job worker and saved rechecks. The first three cases skipped `trivy fs`
+but kept OSV extraction. Their full scans still ran `trivy sbom` on
+supplemental packages. The [repository audit](stateless.md#unpaired-source-manifests)
+includes incomplete jobs and is separate from these timings.
+
+### Workspace and installed directory timings
+
+Compared the combined change with `3e59d74` using the same limits and
+seven alternating pairs after one discarded pair. Only nyc and Excalidraw
+of the four [additional trees](stateless.md#workspace-and-installed-directory-inventories)
+had complete source scans. These are development snapshots, not held-out
+measurements. Timed ordinary offline commands without `--metrics` or
+process tracing in fresh containers, excluding unpacking and making a
+single-commit repository. All 56 measured jobs completed with identical
+JSON, SARIF and normalized inventories. Scans retained 115 and 526 findings.
+
+| Snapshot | Median wall before → after, ms | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| nyc, `sbom` | 147.9 → 113.0 | −36.2 | −42.4 | −56.9 | −8.3 | 7 |
+| nyc, `scan` | 273.3 → 233.3 | −40.1 | −39.0 | +0.8 | −4.3 | 7 |
+| Excalidraw, `sbom` | 192.2 → 115.6 | −79.3 | −86.1 | −73.7 | −16.7 | 7 |
+| Excalidraw, `scan` | 981.4 → 850.0 | −109.4 | −179.0 | −0.8 | +3.9 | 7 |
+
+The median of paired changes need not equal the difference of medians.
+The largest process RSS fell on both inventories but barely changed on full
+scans. Excalidraw's scan cgroup peak rose by 3.9 MiB. The cgroup includes
+setup, the test harness and charged file cache, not just scanner processes.
+
+A separate `--metrics` run repeated the ten synthetic cases above and added
+six more, using the same paired method. All 434 measured jobs were complete
+and matched reports and normalized inventories. The pnpm workspace has two
+peer sets with distinct children. The larger one adds 1,500 registry records.
+
+| Fixture and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pnpm workspace, `sbom` | −46.8 | −53.3 | −52.8 | −12.5 | 7 |
+| pnpm workspace, worker ×3 | −21.0 | −53.0 | −9.6 | −14.9 | 5 |
+| Large pnpm workspace, `sbom` | −53.9 | −68.1 | −58.3 | −8.0 | 7 |
+| Large pnpm workspace, worker ×2 | −37.9 | −82.3 | −20.9 | −7.2 | 7 |
+| Bundler prerelease, `sbom` | −32.6 | −32.3 | −53.7 | −17.4 | 7 |
+| Installed `package.json`, worker ×2 | +1.3 | −2.2 | −0.7 | −1.0 | 3 |
+| Mixed with `node_modules/README`, worker ×2 | −16.4 | −51.8 | −0.6 | −16.0 | 6 |
+| One npm pin, `scan` | +12.1 | −6.1 | −1.5 | −17.8 | 3 |
+| README only, worker ×6 | +0.7 | +1.1 | +0.3 | 0.0 | 3 |
+
+The `node_modules/README` fixture now skips filesystem extraction. An
+installed `package.json` still triggers it. Small-job latency was noisy:
+paired wall changes for the single-pin scan ranged from −179 to +327 ms.
+The large pnpm worker improved in every pair, by 8.6–46.5 ms per job.
+These measurements exclude worker startup and do not establish production
+throughput.
+
+### Bun source timings
+
+Compared with `3e59d74` on Linux arm64, offline, two CPUs and 3 GiB.
+Each case used one discarded pair and seven measured pairs, alternating
+order, with `--metrics`. The small lock has five installations, including
+two copies of one ID with different children. The large one adds 1,500
+registry packages. The installed control adds a `node_modules` manifest
+with a licence. All 154 measured jobs were complete and matched JSON,
+SARIF and normalized inventories. The [Hono comparison](stateless.md#mixed-bun-source-inventories)
+is excluded because its coverage was incomplete.
+
+| Fixture and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small, `sbom` | −31.0 | −32.0 | −54.1 | −15.8 | 7 |
+| Small, `scan` | −4.3 | −41.6 | −52.9 | −16.8 | 6 |
+| Small, `run` | −7.3 | −34.6 | −53.5 | −22.7 | 4 |
+| Small, worker ×3 | −1.5 | −39.0 | −52.9 | −24.7 | 5 |
+| Large, `sbom` | −43.9 | −42.9 | −61.5 | −9.4 | 7 |
+| Large, worker ×2 | +3.0 | −52.5 | −64.5 | −27.4 | 1 |
+| Installed control, worker ×2 | −2.7 | −1.2 | −0.1 | −1.4 | 4 |
+
+As above, changes are median paired differences, new minus old. Wall and
+cgroup CPU are per job from CLI launch or after worker readiness. Worker
+jobs used sequential single-commit bundles. RSS is the largest child peak,
+not a sum. The cgroup peak includes setup, the harness and charged cache.
+Both inventories were faster in all seven pairs. The large worker saved
+CPU and peak memory but was slower in six pairs (wall changes from −0.5
+to +8.3 ms per job). The installed control still ran `trivy fs`.
+
+### Installed prerelease timings
+
+Same method and baseline (`3e59d74`) as the Bun timings. The synthetic lock has one
+prerelease gem and one stable gem. `library` is a pinned public snapshot
+whose only prerelease is an npm package. All 98 measured jobs were
+complete, and JSON, SARIF and normalized inventories matched. Other scanner
+containers ran on the host, so treat small wall changes as noise.
+
+| Input and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Gem lock, `scan` | +6.6 | −50.9 | −54.7 | −19.4 | 3 |
+| Gem lock, `run` | −3.4 | −55.9 | −54.4 | −23.9 | 5 |
+| Gem lock, worker ×3 | −10.1 | −51.6 | −54.1 | −25.6 | 4 |
+| `library`, `scan` | −3.4 | −44.9 | +0.7 | −0.1 | 5 |
+| `library`, saved recheck | −34.2 | −39.0 | −72.4 | −17.2 | 7 |
+
+Only the saved recheck was faster in every pair. In a scan, Trivy overlaps
+other work, so removing it saves CPU without reliably shortening the job.
+The gem `scan` was slower in four of seven pairs, by up to 29 ms. Peak
+memory in the `library` scan is set by another process and didn't change.
+Hono and Brakeman are excluded because their coverage is incomplete.
 
 ## Streaming worker inventories and archive layers
 

@@ -8,8 +8,11 @@ use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn valid_name(name: &str) -> bool {
+    !name.bytes().any(|b| b.is_ascii_uppercase()) && peer_name(name)
+}
+
+fn peer_name(name: &str) -> bool {
     name.len() <= 214
-        && !name.bytes().any(|b| b.is_ascii_uppercase())
         && (plain(name)
             || name
                 .strip_prefix('@')
@@ -54,7 +57,7 @@ fn satisfies(version: &str, req: &str) -> Option<bool> {
     Some(v >= base && v < upper)
 }
 
-fn integrity(s: &str) -> bool {
+pub(super) fn integrity(s: &str) -> bool {
     s.split_once('-').is_some_and(|(alg, hash)| {
         matches!(alg, "sha1" | "sha256" | "sha384" | "sha512")
             && !hash.is_empty()
@@ -181,7 +184,7 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
             "deprecated" if value.is_string() => {}
             "peerDependenciesMeta" => {
                 for (name, meta) in value.as_object()? {
-                    if !valid_name(name)
+                    if !peer_name(name)
                         || meta.as_object()?.iter().any(|(k, v)| {
                             k != "optional" || !matches!(v.as_str(), Some("true" | "false"))
                         })
@@ -203,7 +206,16 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
             "peerDependencies" => {
                 for (name, req) in value.as_object()? {
                     let req = req.as_str()?;
-                    if !valid_name(name)
+                    let req = if let Some(alias) = req.strip_prefix("npm:") {
+                        let (real, range) = alias.rsplit_once('@')?;
+                        if !valid_name(real) {
+                            return None;
+                        }
+                        range
+                    } else {
+                        req
+                    };
+                    if !peer_name(name)
                         || req.is_empty()
                         || req.len() > 256
                         || !req
@@ -221,10 +233,24 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
     Some(())
 }
 
-pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
+pub(super) fn pnpm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     if !text.is_ascii() || text.lines().count() > 150_000 {
         return None;
     }
+    if let Some((env, project)) = text
+        .strip_prefix("---\n")
+        .unwrap_or(text)
+        .split_once("\n---\n")
+    {
+        // pnpm 11 can prepend a separate package-manager environment, not project dependencies.
+        let (tools, _) = pnpm_document(env, limit, true)?;
+        let (packages, _) = pnpm_document(project, limit.checked_sub(tools.len())?, false)?;
+        return Some((packages, false));
+    }
+    pnpm_document(text, limit, false)
+}
+
+fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, bool)> {
     for line in text.lines() {
         if line.len() > 8192 || line.bytes().any(|b| b.is_ascii_control()) {
             return None;
@@ -261,7 +287,13 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
         || data.as_object()?.keys().any(|k| {
             !matches!(
                 k.as_str(),
-                "lockfileVersion" | "settings" | "importers" | "packages" | "snapshots"
+                "lockfileVersion"
+                    | "settings"
+                    | "importers"
+                    | "packages"
+                    | "snapshots"
+                    | "overrides"
+                    | "catalogs"
             )
         })
     {
@@ -271,7 +303,7 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
         for (key, value) in settings.as_object()? {
             if !matches!(
                 key.as_str(),
-                "autoInstallPeers" | "excludeLinksFromLockfile"
+                "autoInstallPeers" | "excludeLinksFromLockfile" | "dedupePeers"
             ) || !matches!(value.as_str()?, "true" | "false")
             {
                 return None;
@@ -280,45 +312,109 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
     }
     let packages = data["packages"].as_object()?;
     let snapshots = data["snapshots"].as_object()?;
-    // OSV extracts packages, while Trivy walks snapshots. Neither section is a substitute for the other.
-    if packages.len() > limit
-        || packages.len() != snapshots.len()
-        || data["importers"].as_object()?.len() != 1
+    let importers = data["importers"].as_object()?;
+    if snapshots.len() > limit
+        || packages.len() > snapshots.len()
+        || !importers.contains_key(".")
+        || importers.len() > 512
     {
+        return None;
+    }
+    let workspace = importers.len() > 1;
+    if env && workspace {
+        return None;
+    }
+    // OSV reads packages, not snapshots, and can also see the environment document.
+    let mut shared = !workspace && packages.len() == snapshots.len();
+    if let Some(overrides) = data.get("overrides") {
+        for (name, value) in overrides.as_object()? {
+            if !valid_name(name) || !spec(value.as_str()?) {
+                return None;
+            }
+        }
+        shared = false;
+    }
+    if let Some(catalogs) = data.get("catalogs") {
+        if catalogs.as_object()?.len() != 1 {
+            return None;
+        }
+        for (name, pin) in catalogs["default"].as_object()? {
+            if !valid_name(name)
+                || pin.as_object()?.len() != 2
+                || !spec(pin["specifier"].as_str()?)
+                || !spec(pin["version"].as_str()?)
+            {
+                return None;
+            }
+        }
+        shared = false;
+    }
+    let mut prod_bases = BTreeSet::new();
+    let mut dev_bases = BTreeSet::new();
+    let mut remaining = 100_000usize;
+    for (path, importer) in importers {
+        if path != "." && !path.split('/').all(plain) {
+            return None;
+        }
+        if importer == "{}" && workspace {
+            continue;
+        }
+        for (group, entries) in importer.as_object()? {
+            let roots = match (env, group.as_str()) {
+                (false, "dependencies") | (true, "packageManagerDependencies") => &mut prod_bases,
+                (false, "devDependencies") => &mut dev_bases,
+                (true, "configDependencies") if entries == "{}" => continue,
+                _ => return None,
+            };
+            for (name, pin) in entries.as_object()? {
+                remaining = remaining.checked_sub(1)?;
+                if !valid_name(name) || pin.as_object()?.len() != 2 {
+                    return None;
+                }
+                let req = pin["specifier"].as_str()?;
+                let version = pin["version"].as_str()?;
+                if workspace && req == "workspace:*" && workspace_link(version) {
+                    continue;
+                }
+                if !spec(req) {
+                    let bare = version.split('(').next()?;
+                    let catalog =
+                        req == "catalog:" && data["catalogs"]["default"][name]["version"] == bare;
+                    if !(catalog || req == bare && semver::Version::parse(req).is_ok()) {
+                        return None;
+                    }
+                    shared = false;
+                }
+                let id = format!("{name}@{version}");
+                if !snapshots.contains_key(&id) {
+                    return None;
+                }
+                roots.insert(id.split('(').next()?.to_owned());
+            }
+        }
+    }
+    if env && prod_bases.is_empty() {
         return None;
     }
     let mut prod = BTreeSet::new();
     let mut dev = BTreeSet::new();
-    for (group, entries) in data["importers"]["."].as_object()? {
-        let roots = match group.as_str() {
-            "dependencies" => &mut prod,
-            "devDependencies" => &mut dev,
-            _ => return None,
-        };
-        for (name, pin) in entries.as_object()? {
-            if !valid_name(name)
-                || roots.len() == limit
-                || pin.as_object()?.len() != 2
-                || !spec(pin["specifier"].as_str()?)
-            {
-                return None;
-            }
-            roots.insert(format!("{name}@{}", pin["version"].as_str()?));
-        }
-    }
     let mut graph = Graph::new();
-    let mut remaining = 100_000usize;
     let mut seen = BTreeSet::new();
     for (id, snapshot) in snapshots {
         let base = if id.contains('(') {
-            peer_base(id, false)?
+            peer_base(id, workspace)?
         } else {
             id
         };
-        if !seen.insert(base) {
-            return None;
+        if seen.insert(base) {
+            pnpm_package(packages.get(base)?)?;
         }
-        pnpm_package(packages.get(base)?)?;
+        // All peer sets of an imported version are direct; edges still use the full snapshot ID.
+        if prod_bases.contains(base) {
+            prod.insert(id.clone());
+        } else if dev_bases.contains(base) {
+            dev.insert(id.clone());
+        }
         let mut deps = BTreeMap::new();
         if snapshot != "{}" {
             for (group, entries) in snapshot.as_object()? {
@@ -329,7 +425,7 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
                         if entries
                             .as_array()?
                             .iter()
-                            .any(|n| !n.as_str().is_some_and(valid_name))
+                            .any(|n| !n.as_str().is_some_and(peer_name))
                         {
                             return None;
                         }
@@ -339,33 +435,36 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<Vec<Package>> {
                 }
                 for (name, version) in entries.as_object()? {
                     remaining = remaining.checked_sub(1)?;
-                    // Trivy looks up an alias such as `b-cjs: b@1.0.0` under its own name and drops it.
-                    if let Some((real, at)) = version
-                        .as_str()?
-                        .split_once('(')
-                        .map_or(version.as_str()?.rsplit_once('@'), |(v, _)| {
-                            v.rsplit_once('@')
-                        })
-                        && !real.is_empty()
+                    let version = version.as_str()?;
+                    // Trivy drops workspace links and aliases such as `b-cjs: b@1.0.0`.
+                    let bare = version.split('(').next()?;
+                    let target = if workspace && workspace_link(version)
+                        || bare.contains('@') && packages.contains_key(bare)
                     {
-                        if !valid_name(name) || !packages.contains_key(&format!("{real}@{at}")) {
-                            return None;
-                        }
-                        continue;
-                    }
-                    if !valid_name(name)
-                        || deps
-                            .insert(name, format!("{name}@{}", version.as_str()?))
-                            .is_some()
-                    {
+                        None
+                    } else {
+                        let id = format!("{name}@{version}");
+                        snapshots.get(&id)?;
+                        Some(id)
+                    };
+                    if !valid_name(name) || deps.insert(name, target).is_some() {
                         return None;
                     }
                 }
             }
         }
-        graph.insert(id.clone(), deps.into_values().collect());
+        graph.insert(id.clone(), deps.into_values().flatten().collect());
     }
-    resolve(graph, prod, dev, Some("pnpm"))
+    if seen.len() != packages.len() {
+        return None;
+    }
+    Some((resolve(graph, prod, dev, Some("pnpm"))?, shared))
+}
+
+fn workspace_link(version: &str) -> bool {
+    version.strip_prefix("link:").is_some_and(|path| {
+        path.len() <= 512 && path.split('/').all(|part| part == ".." || plain(part))
+    })
 }
 
 #[derive(Deserialize)]
@@ -401,19 +500,23 @@ fn yarn_fields<'a>(
     let mut deps = Vec::new();
     let mut fields = BTreeSet::new();
     let mut dependencies = false;
+    let mut optional = false;
     let mut ignored = false;
     for line in lines {
         if let Some(pair) = line.strip_prefix("    ") {
             if ignored {
                 continue;
             }
-            if !dependencies {
+            if !dependencies && !optional {
                 return None;
             }
             let (dep, req) = pair.split_once(if berry { ": " } else { " " })?;
             let dep = unquote(dep)?;
             let req = unquote(req)?;
-            deps.push(pattern(dep, req, berry)?);
+            let key = pattern(dep, req, berry)?;
+            if dependencies {
+                deps.push(key);
+            }
             continue;
         }
         let line = line.strip_prefix("  ")?;
@@ -422,6 +525,7 @@ fn yarn_fields<'a>(
             return None;
         }
         dependencies = line == "dependencies:";
+        optional = !berry && line == "optionalDependencies:";
         // Trivy reads only `version` and `dependencies` in a block.
         ignored = berry
             && matches!(
@@ -430,6 +534,7 @@ fn yarn_fields<'a>(
             );
         match (berry, key) {
             (_, "dependencies:") if dependencies => {}
+            _ if optional => {}
             _ if ignored => {}
             (true, "conditions:") if !value.is_empty() && !value.contains('"') => {}
             (false, "resolved") => {
@@ -473,7 +578,17 @@ fn pattern(name: &str, req: &str, berry: bool) -> Option<String> {
     };
     let ok = match req.strip_prefix("npm:") {
         Some(r) if berry => range(r),
-        None if !berry => spec(req),
+        None if !berry => {
+            spec(req)
+                || range(req)
+                    && (req
+                        .split_once(" || ")
+                        .is_some_and(|(a, b)| spec(a) && spec(b))
+                        || req
+                            .strip_prefix(">= ")
+                            .and_then(|r| r.split_once(" < "))
+                            .is_some_and(|(a, b)| spec(a) && spec(b)))
+        }
         _ => false,
     };
     (valid_name(name) && ok).then(|| format!("{name}@{}", req.strip_prefix("npm:").unwrap_or(req)))
@@ -532,6 +647,13 @@ pub(super) fn yarn(
             continue;
         }
         let header = header.strip_suffix(':')?;
+        if !berry
+            && (block.contains(" || ")
+                || block.contains(">= ")
+                || block.contains("\n  optionalDependencies:"))
+        {
+            shared = false;
+        }
         if berry && header.ends_with("@workspace:.\"") {
             if workspace
                 || header != format!("\"{}@workspace:.\"", root.as_ref()?.name)
@@ -718,20 +840,66 @@ snapshots:
       b: 2.0.0
   b@2.0.0: {}
 ";
-    let pkgs = pnpm(lock, 2).unwrap();
+    let (pkgs, shared) = pnpm(lock, 2).unwrap();
+    assert!(shared);
     assert_eq!(pkgs[0].id.as_deref(), Some("a@1.0.0(b@2.0.0)"));
     assert_eq!(pkgs[1].relationship.as_deref(), Some("indirect"));
     for bad in [
         lock.replace("b: 2.0.0", "b: 2.1.0"),
         lock.replace("b@2.0.0: {}", "b@2.0.0: &shared {}"),
         lock.replace("a@1.0.0: {}", "a@1.0.0:\n    resolution: {commit: abc}"),
-        format!("{lock}  a@1.0.0(b@3.0.0): {{}}\n"),
+        lock.replace("b@2.0.0: {}\nsnapshots", "c@3.0.0: {}\nsnapshots"),
         format!("{lock}  b@2.0.0: {{}}\n"),
         format!("{lock}---\n{lock}"),
     ] {
         assert!(pnpm(&bad, 8).is_none());
     }
     assert!(pnpm(lock, 1).is_none());
+    let peers =
+        format!("{lock}  a@1.0.0(b@3.0.0):\n    dependencies:\n      b: 3.0.0\n  b@3.0.0: {{}}\n")
+            .replace("snapshots:", "  b@3.0.0: {}\nsnapshots:");
+    let workspace = peers.replace(
+        "  .:\n",
+        "  .:
+    devDependencies:
+      a:
+        specifier: ^1
+        version: 1.0.0(b@3.0.0)
+  packages/demo:
+",
+    );
+    for input in [&peers, &workspace] {
+        let (pkgs, shared) = pnpm(input, 4).unwrap();
+        assert!(!shared);
+        assert_eq!(pkgs.len(), 4);
+        assert!(pkgs.iter().all(|pkg| !pkg.metadata.contains_key("Dev")));
+        for (pkg, version) in pkgs.iter().zip(["2.0.0", "3.0.0"]) {
+            assert_eq!(pkg.relationship.as_deref(), Some("direct"));
+            assert_eq!(pkg.metadata["DependsOn"], json!([format!("b@{version}")]));
+        }
+        assert!(pnpm(input, 3).is_none());
+    }
+    let env = lock.replace(
+        "dependencies:\n      a:",
+        "packageManagerDependencies:\n      a:",
+    );
+    let combined = format!("---\n{env}---\n{workspace}");
+    let (project, shared) = pnpm(&combined, 6).unwrap();
+    assert!(!shared);
+    assert_eq!(project.len(), 4);
+    assert!(pnpm(&combined, 5).is_none());
+    for bad in [
+        env,
+        combined.replace("packageManagerDependencies:", "dependencies:"),
+        format!("{combined}---\n{lock}"),
+        workspace.replace("packages/demo", "../demo"),
+        workspace.replace("devDependencies:", "configDependencies:"),
+        workspace.replace("version: 1.0.0(b@3.0.0)", "version: 1.0.0"),
+        workspace.replace("  b@3.0.0: {}\nsnapshots", "snapshots"),
+        workspace.replace("      b: 3.0.0", "      b: 2.0.0(c@1.0.0)"),
+    ] {
+        assert!(pnpm(&bad, 8).is_none());
+    }
 }
 
 #[test]
@@ -749,9 +917,9 @@ packages:
     engines: {node: '>=18', npm: '>=9'}
     deprecated: 'Use Array#sort(); see ''docs'''
     peerDependencies:
-      b: '>=2 || ^3.0.0-0'
+      LegacyPeer: '>=2 || ^3.0.0-0'
     peerDependenciesMeta:
-      b:
+      LegacyPeer:
         optional: true
     cpu: [x64]
     os: ['!win32']
@@ -766,13 +934,14 @@ snapshots:
       c: 3.0.0
       d-cjs: d@4.0.0
     transitivePeerDependencies:
-      - supports-color
+      - LegacyPeer
   b@2.0.0(c@3.0.0)(0123456789abcdef0123456789abcdef):
     optional: true
   c@3.0.0: {}
   d@4.0.0: {}
 ";
-    let pkgs = pnpm(lock, 8).unwrap();
+    let (pkgs, shared) = pnpm(lock, 8).unwrap();
+    assert!(shared);
     assert_eq!(
         pkgs[0].metadata["DependsOn"],
         json!([
@@ -815,6 +984,11 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
             .as_deref(),
         Some("direct")
     );
+    let ranges = lock.replace("a@^1, a@1.0.0", "\"a@^1 || ^2\"")
+        + "  dependencies:\n    b \">= 1 < 3\"\n  optionalDependencies:\n    c \"^2\"\n\n\"b@>= 1 < 3\":\n  version \"2.0.0\"\n  resolved \"https://registry.yarnpkg.com/b/-/b-2.0.0.tgz\"\n";
+    let (rows, shared) = yarn(&ranges, None, 2).unwrap();
+    assert!(!shared);
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["b@2.0.0"]));
     for bad in [
         lock.replace("a@^1", "a@npm:b@^1"),
         lock.replace("a@^1", "a@^2"),

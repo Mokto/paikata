@@ -1428,8 +1428,8 @@ standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
 and `buildscript-gradle.lockfile` entries, NuGet locks and package
 declarations, simple `go.mod` requirements (Go 1.17 or newer), npm v1–v3
 `package-lock.json`, pnpm v9
-`pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock` files, or a supported
-Cargo workspace.
+`pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock`, Bun v1 text
+`bun.lock` files, or a supported Cargo workspace.
 It preserves manifest paths, package IDs, recorded relationships and
 matching module checksums from `go.sum`. Go modules can have no requirements,
 pseudo-versions or versioned `gopkg.in` paths.
@@ -1493,20 +1493,38 @@ and parsing at 16 recursive steps.
 Other names, unsupported syntax such as `WITH`, and lists combining
 expressions with other licences go to Trivy.
 
+The [Bun reader](engine/src/deps/bun.rs) accepts v1 text locks with one
+root workspace and registry installations. It resolves each dependency
+from the nearest installation, keeping scoped names together. Only after
+walking production dependencies does it combine copies of a package ID,
+including their distinct children and source locations. This follows
+Trivy's Bun parser, not the npm duplicate-lock exception. Generated trailing
+commas are supported. Comments, escapes, additional workspaces, aliases,
+local sources and missing installations keep the tree on Trivy. OSV-Scanner
+always extracts the tree independently. See the [mixed Bun comparison](tests/stateless.md#mixed-bun-source-inventories).
+
 The [pnpm and Yarn readers](engine/src/deps/node.rs) require registry
-versions and a complete graph. For pnpm v9 the single root importer
-identifies direct dependencies, including development dependencies. Each
-`packages` entry must have one matching `snapshots` entry. A peer suffix,
-which can nest or be a hash, stays in the snapshot ID and dependency edges,
-not in the installed version. OSV checks the package coordinates, not the
-snapshot IDs. Platform filters, deprecation notices, peer ranges and metadata,
+versions and a complete graph. In pnpm v9 locks, all importers contribute
+direct dependencies. A production import takes precedence over a development
+import of the same version, across all its peer sets. Each `packages` entry
+must have at least one `snapshots` entry. A peer suffix, which can nest or
+be a hash, stays in the snapshot ID and dependency edges, not in the installed
+version. Platform filters, deprecation notices, peer ranges and metadata,
 `optional` and `transitivePeerDependencies` are ignored, as both tools
 ignore them. Trivy drops an aliased dependency such as `b-cjs: b@1.0.0`
 from the edges; a package reached only that way stays a development
-dependency. Multiple importers, `overrides` and a package installed with
-more than one set of peers use the reference tools.
+dependency. Workspace `link:` values never cause a filesystem lookup or
+create registry packages. Simple `overrides` and default catalog entries
+use the resolved versions. For pnpm 11, the reader validates a separate
+package-manager environment document but only inventories project snapshots.
+Multiple importers or peer sets, catalogs, overrides and environment
+documents all keep independent OSV extraction. See the [workspace
+comparison](tests/stateless.md#workspace-and-installed-directory-inventories).
 
-For Yarn, selectors must resolve to unique lock entries. Without `package.json`
+For Yarn, selectors must resolve to unique lock entries. Classic locks
+with supported union and bounded ranges or optional dependency blocks
+keep independent OSV extraction. Only `dependencies` in a lock entry
+supplies Trivy edges, not `optionalDependencies`. Without `package.json`
 the reader leaves directness unknown. With a named, versioned root it
 matches declared selectors, preserves the root and its licence in the
 inventory and checks lock entries independently for OSV. A direct dev
@@ -1604,10 +1622,15 @@ The [Bundler reader](engine/src/deps/bundler.rs) uses the resolved versions
 in `Gemfile.lock`, not the requirements in `Gemfile`. It preserves direct
 declarations even when another gem depends on them. Platform variants must
 agree on the version and children; the last variant supplies the source
-line. `BUNDLED WITH` identifies the resolver, not an installed gem. Missing
-children other than that resolver, Git revisions, local paths, private
-registries, `gems.locked` and gemspecs stay with the reference tools.
-No Ruby code runs.
+line. Repeated constraints retain repeated edges. `BUNDLED WITH` identifies
+the resolver, not an installed gem. Rust also reads the legacy HTTP
+RubyGems source spelling, unresolved direct names, an absent `bundler` child
+without `BUNDLED WITH` and the [prerelease
+spellings](tests/stateless.md#saved-bundler-prereleases) supported on recheck,
+in inventories and full scans. These cases keep independent OSV extraction.
+Missing children
+other than the resolver, Git revisions, local paths, private registries,
+`gems.locked` and gemspecs stay with the reference tools. No Ruby code runs.
 
 The [Dart and Flutter reader](engine/src/deps/dart.rs) accepts hosted and
 SDK entries in `pubspec.lock`. Main and development dependencies are direct.
@@ -1616,6 +1639,19 @@ constraint is not an installed version, so `0.0.0` stays `0.0.0`. A local
 Pub cache may supply edges. It triggers fallback, as do Git, path and custom
 registry packages. Paikata never runs `pub get`. See the [Bundler and Pub
 comparisons](tests/stateless.md#native-bundler-and-pub-checks).
+
+An unpaired `package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
+`pubspec.yaml` or `go.sum` still sends the **whole tree** to OSV-Scanner
+for extraction. When the pinned Trivy filesystem analyzers get no packages
+from those files, they need not also trigger `trivy fs`. Paikata still
+reviews declarations for exact pins and gaps. An empty Trivy inventory is
+not evidence of an empty OSV inventory. An unpaired `package.json` under a
+Yarn lock directory still keeps the tree on Trivy. A manifest elsewhere
+does not force fallback on its own: the Yarn reader rejects workspace
+declarations, including globs outside the lock directory. The root-level
+`proc`, `sys` and `dev` directories still cause fallback; nested directories
+with those names are walked normally. See [unpaired source
+manifests](tests/stateless.md#unpaired-source-manifests).
 
 Shared OSV extraction supports a mix of these Python inputs, Composer and
 Gradle locks, Maven POMs, NuGet inputs, Bundler, Pub, Go modules, npm, pnpm and
@@ -1668,8 +1704,8 @@ URLs. It needs a complete graph, including a row for each library. A
 in the graph. Each versioned addition must match one OSV package property
 for that lock and must not duplicate a graph package. Trivy groups those
 packages under `Node.js`; OSV keeps the lock path. Neither adds a dependency
-path. [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories)
-don't change source extraction or add support for binary `bun.lockb` files.
+path. See [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories).
+Binary `bun.lockb` files are not parsed.
 
 Flat Cargo additions must likewise pair with matching OSV package properties
 for that lock. Trivy skips packages without a version, so flat npm and PyPI
@@ -1690,28 +1726,30 @@ native lookup retries the complete inventory with Trivy.
 
 For saved `Gemfile.lock` applications the reader also preserves three-part
 versions ending in `.alpha`, `.beta` or `.rc`, optionally followed by digits.
-These are not stable releases. Trivy still checks the original file for
-advisories. If the validated inventory contains only Bundler applications
-and no licence evidence, Rust can establish that there are no licence rows,
-so the fallback requests only advisories. A licence declaration or an
-unsupported shape keeps the combined Trivy check. See the [Brakeman
+These are not stable releases and never become upgrade candidates; the
+[prerelease comparison](#installed-prerelease-advisories) checks them. If the
+validated inventory contains only Bundler applications and no licence
+evidence, a Trivy fallback requests only advisories. A licence declaration
+or an unsupported shape keeps the combined Trivy check. See the [Brakeman
 comparison](tests/stateless.md#saved-bundler-prereleases).
 
-This path requires the **entire tree** to be accounted for. A file either
-reference tool reads that the readers don't support, local caches that may
-supply licences or edges, installed modules, links and ambiguous syntax leave
-the tree to Trivy. The [file rule](engine/src/scanners/providers.rs) is a
-superset of the pinned `trivy fs --scanners vuln,license` analyzers'
+Source extraction requires the **entire tree** to be accounted for.
+Unsupported Trivy inputs, local caches that may supply licences or edges,
+installed modules, links and ambiguous syntax leave the tree to Trivy.
+The [file rule](engine/src/scanners/providers.rs) is a superset of the
+pinned `trivy fs --scanners vuln,license` analyzers'
 `Required` checks and the `osv-scanner scan source --offline` extractors'
 `FileRequired` checks: other lock files, SBOMs, other .NET inputs such as
 `*.deps.json` and `Directory.Build.props`, `*requirements*.txt`,
 OS package databases under `etc/`, `usr/`, `var/` and `root/`, Yarn caches and
 egg metadata. Any other file, including executables, is inert for both: Trivy
 disables binary analysis for `fs`, and OSV-Scanner's source presets read none.
-Licence files are inert outside `node_modules` and `.yarn`, which are rejected.
-See the [oracle comparison](tests/stateless.md#reference-file-coverage).
-Workspace links, unresolved required edges,
-Go replacements and pip ranges all require fallback. The
+A `node_modules` or `vendor` tree containing only `.keep`, `.gitkeep`,
+`README` or `.js` files can pass if no path is a reference input and no
+`go.mod` or `yarn.lock` is present. Go and Yarn can read licence evidence
+there. OSV still extracts the tree. See the [oracle comparison](tests/stateless.md#reference-file-coverage).
+Filesystem links, unresolved required edges, Go replacements and pip ranges
+all require fallback. The
 reader also falls back above 100,000 directory entries, 512 manifest and
 companion files, 4 MiB per file, 16 MiB total or 50,000 package records
 before merging; the fallback metric labels the last `limit`. Cargo allows 100,000 edges and 10,000 production dependency
@@ -1723,12 +1761,29 @@ retain Trivy's normal database refresh behavior.
 Rust matches the installed versions against Trivy DB and selects the vendor
 severity, aliases and original fixed versions. These are still `tool: "trivy"`
 findings. Go module advisories are not filtered by the scanner host's
-OS or architecture. Installed npm prereleases and uncertain range comparisons
-go to `trivy sbom` in a single batch when advisory records need matching.
+OS or architecture. Uncertain range comparisons go to `trivy sbom` in a
+single batch when advisory records need matching.
 A failed lookup or incomplete fallback batch retries the whole tree with `trivy fs`.
 OSV still runs independently. See the [differential checks](tests/ecosystems.py)
 and [measurements](tests/stateless.md#native-inventory-and-range-coverage),
 including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity).
+
+<a id="installed-prerelease-advisories"></a>Installed npm and RubyGems
+prereleases, such as `2.0.0-beta11` and `5.2.0.beta2`, use
+[ports](engine/src/upgrade/advisories/exact.rs) of the comparers Trivy 0.77.0
+applies to them: go-npm-version with prereleases included, and go-gem-version.
+Both rest on go-version's parts (all [Apache-2.0](engine/src/image/trivy.LICENSE),
+the same text as Trivy's). The ports keep the
+libraries' quirks. For example, `^1.2.3` admits `2.0.0-beta` because the
+bump becomes `2.0.0` rather than node-semver's `2.0.0-0`. RubyGems splits
+`beta10` into `beta` and `10`, so it sorts after `beta2`. A constraint the Go
+libraries reject is read by Trivy as not vulnerable; the ports decline it
+instead, as they do Seal Security version suffixes and `seal-` gems, so
+those stay on Trivy. See the [differential comparison](tests/stateless.md#installed-prerelease-advisories).
+
+Flat npm packages that OSV finds in files Trivy doesn't read, such as
+`deno.lock`, are checked in Rust as Trivy checks them: unreferenced
+components under `Node.js`. Other ecosystems still go to `trivy sbom`.
 
 ### Native image checks
 

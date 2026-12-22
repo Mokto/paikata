@@ -2,7 +2,8 @@ use super::{Package, native};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
+pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
+    let mut shared = true;
     let mut section = "";
     let mut specs = false;
     let mut first = true;
@@ -32,6 +33,7 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
                 section = body;
             }
             ("GEM", 2) if !specs && body == "remote: https://rubygems.org/" => (),
+            ("GEM", 2) if !specs && body == "remote: http://rubygems.org/" => shared = false,
             ("GEM", 2) if !specs && body == "specs:" => specs = true,
             ("GEM", 4) if specs => {
                 let (name, raw) = body.strip_suffix(')')?.split_once(" (")?;
@@ -39,14 +41,11 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
                 if entries.len() == limit || !native::plain(name) || !native::plain(raw) {
                     return None;
                 }
-                entries.push((name, version, i + 1, BTreeSet::new()));
+                entries.push((name, version, i + 1, Vec::new()));
             }
             ("GEM", 6) if specs => {
                 edges = edges.checked_sub(1)?;
-                entries
-                    .last_mut()?
-                    .3
-                    .insert(body.split_whitespace().next()?);
+                entries.last_mut()?.3.push(body.split_whitespace().next()?);
             }
             ("DEPENDENCIES", 2) => {
                 let name = body.split_whitespace().next()?;
@@ -60,7 +59,9 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         }
     }
     let mut locked = BTreeMap::new();
-    for (name, version, line, children) in entries {
+    for (name, version, line, mut children) in entries {
+        // Trivy preserves repeated dependency constraints as repeated CycloneDX edges.
+        children.sort_unstable();
         // Trivy retains the last platform's line; OSV reads every platform.
         if let Some((old, _, deps)) = locked.insert(name, (version, line, children))
             && (old != version || deps != locked[name].2)
@@ -68,9 +69,11 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
             return None;
         }
     }
-    if !declared || direct.iter().any(|name| !locked.contains_key(name)) {
+    if !declared || locked.is_empty() {
         return None;
     }
+    // Trivy only labels resolved specs. OSV must still review declarations absent on this platform.
+    shared &= direct.iter().all(|name| locked.contains_key(name));
     let indices: BTreeMap<_, _> = locked.keys().copied().zip(0..).collect();
     let mut graph = vec![BTreeSet::new(); locked.len()];
     let mut roots = BTreeSet::new();
@@ -85,13 +88,15 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         let mut deps = Vec::new();
         for child in children {
             // BUNDLED WITH records the resolver version, not an installed gem.
-            if *child == "bundler" && bundled_with && !locked.contains_key(child) {
+            if *child == "bundler" && !locked.contains_key(child) {
+                shared &= bundled_with;
                 continue;
             }
             graph[i].insert(*indices.get(child)?);
             deps.push(format!("{child}@{}", locked[child].0));
         }
-        let mut pkg = native::package("gem", name, version, Some(relation), deps)?;
+        let (mut pkg, stable) = native::gem(name, version, Some(relation), deps)?;
+        shared &= stable;
         pkg.metadata.insert(
             "Locations".into(),
             json!([{"StartLine":line,"EndLine":line}]),
@@ -99,21 +104,38 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
         packages.push(pkg);
     }
     native::rooted(&graph, &roots)?;
-    Some(packages)
+    Some((packages, shared))
 }
 
 #[test]
 fn platform_variants_must_agree_on_versions_and_edges() {
     let lock = "GEM\n  specs:\n    app (1.0)\n      rack (~> 2.0)\n    rack (2.0.5)\n    rack (2.0.5-java)\n\nDEPENDENCIES\n  app\n";
-    let rows = parse(lock, 3).unwrap();
+    let (rows, shared) = parse(lock, 3).unwrap();
+    assert!(shared);
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
     assert_eq!(rows[1].metadata["Locations"][0]["StartLine"], 6);
+    let repeated = lock.replace("      rack", "      rack (>= 2)\n      rack");
+    let (rows, _) = parse(&repeated, 3).unwrap();
+    assert_eq!(
+        rows[0].metadata["DependsOn"],
+        json!(["rack@2.0.5", "rack@2.0.5"])
+    );
     assert!(parse(lock, 2).is_none());
     let tool = lock.replace("      rack", "      bundler (>= 1.0)\n      rack");
-    assert!(parse(&tool, 3).is_none());
-    let rows = parse(&format!("{tool}\nBUNDLED WITH\n   2.2.0\n"), 3).unwrap();
+    let (rows, _) = parse(&format!("{tool}\nBUNDLED WITH\n   2.2.0\n"), 3).unwrap();
     assert_eq!(rows[0].metadata["DependsOn"], json!(["rack@2.0.5"]));
+    // These read the same packages but leave OSV to extract the lock itself.
+    for inventory in [
+        tool,
+        format!("{lock}  missing\n"),
+        lock.replace("2.0.5", "2.0.5.rc1"),
+        lock.replace("GEM\n", "GEM\n  remote: http://rubygems.org/\n"),
+    ] {
+        let (rows, shared) = parse(&inventory, 3).unwrap();
+        assert!(!shared);
+        assert_eq!(rows.len(), 2);
+    }
     for bad in [
         lock.replace("2.0.5-java", "2.0.6-java"),
         lock.replace("-java)", "-java)\n      app"),

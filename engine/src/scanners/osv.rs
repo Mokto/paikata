@@ -1581,6 +1581,19 @@ fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
     if components.is_empty() {
         return Ok(Vec::new());
     }
+    let flat: Option<Vec<_>> = scan
+        .supplemental
+        .iter()
+        .filter(|pkg| {
+            scan.files
+                .get(*pkg)
+                .is_some_and(|paths| paths.iter().any(|p| untracked(scan, pkg, p)))
+        })
+        .map(|pkg| (pkg.ecosystem == "npm").then_some((pkg.name.as_str(), pkg.version.as_str())))
+        .collect();
+    if let Some(findings) = flat.and_then(|packages| crate::deps::flat_npm(ctx, &packages)) {
+        return Ok(findings);
+    }
     let input = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
     tool::write_input(
         &input,

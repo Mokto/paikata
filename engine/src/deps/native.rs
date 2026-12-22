@@ -42,6 +42,7 @@ fn reader(manifest: &str) -> &'static str {
         "pubspec.lock" => "reader_pub",
         "go.mod" => "reader_go",
         "Cargo.lock" | "Cargo.toml" => "reader_cargo",
+        "bun.lock" => "reader_bun",
         "package-lock.json" => "reader_npm",
         "pnpm-lock.yaml" => "reader_pnpm",
         "yarn.lock" => "reader_yarn",
@@ -64,7 +65,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     }
     let root = Path::new(&ctx.input);
     let deadline = Instant::now() + Duration::from_secs(ctx.cli.timeout.min(600));
-    let files = providers::dependency_manifests(root, deadline)
+    let (files, share_osv) = providers::dependency_manifests(root, deadline)
         .map_err(|r| *reason = r)
         .ok()?;
     let mut budget = 16 << 20;
@@ -179,6 +180,11 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     include_root = editable;
                     (if uv { "uv" } else { "poetry" }, packages, true)
                 }
+                "Gemfile.lock" => {
+                    let (mut packages, shared) = super::bundler::parse(&text, limit)?;
+                    sort(&mut packages);
+                    ("bundler", packages, shared)
+                }
                 _ => parse(name, &text, limit)?,
             };
             if !shared || target.len() > 1024 {
@@ -242,7 +248,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
     }
     Some(Prepared {
         deadline,
-        osv,
+        osv: if share_osv { osv } else { None },
         report: TrivyReport {
             schema_version: 2,
             results: Some(rows),
@@ -344,7 +350,12 @@ pub(super) fn package(
     Some(package_metadata(eco, name, version, relation, deps))
 }
 
-pub(super) fn saved_gem(name: &str, version: &str) -> Option<Package> {
+pub(super) fn gem(
+    name: &str,
+    version: &str,
+    relation: Option<&str>,
+    deps: Vec<String>,
+) -> Option<(Package, bool)> {
     if let Some((base, label)) = version.rsplit_once('.')
         && let Some(number) = ["alpha", "beta", "rc"]
             .iter()
@@ -352,10 +363,13 @@ pub(super) fn saved_gem(name: &str, version: &str) -> Option<Package> {
         && number.bytes().all(|b| b.is_ascii_digit())
     {
         Release::numeric_parts(base, 3..=3)?;
-        // Only the saved inventory can carry this spelling. The advisory check still needs Trivy.
-        return Some(package_metadata("gem", name, version, None, vec![]));
+        // OSV's own extraction must read the prerelease spelling.
+        return Some((package("gem", name, version, relation, deps)?, false));
     }
-    package("gem", name, version, None, vec![])
+    if version.bytes().any(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    Some((package("gem", name, version, relation, deps)?, true))
 }
 
 pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
@@ -455,13 +469,16 @@ pub(super) fn plain(name: &str) -> bool {
 
 fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Package>, bool)> {
     let (kind, mut packages, shared) = match file {
+        "bun.lock" => ("bun", super::bun::parse(text, limit)?, false),
         "package-lock.json" => {
             let (packages, registry) = npm(text, limit)?;
             ("npm", packages, registry)
         }
-        "pnpm-lock.yaml" => ("pnpm", super::node::pnpm(text, limit)?, true),
+        "pnpm-lock.yaml" => {
+            let (packages, shared) = super::node::pnpm(text, limit)?;
+            ("pnpm", packages, shared)
+        }
         "pubspec.lock" => ("pub", super::dart::parse(text, limit)?, true),
-        "Gemfile.lock" => ("bundler", super::bundler::parse(text, limit)?, true),
         "go.mod" => ("gomod", modules(text, limit)?, true),
         "requirements.txt" | "gradle.lockfile" => {
             let pip = file == "requirements.txt";
@@ -1552,14 +1569,59 @@ mod tests {
         let files =
             || providers::dependency_manifests(&root, Instant::now() + Duration::from_secs(2));
         fs::write(root.join("requirements.txt"), "demo==1").unwrap();
-        assert_eq!(files().unwrap().len(), 1);
+        assert_eq!(
+            files().unwrap(),
+            (vec![PathBuf::from("requirements.txt")], true)
+        );
+        for file in [
+            "Gemfile",
+            "pubspec.yaml",
+            "go.sum",
+            "pyproject.toml",
+            "composer.json",
+            "package.json",
+        ] {
+            fs::write(root.join(file), "").unwrap();
+            assert!(!files().unwrap().1, "{file}");
+            fs::remove_file(root.join(file)).unwrap();
+        }
+        for (dir, file) in [
+            ("var/lib/dpkg/status.d", "Gemfile"),
+            (".yarn", "package.json"),
+            ("usr/share/buildinfo", "composer.json"),
+        ] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join(file), "").unwrap();
+            assert_eq!(files().err(), Some("unpaired_manifest"));
+            fs::remove_dir_all(root.join(dir)).unwrap();
+        }
+        fs::create_dir(root.join("member")).unwrap();
+        fs::write(root.join("member/package.json"), "{}").unwrap();
+        fs::write(root.join("yarn.lock"), "").unwrap();
+        assert_eq!(files().err(), Some("unpaired_manifest"));
+        fs::create_dir(root.join("other")).unwrap();
+        fs::rename(root.join("yarn.lock"), root.join("other/yarn.lock")).unwrap();
+        assert!(!files().unwrap().1);
+        fs::write(root.join("other/bun.lock"), "{}").unwrap();
+        assert_eq!(files().err(), Some("conflicting_locks"));
+        fs::remove_dir_all(root.join("other")).unwrap();
+        fs::remove_dir_all(root.join("member")).unwrap();
+        for dir in ["sys", "dev", "proc"] {
+            fs::create_dir(root.join(dir)).unwrap();
+            assert_eq!(files().err(), Some("installed"));
+            fs::remove_dir(root.join(dir)).unwrap();
+            fs::create_dir_all(root.join("nested").join(dir)).unwrap();
+            fs::write(root.join("nested").join(dir).join("bun.lock"), "{}").unwrap();
+            assert_eq!(
+                files().unwrap().0,
+                [
+                    Path::new("nested").join(dir).join("bun.lock"),
+                    PathBuf::from("requirements.txt")
+                ]
+            );
+            fs::remove_dir_all(root.join("nested")).unwrap();
+        }
         for (file, reason) in [
-            ("Gemfile", "unpaired_manifest"),
-            ("pubspec.yaml", "unpaired_manifest"),
-            ("go.sum", "unpaired_manifest"),
-            ("pyproject.toml", "unpaired_manifest"),
-            ("composer.json", "unpaired_manifest"),
-            ("package.json", "unpaired_manifest"),
             ("gems.locked", "unsupported_file"),
             ("package_config.json", "unsupported_file"),
             ("Dockerfile.cdx.json", "unsupported_file"),
@@ -1610,12 +1672,23 @@ mod tests {
         let binary = root.join("tool");
         fs::write(&binary, b"\x7fELF\0").unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(files().unwrap().len(), 1);
+        assert_eq!(files().unwrap().0.len(), 1);
         fs::remove_file(root.join("requirements.txt")).unwrap();
-        assert!(files().unwrap().is_empty());
-        fs::create_dir(root.join("node_modules")).unwrap();
-        assert_eq!(files().err(), Some("installed"));
-        fs::remove_dir(root.join("node_modules")).unwrap();
+        assert!(files().unwrap().0.is_empty());
+        for (dir, companion) in [("node_modules", "yarn.lock"), ("vendor", "go.mod")] {
+            let installed = root.join(dir).join("example");
+            fs::create_dir_all(&installed).unwrap();
+            for name in [".keep", ".gitkeep", "README", "index.js"] {
+                fs::write(installed.join(name), "").unwrap();
+            }
+            assert_eq!(files().unwrap(), (vec![], false));
+            fs::write(root.join(companion), "").unwrap();
+            assert_eq!(files().err(), Some("installed"));
+            fs::remove_file(root.join(companion)).unwrap();
+            fs::write(installed.join("package.json"), "{}").unwrap();
+            assert_eq!(files().err(), Some("installed"));
+            fs::remove_dir_all(root.join(dir)).unwrap();
+        }
         std::os::unix::fs::symlink("requirements.txt", root.join("go.mod")).unwrap();
         assert_eq!(files().err(), Some("link"));
     }

@@ -17,11 +17,12 @@ use std::{
 pub(crate) fn dependency_manifests(
     root: &Path,
     deadline: Instant,
-) -> Result<Vec<PathBuf>, &'static str> {
-    let mut dirs = vec![root.to_owned()];
+) -> Result<(Vec<PathBuf>, bool), &'static str> {
+    let mut dirs = vec![(root.to_owned(), false)];
     let mut files = Vec::new();
+    let mut installed = false;
     let mut remaining = 100_000usize;
-    while let Some(dir) = dirs.pop() {
+    while let Some((dir, in_install)) = dirs.pop() {
         for entry in std::fs::read_dir(dir).map_err(|_| "unreadable")? {
             remaining = remaining.checked_sub(1).ok_or("limit")?;
             if Instant::now() >= deadline {
@@ -42,28 +43,32 @@ pub(crate) fn dependency_manifests(
             }
             if kind.is_dir() {
                 if name == ".git" {
+                    if in_install {
+                        return Err("installed");
+                    }
                     continue;
                 }
                 if rel.components().count() > 64 {
                     return Err("limit");
                 }
-                if matches!(
-                    name,
-                    "proc"
-                        | "sys"
-                        | "dev"
-                        | "node_modules"
-                        | "vendor"
-                        | "site-packages"
-                        | "dist-packages"
-                ) {
+                if matches!(name, "site-packages" | "dist-packages")
+                    || matches!(name, "proc" | "sys" | "dev") && rel == Path::new(name)
+                {
                     return Err("installed");
                 }
-                dirs.push(path);
+                let inside = in_install || matches!(name, "node_modules" | "vendor");
+                installed |= inside;
+                dirs.push((path, inside));
                 continue;
             }
             if !kind.is_file() {
                 return Err("link");
+            }
+            if in_install
+                && !matches!(name, ".keep" | ".gitkeep" | "README")
+                && !name.ends_with(".js")
+            {
+                return Err("installed");
             }
             if matches!(
                 name,
@@ -88,6 +93,7 @@ pub(crate) fn dependency_manifests(
                     | "go.mod"
                     | "go.sum"
                     | "package-lock.json"
+                    | "bun.lock"
                     | "pnpm-lock.yaml"
                     | "yarn.lock"
                     | "package.json"
@@ -103,6 +109,12 @@ pub(crate) fn dependency_manifests(
         }
     }
     files.sort_unstable_by(|a, b| a.as_os_str().cmp(b.as_os_str()));
+    let yarn = files.iter().any(|file| file.ends_with("yarn.lock"));
+    // Go can classify a vendored README as a licence; Yarn also inspects installed licence files.
+    if installed && (yarn || files.iter().any(|file| file.ends_with("go.mod"))) {
+        return Err("installed");
+    }
+    let mut share_osv = !installed;
     for file in &files {
         let has = |name: &str| {
             let path = file.with_file_name(name);
@@ -125,9 +137,23 @@ pub(crate) fn dependency_manifests(
             _ => true,
         };
         if !paired {
-            return Err("unpaired_manifest");
+            // The Yarn reader rejects workspace declarations, including globs outside the lock directory.
+            if (yarn
+                && file.ends_with("package.json")
+                && files.iter().any(|lock| {
+                    lock.ends_with("yarn.lock")
+                        && lock.parent().is_some_and(|dir| file.starts_with(dir))
+                }))
+                || read_by_reference(file.to_str().ok_or("unreadable")?)
+            {
+                return Err("unpaired_manifest");
+            }
+            share_osv = false;
         }
         let conflict = match file.file_name().and_then(|n| n.to_str()) {
+            Some("bun.lock") => {
+                has("package-lock.json") || has("pnpm-lock.yaml") || has("yarn.lock")
+            }
             Some("poetry.lock") => has("uv.lock"),
             Some("package-lock.json") => has("pnpm-lock.yaml") || has("yarn.lock"),
             Some("pnpm-lock.yaml") => has("yarn.lock"),
@@ -137,7 +163,7 @@ pub(crate) fn dependency_manifests(
             return Err("conflicting_locks");
         }
     }
-    Ok(files)
+    Ok((files, share_osv))
 }
 
 /// Whether `trivy fs --scanners vuln,license` or `osv-scanner scan source --offline` reads a file
@@ -158,7 +184,6 @@ fn read_by_reference(rel: &str) -> bool {
         || matches!(
             name,
             "npm-shrinkwrap.json"
-                | "bun.lock"
                 | "conan.lock"
                 | "Manifest.toml"
                 | "Project.toml"

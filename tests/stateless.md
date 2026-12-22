@@ -1480,7 +1480,8 @@ reason they needed Trivy. `nyc` has three JavaScript files under
 `node_modules` but also 16 unpaired `package.json` files. `brakeman` has
 only placeholders and a README under `vendor`, plus three unpaired Gemfiles
 and an unpaired `package.json` elsewhere. Allowing those directories alone
-would not remove a call. Both gates stay in place.
+would not have removed a call at this revision. Both still need the
+installed-directory check after the [unpaired manifest change](#unpaired-source-manifests).
 
 For `outline`, Trivy 0.77.0 keeps `Business Source License 1.1` in source
 findings but writes `Business-Source-License-1.1` as `license.name` in
@@ -1736,8 +1737,8 @@ both report files, status and fallback reason, including a repeat of the
 first file after the licence and partial-coverage controls.
 
 The [35-snapshot development panel](#reference-file-coverage) now has no
-saved rechecks declining on inventory shape. `brakeman` still calls Trivy
-for advisories. The same 17 saved rechecks reported incomplete `deps`.
+saved rechecks declining on inventory shape. `brakeman` then still called
+Trivy for advisories, until the [prerelease port](#installed-prerelease-advisories). The same 17 saved rechecks reported incomplete `deps`.
 Across six modes, 207 of 210 JSON and SARIF pairs matched. Both builds
 reproduced both original `marked` variants in the forced scan and its two
 saved rechecks. Dependency paths and remediation varied, but fingerprints
@@ -1844,15 +1845,237 @@ deterministically:
   [ecosystems.py](ecosystems.py), which #187 left on Trivy, now compares
   native and forced rechecks byte for byte.
 - vue and excalidraw install a package with two peer sets, such as
-  `fdir@6.5.0(picomatch@4.0.4)` and `fdir@6.5.0(picomatch@4.0.7)`. In source
-  scans this stays with the reference tools, but a recheck reads both IDs
-  from the inventory, and Trivy checks each. vue also has a workspace peer,
-  `vue@packages+vue`, which only the recheck accepts.
+  `fdir@6.5.0(picomatch@4.0.4)` and `fdir@6.5.0(picomatch@4.0.7)`. A recheck
+  reads both IDs from the inventory. At this revision only the recheck
+  accepted vue's workspace peer, `vue@packages+vue`. See the [subsequent
+  source comparison](#workspace-and-installed-directory-inventories).
 
 On the panel all five rechecks ran without Trivy and their JSON and SARIF
 equalled the forced recheck's. At that point brakeman (RubyGems prereleases),
 hono ([Bun and Deno](#saved-bun-and-deno-inventories)) and outline (a
 free-text licence) still used Trivy.
+
+## Unpaired source manifests
+
+Trivy 0.77.0 disables individual package analyzers for `fs`. Bundler and
+Pub read locks, not standalone `Gemfile` or `pubspec.yaml` declarations.
+The Go, Composer and Poetry analyzers consult `go.sum`, `composer.json`
+and `pyproject.toml` beside the corresponding lock or module. A standalone
+`package.json` outside an installed tree adds no Trivy package, but Yarn
+can walk workspace directories. The first revision kept any `yarn.lock`
+with an unpaired `package.json` on Trivy. See [mixed Bun trees](#mixed-bun-source-inventories)
+for the narrower guard. Trivy still handles unpaired .NET projects, links,
+installed package metadata, special system paths and unsupported locks.
+
+Skipping `trivy fs` does **not** make a lockless tree eligible for shared
+OSV extraction. Even if the native inventory has zero rows, OSV-Scanner
+still extracts the full tree. `tests/ecosystems.py` compares ordinary and
+forced `scan` and `sbom`, including flat components from exact pins,
+unresolved declarations, a separate resolved manifest and saved rechecks.
+The mixed flat Ruby, PHP and Python inventory still needs `trivy sbom`.
+
+With just the unpaired manifest change (`8e484af` vs `3e59d74`), both
+`sbom` and `scan` went from 17 `trivy fs` calls to five on the same 35
+public development snapshots. Neither ran
+`trivy convert`. With the production `PATH`, no Trivy command ran on 30
+inventories, 29 scans and 33 saved rechecks. These counts include partial
+jobs. Completeness stayed at 18 inventories, 13 scans and 18 saved rechecks;
+16, 10 and 17 respectively were complete without a Trivy command. Of the 12
+changed trees only Mocha had a complete inventory and none had a complete
+scan. OSV extraction counts stayed at 20 for inventories and 26 for scans.
+The lockless ky, jwks and fastify trees still had 15, 33 and 52 libraries.
+Putting the test Python interpreter on `PATH` adds two unrelated Flask
+fallbacks on both builds, so the comparison used absolute test tool paths.
+
+Of the 210 ordinary and forced comparisons, 207 matched JSON and SARIF
+byte for byte. Both builds reproduced both `marked` variants in the forced
+scan and its two saved rechecks. Only paths and remediation varied, not
+fingerprints. All 28 ordinary reruns matched. Comparing the 17 original
+filesystem cases against forced extraction also matched all 34 report pairs
+and 17 saved rechecks. Normalized inventories matched except for the two
+npm graphs below.
+
+The five remaining filesystem calls were nyc and Brakeman (installed
+directories), Vue and Excalidraw (the pnpm reader declined) and Hono
+(unsupported inputs including a Bun lock). The pnpm cases changed fallback
+reason, not process count. This is not a production coverage estimate.
+
+An additional 16 synthetic cases compared ordinary and forced source
+inventories and scans. These included malformed declarations, installed
+and Yarn workspace controls, and a failed OSV extraction. With extraction
+unavailable both paths retained eight findings and incomplete dependency
+and malware scopes on a pinned npm declaration. Breaking **all** OSV calls
+also left remediation incomplete on the forced path, which uses external
+lookups. Both builds reproduced that distinction.
+
+For the [duplicate npm installations](#duplicate-npm-installations) in
+Axios and Mocha, ran each whole tree twice normally and eight times with
+both tools forced, in each source mode. All JSON and SARIF pairs matched,
+including 532 and 370 findings respectively on `scan`, and the saved
+rechecks matched. Both native runs gave the same normalized graph. Every
+forced package edge was in that graph and every native package edge was in
+the independent nearest-installation lock oracle (3,357 edges for Axios,
+2,007 for Mocha). Components and omitted rows matched. Forced Axios gave
+four package graphs for `sbom` and three for `scan`; Mocha gave two each.
+In eight of the 16 forced Axios runs, losing a parent edge also attached a
+now-parentless library to the application. The native union kept its parent
+instead. No other application attachment changed.
+
+## Workspace and installed directory inventories
+
+Compared with `3e59d74` on all 35 snapshots, `be07080` (before the
+[Bun reader](#mixed-bun-source-inventories)) gave:
+
+| Mode | `trivy fs` before → after | No Trivy command before → after | Complete, no Trivy before → after | Complete on both |
+| --- | ---: | ---: | ---: | ---: |
+| `sbom` from source | 17 → 1 | 18 → 34 | 15 → 18 | 18 |
+| `scan` | 17 → 2 | 17 → 32 | 10 → 12 | 13 |
+| Saved recheck | 0 → 0 | 33 → 33 | 17 → 17 | 18 |
+
+Hono still needed filesystem extraction in both modes. Brakeman's full
+scan did too. `library` still used a Trivy batch during scan and recheck.
+The counts include partial results, not just complete scans. OSV still ran
+20 source extractions for `sbom` and 26 for `scan`. This development panel
+is not an estimate of production coverage or removal of the runtime.
+
+The combined audit again matched 207 of 210 JSON and SARIF pairs byte for
+byte. The other three were the forced `marked` scan and its two saved
+rechecks. Both builds reproduced the original hashes from both sides.
+Across six observed variants per build only dependency paths and remediation
+varied, not fingerprints. All 26 ordinary `marked` reruns matched.
+
+All 34 source report pairs and 17 saved rechecks matched forced extraction.
+Reran the npm lock oracle above: the same stable native edge sets covered
+all forced variants (five and four for Axios, two each for Mocha). In 11
+of 16 forced Axios runs the missing parent also changed an application
+attachment. All other normalized graphs were identical.
+
+Beyond the [unpaired manifests](#unpaired-source-manifests), three more
+trees skipped `trivy fs` in both source modes, and a fourth skipped it
+only for `sbom`. Compared each against pinned Trivy 0.77.0 and
+OSV-Scanner on the full tree. All eight JSON and SARIF pairs, normalized
+inventories and four saved rechecks matched. No edge exception applied.
+
+| Tree | Libraries | Scan findings | Why source extraction changed |
+| --- | ---: | ---: | --- |
+| nyc | 710 | 115 | The only files in `node_modules` were three `index.js` fixtures. |
+| Excalidraw | 2,516 | 526 | Two pnpm locks, including a 13-importer workspace, overrides, a prerelease pin and multiple peer sets. |
+| Vue | 614 | 67 | A pnpm 11 environment document, 18 project importers, default catalog, workspace links and a workspace peer. |
+| Brakeman | 246 | 864 | Only placeholders and a README under `vendor`. The five Bundler locks now supply inventories and, after the [prerelease port](#installed-prerelease-advisories), full scans. |
+
+Only nyc and Excalidraw had complete scans and inventories. On Vue the
+17 environment snapshots aren't project packages. The project document
+had 610 package records and 611 snapshots. An importer marks every peer
+set of the same version direct, but each snapshot owns its edges. The
+comparison keyed peer sets by application, PURL **and** Trivy package ID.
+Workspace links were not followed. Unmatched snapshots, missing targets
+and ambiguous YAML still trigger fallback. OSV extraction remains independent.
+
+On Brakeman the first native inventory had all 252 graph rows and every
+unique edge, but three rows had one child reference instead of two. Trivy
+retains repeated constraints on the same gem. Preserving multiplicity rather
+than using a set restored exact parity. The legacy RubyGems URL is data,
+not permission to fetch it. A resolver requirement without a resolved
+`bundler` spec does not create an installed package. The reader keeps
+prerelease spellings unchanged. Advisory comparisons used Trivy until the
+[prerelease port](#installed-prerelease-advisories).
+
+In 28 synthetic trees both source modes matched forced reports and graphs.
+Controls included real installed metadata, a vendored README with `go.mod`,
+invalid and dangling workspace references, repeated gem edges and the
+extraction failure above. Separate traces compared 40 reports across `sbom`,
+`scan`, hosted `run`, worker and saved recheck. The workspace kept OSV and
+ran no Trivy command. An installed `package.json` still forced `trivy fs`.
+The prerelease tree then kept `trivy fs` for full scans and `trivy sbom` on
+recheck; see the [prerelease port](#installed-prerelease-advisories).
+
+## Mixed Bun source inventories
+
+Hono was the last source inventory on this development panel that needed
+`trivy fs`. Removing only the `bun.lock` blocker didn't suffice. Isolating
+the four locks showed that npm was already supported but Yarn Classic
+and pnpm also fell back. The root of a Yarn project may declare workspace
+globs outside its directory. The reader rejects such declarations, so an
+unpaired sibling manifest no longer blocks it. An unpaired descendant
+still does. `pkg/fanal/walker/fs.go` matches `dev`, `sys` and `proc` against
+the relative path, not its basename. Nested directories with these names
+are traversed, not skipped. The root-level guard stays in place.
+
+The pnpm change accepts uppercase names in ignored peer metadata, not in
+resolved package IDs. The Classic reader can match quoted `a || b` and
+`>= a < b` selectors by their text. It checks optional dependency blocks
+but doesn't add their edges. The Bun graph uses Trivy 0.77.0's
+`pkg/dependency/parser/nodejs/bun/parse.go` semantics: walk installations
+before merging identical IDs. All copies contribute edges and sorted source
+locations. One production copy makes that ID production, but does not make
+children reached only through a dev copy production. This merge is exact,
+not the npm lock exception. No workspace links or registry URLs are followed.
+
+Compared 906 package records from Hono's text lock and 75 generated locks
+against `trivy fs --scanners vuln,license --include-dev-deps`. IDs, names,
+versions, package URLs, roles, dev and indirect flags, ordered edges and
+line ranges matched. The generated inputs varied nested and scoped copies,
+cycles, declaration groups and entry order. All 45 fixture pairs matched
+forced reports and normalized graphs in both source modes, including
+fallbacks for installed metadata, aliases, conflicting locks, comments,
+local sources and other workspace layouts. The 50 traces across source,
+bundle, worker and saved commands matched main's reports. A plain Bun tree
+kept OSV extraction but no Trivy process. Installing package metadata
+restored the filesystem and saved-inventory fallbacks.
+
+Against `3e59d74`, `trivy fs` calls fell from 17 to zero for `sbom` and
+17 to one for `scan` (Brakeman). No Trivy command ran for 35 inventories,
+32 scans and 33 saved rechecks. Hono's scan still rechecked supplemental
+packages. Its 386 findings and partial scopes stayed unchanged, so it is
+not a complete-scan benchmark. Completeness stayed at 18, 13 and 18,
+respectively; OSV extraction counts stayed at 20, 26 and zero. Of 210
+report pairs, 207 matched byte for byte. Both images reproduced the other
+three `marked` pairs (forced scan and its two rechecks); only dependency
+paths and remediation varied, not fingerprints. All 17 ordinary `marked`
+reruns matched.
+
+Compared ordinary and forced output again on all 17 affected trees. All
+34 source reports and 17 saved rechecks matched. Hono's normalized graph
+matched exactly in both modes. The only allowed graph differences remained
+in the npm source lock comparisons: six observed Axios variants per mode
+and two Mocha variants per mode. All 32 reference graphs passed the lock
+oracle above. Eight Axios runs also changed an application attachment.
+See [Bun source timings](small-jobs.md#bun-source-timings) for complete
+synthetic jobs, including the larger worker's latency regression.
+
+## Installed prerelease advisories
+
+Three trees on the development panel still ran Trivy after the Bun change.
+`library` has `pug@2.0.0-beta11`, and `brakeman` has 20 prerelease gems. The
+advisory matcher declined both. Hono's scan sent two npm packages that OSV
+reads from a file Trivy doesn't to `trivy sbom`.
+
+Rust now has [ports](../engine/src/upgrade/advisories/exact.rs) of the
+go-npm-version and go-gem-version comparers pinned by Trivy 0.77.0. A Go
+program called Trivy's own `IsVulnerable` for every distinct npm and
+RubyGems range in the offline database: 4,572 and 1,825 ranges, with
+versions derived from each range's bounds. Of 319,894 cases, 319,298
+agreed, none differed and 596 were declined. The Go libraries themselves
+reject the range in 75 of those. Trivy reads a rejected range as not
+vulnerable; the port declines it, so the package stays on Trivy.
+Another 12,000 generated constraints covered wildcards, tildes, carets,
+build metadata and malformed parts: 3,808 agreed, 8,192 were declined and
+none differed. Every constraint that made Go return an error or panic was
+declined.
+
+Against `8052644`, no Trivy command ran in any of the 35 inventories, scans
+or saved rechecks, up from 18, 17 and 33. Completeness stayed at 18, 13 and
+18; Hono and Brakeman are still partial. OSV extraction counts stayed at 20,
+26 and zero. Of 210 report pairs, 207 matched byte for byte. The forced
+`marked` scan and its two rechecks differed. Both outputs had already
+appeared on earlier builds: forced Trivy cycles through several dependency
+paths for this tree. An earlier run against `3e59d74` matched all 210. `library`, Hono and Brakeman matched forced Trivy on JSON,
+SARIF and normalized graphs in both source modes.
+
+Trivy remains the fallback. A saved inventory with a prerelease gem and
+licence evidence still runs `trivy sbom`. So do Seal Security builds,
+constraints outside the grammar and supplemental packages from ecosystems
+other than npm. See the [timings](small-jobs.md#installed-prerelease-timings).
 
 ## Native Dockerfile policies
 

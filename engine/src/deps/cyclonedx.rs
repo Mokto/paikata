@@ -109,7 +109,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
     };
     let mut pkg = match kind {
         "poetry" | "uv" => super::python::package(&name, version, relation, vec![])?,
-        "bundler" => native::saved_gem(&name, version)?,
+        "bundler" => native::gem(&name, version, None, vec![])?.0,
         _ => native::package(upgrade::ecosystem(kind)?, &name, version, relation, vec![])?,
     };
     if kind == "nuget" && target.ends_with("packages.config") {
@@ -861,7 +861,7 @@ impl Source {
                     (direct
                         && matches!(
                             kind,
-                            "npm" | "pnpm" | "poetry" | "composer" | "nuget" | "bundler"
+                            "npm" | "pnpm" | "bun" | "poetry" | "composer" | "nuget" | "bundler"
                         ))
                         || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
                 };
@@ -1233,7 +1233,8 @@ fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
         let pkg = read(version).unwrap();
         assert_eq!(pkg.metadata["Version"], version);
         assert_eq!(pkg.id.unwrap(), format!("demo@{version}"));
-        assert!(native::package("gem", "demo", version, None, vec![]).is_none());
+        let checked = native::package("gem", "demo", version, None, vec![]).unwrap();
+        assert_eq!(checked.metadata["Version"], version);
     }
     for version in [
         "5.2.beta2",
