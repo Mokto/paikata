@@ -187,13 +187,12 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
     let data = fs::read_to_string(dir.path().join("findings.json")).unwrap();
     assert!(!data.contains("SENSITIVE"));
     let report: Value = serde_json::from_str(&data).unwrap();
-    assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+    assert_eq!(report["findings"].as_array().unwrap().len(), 3);
     assert_eq!(
         report["failed_scopes"],
         serde_json::json!([
             "deps:test",
             "license:test",
-            "secrets:test",
             "history:test",
             "sast:test",
             "iac:test",
@@ -205,7 +204,7 @@ fn incomplete_scopes_keep_matches_and_only_thresholds_fail_the_job() {
     let sarif: Value =
         serde_json::from_slice(&fs::read(dir.path().join("findings.sarif")).unwrap()).unwrap();
     assert_eq!(sarif["version"], "2.1.0");
-    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 2);
+    assert_eq!(sarif["runs"][0]["results"].as_array().unwrap().len(), 3);
     assert_eq!(
         cmd.args(["--fail-on", "HIGH"])
             .output()

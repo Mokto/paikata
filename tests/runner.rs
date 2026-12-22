@@ -59,7 +59,6 @@ echo '{"results":[],"errors":[]}'
             .env("OPENGREP_BIN", &scanner)
             .env("TRIVY_BIN", "/nonexistent")
             .env("OSV_SCANNER_BIN", "/nonexistent")
-            .env("GITLEAKS_BIN", "/nonexistent")
             .args(["run", "acme/demo", SHA, "--token-stdin", "--out"])
             .arg(&out)
             .current_dir(root.path())

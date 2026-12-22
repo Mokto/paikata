@@ -290,6 +290,9 @@ packed screening, full history with loose objects and Git-generated patches.
 
 ### Small full-history patches
 
+Secret checks now run [in-process](#secret-detection-in-rust); this section
+describes the Gitleaks executable they replaced.
+
 On Linux arm64 (OrbStack), fast consecutive local scans could charge the
 next process to the cgroup before the previous process's anonymous memory
 had dropped out of the counters. Across 70 containers comparing the two
@@ -1421,9 +1424,46 @@ measurements, not stages to sum with concurrent worker timings.
 | Medium | 16.4 / 624 | 31.8 / 61 | 16.8 / 666 | 33.1 / 110 |
 | Large | 21.2 / 1,852 | 34.5 / 183 | 17.2 / 1,852 | 35.7 / 335 |
 
+## Secret detection in Rust
+
+Compared `3e59d74`, which runs the patched Gitleaks 8.28.0 executable, with
+the same source plus detection in Rust. OrbStack Linux arm64 on a shared
+Apple M5 Max, two CPUs, 2 GiB, no network, the same read-only advisory
+snapshots, a fresh container per run and alternating order. Medians of nine
+pairs, or 15 for the Paikata repository. Reports were byte-identical in every
+run. Worker rows are per job; peak is `memory.peak` for the container.
+
+| Before / after | Wall ms | CPU ms | Peak MiB |
+| --- | ---: | ---: | ---: |
+| `scan`, README | 9.5 / 10.1 | 14.7 / 13.9 | 12.0 / 12.0 |
+| `scan`, four secrets | 17.8 / 12.8 | 37.2 / 18.4 | 30.6 / 15.1 |
+| `run`, four secrets | 18.7 / 12.0 | 33.5 / 16.7 | 30.2 / 15.1 |
+| Worker, README, 10 jobs | 5.8 / 6.4 | 7.8 / 8.9 | 23.4 / 21.9 |
+| Worker, four secrets, 10 jobs | 16.5 / 12.4 | 30.2 / 16.7 | 63.2 / 22.9 |
+| `scan`, 3,000 keyword-dense files | 79.9 / 65.8 | 264.9 / 165.4 | 81.3 / 56.4 |
+| Worker, same files, 3 jobs | 196.0 / 154.6 | 356.8 / 288.7 | 120.1 / 94.9 |
+| `scan`, one large minified file | 182.9 / 102.8 | 329.7 / 181.7 | 171.8 / 98.4 |
+| `scan`, Paikata, one pack | 2,418 / 2,365 | 4,728 / 4,636 | 523.7 / 551.5 |
+| `scan`, Paikata, loose object | 3,861 / 3,809 | 7,646 / 7,514 | 546.1 / 545.1 |
+| Worker, Paikata, 3 jobs | 2,594 / 2,570 | 5,014 / 5,041 | 587.8 / 611.2 |
+
+Jobs without a candidate did not need Gitleaks before either; they gained
+nothing, and the README rows were about 0.6 ms slower. On Paikata itself the
+secret stages took 60 → 34 ms (`scan`) and full history 2,390 → 1,934 ms, but
+other checks dominate the job. Two of its three rows peaked 23–28 MiB higher,
+as did two rows of an earlier nine-pair batch. That batch, under more load from
+other work on the host, also showed the worker 34% slower; the 15 pairs did not.
+The compressed image is 6.4 MB (1.4%) smaller.
+
+Detection was compared with the previous image on 15 generated corpora, whose
+values came from each rule's own expression, in files, patches and awkward
+positions. Working-tree and packed, loose and `GIT_BIN` history findings,
+fingerprints and failed scopes were identical. Working-tree findings also
+matched the previous Gitleaks executable run without the screen.
+
 ## Working-tree secret scanning
 
-Compared `00b6157` with the [Gitleaks patch](../gitleaks.patch) updated to
+Compared `00b6157` with the Gitleaks patch updated to
 reuse directory read buffers, lowercase once even on mixed UTF-8 input
 and reuse the regex offsets already computed for each match. The last two
 changes also apply to history. The buffer pool belongs to one traversal;

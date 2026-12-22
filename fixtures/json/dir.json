@@ -1,8 +1,0 @@
-[
-  {
-    "RuleID": "aws-access-token",
-    "StartLine": 2,
-    "File": "/data/repo/example.env",
-    "Commit": ""
-  }
-]

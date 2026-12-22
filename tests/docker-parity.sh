@@ -160,32 +160,6 @@ compare(packages, results("standalone"), "directory inventory -> sbom")
 PY
 fi
 if want parity; then
-(
-    unset GOMAXPROCS
-    export PAIKATA_WORKER_CPUS=3 GITLEAKS_BIN="$PWD/history-probe" CALLS="$PWD/history-cpus"
-    printf '%s\n' '#!/bin/sh' 'set -eu' \
-        'if [ "${PAIKATA_HISTORY:-}" = 1 ]; then echo "$GOMAXPROCS $(stat -Lc %s /proc/self/fd/0)" >> "$CALLS"; fi' \
-        'exec /usr/local/bin/gitleaks "$@"' > "$GITLEAKS_BIN"
-    chmod +x "$GITLEAKS_BIN"
-    mkdir checkout
-    fixture_git init -q --template=
-    echo fixture > checkout/README.md
-    fixture_git add README.md
-    fixture_git -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
-    paikata scan checkout --offline --out history-small
-    GOMAXPROCS=2 paikata scan checkout --offline --out history-override
-    cmp history-small/findings.json history-override/findings.json
-    cmp history-small/findings.sarif history-override/findings.sarif
-    read -r _ size < "$CALLS"
-    for bytes in 65536 65537; do
-        printf '%*sfixture\n' "$((bytes - size))" '' > checkout/README.md
-        fixture_git -c user.name=Fixture -c user.email=fixture@example.invalid commit --amend -qam fixture
-        paikata scan checkout --offline --out "history-$bytes"
-    done
-    python3 -c 'import json, sys; assert all(not json.load(open(p))["failed_scopes"] for p in sys.argv[1:])' \
-        history-*/findings.json
-    printf '1 %s\n2 %s\n1 65536\n3 65537\n' "$size" "$size" | cmp - "$CALLS"
-)
 FULL_OSV_CACHE="$PWD/download" python3 /tests/ecosystems.py --offline
 python3 /tests/managers.py
 python3 /tests/images.py

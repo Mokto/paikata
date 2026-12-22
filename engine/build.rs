@@ -4,10 +4,10 @@ fn main() {
     if std::path::Path::new("../evp.so").is_file() {
         println!("cargo::rustc-cfg=packaged_evp");
     }
-    println!("cargo::rustc-check-cfg=cfg(packaged_gitleaks)");
+    println!("cargo::rustc-check-cfg=cfg(packaged_literals)");
     println!("cargo::rerun-if-changed=../keywords.hs");
     if std::path::Path::new("../keywords.hs").is_file() {
-        println!("cargo::rustc-cfg=packaged_gitleaks");
+        println!("cargo::rustc-cfg=packaged_literals");
         println!(
             "cargo::rustc-link-search=native={}",
             std::path::Path::new("..").canonicalize().unwrap().display()
