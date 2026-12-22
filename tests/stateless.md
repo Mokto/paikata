@@ -2077,6 +2077,62 @@ licence evidence still runs `trivy sbom`. So do Seal Security builds,
 constraints outside the grammar and supplemental packages from ecosystems
 other than npm. See the [timings](small-jobs.md#installed-prerelease-timings).
 
+## Fallbacks on unseen repositories
+
+The 35 development snapshots ran without Trivy, but they had shaped every
+reader. A first panel of 42 public repositories used a fixed rule: for 14
+languages, the three most-starred active projects under 40 MB with a
+dependency file, excluding any named in this repository. On `a946d35`, only 6
+of 42 scans ran without Trivy. Reports still matched forced Trivy in all 126
+pairs.
+
+That panel guided the Cargo, Swift, Elixir, Pub, licence and flat-package
+changes. A second panel, chosen by the same rule with no overlap, was first run
+on the finished code and guided none of it. Jobs without a Trivy command:
+
+| Mode | Guiding panel | Unseen panel |
+| --- | ---: | ---: |
+| `sbom` | 13 → 22 | 13 → 18 |
+| `scan` | 6 → 16 | 5 → 10 |
+| Saved recheck | 17 → 30 | 13 → 19 |
+
+The unseen column is the better estimate for new repositories, and neither is
+a production rate. On both panels all 252 jobs, ordinary and forced, matched
+the earlier build on exit status, incomplete scopes, library counts, JSON and
+SARIF. Complete scans stayed at 17 and 18 of 42. Symlinks were not copied. The
+saved rechecks read the inventory of the forced scan.
+
+After merging `bab5715`, three jobs on the unseen panel differed: both `jadx`
+scans and one Seal scan. On a busy host, Opengrep reached its time limit on
+`SmaliTokenMaker.java` or `PreferenceUtil.kt` and the report recorded
+`source_analysis_limit_reached`. With less CPU, `bab5715` alone produced the
+same two reports byte for byte. Findings didn't change. The other 711 of 714
+jobs on the three panels matched, and complete scans were 19 of 42 on both.
+
+The first build of the Swift and Elixir readers returned no Trivy advisories:
+the database lookup skipped bucket names it didn't know. OSV reported the same
+vulnerabilities, so counts matched and only the report hashes differed. An
+unknown bucket now fails the lookup, and
+[check_native_locks](ecosystems.py) requires the native matcher itself to
+report each ecosystem.
+
+Go programs using Trivy's own packages served as oracles:
+
+| Rule | Agreed | Declined | Differed |
+| --- | ---: | ---: | ---: |
+| Cargo, Pub, Hex and Swift advisory ranges | 75,400 | 38,098 | 0 |
+| `Cargo.toml` requirements | 66,027 | 32,679 | 0 |
+
+The ranges cover 1,169 distinct advisories with derived versions, plus 60,000
+generated pairs. The 78 added licence IDs are those Trivy keeps unchanged as
+SPDX IDs, with its category and severity.
+
+The most common remaining causes on the unseen panel are packages only OSV
+finds with an ecosystem or version the matcher doesn't cover (9 scans),
+configuration files the native checks decline (9) and lock features across
+eleven formats.
+See the [timings](small-jobs.md#lock-reader-timings).
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned

@@ -289,10 +289,11 @@ pub(crate) fn discover(root: &Path) -> Result<(Plan, Sast)> {
             {
                 ansible_inputs = true;
             } else if lower == "ansible.cfg"
-                || matches!(ext, "" | "tfplan" | "json" | "tar" | "tgz" | "gz")
+                || matches!(ext, "" | "tfplan" | "json" | "tar" | "tgz")
+                || lower.ends_with(".tar.gz")
             {
-                // Helm finds charts by Chart.yaml (above) or archive, so templates and
-                // ignore files elsewhere are inert.
+                // Helm finds charts by Chart.yaml (above) or archive, so templates, other gzip
+                // files and ignore files elsewhere are inert.
                 mixed = true;
             }
         }

@@ -1,5 +1,5 @@
 mod bolt;
-pub(super) mod exact;
+pub(crate) mod exact;
 use super::{Checked, Release};
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -60,6 +60,11 @@ pub(crate) fn key(release: &Release) -> Option<String> {
         }
         "nuget" if plain(name) => Some(format!("nuget::{lower}")),
         "pub" if plain(name) => Some(format!("pub::{lower}")),
+        "hex" if plain(name) => Some(format!("erlang::{lower}")),
+        // Trivy strips these from Swift names before the lookup.
+        "swift" if !name.contains([':', '@']) && !name.ends_with(".git") => {
+            Some(format!("swift::{name}"))
+        }
         // Trivy reads `seal-` gems from Seal Security's bucket.
         "gem" if plain(name) && !lower.starts_with("seal-") => Some(format!("rubygems::{lower}")),
         "pypi" if plain(name) => {
@@ -254,7 +259,28 @@ pub(crate) fn load<'a>(
     lookup(&mut db, &keys, details)
 }
 
+const PREFIXES: [&str; 11] = [
+    "go::",
+    "npm::",
+    "pip::",
+    "maven::",
+    "cargo::",
+    "composer::",
+    "nuget::",
+    "rubygems::",
+    "pub::",
+    "erlang::",
+    "swift::",
+];
+
 fn lookup(db: &mut bolt::Database, keys: &BTreeSet<String>, details: bool) -> Option<Lookup> {
+    // A key that no bucket is read for would look like a package without advisories.
+    if keys
+        .iter()
+        .any(|key| !PREFIXES.iter().any(|prefix| key.starts_with(prefix)))
+    {
+        return None;
+    }
     let mut root = BTreeMap::new();
     db.visit(&db.root(), true, None, |key, value| {
         if key.len() > 512 || value.len() != 16 || root.len() >= 4096 {
@@ -281,17 +307,7 @@ fn lookup(db: &mut bolt::Database, keys: &BTreeSet<String>, details: bool) -> Op
     let mut out = Lookup::default();
     let mut remaining = 16usize << 20;
     let mut ids = BTreeSet::new();
-    for prefix in [
-        "go::",
-        "npm::",
-        "pip::",
-        "maven::",
-        "cargo::",
-        "composer::",
-        "nuget::",
-        "rubygems::",
-        "pub::",
-    ] {
+    for prefix in PREFIXES {
         let names: Vec<_> = keys.iter().filter_map(|k| k.strip_prefix(prefix)).collect();
         if names.is_empty() {
             continue;
