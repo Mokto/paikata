@@ -48,10 +48,12 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         match pkg["source"].as_str()? {
             "sdk" if matches!(desc.as_str()?, "flutter" | "dart") => (),
             "hosted" if desc == name => (),
-            "git"
+            "git" | "path"
                 if desc.as_object()?.iter().all(|(key, value)| {
-                    matches!(key.as_str(), "path" | "ref" | "resolved-ref" | "url")
-                        && value.is_string()
+                    matches!(
+                        key.as_str(),
+                        "path" | "ref" | "resolved-ref" | "url" | "relative"
+                    ) && value.is_string()
                 }) =>
             {
                 shared = false;

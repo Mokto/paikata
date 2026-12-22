@@ -307,7 +307,7 @@ configuration helper, with fixed reason names:
 
 | `check` | `reason` |
 | --- | --- |
-| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
+| `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `installed` (packages or licences under `node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
 | `recheck` | `online`, `advisories`, `supplemental` (packages only OSV-Scanner found, with an ecosystem or version native matching doesn't cover); for a saved inventory also `inventory` (another generator's or an edited file), `manifest` (a lock type native matching doesn't read), `package` (a version, licence or property it doesn't cover) and `graph` (missing or shared references) |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
@@ -1433,16 +1433,20 @@ advisory fields.
 
 For `scan --offline`, hosted `run` and bundle workers, the [Rust package
 reader](engine/src/deps/native.rs) can replace `trivy fs` on trees of
-exact `requirements.txt` pins and unpinned names, `poetry.lock`, `uv.lock`, `composer.lock`,
+`requirements.txt`, `poetry.lock`, `uv.lock`, `composer.lock`,
 standalone `pom.xml` files, `Gemfile.lock`, `pubspec.lock`, `gradle.lockfile`
 and `buildscript-gradle.lockfile` entries, NuGet locks and package
-declarations, simple `go.mod` requirements (Go 1.17 or newer), npm v1–v3
+declarations, `go.mod`, npm v1–v3
 `package-lock.json`, pnpm v9
 `pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock`, Bun v1 text
-`bun.lock`, `Cargo.lock`, `Package.resolved` and `mix.lock` files.
+`bun.lock`, `Cargo.lock`, `Package.resolved`, `mix.lock` and `Podfile.lock` files.
 It preserves manifest paths, package IDs, recorded relationships and
 matching module checksums from `go.sum`. Go modules can have no requirements,
 pseudo-versions, `+incompatible` versions or versioned `gopkg.in` paths.
+Paikata applies `replace`, leaves out a module replaced by a local folder and
+ignores `exclude`, `retract`, `tool` and `toolchain`, as Trivy does. Before Go
+1.17, `go.mod` could omit indirect modules, so they come from `go.sum` at the
+highest version it lists.
 
 When the full tree walk finds no package inputs, Paikata writes an empty
 CycloneDX inventory without running `trivy fs` or `trivy convert`. A Go
@@ -1472,10 +1476,13 @@ field in both tools, while Trivy's dependency edge keeps the folder name.
 CycloneDX drops that edge, as `trivy convert` does, and omits a package whose
 every edge was dropped from the dependency graph.
 Bundled packages (`inBundle`) count as ordinary installations, and an
-optional dependency for another platform that the lock doesn't install is
-dropped from the edges. A missing required dependency, a `link` entry or a
-workspace member still uses the reference tools. Platform filters (`os`,
-`cpu`, `libc`) and a dependency's own `workspaces` field are ignored.
+dependency that the lock doesn't install, such as an optional one for another
+platform, is dropped from the edges. A linked folder takes the place of its
+`link` entry, and a linked workspace member also becomes a direct dependency.
+One without a version stays in the inventory without an advisory check. A link
+without its folder, or folders linked inside each other, use the reference
+tools. Platform filters (`os`, `cpu`, `libc`) and a dependency's own
+`workspaces` field are ignored.
 Uppercase names, which older npm versions published, are kept as written and
 lowercased in the package URL, as Trivy does; two names differing only in
 case use the reference tools. A saved inventory names such a package after
@@ -1511,7 +1518,8 @@ from the nearest installation, keeping scoped names together. Only after
 walking production dependencies does it combine copies of a package ID,
 including their distinct children and source locations. This follows
 Trivy's Bun parser, not the npm duplicate-lock exception. Generated trailing
-commas are supported. Comments, escapes, additional workspaces, aliases,
+commas are supported, and overrides, catalogs and patched or trusted packages
+are ignored. Comments, escapes, additional workspaces, aliases,
 local sources and missing installations keep the tree on Trivy. OSV-Scanner
 always extracts the tree independently. See the [mixed Bun comparison](tests/stateless.md#mixed-bun-source-inventories).
 
@@ -1526,24 +1534,27 @@ version. Platform filters, deprecation notices, peer ranges and metadata,
 ignore them. Trivy drops an aliased dependency such as `b-cjs: b@1.0.0`
 from the edges; a package reached only that way stays a development
 dependency. Workspace `link:` values never cause a filesystem lookup or
-create registry packages. Simple `overrides` and default catalog entries
-use the resolved versions. For pnpm 11, the reader validates a separate
+create registry packages. Specifiers, `overrides` and catalogs are ignored in
+favour of the resolved versions. For pnpm 11, the reader validates a separate
 package-manager environment document but only inventories project snapshots.
 Multiple importers or peer sets, catalogs, overrides and environment
 documents all keep independent OSV extraction. See the [workspace
 comparison](tests/stateless.md#workspace-and-installed-directory-inventories).
 
 For Yarn, selectors must resolve to unique lock entries. Classic locks
-with supported union and bounded ranges or optional dependency blocks
-keep independent OSV extraction. Only `dependencies` in a lock entry
+with a range beyond a simple one, an alias, a tarball elsewhere than the public
+registries or optional dependency blocks keep independent OSV extraction. Trivy
+files an alias, and every other selector of its entry, under the alias's name,
+and leaves out an entry for another protocol such as Git; the reader does the
+same. Only `dependencies` in a lock entry
 supplies Trivy edges, not `optionalDependencies`. Without `package.json`
-the reader leaves directness unknown. With a named, versioned root it
+the reader leaves directness unknown. With a named root it
 matches declared selectors, preserves the root and its licence in the
 inventory and checks lock entries independently for OSV. A direct dev
 dependency also reached through a production dependency is transitive in
 Yarn's production walk but stays direct in pnpm. Multiple peer contexts,
-workspace members, aliases, conflicting lock types in one directory and
-unsupported resolutions or syntax use the reference tools.
+workspace members, Berry aliases, one version in several entries, conflicting
+lock types in one directory and unsupported resolutions or syntax use the reference tools.
 
 Berry ranges are matched as text, as Trivy matches them, so locks up to
 version 10 can use `latest`, `*` or comparator ranges. Trivy reads only
@@ -1559,15 +1570,16 @@ extracts such a lock itself.
 
 In `requirements.txt`, an exact pin with simple extras such as
 `requests[socks,security]==2.21.0` contributes the base package at the
-original line. OSV-Scanner still extracts that tree independently.
-An unpinned name adds no package, as in Trivy. OSV-Scanner lists it
+original line. OSV-Scanner still extracts that tree independently, as it does when a line
+has a range, a marker, a hash or an option. Only `==` versions become Trivy
+packages. An unpinned name adds no package, as in Trivy. OSV-Scanner lists it
 without a version, which leaves the `deps` and `malware` scopes, or
 `sbom`, incomplete with `unresolved_python_version`;
 the native inventory records the same gap and the version-less SBOM
 component.
 
-The [Python lock readers](engine/src/deps/python.rs) require one stable
-numeric version per normalized package name. Poetry uses `pyproject.toml`
+The [Python lock readers](engine/src/deps/python.rs) require normalized package
+names, and Poetry one version of each. Poetry uses `pyproject.toml`
 for directness when present. `[project]` dependencies and extras take
 precedence over `[tool.poetry.dependencies]`; named Poetry groups also
 supply direct dependencies. Without that manifest directness is unknown.
@@ -1577,8 +1589,9 @@ For uv v1 the reader follows normal, optional and development edges from
 a virtual or editable root. Both roots belong in CycloneDX. OSV-Scanner
 includes the editable root but skips the virtual one, so the Rust reader
 does the same for OSV matching. Without a root, no package is promoted
-to direct. Multiple versions of a name, dynamic versions, workspaces,
-non-PyPI sources and unsupported ranges or metadata use the reference tools.
+to direct. When uv locks several versions of a name, every edge to it leads to
+the last one, as in Trivy. Dynamic versions, workspaces, sources other than a
+registry and unsupported ranges or metadata use the reference tools.
 
 The [Composer reader](engine/src/deps/composer.rs) includes both `packages`
 and `packages-dev`. It resolves `require` edges by locked package name,
@@ -1586,8 +1599,9 @@ skipping platform requirements such as `php` and `ext-json` but keeping
 vendor-prefixed names such as `ext-vendor/lib`. The adjacent `composer.json`
 sets directness through `require` and `require-dev`; without it directness
 is unknown. It preserves `v` prefixes, package locations and supported
-licence lists. Duplicate names, aliases, unresolved package links, development
-branches and installed vendor trees use the reference tools. Infrastructure
+licence lists. A requirement that another package replaces or provides adds no
+edge. Duplicate names, aliases and installed vendor trees use the reference
+tools. Infrastructure
 discovery can skip a `composer.json` with only recognized metadata fields
 (up to 256 KiB, within the first 512 manifests). Unknown fields and Kubernetes
 markers send it to the decoder like other JSON. Malformed JSON sends the whole
@@ -1606,7 +1620,7 @@ graph. OSV also checks test, provided, system and optional dependencies.
 Those extra coordinates stay in the inventory as OSV properties, not
 production edges. Numeric `-SNAPSHOT` versions retain their suffix and
 are never proposed as upgrades. A snapshot sorts before its release, as in
-[Trivy's comparer](#installed-prerelease-advisories).
+[Trivy's comparer](tests/stateless.md#installed-prerelease-advisories).
 
 Each POM is limited to 1 MiB and 100,000 XML nodes. The reader rejects DTDs
 and does not resolve external entities. Parents, modules, imported BOMs,
@@ -1625,31 +1639,34 @@ licence enrichment (`NUGET_PACKAGES` or `~/.nuget/packages`) require fallback.
 `packages.config` and `Directory.Packages.props` do not establish directness.
 OSV includes development entries from `packages.config` but reads
 `PackageReference`, not `PackageVersion`, in central package files. Explicit
-`PackageReference` attributes in `.csproj`, `.fsproj` and `.vbproj` beside a
-lock or `packages.config` retain their own OSV source path. A version expression
-that needs the lock to resolve it still uses the reference tools. Paikata never
-runs MSBuild or restores packages. See [NuGet parity](tests/stateless.md#native-nuget-checks).
+`PackageReference` attributes in `.csproj`, `.fsproj` and `.vbproj` files retain
+their own OSV source path. Trivy doesn't read project files, so OSV-Scanner alone
+extracts one that Rust can't read. Paikata never runs MSBuild or restores
+packages. See [NuGet parity](tests/stateless.md#native-nuget-checks).
 
 The [Bundler reader](engine/src/deps/bundler.rs) uses the resolved versions
 in `Gemfile.lock`, not the requirements in `Gemfile`. It preserves direct
-declarations even when another gem depends on them. Platform variants must
-agree on the version and children; the last variant supplies the source
-line. Repeated constraints retain repeated edges. `BUNDLED WITH` identifies
+declarations even when another gem depends on them. Of a gem's platform
+variants, the last supplies the version and source line. Repeated constraints retain repeated edges. `BUNDLED WITH` identifies
 the resolver, not an installed gem. Rust also reads the legacy HTTP
-RubyGems source spelling, unresolved direct names, an absent `bundler` child
-without `BUNDLED WITH` and the [prerelease
-spellings](tests/stateless.md#saved-bundler-prereleases) supported on recheck,
-in inventories and full scans. These cases keep independent OSV extraction.
-Missing children
-other than the resolver, Git revisions, local paths, private registries,
-`gems.locked` and gemspecs stay with the reference tools. No Ruby code runs.
+RubyGems source spelling, private registries, gems from Git or a local path,
+unresolved names, an absent `bundler` child without `BUNDLED WITH` and
+[prereleases](tests/stateless.md#saved-bundler-prereleases). These cases keep
+independent OSV extraction. A gem with its own source is written `name!` under
+`DEPENDENCIES`, which Trivy doesn't recognize as direct. Plugin sources stay
+with the reference tools. No Ruby code runs.
+
+The [CocoaPods reader](engine/src/deps/cocoapods.rs) reads the `PODS` of a
+`Podfile.lock`, with a subspec such as `Demo/Core` as its own package. Versions
+follow the RubyGems rules. OSV has no CocoaPods advisories, so these projects
+remain [incomplete](#configuration-issues) for it.
 
 The [Dart and Flutter reader](engine/src/deps/dart.rs) accepts hosted and
 SDK entries in `pubspec.lock`. Main and development dependencies are direct.
 Transitive entries retain their role without inventing parent edges. An SDK
-constraint is not an installed version, so `0.0.0` stays `0.0.0`. A local
-Pub cache may supply edges. It triggers fallback, as do Git, path and custom
-registry packages. Paikata never runs `pub get`. See the [Bundler and Pub
+constraint is not an installed version, so `0.0.0` stays `0.0.0`. Git and path
+packages keep their locked version. A local Pub cache may supply edges. It
+triggers fallback, as do custom registries. Paikata never runs `pub get`. See the [Bundler and Pub
 comparisons](tests/stateless.md#native-bundler-and-pub-checks).
 
 An unpaired `package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
@@ -1657,12 +1674,11 @@ An unpaired `package.json`, `composer.json`, `Gemfile`, `pyproject.toml`,
 for extraction. When the pinned Trivy filesystem analyzers get no packages
 from those files, they need not also trigger `trivy fs`. Paikata still
 reviews declarations for exact pins and gaps. An empty Trivy inventory is
-not evidence of an empty OSV inventory. An unpaired `package.json` under a
-Yarn lock directory still keeps the tree on Trivy. A manifest elsewhere
-does not force fallback on its own: the Yarn reader rejects workspace
-declarations, including globs outside the lock directory. The root-level
-`proc`, `sys` and `dev` directories still cause fallback; nested directories
-with those names are walked normally. See [unpaired source
+not evidence of an empty OSV inventory. Trivy reads other `package.json` files
+only for a Yarn workspace, and the Yarn reader rejects workspace declarations.
+Trivy skips root-level `proc`, `sys` and `dev` directories, so the reader does
+too and OSV-Scanner extracts the tree. Nested directories with those names are
+walked normally. See [unpaired source
 manifests](tests/stateless.md#unpaired-source-manifests).
 
 Shared OSV extraction supports a mix of these Python inputs, Composer and
@@ -1732,7 +1748,7 @@ path. See [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventor
 Binary `bun.lockb` files are not parsed.
 
 The same applies to the [other ecosystems matched in
-Rust](#installed-prerelease-advisories) and any file Trivy doesn't read, such as
+Rust](tests/stateless.md#installed-prerelease-advisories) and any file Trivy doesn't read, such as
 `libs.versions.toml`, `build.gradle`, `.csproj` or `requirements-dev.txt`.
 
 Flat packages, those OSV-Scanner found outside Trivy's graph, are read from
@@ -1756,7 +1772,7 @@ native lookup retries the complete inventory with Trivy.
 For saved `Gemfile.lock` applications the reader also preserves three-part
 versions ending in `.alpha`, `.beta` or `.rc`, optionally followed by digits.
 These are not stable releases and never become upgrade candidates; the
-[prerelease comparison](#installed-prerelease-advisories) checks them. If the
+[prerelease comparison](tests/stateless.md#installed-prerelease-advisories) checks them. If the
 validated inventory contains only Bundler applications and no licence
 evidence, a Trivy fallback requests only advisories. A licence declaration
 or an unsupported shape keeps the combined Trivy check. See the [Brakeman
@@ -1773,12 +1789,11 @@ egg metadata. Files only OSV-Scanner reads, such as `*requirements*.txt`,
 `Directory.Build.props`, `npm-shrinkwrap.json` and `gems.locked`, don't need
 Trivy, but OSV-Scanner then extracts the tree itself. Any other file, including executables, is inert for both: Trivy
 disables binary analysis for `fs`, and OSV-Scanner's source presets read none.
-A `node_modules` or `vendor` tree containing only `.keep`, `.gitkeep`,
-`README` or `.js` files can pass if no path is a reference input and no
-`go.mod` or `yarn.lock` is present. Go and Yarn can read licence evidence
-there. OSV still extracts the tree. See the [oracle comparison](tests/stateless.md#reference-file-coverage).
-Filesystem links, unresolved required edges, Go replacements and pip ranges
-all require fallback. The
+Under `node_modules` or `vendor`, a `package.json`, a Composer file or a
+JavaScript lock needs Trivy. So does a licence, notice or README file when the
+repository has a `go.mod` or `yarn.lock`, because Go and Yarn read licence
+evidence there. Other files are inert. OSV still extracts the tree. See the [oracle comparison](tests/stateless.md#reference-file-coverage).
+Neither tool follows symbolic links, so the reader skips them. The
 reader also falls back above 100,000 directory entries, 512 manifest and
 companion files, 4 MiB per file, 16 MiB total or 50,000 package records
 before merging; the fallback metric labels the last `limit`. Cargo allows 100,000 edges and 10,000 production dependency

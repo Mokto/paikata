@@ -2,7 +2,7 @@ use super::{
     Package, license,
     native::{package, plain, unique},
 };
-use crate::scanners::osv;
+use crate::{scanners::osv, upgrade::advisories::exact};
 use serde::Deserialize;
 use serde_json::{json, value::RawValue};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,33 +28,6 @@ fn spec(value: &str) -> bool {
             matches!(part, "x" | "*")
                 || (!part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
         })
-}
-
-/// Whether a release `X.Y.Z` satisfies an exact, caret or tilde `X.Y.Z` range, as node-semver decides.
-/// None when either side has another form.
-fn satisfies(version: &str, req: &str) -> Option<bool> {
-    let triple = |s: &str| -> Option<[u64; 3]> {
-        let mut parts = s.split('.').map(|p| {
-            (!p.is_empty() && p.len() <= 15 && p.bytes().all(|b| b.is_ascii_digit()))
-                .then(|| p.parse().ok())
-                .flatten()
-        });
-        let triple = [parts.next()??, parts.next()??, parts.next()??];
-        parts.next().is_none().then_some(triple)
-    };
-    let v = triple(version)?;
-    let (op, base) = match req.as_bytes().first()? {
-        b'^' | b'~' => (req.as_bytes()[0], triple(&req[1..])?),
-        _ => (b'=', triple(req)?),
-    };
-    let upper = match (op, base) {
-        (b'=', _) => return Some(v == base),
-        (b'~', [major, minor, _]) => [major, minor + 1, 0],
-        (_, [0, 0, patch]) => [0, 0, patch + 1],
-        (_, [0, minor, _]) => [0, minor + 1, 0],
-        (_, [major, ..]) => [major + 1, 0, 0],
-    };
-    Some(v >= base && v < upper)
 }
 
 pub(super) fn integrity(s: &str) -> bool {
@@ -91,7 +64,7 @@ fn resolve(
     let mut packages = Vec::new();
     for (id, deps) in &graph {
         let (name, version) = id.split('(').next()?.rsplit_once('@')?;
-        if !valid_name(name) || !plain(version) {
+        if !(valid_name(name) || kind == Some("pnpm") && peer_name(name)) || !plain(version) {
             return None;
         }
         // A direct dev dependency also reached from production is indirect
@@ -155,7 +128,7 @@ fn flat(value: &str, open: char, close: char) -> bool {
     value
         .strip_prefix(open)
         .and_then(|v| v.strip_suffix(close))
-        .is_some_and(|inner| !inner.contains(['[', ']', '{', '}', '#', '\\', '"']))
+        .is_some_and(|inner| !inner.contains(['[', ']', '{', '}', '#', '\\', '"', '@', '`']))
 }
 
 // pnpm quotes a message that plain YAML would misread; Go's decoder rejects a plain one with `: `.
@@ -181,6 +154,7 @@ fn pnpm_package(info: &serde_json::Value) -> Option<()> {
         match key.as_str() {
             // Platform filters, notices and peer metadata; neither reference tool reads them.
             "cpu" | "os" | "libc" if flat(value.as_str()?, '[', ']') => {}
+            "bundledDependencies" if value.is_array() || value.as_str() == Some("true") => {}
             "deprecated" if value.is_string() => {}
             "peerDependenciesMeta" => {
                 for (name, meta) in value.as_object()? {
@@ -250,7 +224,26 @@ pub(super) fn pnpm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     pnpm_document(text, limit, false)
 }
 
+/// The document without notices written as block scalars, which neither tool reads.
+fn without_notices(text: &str) -> String {
+    let indent = |line: &str| line.len() - line.trim_start_matches(' ').len();
+    let mut notice = None;
+    text.split_inclusive('\n')
+        .filter(|line| {
+            if notice.is_some_and(|at| line.trim().is_empty() || indent(line) > at) {
+                return false;
+            }
+            let marker = line.trim_start().strip_prefix("deprecated: ");
+            notice = marker
+                .filter(|m| matches!(m.trim_end(), "|" | "|-" | "|+" | ">" | ">-" | ">+"))
+                .map(|_| indent(line));
+            notice.is_none()
+        })
+        .collect()
+}
+
 fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, bool)> {
+    let text = &without_notices(text);
     for line in text.lines() {
         if line.len() > 8192 || line.bytes().any(|b| b.is_ascii_control()) {
             return None;
@@ -327,26 +320,11 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
     // OSV reads packages, not snapshots, and can also see the environment document.
     let mut shared = !workspace && packages.len() == snapshots.len();
     if let Some(overrides) = data.get("overrides") {
-        for (name, value) in overrides.as_object()? {
-            if !valid_name(name) || !spec(value.as_str()?) {
-                return None;
-            }
-        }
+        overrides.as_object()?;
         shared = false;
     }
     if let Some(catalogs) = data.get("catalogs") {
-        if catalogs.as_object()?.len() != 1 {
-            return None;
-        }
-        for (name, pin) in catalogs["default"].as_object()? {
-            if !valid_name(name)
-                || pin.as_object()?.len() != 2
-                || !spec(pin["specifier"].as_str()?)
-                || !spec(pin["version"].as_str()?)
-            {
-                return None;
-            }
-        }
+        catalogs.as_object()?;
         shared = false;
     }
     let mut prod_bases = BTreeSet::new();
@@ -368,27 +346,19 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
             };
             for (name, pin) in entries.as_object()? {
                 remaining = remaining.checked_sub(1)?;
-                if !valid_name(name) || pin.as_object()?.len() != 2 {
+                if !peer_name(name) || pin.as_object()?.len() != 2 {
                     return None;
                 }
                 let req = pin["specifier"].as_str()?;
                 let version = pin["version"].as_str()?;
-                if workspace && req == "workspace:*" && workspace_link(version) {
+                if workspace && req.starts_with("workspace:") && workspace_link(version) {
                     continue;
                 }
-                if !spec(req) {
-                    let bare = version.split('(').next()?;
-                    let catalog =
-                        req == "catalog:" && data["catalogs"]["default"][name]["version"] == bare;
-                    if !(catalog || req == bare && semver::Version::parse(req).is_ok()) {
-                        return None;
-                    }
-                    shared = false;
-                }
+                // Trivy reads only the resolved version.
+                shared &= spec(req);
+                // An alias has the version of another package, which Trivy doesn't match.
                 let id = format!("{name}@{version}");
-                if !snapshots.contains_key(&id) {
-                    return None;
-                }
+                shared &= snapshots.contains_key(&id);
                 roots.insert(id.split('(').next()?.to_owned());
             }
         }
@@ -447,8 +417,14 @@ fn pnpm_document(text: &str, limit: usize, env: bool) -> Option<(Vec<Package>, b
                         snapshots.get(&id)?;
                         Some(id)
                     };
-                    if !valid_name(name) || deps.insert(name, target).is_some() {
+                    if !peer_name(name) {
                         return None;
+                    }
+                    // Trivy prefers `dependencies` over an optional copy.
+                    if group == "dependencies" {
+                        deps.insert(name, target);
+                    } else {
+                        deps.entry(name).or_insert(target);
                     }
                 }
             }
@@ -471,6 +447,7 @@ fn workspace_link(version: &str) -> bool {
 #[serde(rename_all = "camelCase")]
 struct Root {
     name: String,
+    #[serde(default)]
     version: String,
     #[serde(default, deserialize_with = "unique")]
     dependencies: BTreeMap<String, String>,
@@ -496,7 +473,8 @@ fn yarn_fields<'a>(
     berry: bool,
     name: &str,
     version: &str,
-) -> Option<Vec<String>> {
+) -> Option<(Vec<String>, bool)> {
+    let mut shared = true;
     let mut deps = Vec::new();
     let mut fields = BTreeSet::new();
     let mut dependencies = false;
@@ -513,7 +491,9 @@ fn yarn_fields<'a>(
             let (dep, req) = pair.split_once(if berry { ": " } else { " " })?;
             let dep = unquote(dep)?;
             let req = unquote(req)?;
-            let key = pattern(dep, req, berry)?;
+            shared &= berry || spec(req);
+            // Trivy keeps an empty pattern for a dependency on another protocol, such as Git.
+            let key = pattern(dep, req, berry)?.unwrap_or_default();
             if dependencies {
                 deps.push(key);
             }
@@ -539,20 +519,16 @@ fn yarn_fields<'a>(
             (true, "conditions:") if !value.is_empty() && !value.contains('"') => {}
             (false, "resolved") => {
                 let url = unquote(value)?;
-                let path = if let Some((path, hash)) = url.split_once('#') {
-                    if hash.len() != 40 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
-                        return None;
-                    }
-                    path
-                } else {
-                    url
-                };
-                let path = path
-                    .strip_prefix("https://registry.yarnpkg.com/")
-                    .or_else(|| path.strip_prefix("https://registry.npmjs.org/"))?;
-                if path != format!("{name}/-/{}-{version}.tgz", name.rsplit('/').next()?) {
-                    return None;
-                }
+                let (path, hash) = url.split_once('#').unwrap_or((url, ""));
+                let tarball = format!("{name}/-/{}-{version}.tgz", name.rsplit('/').next()?);
+                shared &= matches!(hash.len(), 0 | 40)
+                    && hash.bytes().all(|c| c.is_ascii_hexdigit())
+                    && [
+                        "https://registry.yarnpkg.com/",
+                        "https://registry.npmjs.org/",
+                    ]
+                    .iter()
+                    .any(|host| path.strip_prefix(host) == Some(&tarball));
             }
             (false, "integrity") if integrity(value) => {}
             (true, "resolution:") if unquote(value)? == format!("{name}@npm:{version}") => {}
@@ -568,36 +544,43 @@ fn yarn_fields<'a>(
 
     fields
         .contains(if berry { "resolution:" } else { "resolved" })
-        .then_some(deps)
+        .then_some((deps, shared))
 }
 
-fn pattern(name: &str, req: &str, berry: bool) -> Option<String> {
+/// The key Trivy gives a range, or the inner None when it skips the range's protocol.
+#[allow(clippy::option_option)]
+fn pattern(name: &str, req: &str, berry: bool) -> Option<Option<String>> {
     // Trivy matches Berry ranges as text, so any npm range a lock can hold works except an alias.
     let range = |r: &str| {
         r.len() <= 128 && r.trim() == r && !r.is_empty() && !r.contains(['"', '\\', ':', '@', ','])
     };
-    let ok = match req.strip_prefix("npm:") {
+    let npm = req.strip_prefix("npm:");
+    let ok = match npm {
         Some(r) if berry => range(r),
-        None if !berry => {
-            spec(req)
-                || range(req)
-                    && (req
-                        .split_once(" || ")
-                        .is_some_and(|(a, b)| spec(a) && spec(b))
-                        || req
-                            .strip_prefix(">= ")
-                            .and_then(|r| r.split_once(" < "))
-                            .is_some_and(|(a, b)| spec(a) && spec(b)))
+        // Yarn 1 writes an alias as `npm:name@range`.
+        Some(r) => r
+            .rsplit_once('@')
+            .is_some_and(|(real, r)| valid_name(real) && range(r)),
+        None if berry => false,
+        None => {
+            if let Some((protocol, rest)) = req.split_once(':')
+                && !protocol.is_empty()
+                && !req.contains([' ', '"', '\\', ','])
+                && !rest.is_empty()
+            {
+                return valid_name(name).then_some(None);
+            }
+            range(req)
         }
-        _ => false,
     };
-    (valid_name(name) && ok).then(|| format!("{name}@{}", req.strip_prefix("npm:").unwrap_or(req)))
+    (valid_name(name) && ok).then(|| Some(format!("{name}@{}", npm.unwrap_or(req))))
 }
 
 /// The packages, and whether OSV-Scanner reads the same names from the lock.
 pub(super) fn yarn(
     text: &str,
     manifest: Option<&str>,
+    file: &str,
     limit: usize,
 ) -> Option<(Vec<Package>, bool)> {
     let root = manifest
@@ -647,11 +630,7 @@ pub(super) fn yarn(
             continue;
         }
         let header = header.strip_suffix(':')?;
-        if !berry
-            && (block.contains(" || ")
-                || block.contains(">= ")
-                || block.contains("\n  optionalDependencies:"))
-        {
+        if !berry && block.contains("\n  optionalDependencies:") {
             shared = false;
         }
         if berry && header.ends_with("@workspace:.\"") {
@@ -692,23 +671,44 @@ pub(super) fn yarn(
                 || semver::Version::parse(range).is_ok();
         }
         let mut name = None;
+        let mut skipped = false;
         for key in header.split(", ") {
             remaining = remaining.checked_sub(1)?;
-            let (n, req) = unquote(key)?.rsplit_once('@')?;
-            if name.replace(n).is_some_and(|prev| prev != n)
-                || patterns
-                    .insert(pattern(n, req, berry)?, format!("{n}@{version}"))
-                    .is_some()
-            {
+            let key = unquote(key)?;
+            let at = key.get(1..)?.find('@')? + 1;
+            let (n, req) = (&key[..at], &key[at + 1..]);
+            shared &= berry || spec(req);
+            let first = *name.get_or_insert(n);
+            if first != n {
+                // Trivy files every pattern of a block under the first one's name.
+                if berry || !valid_name(n) {
+                    return None;
+                }
+                shared = false;
+            }
+            let Some(key) = pattern(first, req, berry)? else {
+                skipped = true;
+                continue;
+            };
+            if skipped || patterns.insert(key, format!("{first}@{version}")).is_some() {
                 return None;
             }
         }
         let name = name?;
+        if skipped {
+            // Trivy leaves out a block of another protocol. A second pattern could differ.
+            if header.contains(", ") {
+                return None;
+            }
+            shared = false;
+            continue;
+        }
         if !names.insert(name) {
             repeated.insert(name);
         }
         let id = format!("{name}@{version}");
-        let deps = yarn_fields(lines, berry, name, version)?;
+        let (deps, registry) = yarn_fields(lines, berry, name, version)?;
+        shared &= registry;
         remaining = remaining.checked_sub(deps.len())?;
         if graph.insert(id.clone(), deps).is_some() {
             return None;
@@ -737,28 +737,22 @@ pub(super) fn yarn(
         return None;
     }
     let mut rows = if let Some(mut root) = root {
-        if !valid_name(&root.name)
-            || !plain(&root.version)
+        if !peer_name(&root.name)
+            || !(root.version.is_empty() || plain(&root.version))
             || names.contains(root.name.as_str())
             || root.extra.keys().any(|k| {
-                !matches!(
-                    k.as_str(),
-                    "private"
-                        | "scripts"
-                        | "description"
-                        | "main"
-                        | "type"
-                        | "author"
-                        | "keywords"
-                        | "repository"
-                        | "homepage"
-                        | "bugs"
-                        | "engines"
-                        | "packageManager"
-                        | "funding"
-                        | "browserslist"
-                        | "resolutions"
-                )
+                // Go matches the fields it reads whatever their case.
+                [
+                    "name",
+                    "version",
+                    "license",
+                    "dependencies",
+                    "optionalDependencies",
+                    "devDependencies",
+                    "workspaces",
+                ]
+                .iter()
+                .any(|field| field.eq_ignore_ascii_case(k))
             })
         {
             return None;
@@ -767,24 +761,19 @@ pub(super) fn yarn(
         let ids = |deps: BTreeMap<String, String>| -> Option<BTreeSet<String>> {
             let mut ids = BTreeSet::new();
             for (name, req) in deps {
-                if !valid_name(&name) || !spec(&req) {
+                if !valid_name(&name) {
                     return None;
                 }
                 // Trivy marks each locked version that the root's pattern names or its range matches.
                 let exact = patterns.get(&format!("{name}@{req}"));
                 let prefix = format!("{name}@");
-                let mut found = false;
                 for id in graph.range(prefix.clone()..) {
                     let Some(version) = id.0.strip_prefix(&prefix) else {
                         break;
                     };
-                    if Some(id.0) == exact || satisfies(version, &req)? {
+                    if Some(id.0) == exact || exact::npm(version, &req)? {
                         ids.insert(id.0.clone());
-                        found = true;
                     }
-                }
-                if !found {
-                    return None;
                 }
             }
             Some(ids)
@@ -794,13 +783,13 @@ pub(super) fn yarn(
         if !prod.is_disjoint(&dev) {
             return None;
         }
-        let mut pkg = package(
-            "npm",
-            &root.name,
-            &root.version,
-            Some("root"),
-            prod.union(&dev).cloned().collect(),
-        )?;
+        let children = prod.union(&dev).cloned().collect();
+        let mut pkg = package("npm", &root.name, &root.version, Some("root"), children)?;
+        if root.version.is_empty() {
+            // Trivy names a project without a version after its file.
+            let dir = file.strip_suffix("yarn.lock")?;
+            pkg.id = Some(format!("{dir}package.json"));
+        }
         if let Some(raw) = root.license
             && let names = license::names(&raw)?
             && !names.is_empty()
@@ -879,6 +868,47 @@ snapshots:
         }
         assert!(pnpm(input, 3).is_none());
     }
+    // Trivy matches an importer by version alone, never an alias, and ignores overrides.
+    let base = workspace.replace("version: 1.0.0(b@3.0.0)", "version: 1.0.0");
+    let ids = |text: &str| {
+        json!(
+            pnpm(text, 4)
+                .unwrap()
+                .0
+                .iter()
+                .map(|p| (&p.id, &p.relationship, &p.metadata))
+                .collect::<Vec<_>>()
+        )
+    };
+    assert_eq!(ids(&base), ids(&workspace));
+    let alias = lock.replace("version: 1.0.0(b@2.0.0)", "version: x@1.0.0(b@2.0.0)")
+        + "overrides:\n  'a@<2>b': '>=1.0.0-rc.1'\n";
+    let (rows, shared) = pnpm(&alias, 2).unwrap();
+    assert!(!shared);
+    assert!(
+        rows.iter()
+            .all(|p| p.relationship.as_deref() == Some("indirect"))
+    );
+    let both = lock
+        .replace(
+            "    dependencies:\n      b: 2.0.0\n",
+            "    optionalDependencies:\n      b: x@9.0.0\n    dependencies:\n      b: 2.0.0\n",
+        )
+        .replace("packages:\n", "packages:\n  x@9.0.0: {}\n")
+        + "  x@9.0.0: {}\n";
+    let (rows, _) = pnpm(&both, 3).unwrap();
+    assert_eq!(rows[0].metadata["DependsOn"], json!(["b@2.0.0"]));
+    let notice = lock.replace("  a@1.0.0: {}", "  a@1.0.0:\n    deprecated: |-\n      Use [b]: \"x\"\n\n        # now\n    bundledDependencies:\n      - c");
+    assert_eq!(pnpm(&notice, 2).unwrap().0.len(), 2);
+    let (rows, _) = pnpm(
+        &lock
+            .replace("b: 2", "B: 2")
+            .replace("b@2.0.0: ", "B@2.0.0: "),
+        2,
+    )
+    .unwrap();
+    assert_eq!(rows[1].metadata["DependsOn"], json!(["B@2.0.0"]));
+    assert_eq!(rows[0].metadata["Identifier"]["PURL"], "pkg:npm/b@2.0.0");
     let env = lock.replace(
         "dependencies:\n      a:",
         "packageManagerDependencies:\n      a:",
@@ -894,7 +924,6 @@ snapshots:
         format!("{combined}---\n{lock}"),
         workspace.replace("packages/demo", "../demo"),
         workspace.replace("devDependencies:", "configDependencies:"),
-        workspace.replace("version: 1.0.0(b@3.0.0)", "version: 1.0.0"),
         workspace.replace("  b@3.0.0: {}\nsnapshots", "snapshots"),
         workspace.replace("      b: 3.0.0", "      b: 2.0.0(c@1.0.0)"),
     ] {
@@ -970,7 +999,7 @@ snapshots:
 #[test]
 fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
     let lock = "# yarn lockfile v1\n\n\na@^1, a@1.0.0:\n  version \"1.0.0\"\n  resolved \"https://registry.yarnpkg.com/a/-/a-1.0.0.tgz\"\n";
-    let (rows, shared) = yarn(lock, None, 1).unwrap();
+    let (rows, shared) = yarn(lock, None, "yarn.lock", 1).unwrap();
     assert!(shared);
     assert_eq!(
         rows[0].metadata["Locations"],
@@ -979,24 +1008,50 @@ fn yarn_keeps_block_locations_and_refuses_ambiguous_patterns() {
     assert!(rows[0].relationship.is_none());
     let root = r#"{"name":"app","version":"1.0.0","dependencies":{"a":"^1"}}"#;
     assert_eq!(
-        yarn(lock, Some(root), 2).unwrap().0[1]
+        yarn(lock, Some(root), "yarn.lock", 2).unwrap().0[1]
             .relationship
             .as_deref(),
         Some("direct")
     );
     let ranges = lock.replace("a@^1, a@1.0.0", "\"a@^1 || ^2\"")
         + "  dependencies:\n    b \">= 1 < 3\"\n  optionalDependencies:\n    c \"^2\"\n\n\"b@>= 1 < 3\":\n  version \"2.0.0\"\n  resolved \"https://registry.yarnpkg.com/b/-/b-2.0.0.tgz\"\n";
-    let (rows, shared) = yarn(&ranges, None, 2).unwrap();
+    let (rows, shared) = yarn(&ranges, None, "yarn.lock", 2).unwrap();
     assert!(!shared);
     assert_eq!(rows[0].metadata["DependsOn"], json!(["b@2.0.0"]));
+    let mirror = lock.replace("registry.yarnpkg.com", "example.invalid");
+    assert!(!yarn(&mirror, Some(root), "yarn.lock", 4).unwrap().1);
     for bad in [
-        lock.replace("a@^1", "a@npm:b@^1"),
-        lock.replace("a@^1", "a@^2"),
-        lock.replace("registry.yarnpkg.com", "example.invalid"),
+        lock.replace("a@^1", "a@git:b, a@^1"),
+        lock.replace("a@1.0.0", "a@^1"),
         lock.repeat(2),
     ] {
-        assert!(yarn(&bad, Some(root), 4).is_none());
+        assert!(yarn(&bad, Some(root), "yarn.lock", 4).is_none());
     }
+    // Trivy files an alias, and every other pattern of its block, under the alias's name.
+    let block = |header: &str, deps: &str| {
+        format!(
+            "{header}:\n  version \"1.0.0\"\n  resolved \"https://example.invalid/x.tgz\"\n{deps}\n"
+        )
+    };
+    let alias = block("\"x-cjs@npm:x@^1\", x@^1", "")
+        + &block(
+            "app@1",
+            "  dependencies:\n    x \"^1\"\n    x-cjs \"npm:x@^1\"\n    y \"https://example.org/y.tgz\"\n",
+        )
+        + &block("\"y@https://example.org/y.tgz\"", "");
+    let nameless = r#"{"name":"App","eslintConfig":{},"dependencies":{"app":"1","y":"https://example.org/y.tgz"}}"#;
+    let (rows, shared) = yarn(&alias, Some(nameless), "web/yarn.lock", 4).unwrap();
+    assert!(!shared);
+    let get = |id: &str| rows.iter().find(|p| p.id.as_deref() == Some(id)).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert_eq!(
+        get("app@1.0.0").metadata["DependsOn"],
+        json!(["", "", "x-cjs@1.0.0"])
+    );
+    assert_eq!(
+        get("web/package.json").metadata["DependsOn"],
+        json!(["app@1.0.0"])
+    );
 }
 
 #[test]
@@ -1025,13 +1080,14 @@ fn berry_matches_trivy_on_patches_resolutions_and_root_ranges() {
         .replacen("\"d@npm:1.5.0\":", "\"d@npm:>= 1.0.0 < 2\":", 1)
         .replacen("\"b@npm:2.0.0\":", "\"b@npm:^2.0.0\":", 1);
     let root = r#"{"name":"app","version":"1.0.0","resolutions":{"c@npm:1.0.0":"1.1.0"},"dependencies":{"a":"^1.2.0"}}"#;
-    let (rows, shared) = yarn(&lock, Some(root), 8).unwrap();
+    let (rows, shared) = yarn(&lock, Some(root), "yarn.lock", 8).unwrap();
     assert!(shared);
     let latest = lock.replace("\"b@npm:^2.0.0\":", "\"b@npm:latest\":");
     assert!(
         !yarn(
             &latest.replace("b: \"npm:^2.0.0\"", "b: \"npm:latest\""),
             Some(root),
+            "yarn.lock",
             8
         )
         .unwrap()
@@ -1059,34 +1115,6 @@ fn berry_matches_trivy_on_patches_resolutions_and_root_ranges() {
             "a@npm:1.3.0\":\n  version: 1.3.0-rc.1",
         ),
     ] {
-        assert!(yarn(&bad, Some(root), 8).is_none(), "{bad}");
-    }
-}
-
-#[test]
-fn npm_ranges_follow_node_semver() {
-    for (version, req, ok) in [
-        ("1.2.3", "1.2.3", true),
-        ("1.2.4", "1.2.3", false),
-        ("1.9.0", "^1.2.3", true),
-        ("2.0.0", "^1.2.3", false),
-        ("1.2.2", "^1.2.3", false),
-        ("0.2.9", "^0.2.3", true),
-        ("0.3.0", "^0.2.3", false),
-        ("0.0.3", "^0.0.3", true),
-        ("0.0.4", "^0.0.3", false),
-        ("1.2.9", "~1.2.3", true),
-        ("1.3.0", "~1.2.3", false),
-        ("0.2.9", "~0.2.3", true),
-    ] {
-        assert_eq!(satisfies(version, req), Some(ok), "{version} {req}");
-    }
-    for (version, req) in [
-        ("1.2.3-rc.1", "^1.2.3"),
-        ("1.2.3", "^1.2"),
-        ("1.2.3", ">=1.2.3"),
-        ("1.2", "1.2"),
-    ] {
-        assert_eq!(satisfies(version, req), None, "{version} {req}");
+        assert!(yarn(&bad, Some(root), "yarn.lock", 8).is_none(), "{bad}");
     }
 }

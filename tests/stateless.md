@@ -1864,8 +1864,8 @@ and `pyproject.toml` beside the corresponding lock or module. A standalone
 `package.json` outside an installed tree adds no Trivy package, but Yarn
 can walk workspace directories. The first revision kept any `yarn.lock`
 with an unpaired `package.json` on Trivy. See [mixed Bun trees](#mixed-bun-source-inventories)
-for the narrower guard. Trivy still handles unpaired .NET projects, links,
-installed package metadata, special system paths and unsupported locks.
+for the narrower guard. Trivy still handles installed package metadata and
+unsupported locks.
 
 Skipping `trivy fs` does **not** make a lockless tree eligible for shared
 OSV extraction. Even if the native inventory has zero rows, OSV-Scanner
@@ -2240,6 +2240,64 @@ Saved rechecks now name the part of the inventory that needs Trivy. Of the 34
 on the guiding panels, 16 stop at a package's version, licence or property, 15
 at packages only OSV found and 3 at a lock type.
 See the [timings](small-jobs.md#configuration-fallback-timings).
+
+## Package files on unseen repositories
+
+On `16951c8`, package files sent 83 of 168 scans on four panels to Trivy; 16
+still go. All four guided the changes, which cover every reader except Maven's.
+A new panel of 42,
+chosen by the [same rule](#fallbacks-on-unseen-repositories) with no overlap,
+was first run on the finished code and guided none of it. Jobs without a Trivy
+command:
+
+| Mode | Four guiding panels (168) | Unseen panel (42) |
+| --- | ---: | ---: |
+| `sbom` | 85 → 152 | 26 → 34 |
+| `scan` | 80 → 142 | 24 → 32 |
+| Saved recheck | 148 → 157 | 38 → 39 |
+
+Many of these jobs are incomplete, for reasons that didn't change. Counting
+only complete scans, those without Trivy went from 27 to 62 on the guiding
+panels, of 66, and from 7 to 10 on the unseen one, of 15.
+
+All 252 jobs on the unseen panel, ordinary and forced, matched `16951c8` on
+exit status, incomplete scopes, library counts, JSON and SARIF. So did 1,007 of
+1,008 on the guiding panels and 207 of 210 on the 35 development snapshots. The
+four others are scans or rechecks of `tashfeenahmed/freellmapi` and `marked`,
+whose npm locks have [duplicate installations](#duplicate-npm-installations). In
+12 forced scans of each, Trivy gave two and five reports. Their findings,
+fingerprints and order were the same as in four ordinary scans, which all
+agreed; only dependency paths and the remediation built on them varied.
+
+The panels leave out symbolic links, which used to send the whole tree to
+Trivy. Twenty of the guiding repositories were also run with their links kept:
+all 120 jobs matched, and scans without Trivy went from 0 to 17.
+
+Each of 334 lock files was also compared alone, on JSON, SARIF and the
+normalized graph. Of these, 320 matched and 7 still use Trivy. The other 7 are
+npm locks with duplicate installations: components were equal, and each package
+that differed had the edges of all its copies where Trivy had one copy's.
+
+Damaging those locks at random found what real ones didn't. The last rounds
+made 4,775 variants. Trivy still read 2,899, 1,875 matched, and one differed by
+the same npm rule. Earlier rounds found these errors, now covered by unit
+tests:
+
+- Trivy rejects a JSON lock with a repeated key, even in a field nothing uses.
+- OSV-Scanner can't read an npm lock whose `peerDependenciesMeta` has another
+  shape. Paikata called that lock complete.
+- Trivy lists a package under a folder such as `node_modules1/a`. Paikata left
+  it out.
+- Trivy repeats the edges of a package that `uv.lock` lists twice.
+
+What still needs Trivy on the unseen panel: Maven POMs (3 scans), package files
+with no Rust reader (2), a pnpm lock, a Yarn lock, version ranges in
+`Directory.Packages.props`, and configuration files (4, of which 2 also have a
+package file with no reader).
+
+The CocoaPods comparer was checked against Trivy's on 1,324 advisory ranges
+with derived versions: 1,111 agreed, 213 were declined and none differed.
+See the [timings](small-jobs.md#package-reader-timings).
 
 ## Native Dockerfile policies
 

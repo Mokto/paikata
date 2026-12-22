@@ -31,6 +31,14 @@ pub(crate) fn prepare(ctx: &Context) -> Option<Prepared> {
     prepared
 }
 
+/// The ecosystem whose advisories cover a lock type. Findings name no ecosystem for CocoaPods.
+pub(super) fn ecosystem(kind: &str) -> Option<&'static str> {
+    match kind {
+        "cocoapods" => Some("cocoapods"),
+        _ => upgrade::ecosystem(kind),
+    }
+}
+
 fn reader(manifest: &str) -> &'static str {
     match manifest {
         "requirements.txt" => "reader_pip",
@@ -44,6 +52,7 @@ fn reader(manifest: &str) -> &'static str {
         "Cargo.lock" => "reader_cargo",
         "Package.resolved" => "reader_swift",
         "mix.lock" => "reader_mix",
+        "Podfile.lock" => "reader_cocoapods",
         "bun.lock" => "reader_bun",
         "package-lock.json" => "reader_npm",
         "pnpm-lock.yaml" => "reader_pnpm",
@@ -125,6 +134,17 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
             ("cargo", cargo.packages)
         } else {
             let limit = PACKAGES;
+            if crate::scanners::osv::project(name) {
+                // Only OSV-Scanner reads a project file, so it can also take one Rust can't read.
+                let entries = read(file)
+                    .filter(|_| target.len() <= 1024)
+                    .and_then(|text| super::nuget::xml(&text, target, limit, &mut osv));
+                match entries {
+                    Some((_, entries)) => count += entries,
+                    None => osv = None,
+                }
+                continue;
+            }
             let text = read(file)?;
             let mut sibling = |name| -> Option<Option<String>> {
                 let path = file.with_file_name(name);
@@ -137,26 +157,16 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     Some(None)
                 }
             };
-            if crate::scanners::osv::project(name) {
-                if target.len() > 1024 {
-                    return None;
-                }
-                count += super::nuget::xml(&text, target, limit, &mut osv)?.1;
-                continue;
-            }
             let mut include_root = false;
             let (kind, packages, shared) = match name {
                 "packages.lock.json" => ("nuget", super::nuget::lock(&text, limit)?, true),
                 // OSV's extractor also records the revisions these locks pin.
-                "Package.resolved" | "mix.lock" => {
-                    let (kind, mut packages) = if name == "mix.lock" {
-                        ("hex", super::mix::parse(&text, limit)?)
-                    } else {
-                        ("swift", super::swift::parse(&text, limit)?)
+                "Package.resolved" | "mix.lock" | "Podfile.lock" => {
+                    let (kind, mut packages) = match name {
+                        "mix.lock" => ("hex", super::mix::parse(&text, limit)?),
+                        "Podfile.lock" => ("cocoapods", super::cocoapods::parse(&text, limit)?),
+                        _ => ("swift", super::swift::parse(&text, limit)?),
                     };
-                    if packages.is_empty() {
-                        return None;
-                    }
                     sort(&mut packages);
                     (kind, packages, false)
                 }
@@ -185,8 +195,12 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                     ("pom", packages, true)
                 }
                 "yarn.lock" => {
-                    let (packages, shared) =
-                        super::node::yarn(&text, sibling("package.json")?.as_deref(), limit)?;
+                    let (packages, shared) = super::node::yarn(
+                        &text,
+                        sibling("package.json")?.as_deref(),
+                        target,
+                        limit,
+                    )?;
                     ("yarn", packages, shared)
                 }
                 "composer.lock" => (
@@ -197,15 +211,19 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                 "poetry.lock" | "uv.lock" => {
                     let uv = name == "uv.lock";
                     let manifest = if uv { None } else { sibling("pyproject.toml")? };
-                    let (packages, editable) =
+                    let (packages, editable, shared) =
                         super::python::parse(&text, uv, manifest.as_deref(), limit)?;
                     include_root = editable;
-                    (if uv { "uv" } else { "poetry" }, packages, true)
+                    (if uv { "uv" } else { "poetry" }, packages, shared)
                 }
                 "Gemfile.lock" => {
                     let (mut packages, shared) = super::bundler::parse(&text, limit)?;
                     sort(&mut packages);
                     ("bundler", packages, shared)
+                }
+                "go.mod" => {
+                    let (packages, shared) = modules(&text, sibling("go.sum")?.as_deref(), limit)?;
+                    ("gomod", packages, shared)
                 }
                 _ => parse(name, &text, limit)?,
             };
@@ -219,7 +237,7 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                         }
                     }
                 }
-                let eco = upgrade::ecosystem(kind)?;
+                let eco = ecosystem(kind)?;
                 for pkg in packages
                     .iter()
                     .filter(|_| !matches!(name, "packages.config" | "Directory.Packages.props"))
@@ -234,6 +252,10 @@ fn prepared(ctx: &Context, reason: &mut &'static str) -> Option<Prepared> {
                         )?;
                     }
                 }
+            }
+            // Trivy writes no application for a lock without packages.
+            if packages.is_empty() {
+                continue;
             }
             (kind, packages)
         };
@@ -385,23 +407,19 @@ pub(super) fn gem(
     relation: Option<&str>,
     deps: Vec<String>,
 ) -> Option<(Package, bool)> {
-    if let Some((base, label)) = version.rsplit_once('.')
-        && let Some(number) = ["alpha", "beta", "rc"]
-            .iter()
-            .find_map(|s| label.strip_prefix(s))
-        && number.bytes().all(|b| b.is_ascii_digit())
-    {
-        Release::numeric_parts(base, 3..=3)?;
-        // OSV's own extraction must read the prerelease spelling.
-        return Some((package("gem", name, version, relation, deps)?, false));
-    }
-    if version.bytes().any(|b| b.is_ascii_alphabetic()) {
-        return None;
-    }
-    Some((package("gem", name, version, relation, deps)?, true))
+    // OSV's own extraction must read a prerelease spelling.
+    let stable = !version.bytes().any(|b| b.is_ascii_alphabetic());
+    Some((package("gem", name, version, relation, deps)?, stable))
 }
 
 pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
+    if eco == "cocoapods" {
+        // A subspec such as `Demo/Core` goes after the version.
+        let name = name.replace('+', "%2B");
+        let (pod, subspec) = name.split_once('/').unwrap_or((&name, ""));
+        let mark = if subspec.is_empty() { "" } else { "#" };
+        return format!("pkg:cocoapods/{pod}@{version}{mark}{subspec}");
+    }
     let mut purl = format!(
         "pkg:{eco}/{}",
         match eco {
@@ -487,6 +505,49 @@ fn unpinned(line: &str) -> Option<&str> {
     .then_some(line)
 }
 
+/// The name and version Trivy reads from a `requirements.txt` line. The outer None leaves the file
+/// to Trivy.
+#[allow(clippy::option_option)]
+fn pinned(line: &str) -> Option<Option<(String, String)>> {
+    let mut text = line.replace([' ', '\\'], "");
+    for marker in ["#", ";", "--"] {
+        if let Some(at) = text.find(marker) {
+            text.truncate(at);
+            text.truncate(text.trim_end().len());
+        }
+    }
+    if !text.is_ascii() {
+        return None;
+    }
+    if text.contains(['[', ']']) {
+        match (text.split_once('['), text.matches(['[', ']']).count()) {
+            (Some((name, rest)), 2) if rest.contains(']') => {
+                let rest = &rest[rest.find(']')? + 1..];
+                text = format!("{name}{rest}");
+            }
+            // Trivy skips a line with unbalanced brackets.
+            _ => return Some(None),
+        }
+    }
+    let end = text
+        .find(|c: char| !c.is_ascii_alphanumeric() && !"._-".contains(c))
+        .unwrap_or(text.len());
+    let (name, specs) = text.split_at(end);
+    let version = specs.split(',').find_map(|spec| spec.strip_prefix("=="));
+    Some(match version {
+        Some(version) if !name.is_empty() => {
+            // Trivy skips a wildcard, which isn't a version.
+            if version.contains('*') {
+                return Some(None);
+            }
+            // A name of another form or an invalid version needs Trivy.
+            (plain(name) && plain(&version.replace(['+', '!'], ""))).then_some(())?;
+            Some((name.into(), version.into()))
+        }
+        _ => None,
+    })
+}
+
 pub(super) fn plain(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 512
@@ -511,7 +572,6 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
             let (packages, shared) = super::dart::parse(text, limit)?;
             ("pub", packages, shared)
         }
-        "go.mod" => ("gomod", modules(text, limit)?, true),
         "requirements.txt" | "gradle.lockfile" => {
             let pip = file == "requirements.txt";
             let mut shared = true;
@@ -537,37 +597,25 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
                 }
                 // Trivy skips an unpinned requirement; OSV-Scanner's reader leaves a coverage gap.
                 if pip && let Some(name) = unpinned(line) {
-                    if !seen.insert(name.to_ascii_lowercase().replace('_', "-")) {
-                        return None;
-                    }
+                    shared &= seen.insert(name.to_ascii_lowercase().replace('_', "-"));
                     continue;
                 }
                 let mut pkg = if pip {
-                    let (name, version) = line.split_once("==")?;
-                    let name = name.trim_end_matches(' ');
-                    let name = if let Some((base, extras)) = name.split_once('[') {
-                        if extras.contains("--")
-                            || !extras
-                                .strip_suffix(']')?
-                                .split(',')
-                                .all(|s| plain(s.trim_matches(' ')))
-                        {
-                            return None;
-                        }
+                    let Some((name, version)) = pinned(line)? else {
                         shared = false;
-                        base
-                    } else {
-                        name
+                        continue;
                     };
-                    if !plain(name)
-                        || name.contains("--")
-                        || !seen.insert(name.to_ascii_lowercase().replace('_', "-"))
-                    {
+                    if !seen.insert(name.to_ascii_lowercase().replace('_', "-")) {
                         return None;
                     }
                     // Scalibr rejects leading/trailing separators and collapses runs unlike Trivy.
-                    shared &= name.split(['.', '_', '-']).all(|part| !part.is_empty());
-                    package("pypi", name, version.trim_start_matches(' '), None, vec![])?
+                    shared &= !line.contains(['[', ',', ';', '#', '\\'])
+                        && !line.contains("--")
+                        && line
+                            .split("==")
+                            .all(|side| !side.trim_matches(' ').contains(' '))
+                        && name.split(['.', '_', '-']).all(|part| !part.is_empty());
+                    package("pypi", &name, &version, None, vec![])?
                 } else {
                     let (coord, configs) = line.split_once('=')?;
                     let (name, version) = coord.rsplit_once(':')?;
@@ -595,7 +643,7 @@ fn parse(file: &str, text: &str, limit: usize) -> Option<(&'static str, Vec<Pack
         }
         _ => return None,
     };
-    if packages.is_empty() || packages.len() > limit {
+    if packages.len() > limit {
         return None;
     }
     sort(&mut packages);
@@ -699,93 +747,280 @@ pub(super) fn module_name(name: &str) -> bool {
             .all(|s| plain(s) && !s.starts_with('.') && !s.ends_with('.'))
 }
 
-fn modules(text: &str, limit: usize) -> Option<Vec<Package>> {
-    if !text.is_ascii() {
+fn go_version(version: &str) -> Option<semver::Version> {
+    semver::Version::parse(version.strip_prefix('v')?).ok()
+}
+
+/// A module path and version `go.mod` can require together, and the package Trivy reports.
+fn module(name: &str, version: &str, relation: &str) -> Option<Package> {
+    let major = go_version(version)?.major.to_string();
+    // Go marks a module past v1 without a `/vN` path this way.
+    let incompatible = version.ends_with("+incompatible");
+    let suffix = name
+        .rsplit('/')
+        .next()?
+        .strip_prefix('v')
+        .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
+    if !module_name(name)
+        || version.contains('+') && !incompatible
+        || if name.starts_with("gopkg.in/") {
+            incompatible || name.rsplit_once(".v")?.1 != major
+        } else {
+            match suffix {
+                Some(n) => n != major || matches!(n, "0" | "1") || incompatible,
+                None => matches!(&*major, "0" | "1") == incompatible,
+            }
+        }
+    {
         return None;
     }
-    let mut lines = text
-        .lines()
-        .map(|s| s.trim_matches([' ', '\t']))
-        .filter(|s| !s.is_empty());
-    let root = lines.next()?.strip_prefix("module ")?;
-    if !module_name(root) {
+    package("golang", name, version, Some(relation), vec![])
+}
+
+/// Every module `go.sum` lists at its highest version, for a Go release whose `go.mod` can leave
+/// indirect ones out.
+fn summed(text: &str) -> Option<BTreeMap<&str, &str>> {
+    let mut latest = BTreeMap::<&str, (semver::Version, &str)>::new();
+    for line in text.lines() {
+        let mut fields = line.split_ascii_whitespace();
+        let (Some(name), Some(version)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        let version = version.strip_suffix("/go.mod").unwrap_or(version);
+        let parsed = go_version(version)?;
+        if latest
+            .get(name)
+            .is_none_or(|(old, _)| parsed.cmp_precedence(old).is_gt())
+        {
+            latest.insert(name, (parsed, version));
+        }
+    }
+    Some(latest.into_iter().map(|(name, (_, v))| (name, v)).collect())
+}
+
+/// The modules, and whether OSV-Scanner reads the same ones.
+fn modules(text: &str, sum: Option<&str>, limit: usize) -> Option<(Vec<Package>, bool)> {
+    if !text.is_ascii() || limit == 0 {
         return None;
     }
-    let mut declared_go = false;
-    let mut block = false;
-    let mut seen = BTreeSet::from([root]);
-    let mut rows = Vec::new();
-    let mut children = Vec::new();
-    for line in lines {
-        if !block && let Some(go) = line.strip_prefix("go 1.") {
-            let (minor, patch) = go.split_once('.').map_or((go, None), |(m, p)| (m, Some(p)));
-            if declared_go
-                || minor.len() != 2
-                || minor.parse::<u8>().ok()? < 17
-                || patch.is_some_and(|p| {
-                    p.is_empty()
-                        || !p.bytes().all(|b| b.is_ascii_digit())
-                        || p.len() > 1 && p.starts_with('0')
-                })
-            {
+    let mut root = None;
+    let mut go = None;
+    let mut toolchain = false;
+    let mut block = None;
+    let mut shared = true;
+    let mut required = BTreeMap::new();
+    let mut replaced = Vec::new();
+    for line in text.lines() {
+        let (code, comment) = line.split_once("//").unwrap_or((line, ""));
+        if code.contains(['"', '`', '\\']) || code.contains("/*") {
+            return None;
+        }
+        let mut words: Vec<_> = code.split_ascii_whitespace().collect();
+        if words.is_empty() {
+            continue;
+        }
+        if block.is_some() && words == [")"] {
+            block = None;
+            continue;
+        }
+        let verb = match block {
+            Some(verb) => verb,
+            None => words.remove(0),
+        };
+        if block.is_none() && words == ["("] {
+            if !matches!(
+                verb,
+                "require" | "exclude" | "replace" | "retract" | "tool" | "ignore"
+            ) {
                 return None;
             }
-            declared_go = true;
+            block = Some(verb);
             continue;
         }
-        if line == "require (" && !block {
-            block = true;
-            continue;
+        if verb != "retract" && code.contains(['(', ')', '[', ']', '{', '}', ',']) {
+            return None;
         }
-        if line == ")" && block {
-            block = false;
-            continue;
-        }
-        let line = if block {
-            line
-        } else {
-            line.strip_prefix("require ")?
-        };
-        let (line, comment) = line.split_once(" //").unwrap_or((line, ""));
-        let mut words = comment.split_ascii_whitespace();
-        let indirect = matches!(
-            (words.next(), words.next()),
-            (Some("indirect"), None) | (Some("indirect;"), Some(_))
-        );
-        let relation = if indirect { "indirect" } else { "direct" };
-        let (name, version) = line.split_once(' ')?;
-        let major = version.strip_prefix('v')?.split_once('.')?.0;
-        // Go marks a module past v1 without a `/vN` path this way.
-        let incompatible = version.ends_with("+incompatible");
-        let suffix = name
-            .rsplit('/')
-            .next()?
-            .strip_prefix('v')
-            .filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
-        if seen.len() >= limit
-            || !module_name(name)
-            || !seen.insert(name)
-            || if name.starts_with("gopkg.in/") {
-                incompatible || name.rsplit_once(".v")?.1 != major
-            } else {
-                match suffix {
-                    Some(n) => n != major || matches!(n, "0" | "1") || incompatible,
-                    None => matches!(major, "0" | "1") == incompatible,
+        // OSV-Scanner also reads the toolchain and replacements.
+        shared &= matches!(verb, "module" | "go" | "require");
+        match (verb, &words[..]) {
+            ("module", [name]) if root.is_none() => {
+                if !(module_name(name) || plain(name)) {
+                    return None;
+                }
+                root = Some(*name);
+            }
+            ("go", [version]) if go.is_none() => {
+                let minor = version.strip_prefix("1.")?;
+                let (minor, patch) = minor.split_once('.').unwrap_or((minor, "0"));
+                for part in [minor, patch] {
+                    if part.is_empty()
+                        || !part.bytes().all(|b| b.is_ascii_digit())
+                        || part.len() > 1 && part.starts_with('0')
+                    {
+                        return None;
+                    }
+                }
+                go = Some(minor.parse::<u32>().ok()?);
+            }
+            ("toolchain", [name]) if !toolchain => {
+                (name.starts_with("go1.") && plain(name)).then_some(())?;
+                toolchain = true;
+            }
+            ("require", [name, version]) => {
+                let mut words = comment.split_ascii_whitespace();
+                let indirect = matches!(
+                    (words.next(), words.next()),
+                    (Some("indirect"), None) | (Some("indirect;"), Some(_))
+                );
+                let relation = if indirect { "indirect" } else { "direct" };
+                let pkg = module(name, version, relation)?;
+                if required.len() >= limit || required.insert(*name, pkg).is_some() {
+                    return None;
                 }
             }
+            ("exclude", [name, version]) => {
+                module(name, version, "direct")?;
+            }
+            ("replace", [name, "=>", new @ ..]) => replaced.push((*name, None, new.to_vec())),
+            ("replace", [name, version, "=>", new @ ..]) => {
+                module(name, version, "direct")?;
+                replaced.push((*name, Some(*version), new.to_vec()));
+            }
+            ("retract", [_, ..]) => {
+                let list = code.trim().strip_prefix("retract").unwrap_or(code).trim();
+                let range = list.strip_prefix('[').and_then(|s| s.strip_suffix(']'));
+                let versions: Vec<_> = match range {
+                    Some(range) => range.split(',').map(str::trim).collect(),
+                    None => vec![list],
+                };
+                if range.is_some() && versions.len() != 2
+                    || versions.iter().any(|v| go_version(v).is_none())
+                {
+                    return None;
+                }
+            }
+            ("tool" | "ignore", [path]) if path.split('/').all(plain) => {}
+            _ => return None,
+        }
+    }
+    if root.is_none() && block.is_none() && required.is_empty() {
+        return Some((vec![], false));
+    }
+    let root = root.filter(|_| block.is_none())?;
+    if required.contains_key(root) {
+        return None;
+    }
+    // A missing directive means Go 1.16. Before 1.17, `go.mod` could leave out indirect modules.
+    let partial = go.unwrap_or(16) < 17;
+    if partial {
+        required.retain(|_, pkg| pkg.relationship.as_deref() == Some("direct"));
+        shared = false;
+    }
+    for (name, version, new) in replaced {
+        if new.len() != 1 && new.len() != 2 {
+            return None;
+        }
+        let local = new.len() == 1;
+        if local
+            != (matches!(new[0], "." | "..")
+                || ["/", "./", "../"].iter().any(|p| new[0].starts_with(p)))
         {
             return None;
         }
-        let pkg = package("golang", name, version, Some(relation), vec![])?;
-        children.push(pkg.id.clone()?);
-        rows.push(pkg);
+        let Some(old) = required.get(name) else {
+            continue;
+        };
+        if version.is_some_and(|v| old.metadata["Version"] != v) {
+            continue;
+        }
+        let relation = old.relationship.clone()?;
+        required.remove(name);
+        // Trivy leaves out a module replaced by a local folder.
+        if !local {
+            go_version(new[1])?;
+            if !module_name(new[0]) || new[0] == root {
+                return None;
+            }
+            let pkg = package("golang", new[0], new[1], Some(&relation), vec![])?;
+            required.insert(new[0], pkg);
+        }
     }
-    if block || !declared_go || limit == 0 {
+    if partial && let Some(sum) = sum {
+        for (name, version) in summed(sum)? {
+            if name != root && !required.contains_key(name) {
+                let pkg = package("golang", name, version, Some("indirect"), vec![])?;
+                required.insert(name, pkg);
+            }
+        }
+    }
+    if required.len() >= limit {
         return None;
     }
+    let mut rows: Vec<_> = required.into_values().collect();
+    let mut children = rows
+        .iter()
+        .map(|pkg| pkg.id.clone())
+        .collect::<Option<Vec<_>>>()?;
     children.sort();
     rows.push(package("golang", root, "", Some("root"), children)?);
-    Some(rows)
+    sort(&mut rows);
+    Some((rows, shared))
+}
+
+/// Trivy's JSON decoder rejects a repeated key anywhere in a lock, even in a field nothing reads.
+pub(super) fn distinct(text: &str) -> Option<()> {
+    struct Key<'a>(std::borrow::Cow<'a, str>);
+    impl<'de> Deserialize<'de> for Key<'de> {
+        fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+            #[derive(Deserialize)]
+            struct Text<'a>(#[serde(borrow)] std::borrow::Cow<'a, str>);
+            Text::deserialize(input).map(|text| Self(text.0))
+        }
+    }
+    struct Distinct;
+    impl<'de> Deserialize<'de> for Distinct {
+        fn deserialize<D: serde::Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+            input.deserialize_any(Self)
+        }
+    }
+    impl<'de> serde::de::Visitor<'de> for Distinct {
+        type Value = Self;
+        fn expecting(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
+            out.write_str("JSON without repeated keys")
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self, A::Error> {
+            let mut keys = std::collections::HashSet::new();
+            while let Some((key, Self)) = map.next_entry::<Key, Self>()? {
+                if !keys.insert(key.0) {
+                    return Err(serde::de::Error::custom("repeated key"));
+                }
+            }
+            Ok(self)
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self, A::Error> {
+            while seq.next_element::<Self>()?.is_some() {}
+            Ok(self)
+        }
+        fn visit_str<E>(self, _: &str) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_bool<E>(self, _: bool) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_u64<E>(self, _: u64) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_i64<E>(self, _: i64) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_f64<E>(self, _: f64) -> Result<Self, E> {
+            Ok(self)
+        }
+        fn visit_unit<E>(self) -> Result<Self, E> {
+            Ok(self)
+        }
+    }
+    serde_json::from_str::<Distinct>(text).ok().map(|_| ())
 }
 
 pub(super) fn unique<'de, D, K, V>(input: D) -> Result<BTreeMap<K, V>, D::Error>
@@ -856,13 +1091,17 @@ struct Legacy<'a> {
     _optional: Option<bool>,
     #[serde(rename = "peer")]
     _peer: Option<bool>,
+    #[serde(default)]
+    extraneous: bool,
+    #[serde(rename = "bundled")]
+    _bundled: Option<bool>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Peer {
-    #[serde(default)]
-    optional: bool,
+struct PeerMeta {
+    #[serde(rename = "optional")]
+    _optional: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -876,27 +1115,29 @@ struct Entry {
     dev_dependencies: BTreeMap<String, String>,
     #[serde(deserialize_with = "unique")]
     optional_dependencies: BTreeMap<String, String>,
-    #[serde(skip)]
-    optional: BTreeSet<String>,
     #[serde(deserialize_with = "unique")]
     peer_dependencies: BTreeMap<String, String>,
-    #[serde(rename = "peerDependenciesMeta", deserialize_with = "unique")]
-    peer_meta: BTreeMap<String, Peer>,
+    // OSV-Scanner can't read a lock where this has another shape.
+    #[serde(rename = "peerDependenciesMeta")]
+    _peer_meta: Option<BTreeMap<String, PeerMeta>>,
     #[serde(rename = "os")]
     _os: Option<serde::de::IgnoredAny>,
     #[serde(rename = "cpu")]
     _cpu: Option<serde::de::IgnoredAny>,
     #[serde(rename = "libc")]
     _libc: Option<serde::de::IgnoredAny>,
-    // Neither reference tool uses bundling or a dependency's own workspaces; `link` stays unsupported.
+    #[serde(default)]
+    link: bool,
+    #[serde(default)]
+    extraneous: bool,
+    // Neither reference tool uses bundling, or a dependency's own workspaces.
     #[serde(rename = "inBundle")]
     _in_bundle: Option<bool>,
     #[serde(rename = "bundleDependencies")]
     _bundle_dependencies: Option<serde::de::IgnoredAny>,
     #[serde(rename = "bundledDependencies")]
     _bundled_dependencies: Option<serde::de::IgnoredAny>,
-    #[serde(rename = "workspaces")]
-    _workspaces: Option<serde::de::IgnoredAny>,
+    workspaces: Option<Value>,
     #[serde(rename = "hasInstallScript")]
     _has_install_script: Option<bool>,
     #[serde(rename = "deprecated")]
@@ -936,19 +1177,92 @@ fn licenses(packages: &[Package]) -> Option<Vec<Value>> {
 impl Entry {
     fn parse(raw: &RawValue) -> Option<Self> {
         let mut entry: Self = serde_json::from_str(raw.get()).ok()?;
-        entry.optional = entry
-            .optional_dependencies
-            .keys()
-            .filter(|name| !entry.dependencies.contains_key(*name))
-            .cloned()
-            .collect();
         entry.dependencies.append(&mut entry.optional_dependencies);
         Some(entry)
     }
 }
 
+/// Moves each folder npm links into `node_modules` to its link, as Trivy does, and adds linked
+/// workspaces to the root's dependencies.
+fn linked<'a>(
+    installed: BTreeMap<String, (&'a RawValue, Entry)>,
+    root: &mut Entry,
+) -> Option<BTreeMap<String, (&'a RawValue, Entry)>> {
+    let links: BTreeMap<_, _> = installed
+        .iter()
+        .filter(|(_, (_, entry))| entry.link)
+        .map(|(path, (_, entry))| {
+            let target = entry.resolved.clone().filter(|t| !t.is_empty())?;
+            (path.starts_with("node_modules/") && !target.starts_with("node_modules"))
+                .then(|| (target, path.clone()))
+        })
+        .collect::<Option<_>>()?;
+    if links.len() != installed.values().filter(|(_, e)| e.link).count() {
+        return None;
+    }
+    let patterns = match &root.workspaces {
+        None => vec![],
+        Some(Value::Object(fields)) => fields.get("packages")?.as_array()?.clone(),
+        Some(list) => list.as_array()?.clone(),
+    };
+    let patterns: Vec<_> = patterns
+        .iter()
+        .map(|p| {
+            p.as_str()
+                .filter(|p| p.split('/').all(|s| s == "*" || plain(s)))
+        })
+        .collect::<Option<_>>()?;
+    let workspace = |path: &str| {
+        patterns.iter().any(|pattern| {
+            pattern.split('/').count() == path.split('/').count()
+                && pattern
+                    .split('/')
+                    .zip(path.split('/'))
+                    .all(|(p, s)| p == "*" || p == s)
+        })
+    };
+    let mut moved = BTreeMap::new();
+    let mut targets = BTreeSet::new();
+    for (path, entry) in &installed {
+        let mut owners = links.iter().filter_map(|(target, link)| {
+            let rest = path.strip_prefix(target.as_str())?;
+            (rest.is_empty() || rest.starts_with('/')).then_some((link, rest))
+        });
+        if let Some((link, rest)) = owners.next() {
+            // Nested targets resolve in map order.
+            if owners.next().is_some() || entry.1.link {
+                return None;
+            }
+            if rest.is_empty() {
+                targets.insert(link.clone());
+            }
+            if workspace(path) {
+                let name = link.rsplit("node_modules/").next()?;
+                root.dependencies.insert(name.into(), String::new());
+            }
+            moved.insert(format!("{link}{rest}"), path.clone());
+        } else {
+            moved.entry(path.clone()).or_insert_with(|| path.clone());
+        }
+    }
+    // A link without its target keeps no version.
+    if links.values().any(|link| !targets.contains(link)) {
+        return None;
+    }
+    let mut installed = installed;
+    let mut result = BTreeMap::new();
+    for (path, from) in moved {
+        // Trivy reads only what ends up under this prefix, even without a slash after it.
+        if path.starts_with("node_modules") {
+            result.insert(path, installed.remove(&from)?);
+        }
+    }
+    Some(result)
+}
+
 fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     const NESTED: &str = "/node_modules/";
+    distinct(text)?;
     let lock: Lock = serde_json::from_str(text).ok()?;
     let legacy = lock.lockfile_version == 1;
     let mut installed = BTreeMap::new();
@@ -990,6 +1304,7 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
                     resolved: child.resolved,
                     dependencies: child.requires,
                     dev: child.dev,
+                    extraneous: child.extraneous,
                     ..Default::default()
                 };
                 if installed.len() >= limit || installed.insert(path, (raw, entry)).is_some() {
@@ -1003,13 +1318,18 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
     } else {
         installed.remove("")?.1
     };
+    let mut registry = !installed
+        .iter()
+        .any(|(path, (_, e))| e.link || e.extraneous || !path.starts_with("node_modules/"));
+    if !legacy {
+        installed = linked(installed, &mut root)?;
+    }
     root.dependencies.append(&mut root.dev_dependencies);
     root.dependencies.append(&mut root.peer_dependencies);
     let lines: Vec<_> = text.match_indices('\n').map(|(i, _)| i).collect();
     let line = |offset| lines.partition_point(|&i| i < offset) + 1;
     let mut entries = Vec::with_capacity(installed.len());
     let mut edges = 100_000usize;
-    let mut registry = true;
     for (path, (raw, pkg)) in &installed {
         let path = path.as_str();
         let tail = path.strip_prefix("node_modules/")?;
@@ -1021,11 +1341,7 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
             .strip_prefix('@')
             .and_then(|s| s.split_once('/'))
             .is_some_and(|(scope, package)| plain(scope) && plain(package));
-        if !(plain(name) || scoped)
-            || name.contains("node_modules")
-            || pkg.version.len() > 64
-            || !pkg.dev_dependencies.is_empty()
-        {
+        if !(plain(name) || scoped) || name.contains("node_modules") || pkg.version.len() > 64 {
             return None;
         }
         // An alias installs the package in `name` under another folder. Both tools report the real
@@ -1053,13 +1369,6 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         .iter()
         .map(|(_, _, parent, name, _, p)| ((*parent, *name), p.version.as_str()))
         .collect();
-    if !root
-        .dependencies
-        .keys()
-        .all(|n| versions.contains_key(&("", n.as_str())))
-    {
-        return None;
-    }
     let mut packages = BTreeMap::new();
     let mut lookups = 200_000usize;
     let mut urls = BTreeSet::new();
@@ -1074,18 +1383,15 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
             loop {
                 lookups = lookups.checked_sub(1)?;
                 if let Some(version) = versions.get(&(dir, dep.as_str())) {
-                    deps.push(format!("{dep}@{version}"));
+                    deps.push(match *version {
+                        "" => dep.clone(),
+                        version => format!("{dep}@{version}"),
+                    });
                     break;
                 }
+                // Trivy drops an unresolved edge, such as an optional one for another platform.
                 if dir.is_empty() {
-                    // Trivy drops unresolved edges; only optional ones are expected, e.g. other platforms.
-                    if p.optional.contains(dep)
-                        || !p.dependencies.contains_key(dep)
-                            && p.peer_meta.get(dep).is_some_and(|meta| meta.optional)
-                    {
-                        break;
-                    }
-                    return None;
+                    break;
                 }
                 dir = dir.rsplit_once(NESTED).map_or("", |(parent, _)| parent);
             }
@@ -1093,7 +1399,11 @@ fn npm(text: &str, limit: usize) -> Option<(Vec<Package>, bool)> {
         deps.sort_unstable();
         let direct = parent.is_empty() && root.dependencies.contains_key(*name);
         let relation = (!legacy).then_some(if direct { "direct" } else { "indirect" });
-        let mut pkg = package("npm", real, &p.version, relation, deps)?;
+        let mut pkg = if p.version.is_empty() {
+            package_metadata("npm", real, "", relation, deps)
+        } else {
+            package("npm", real, &p.version, relation, deps)?
+        };
         if let Some(declaration) = &p.license
             && let names = license::names(declaration)?
             && !names.is_empty()
@@ -1229,7 +1539,7 @@ fn fallback(
     }
     let mut found = BTreeMap::new();
     for row in report.results? {
-        let eco = upgrade::ecosystem(&row.package_type?)?;
+        let eco = ecosystem(&row.package_type?)?;
         for pkg in row.packages? {
             found.entry(coordinate(eco, &pkg)?).or_insert_with(Vec::new);
         }
@@ -1253,7 +1563,7 @@ pub(super) fn detect(
         if !licenses.is_empty() {
             license_rows.push((row.package_type.clone()?, row.target.clone(), licenses));
         }
-        let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
+        let eco = ecosystem(row.package_type.as_deref()?)?;
         for pkg in row.packages.as_ref()? {
             if checked(eco, pkg) {
                 *requested.entry(coordinate(eco, pkg)?).or_insert(0usize) += 1;
@@ -1291,7 +1601,7 @@ pub(super) fn detect(
     }
     let mut remaining = 100_000usize;
     for row in rows.iter_mut() {
-        let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
+        let eco = ecosystem(row.package_type.as_deref()?)?;
         let found = row.vulnerabilities.get_or_insert_default();
         for pkg in row.packages.as_ref()? {
             if !checked(eco, pkg) {
@@ -1352,23 +1662,30 @@ mod tests {
         assert!(!shared);
         assert_eq!(packages[0].metadata["Name"], "Demo");
         assert_eq!(packages[0].metadata["Locations"][0]["StartLine"], 2);
-        for extra in ["[]", "[one,]", "[one][two]", "[one--two]", "[one"] {
-            assert!(parse("requirements.txt", &format!("demo{extra}==1.0"), 2).is_none());
+        // Trivy skips unbalanced brackets, and cuts a line at `--` first.
+        for (extra, count) in [
+            ("[]", 1),
+            ("[one,]", 1),
+            ("[one][two]", 0),
+            ("[one--two]", 0),
+            ("[one", 0),
+        ] {
+            let pin = format!("demo{extra}==1.0");
+            let (_, packages, shared) = parse("requirements.txt", &pin, 2).unwrap();
+            assert_eq!((packages.len(), shared), (count, false), "{extra}");
         }
     }
 
     #[test]
     fn incompatible_modules_have_no_version_suffix() {
         let read = |line: &str| {
-            modules(
-                &format!("module example.org/a\ngo 1.22\nrequire {line}\n"),
-                9,
-            )
+            let text = format!("module example.org/a\ngo 1.22\nrequire {line}\n");
+            modules(&text, None, 9).map(|(packages, _)| packages)
         };
         let packages = read("github.com/docker/cli v29.3.0+incompatible").unwrap();
-        assert_eq!(packages[0].metadata["Version"], "v29.3.0+incompatible");
+        assert_eq!(packages[1].metadata["Version"], "v29.3.0+incompatible");
         assert_eq!(
-            packages[0].metadata["Identifier"]["PURL"],
+            packages[1].metadata["Identifier"]["PURL"],
             "pkg:golang/github.com/docker/cli@v29.3.0%2Bincompatible"
         );
         for line in [
@@ -1382,19 +1699,131 @@ mod tests {
     }
 
     #[test]
+    fn module_directives_follow_trivy() {
+        let read = |go: &str, rest: &str, sum: Option<&str>| {
+            let text = format!(
+                "// Deprecated: x\nmodule app\n{go}\nrequire (\n\t// why\n\texample.org/a v1.2.3\n\texample.org/b v0.1.0 // indirect\n)\n{rest}\n"
+            );
+            modules(&text, sum, 9).map(|(packages, shared)| {
+                let ids: Vec<_> = packages.into_iter().filter_map(|p| p.id).collect();
+                (ids.join(" "), shared)
+            })
+        };
+        let all = "app example.org/a@v1.2.3 example.org/b@v0.1.0";
+        for (rest, shared, expected) in [
+            ("", true, all),
+            ("toolchain go1.22.5", false, all),
+            ("tool example.org/a/cmd", false, all),
+            ("exclude example.org/a v1.2.2", false, all),
+            ("retract v1.0.0-beta1 // no \".\" after beta", false, all),
+            ("retract (\n[v1.0.0, v1.0.5]\n)", false, all),
+            ("replace example.org/a v1.0.0 => ../a", false, all),
+            ("replace example.org/x => ../x", false, all),
+            (
+                "replace example.org/a => ../a",
+                false,
+                "app example.org/b@v0.1.0",
+            ),
+            (
+                "replace example.org/a v1.2.3 => example.org/c v1.3.0",
+                false,
+                "app example.org/c@v1.3.0 example.org/b@v0.1.0",
+            ),
+        ] {
+            let found = read("go 1.22", rest, None).unwrap();
+            assert_eq!(found, (expected.into(), shared), "{rest}");
+        }
+        // Go before 1.17 needs `go.sum` for the indirect modules.
+        let sum = "example.org/a v1.9.0/go.mod h1:x\nexample.org/b v0.9.0 h1:x\nexample.org/b v0.10.0/go.mod h1:x\n";
+        for go in ["go 1.16", ""] {
+            assert_eq!(
+                read(go, "", Some(sum)).unwrap(),
+                (
+                    "app example.org/a@v1.2.3 example.org/b@v0.10.0".into(),
+                    false
+                )
+            );
+            assert_eq!(read(go, "", None).unwrap().0, "app example.org/a@v1.2.3");
+        }
+        for rest in [
+            "replace example.org/a => ../a v1.0.0",
+            "replace example.org/a => example.org/c",
+            "replace example.org/a => \"../a b\"",
+            "retract [v1.0.0, v1.0.5",
+            "retract latest",
+            "require example.org/a v1.2.3",
+            "unknown x",
+            "require (",
+            "go 1.23",
+        ] {
+            assert!(read("go 1.22", rest, None).is_none(), "{rest}");
+        }
+    }
+
+    #[test]
+    fn npm_links_take_the_place_of_their_folder() {
+        let lock = r#"{"lockfileVersion":3,"packages":{
+            "":{"workspaces":["packages/*"]},
+            "docs":{"version":"9.0.0"},
+            "lib":{"name":"@x/lib","devDependencies":{"a":"1"},"dependencies":{"a":"1"}},
+            "packages/web":{"version":"1.0.0","dependencies":{"a":"1","lib":"1"}},
+            "packages/web/node_modules/a":{"version":"2.0.0"},
+            "node_modules/a":{"version":"1.0.0","extraneous":true},
+            "node_modules/lib":{"resolved":"lib","link":true},
+            "node_modules/web":{"resolved":"packages/web","link":true}
+        }}"#;
+        let (packages, shared) = npm(lock, 9).unwrap();
+        assert!(!shared);
+        let get = |id: &str| {
+            packages
+                .iter()
+                .find(|p| p.id.as_deref() == Some(id))
+                .unwrap()
+        };
+        assert_eq!(packages.len(), 4);
+        // Only a workspace becomes a direct dependency.
+        assert_eq!(get("web@1.0.0").relationship.as_deref(), Some("direct"));
+        assert_eq!(
+            get("web@1.0.0").metadata["DependsOn"],
+            json!(["a@2.0.0", "lib"])
+        );
+        assert_eq!(get("@x/lib").relationship.as_deref(), Some("indirect"));
+        assert!(!get("@x/lib").metadata.contains_key("Version"));
+        for bad in [
+            lock.replace("\"packages/*\"", "\"packages/w*\""),
+            lock.replace("\"resolved\":\"lib\"", "\"resolved\":\"packages/web\""),
+            lock.replace("\"resolved\":\"lib\"", "\"resolved\":\"missing\""),
+            lock.replace("\"resolved\":\"lib\"", "\"resolved\":\"packages\""),
+        ] {
+            assert!(npm(&bad, 9).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
     fn unpinned_requirements_add_no_package() {
         let (_, packages, shared) =
             parse("requirements.txt", "Flask==2.2.2\ngunicorn\n", 2).unwrap();
         assert!(shared);
         assert_eq!(packages.len(), 1);
         assert_eq!(packages[0].metadata["Locations"][0]["StartLine"], 1);
+        let (_, packages, shared) = parse("requirements.txt", "gunicorn", 2).unwrap();
+        assert!(shared && packages.is_empty());
         for text in [
-            "gunicorn",
-            "a==1.0\ngunicorn\nGunicorn==2",
-            "a==1.0\n-e",
+            "a==1.0\n-e .",
+            "a==1.0\n-r other.txt",
             "a==1.0\ngunicorn[gevent]",
             "a==1.0\ngunicorn>=20",
+            "a==1.0 ; python_version > '3'\nb @ https://example.org/b.zip",
+            "a==1 .0",
+            "a>=0.9,==1.0 --hash=sha256:00 \\\n    --hash=sha256:11",
+            "a==1.0  # pinned\n--index-url https://example.org/simple",
+            "a==1.0\nb >= 2.8.1, == 2.8.*",
         ] {
+            let (_, packages, shared) = parse("requirements.txt", text, 3).unwrap();
+            assert_eq!((packages.len(), shared), (1, false), "{text}");
+            assert_eq!(packages[0].metadata["Version"], "1.0");
+        }
+        for text in ["a==1.0\ngunicorn\nGunicorn==2", "a===1.0", "é==1.0"] {
             assert!(parse("requirements.txt", text, 3).is_none(), "{text}");
         }
     }
@@ -1418,7 +1847,7 @@ mod tests {
         assert_eq!(packages[0].id.as_deref(), Some("org.example:demo:19.08.02"));
         assert_eq!(packages[0].metadata["Dev"], true);
         let go = "module example.org/app\n\ngo 1.22\nrequire (\nexample.org/a v1.2.3\nexample.org/b/v2 v2.1.0 // indirect\n)";
-        let (_, mut packages, _) = parse("go.mod", go, 3).unwrap();
+        let (mut packages, _) = modules(go, None, 3).unwrap();
         let sum = "example.org/a v1.2.3 h1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n";
         digests(&mut packages, sum).unwrap();
         assert_eq!(
@@ -1427,6 +1856,7 @@ mod tests {
         );
         assert!(digests(&mut packages, &sum.repeat(2)).is_none());
         assert!(digests(&mut packages, "example.org/a v1.2.3 h1:AA==").is_none());
+        assert!(modules("module x/y\ngo 1.22\nrequire x/a/v2.0 v0.5.0", None, 9).is_none());
         assert_eq!(
             packages[0].metadata["DependsOn"],
             json!(["example.org/a@v1.2.3", "example.org/b/v2@v2.1.0"])
@@ -1535,7 +1965,20 @@ mod tests {
             )
             .is_none()
         );
-        assert!(npm(&lock.replace(r#""c":"1""#, r#""missing":"1""#), 6).is_none());
+        let meta = |value: &str| {
+            let field = format!(r#""peerDependenciesMeta":{{"c":{value}}},"version""#);
+            lock.replacen(r#""version""#, &field, 1)
+        };
+        assert!(npm(&meta(r#"{"optional":true}"#), 6).is_some());
+        assert!(npm(&meta(r#""c""#), 6).is_none());
+        assert!(npm(&meta(r#"{"optional":"yes"}"#), 6).is_none());
+        assert!(npm(&lock.replace("\"node_modules/a/", "\"node_modules1/a/"), 6).is_none());
+        let (packages, _) = npm(&lock.replace(r#""c":"1""#, r#""missing":"1""#), 6).unwrap();
+        assert!(
+            !json!(packages.iter().map(|p| &p.metadata).collect::<Vec<_>>())
+                .to_string()
+                .contains("missing")
+        );
     }
 
     #[test]
@@ -1592,6 +2035,12 @@ mod tests {
         let legacy = r#"{"lockfileVersion":1,"dependencies":{"a":{"version":"1.0.0","resolved":"file:../a"}}}"#;
         assert!(!npm(legacy, 1).unwrap().1);
         assert!(npm(&legacy.replace("resolved", "Resolved"), 1).is_none());
+        let funding = legacy.replace(
+            "{\"a\"",
+            "{\"b\":{\"version\":\"1.0.0\",\"integrity\":[{\"x\":1,\"\\u0078\":2}]},\"a\"",
+        );
+        assert!(npm(&funding, 2).is_none());
+        assert!(npm(&funding.replace("\\u0078", "y"), 2).is_some());
         assert!(
             npm(
                 &legacy.replace("1,\"dependencies\"", "1,\"packages\":{},\"dependencies\""),
@@ -1604,15 +2053,8 @@ mod tests {
     #[test]
     fn ambiguous_manifests_and_other_inputs_require_the_full_scanner() {
         for (file, text) in [
-            ("requirements.txt", "a==1.0\n-r other.txt"),
             ("requirements.txt", "a==1.0\na==2.0"),
-            ("requirements.txt", "a==1.0\nb>=2"),
             ("gradle.lockfile", "org.example:a:=test"),
-            ("go.mod", "module x/y\ngo 1.22\nrequire x/a/v2.0 v0.5.0"),
-            (
-                "go.mod",
-                "module x/y\ngo 1.22\nrequire x/a v1.2.3\nreplace x/a => ../local",
-            ),
             (
                 "package-lock.json",
                 r#"{"lockfileVersion":3,"packages":{"":{},"node_modules/a":{"version":"1.2.3","license":{"type":true}}}}"#,
@@ -1662,7 +2104,7 @@ mod tests {
         fs::create_dir(root.join("member")).unwrap();
         fs::write(root.join("member/package.json"), "{}").unwrap();
         fs::write(root.join("yarn.lock"), "").unwrap();
-        assert_eq!(files().err(), Some("unpaired_manifest"));
+        assert!(!files().unwrap().1);
         fs::create_dir(root.join("other")).unwrap();
         fs::rename(root.join("yarn.lock"), root.join("other/yarn.lock")).unwrap();
         assert!(!files().unwrap().1);
@@ -1672,8 +2114,12 @@ mod tests {
         fs::remove_dir_all(root.join("member")).unwrap();
         for dir in ["sys", "dev", "proc"] {
             fs::create_dir(root.join(dir)).unwrap();
-            assert_eq!(files().err(), Some("installed"));
-            fs::remove_dir(root.join(dir)).unwrap();
+            fs::write(root.join(dir).join("bun.lock"), "{}").unwrap();
+            assert_eq!(
+                files().unwrap(),
+                (vec![PathBuf::from("requirements.txt")], false)
+            );
+            fs::remove_dir_all(root.join(dir)).unwrap();
             fs::create_dir_all(root.join("nested").join(dir)).unwrap();
             fs::write(root.join("nested").join(dir).join("bun.lock"), "{}").unwrap();
             assert_eq!(
@@ -1691,8 +2137,6 @@ mod tests {
             ("environment.yml", "unsupported_file"),
             ("inventory.SpDX.yaml", "unsupported_file"),
             ("settings-gradle.lockfile", "unsupported_file"),
-            ("app.csproj", "unpaired_manifest"),
-            ("App.CSPROJ", "unsupported_file"),
             ("Pipfile.lock", "unsupported_file"),
             ("bom.json", "unsupported_file"),
         ] {
@@ -1706,6 +2150,7 @@ mod tests {
             "requirements-dev.txt",
             "Directory.Build.props",
             "npm-shrinkwrap.json",
+            "App.CSPROJ",
         ] {
             fs::write(root.join(file), "").unwrap();
             let (found, shared) = files().unwrap();
@@ -1754,19 +2199,28 @@ mod tests {
         for (dir, companion) in [("node_modules", "yarn.lock"), ("vendor", "go.mod")] {
             let installed = root.join(dir).join("example");
             fs::create_dir_all(&installed).unwrap();
-            for name in [".keep", ".gitkeep", "README", "index.js"] {
+            for name in [".keep", "site.scss", "index.js"] {
                 fs::write(installed.join(name), "").unwrap();
             }
             assert_eq!(files().unwrap(), (vec![], false));
             fs::write(root.join(companion), "").unwrap();
-            assert_eq!(files().err(), Some("installed"));
+            assert_eq!(files().unwrap().0, [Path::new(companion)]);
+            for name in ["README", "Licence.md", "UNLICENSE", "copying.lib", "NOTICE"] {
+                fs::write(installed.join(name), "").unwrap();
+                assert_eq!(files().err(), Some("installed"), "{name}");
+                fs::remove_file(installed.join(name)).unwrap();
+            }
+            fs::write(installed.join("README"), "").unwrap();
             fs::remove_file(root.join(companion)).unwrap();
             fs::write(installed.join("package.json"), "{}").unwrap();
             assert_eq!(files().err(), Some("installed"));
             fs::remove_dir_all(root.join(dir)).unwrap();
         }
         std::os::unix::fs::symlink("requirements.txt", root.join("go.mod")).unwrap();
-        assert_eq!(files().err(), Some("link"));
+        std::os::unix::fs::symlink(&root, root.join("node_modules")).unwrap();
+        assert_eq!(files().unwrap(), (vec![], true));
+        fs::write(root.join("app.csproj"), "not XML").unwrap();
+        assert_eq!(files().unwrap(), (vec![PathBuf::from("app.csproj")], false));
     }
 
     #[test]

@@ -862,6 +862,33 @@ four pairs, so it was repeated with 20. The other scans freed of Trivy have
 incomplete coverage and weren't timed. These repositories were picked because
 they changed, so the savings don't apply to jobs whose Trivy calls are the same.
 
+### Package reader timings
+
+Compared with `16951c8` in the same setup. The inputs are seven pinned
+repositories from the [guiding
+panels](stateless.md#package-files-on-unseen-repositories) whose scans stopped
+needing Trivy. Every scan was complete, and JSON, SARIF and normalized
+inventories matched.
+
+| `scan` | Lock | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| docusealco/docuseal | Bundler | −159.5 | −236.4 | −1.0 | +3.5 | 5 of 7 |
+| basecamp/kamal | Bundler | −53.0 | −86.6 | +1.0 | +1.1 | 5 of 7 |
+| modelcontextprotocol/servers | npm | −35.9 | −77.3 | −1.2 | +1.6 | 4 of 7 |
+| charmbracelet/bubbletea | Go | −35.6 | −78.3 | +4.4 | +4.2 | 4 of 7 |
+| poteto/hiring-without-whiteboards | Yarn | −30.7 | −125.3 | −58.6 | −27.0 | 7 of 7 |
+| spf13/cobra | Go | +2.5 | −20.6 | −1.7 | −1.7 | 9 of 20 |
+| public-apis/public-apis | pip | +1.1 | −31.7 | −53.5 | −24.3 | 9 of 20 |
+
+CPU fell on all seven. Wall time fell clearly only for
+hiring-without-whiteboards, which also ran `trivy convert` and `trivy sbom`
+before. cobra and public-apis are no faster: Trivy overlapped other work there.
+They were first run with seven pairs, which gave −4.8 and +3.4 ms, then repeated
+with 20. Memory falls only where Trivy was the largest process.
+
+Other work ran on the host. These repositories were picked because they changed,
+so the savings don't apply to scans that still fall back.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

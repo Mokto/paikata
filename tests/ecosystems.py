@@ -415,6 +415,19 @@ snapshots:
   lodash@4.17.21: {}
 """,
         }),
+        ("pods", {
+            "ios/Podfile.lock": 'PODS:\n  - CGRPCZlib (1.0.0)\n  - Demo/Core (1.0.0-beta8):\n    - CGRPCZlib (~> 1.0)\n'
+                                '    - "Kit/NSData+zlib (~> 8.1)"\n    - Missing\n  - "Kit/NSData+zlib (8.1.0)"\n\n'
+                                'DEPENDENCIES:\n  - Demo/Core (from `../demo`)\n\nEXTERNAL SOURCES:\n  Demo:\n    :path: "../demo"\n\n'
+                                'COCOAPODS: 1.16.2\n',
+            "cs/Lib.csproj": "<Project><ItemGroup><PackageReference Include=\"Serilog\" /></ItemGroup></Project>\n",
+            "py/requirements.txt": "jinja2==2.4.1\nrequests >= 2, < 3  # any\n",
+            "npm/package-lock.json": json.dumps({"lockfileVersion": 3, "packages": {
+                "": {"name": "root", "workspaces": ["tool"]},
+                "node_modules/minimist": {"version": "1.2.8"},
+                "node_modules/tool": {"resolved": "tool", "link": True},
+                "tool": {"license": "MIT", "dependencies": {"minimist": "1"}}}}),
+        }),
         ("bun-deno", {
             "src/dev/demo.ts": "",
             "bun.lock": json.dumps({"lockfileVersion": 1,
@@ -449,6 +462,8 @@ snapshots:
                 bom = normalized_inventory(out, forced, ("pkg:pypi/", "pkg:npm/", "pkg:gem/", "pkg:composer/"))
                 outputs.append((bom, (out / "findings.json").read_bytes(), (out / "findings.sarif").read_bytes()))
             assert outputs[0] == outputs[1], (name, mode)
+            if name == "pods" and mode == "scan":
+                assert {"CGRPCZlib", "jinja2"} <= {f.get("package") for f in json.loads(outputs[0][1])["findings"]}
         saved = root / f"{name}-sbom" / "sbom.cdx.json"
         bom = json.loads(saved.read_bytes())
         assert {"name": "paikata:manifest:incomplete", "value": "unresolved_dependency"} in bom["metadata"]["properties"]
@@ -461,6 +476,9 @@ snapshots:
         if "pnpm-lock.yaml" in files:
             assert sum(c.get("purl") == "pkg:npm/wrapper@1.0.0" for c in bom["components"]) == 2
             assert not any(c.get("name") == "pnpm" and "bom-ref" in c for c in bom["components"])
+        if "ios/Podfile.lock" in files:
+            expected.add("pkg:pypi/requests")
+            assert any(c.get("purl") == "pkg:cocoapods/Kit@8.1.0#NSData%2Bzlib" for c in bom["components"])
         if "deno.lock" in files:
             expected.update({"pkg:npm/minimist@1.2.0", "pkg:npm/%40demo/flat@1.2.3"})
         assert flat == expected, flat
@@ -1117,12 +1135,11 @@ exec /usr/local/bin/osv-scanner "$@"
     out = root / "unresolved-project"
     subprocess.run(["paikata", "scan", repo, "--offline", "--out", out], check=True, timeout=90,
                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "MARKERS": str(markers)})
-    assert (markers / "extract").exists() and (markers / "fs").exists()
+    assert (markers / "extract").exists() and not (markers / "fs").exists()
     report = json.loads((out / "findings.json").read_bytes())
     assert {"deps:pins", "malware:pins"} <= set(report["failed_scopes"])
     assert any(f.get("file") == "dotnet/packages.lock.json" for f in report["findings"])
     project.write_text(previous)
-    (markers / "fs").unlink()
     (markers / "extract").unlink()
     previous = pom.read_text()
     pom.write_text(previous.replace("<version>${log.version}</version>", ""))
@@ -1223,8 +1240,6 @@ def check_native_cargo(root):
 
 
 def check_native_locks(root):
-    repo = root / "locks"
-    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     registry = 'source = "registry+https://github.com/rust-lang/crates.io-index"\n'
     files = {
         "rust/Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n[workspace.package]\nversion = "1.0.0"\n'
@@ -1263,9 +1278,39 @@ def check_native_locks(root):
         "python/requirements-dev.txt": "jinja2==2.4.1\n",
         "python/requirements.txt": "urllib3==1.26.0.post1\n",
     }
+    compare_locks(root / "locks", files, {
+        "crossbeam-channel", "github.com/sparkle-project/Sparkle", "phoenix", "jinja2", "urllib3", "sixlabors.imagesharp",
+        "org.apache.logging.log4j:log4j-core", "com.google.guava:guava", "github.com/docker/docker"})
+    compare_locks(root / "forms", {
+        "tools/go.mod": "// Tools.\nmodule tools\n\ngo 1.23\n\ntoolchain go1.23.2\n\ntool golang.org/x/text/cmd/gotext\n\n"
+                        "require (\n\tgolang.org/x/text v0.21.0\n\texample.org/fork v1.0.0\n\texample.org/local v1.0.0\n)\n\n"
+                        "replace example.org/fork => golang.org/x/net v0.1.0\n\nreplace example.org/local => ../local\n",
+        # Before Go 1.17, only go.sum lists every indirect module.
+        "legacy/go.mod": "module legacy\n\ngo 1.16\n\nrequire golang.org/x/text v0.21.0\n",
+        "legacy/go.sum": "golang.org/x/crypto v0.1.0 h1:" + "A" * 43 + "=\ngolang.org/x/crypto v0.2.0/go.mod h1:" + "A" * 43 + "=\n",
+        "ruby/Gemfile.lock": "GIT\n  remote: https://github.com/example/own.git\n  revision: " + "0" * 40 + "\n  specs:\n"
+                             "    own (0.1.0)\n      rack (>= 2)\n\nGEM\n  remote: https://rubygems.org/\n  specs:\n    rack (2.0.5)\n\n"
+                             "PLATFORMS\n  ruby\n\nDEPENDENCIES\n  own!\n\nBUNDLED WITH\n  4.0.12\n",
+        "npm/package-lock.json": json.dumps({"lockfileVersion": 3, "packages": {
+            "": {"name": "root", "workspaces": ["packages/*"]},
+            "node_modules/minimist": {"version": "1.2.0"},
+            "node_modules/tool": {"resolved": "tool", "link": True},
+            "node_modules/web": {"resolved": "packages/web", "link": True},
+            "packages/web": {"version": "1.0.0", "dependencies": {"minimist": "1", "tool": "*"}},
+            "tool": {"version": "0.1.0", "license": "MIT"}}}, indent=2),
+        # Neither tool reads these for packages.
+        "web/vendor/site.scss": "a { color: red }\n",
+        "web/node_modules/demo/index.d.ts": "export {}\n",
+    }, {"golang.org/x/net", "golang.org/x/crypto", "rack", "minimist"})
+
+
+def compare_locks(root, files, expected):
+    repo = root / "repo"
+    subprocess.run([GIT, "init", "-q", "--template=", repo], check=True)
     for name, body in files.items():
         (repo / name).parent.mkdir(parents=True, exist_ok=True)
         (repo / name).write_text(body)
+    (repo / "latest").symlink_to("missing/requirements.txt")
     (repo / "table.bin.gz").write_bytes(b"\x1f\x8bnot a chart")
     commit(repo)
     guard = root / "guard"
@@ -1289,9 +1334,7 @@ def check_native_locks(root):
                 # OSV-Scanner reports these too, which would hide a missing native match.
                 matched = {f["package"] for f in report["findings"]
                            for source in f.get("sources") or [f] if source["tool"] == "trivy"}
-                assert {"crossbeam-channel", "github.com/sparkle-project/Sparkle", "phoenix", "jinja2",
-                        "org.apache.logging.log4j:log4j-core", "com.google.guava:guava", "sixlabors.imagesharp",
-                        "github.com/docker/docker", "urllib3"} <= matched, matched
+                assert expected <= matched, matched
             bom = None if mode == "recheck" else normalized_inventory(
                 out, forced, ("pkg:cargo/", "pkg:pypi/", "pkg:maven/", "pkg:nuget/"))
             outputs.append((bom, report))

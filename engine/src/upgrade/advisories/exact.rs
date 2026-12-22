@@ -355,7 +355,7 @@ fn npm_constraint(op: &str, raw: &str) -> Option<(&'static str, Semver)> {
     Some((op, Semver { core, pre }))
 }
 
-fn npm(installed: &str, constraint: &str) -> Option<bool> {
+pub(crate) fn npm(installed: &str, constraint: &str) -> Option<bool> {
     let v = installed_npm(installed)?;
     let ops = [">=", "=>", "<=", "=<", "==", ">", "<", "=", "~", "^"];
     check(constraint, &ops, npm_version, |op, raw| {
@@ -969,7 +969,8 @@ pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool
             .join(" || ");
         match eco {
             "npm" => npm(installed, &joined),
-            "gem" => gem(installed, &joined),
+            // CocoaPods follows the RubyGems rules.
+            "gem" | "cocoapods" => gem(installed, &joined),
             "maven" => maven(installed, &joined),
             "pypi" => python(installed, &joined),
             _ => generic(installed, &joined),
@@ -1010,7 +1011,7 @@ fn supplied(eco: &str, version: &str) -> bool {
                             .all(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
                     })
         }
-        "gem" => version.contains(".sp"),
+        "gem" | "cocoapods" => version.contains(".sp"),
         "maven" | "pypi" | "nuget" => version.contains('+'),
         _ => false,
     }
@@ -1028,6 +1029,7 @@ pub(in crate::upgrade) fn handled(eco: &str, version: &str) -> bool {
     match eco {
         "npm" => plain(version) && installed_npm(version).is_some(),
         "gem" => !version.contains('-') && Gem::new(version).is_some() && !supplied(eco, version),
+        "cocoapods" => Gem::new(version).is_some() && !supplied(eco, version),
         "maven" => plain(version),
         "pypi" => plain(version) && Pep440::new(version).is_some(),
         "golang" => {
@@ -1135,6 +1137,34 @@ mod tests {
     }
 
     // Verdicts printed by Trivy's own comparers.
+    #[test]
+    fn hyphenated_pods_follow_the_go_gem_comparer() {
+        let ranges = [
+            "< 1.0.0",
+            ">= 1.0.0",
+            ">= 0.9.0, < 1.0.0",
+            "<= 1.0.0.beta8",
+            "> 1.0.0.beta7, < 1.0.0",
+            "< 2.1.0",
+            ">= 2.1.0.a",
+        ];
+        // Verdicts printed by Trivy's own comparer.
+        for (version, expected) in [
+            ("1.0.0-beta8", "1010110"),
+            ("1.0.0-beta.8", "1010110"),
+            ("2.1.0-rc1", "0100011"),
+            ("1.0-alpha", "1010110"),
+            ("0.9.0-SNAPSHOT", "1001010"),
+        ] {
+            assert!(handled("cocoapods", version));
+            let found: String = ranges
+                .iter()
+                .map(|r| if gem(version, r).unwrap() { '1' } else { '0' })
+                .collect();
+            assert_eq!(found, expected, "{version}");
+        }
+    }
+
     #[test]
     fn maven_and_python_follow_the_go_comparers() {
         for (installed, constraint, expected) in [

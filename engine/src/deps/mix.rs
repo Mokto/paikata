@@ -30,7 +30,7 @@ pub(super) fn parse(text: &str, limit: usize) -> Option<Vec<Package>> {
             .filter(|s| !s.is_empty())
             .collect();
         match *fields.first()? {
-            "{:git" if fields.len() < 8 => continue,
+            "{:git" | "{:hex" if fields.len() < 8 => continue,
             // Trivy only skips a Git dependency with few options. Otherwise it reads the commit
             // as the version.
             "{:git" | "{:hex" if fields.len() >= 8 && packages.len() < limit => {}
@@ -59,9 +59,10 @@ fn mix_lock_keeps_hex_packages_and_leaves_ambiguous_entries() {
     let packages = parse(&options, 2).unwrap();
     assert_eq!(packages[1].metadata["Version"], "0123");
     assert!(parse(&options, 1).is_none());
+    let old = lock.replace(", \"bb\"", "");
+    assert!(parse(&old, 1).unwrap().is_empty());
     for invalid in [
         lock.replace("\"x\"", "\"plug\""),
-        lock.replace(", \"hexpm\", \"bb\"", ""),
         lock.replace(":hex", ":path"),
         lock.replace('\n', ""),
     ] {

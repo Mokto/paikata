@@ -23,7 +23,8 @@ impl<'a> Object<'a> {
         let Some(raw) = self.0.get(key) else {
             return Some(BTreeSet::new());
         };
-        let links = Self::parse(raw.get())?;
+        // Unlike the fields above, package names are map keys, which Go compares exactly.
+        let links: Self = serde_json::from_str(raw.get()).ok()?;
         for value in links.0.values() {
             serde_json::from_str::<String>(value.get()).ok()?;
         }
@@ -63,6 +64,7 @@ fn licenses(raw: &RawValue) -> Option<Vec<String>> {
 }
 
 pub(super) fn parse(text: &str, manifest: Option<&str>, limit: usize) -> Option<Vec<Package>> {
+    native::distinct(text)?;
     let lock = Object::parse(text)?;
     if let Some(aliases) = lock.0.get("aliases")
         && !serde_json::from_str::<Vec<&RawValue>>(aliases.get())
@@ -147,10 +149,8 @@ pub(super) fn parse(text: &str, manifest: Option<&str>, limit: usize) -> Option<
     }
     let mut graph = Vec::new();
     for (i, deps) in requirements.into_iter().enumerate() {
-        let children = deps
-            .iter()
-            .map(|n| ids.get(n).copied())
-            .collect::<Option<BTreeSet<_>>>()?;
+        // Trivy leaves out a requirement another package replaces or provides.
+        let children: BTreeSet<_> = deps.iter().filter_map(|n| ids.get(n).copied()).collect();
         if children.contains(&i) {
             return None;
         }
@@ -203,8 +203,13 @@ fn locked_edges_use_installed_versions_and_manifest_directness() {
         lock.replace("demo/test", "demo/app"),
         lock.replace("\"name\":", "\"Name\":\"x/y\",\"name\":"),
         lock.replace("\"^2\"", "false"),
-        lock.replace("\"^2\"", "\"^2\",\"missing/dep\":\"*\""),
     ] {
         assert!(parse(&input, Some(project), 3).is_none());
     }
+    let replaced = lock.replace("\"^2\"", "\"^2\",\"missing/Dep\":\"*\"");
+    let rows = parse(&replaced, Some(project), 3).unwrap();
+    assert_eq!(
+        rows[0].metadata["DependsOn"],
+        json!(["ext-vendor/lib@v2.1.0"])
+    );
 }

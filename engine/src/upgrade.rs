@@ -146,9 +146,11 @@ impl Release {
             && !name.starts_with('/')
             && !name.contains("//")
             && !name.trim_start_matches('@').contains('@')
-            && name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"@./_:-".contains(&b))
+            && name.bytes().all(|b| {
+                b.is_ascii_alphanumeric()
+                    || b"@./_:-".contains(&b)
+                    || eco == "cocoapods" && b == b'+'
+            })
     }
 
     fn new(eco: &'static str, name: &str, version: &str) -> Option<Self> {
