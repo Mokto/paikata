@@ -6889,3 +6889,38 @@ Juliet files match, and so does the result for 3,000 generated programs
 that hadn't been used while writing the port. Of 1,761 public files, 1,757
 match. Opengrep reports three declarations in two system headers as calls,
 and misses four `EVP_md5_sha1()` calls in two other files.
+
+## Java and Kotlin pattern policies in Rust
+
+19 of the 31 Java and Kotlin policies now run in Rust. The 12 that follow
+untrusted data still need Opengrep, so it starts for these files as before.
+Small scans gain nothing yet; 531 public files took 9% less time. The stripped arm64 executable grew by
+7,286,352 bytes (61,697,800 to 68,984,152) and the compressed image layers
+by 601,839 bytes.
+
+Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
+2 GiB, no network, compared with `bab5715`. Medians, before → after. Worker
+rows run ten jobs per container. CPU includes children, RSS is the largest
+process peak and cgroup peak includes the harness and file cache. JSON and
+SARIF were byte-identical in every pair.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 3.5 → 3.5 | 5.6 → 5.8 | 18.2 → 19.0 | 11.8 → 12.0 |
+| `scan` | One Java file | 76.3 → 76.8 | 78.3 → 82.5 | 99.7 → 98.8 | 49.3 → 49.6 |
+| `scan` | Java and Kotlin fixtures | 357.9 → 355.5 | 360.6 → 360.7 | 183.3 → 188.2 | 130.8 → 137.2 |
+| `run` | Java and Kotlin fixtures | 357.6 → 358.8 | 364.8 → 369.6 | 183.7 → 187.9 | 131.9 → 136.7 |
+| `worker` | One Java file | 76.7 → 76.4 | 78.9 → 82.1 | 99.7 → 98.8 | 51.7 → 51.4 |
+| `worker` | Java and Kotlin fixtures | 365.0 → 356.5 | 364.3 → 363.3 | 185.3 → 189.1 | 135.5 → 139.2 |
+| `scan` | 531 public files | 5,986 → 5,423 | 11,169 → 9,924 | 255.5 → 254.8 | 237.0 → 250.5 |
+
+CPU rose by up to 4.8 ms in the small rows. The cgroup peak rose by up to
+6.4 MiB with the fixtures and by 13.5 MiB with the public files, which are
+ones both versions read completely.
+
+Findings were also compared outside the benchmark. All 6,304 Java and 6,408
+Kotlin files from 26 public projects give the same result for these 19
+policies, and whole scans of them and of 2,767 OWASP Benchmark files return
+the same findings in the same order. Two Android Studio templates that
+aren't valid Kotlin are newly incomplete. Of 11,000 generated programs,
+10,993 match; the other seven each have one extra finding.

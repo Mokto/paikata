@@ -335,7 +335,7 @@ pub fn providers(tool: Tool) -> impl Iterator<Item = &'static dyn Provider> {
 pub type Complete = BTreeMap<PathBuf, Vec<Match>>;
 
 const MAX_FILES: usize = 200_000;
-const STACK: usize = 64 << 20;
+pub(crate) const STACK: usize = 64 << 20;
 
 /// Runs providers of one tool over the files under `root` that the tool would scan, reading each
 /// file once. Returns one map per provider, in order. Missing files are unresolved, including

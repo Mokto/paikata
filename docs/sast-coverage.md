@@ -442,7 +442,9 @@ validation or framework route discovery for other languages.
   in that file still marks `sast` incomplete.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
-- Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable
+- The 19 Java and Kotlin policies that match a code pattern run in Rust. The
+  12 taint policies still run in Opengrep, so a file is complete only if both
+  read it. Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable
   references (`AbstractHttpConfigurer<*, *>::disable`), the `..<` range
   operator, function types with a receiver (`Config.() -> Unit`) and calls
   named like soft keywords (`annotation(...)` in Gradle scripts). Such files

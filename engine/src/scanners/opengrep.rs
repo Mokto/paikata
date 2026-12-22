@@ -1937,6 +1937,21 @@ fn native_policies_come_from_the_embedded_rules() {
         assert_eq!(listed, ids.iter().copied().collect(), "{language}");
         formats.extend(ids);
     }
+    // The taint policies for Java and Kotlin still run in Opengrep.
+    for (language, ids) in [("java", formats::JAVA), ("kotlin", formats::KOTLIN)] {
+        let listed: BTreeSet<_> = RULES
+            .split("\n  - id: ")
+            .filter(|r| {
+                [language, JVM]
+                    .iter()
+                    .any(|l| r.contains(&format!("\n    languages: [{l}]\n")))
+                    && !r.contains("\n    mode: taint\n")
+            })
+            .filter_map(|r| r.lines().next())
+            .collect();
+        assert_eq!(listed, ids.iter().copied().collect(), "{language}");
+        formats.extend(ids);
+    }
     // Native providers pin the matching semantics or sink vocabulary here; they read only metadata.
     let matching: String = native
         .lines()
@@ -1949,7 +1964,7 @@ fn native_policies_come_from_the_embedded_rules() {
         .join("\n");
     let digest = format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(matching));
     assert_eq!(
-        digest, "a0f32667e2566cf0162f8b0982a3abf6b37b0c1ce4ebd5424b66751e382a3103",
+        digest, "2d38c9b25615b33a5b0442031d01b783fddeac73b2edf3416cf30ab43f4a55bf",
         "a natively analysed policy changed: update its provider in engine/src to match, check it against Opengrep, then update this digest"
     );
     assert!(
@@ -1968,7 +1983,10 @@ fn native_policies_come_from_the_embedded_rules() {
                         | "    languages: [bash]"
                         | "    languages: [c, cpp]"
                         | "    languages: [dockerfile]"
+                        | "    languages: [java]"
+                        | "    languages: [java, kotlin]"
                         | "    languages: [json]"
+                        | "    languages: [kotlin]"
                         | "    languages: [terraform]"
                         | "    languages: [yaml]"
                 ))
