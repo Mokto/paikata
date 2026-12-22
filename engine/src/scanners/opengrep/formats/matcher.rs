@@ -6,7 +6,7 @@ use granit_parser::{Event, Parser, ScalarStyle, Span};
 use std::{
     cell::Cell,
     collections::{BTreeSet, HashMap},
-    sync::Arc,
+    sync::{Arc, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -67,7 +67,7 @@ pub(super) fn like(re: &str) -> Kind {
 }
 
 /// Text that nodes share.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct Text(Arc<str>);
 
 impl std::ops::Deref for Text {
@@ -756,17 +756,16 @@ pub(super) enum Language {
 
 #[derive(Debug)]
 enum Formula {
-    Pattern(Node),
+    Pattern(Lazy<Node>),
     Inside(Box<Formula>),
-
-    Regex(Regex),
+    Regex(Lazy<Regex>),
     Or(Vec<Formula>),
     And {
         outside: Vec<Formula>,
         of: Vec<(String, Formula)>,
         all: Vec<Formula>,
         not: Vec<Formula>,
-        tests: Vec<(String, Regex)>,
+        tests: Vec<(String, Lazy<Regex>)>,
         focus: Option<String>,
     },
 }
@@ -792,31 +791,101 @@ fn inside(f: &Formula) -> bool {
     }
 }
 
-fn formula(n: &Node, lang: Language) -> Option<Formula> {
-    let list = |n: &Node| {
-        n.kids
-            .iter()
-            .map(|k| formula(k, lang))
-            .collect::<Option<Vec<_>>>()
+/// A pattern or an expression, compiled when it is first needed. Every job of a worker starts from
+/// nothing, and most files need few of them.
+#[derive(Clone)]
+struct Lazy<T>(Arc<(Text, Language, OnceLock<T>)>);
+
+impl<T> std::fmt::Debug for Lazy<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.0.fmt(f)
+    }
+}
+
+impl<T> Lazy<T> {
+    fn new(text: &str, lang: Language) -> Self {
+        Lazy(Arc::new((text.into(), lang, OnceLock::new())))
+    }
+}
+
+impl Lazy<Node> {
+    fn get(&self) -> &Node {
+        let (text, lang, node) = &*self.0;
+        node.get_or_init(|| pattern(text, *lang).expect("embedded patterns compile"))
+    }
+}
+
+impl Lazy<Regex> {
+    fn get(&self) -> &Regex {
+        let (text, _, re) = &*self.0;
+        re.get_or_init(|| Regex::new(text).expect("embedded expressions compile"))
+    }
+}
+
+/// Shares the patterns and expressions that policies repeat.
+struct Compiler {
+    lang: Language,
+    patterns: HashMap<Text, Lazy<Node>>,
+    expressions: HashMap<String, Lazy<Regex>>,
+}
+
+impl Compiler {
+    fn new(lang: Language) -> Self {
+        Compiler {
+            lang,
+            patterns: HashMap::new(),
+            expressions: HashMap::new(),
+        }
+    }
+
+    fn pattern(&mut self, text: &Text) -> Option<Lazy<Node>> {
+        if cfg!(test) && !self.patterns.contains_key(text) {
+            pattern(text, self.lang)?;
+        }
+        let new = || Lazy::new(text, self.lang);
+        Some(
+            self.patterns
+                .entry(text.clone())
+                .or_insert_with(new)
+                .clone(),
+        )
+    }
+
+    fn expression(&mut self, text: &str) -> Option<Lazy<Regex>> {
+        if cfg!(test) && !self.expressions.contains_key(text) {
+            Regex::new(text).ok()?;
+        }
+        let new = || Lazy::new(text, self.lang);
+        Some(
+            self.expressions
+                .entry(text.into())
+                .or_insert_with(new)
+                .clone(),
+        )
+    }
+}
+
+fn formula(n: &Node, to: &mut Compiler) -> Option<Formula> {
+    let list = |n: &Node, to: &mut Compiler| {
+        let all = n.kids.iter().map(|k| formula(k, to));
+        all.collect::<Option<Vec<_>>>()
     };
     // A pattern, or a formula of its own.
-    let either = |v: &Node| match v.kind {
-        Kind::Map => formula(v, lang),
-        _ => Some(Formula::Pattern(pattern(&v.text, lang)?)),
+    let either = |v: &Node, to: &mut Compiler| match v.kind {
+        Kind::Map => formula(v, to),
+        _ => Some(Formula::Pattern(to.pattern(&v.text)?)),
     };
     if let Some(v) = n.get("pattern-inside") {
-        return Some(Formula::Inside(Box::new(either(v)?)));
+        return Some(Formula::Inside(Box::new(either(v, to)?)));
     }
     if let Some(v) = n.get("pattern") {
-        return Some(Formula::Pattern(pattern(&v.text, lang)?));
+        return Some(Formula::Pattern(to.pattern(&v.text)?));
     }
     if let Some(v) = n.get("pattern-regex") {
-        return Some(Formula::Regex(
-            Regex::new(&format!("(?m){}", &*v.text)).ok()?,
-        ));
+        return Some(Formula::Regex(to.expression(&format!("(?m){}", &*v.text))?));
     }
     if let Some(v) = n.get("pattern-either") {
-        return Some(Formula::Or(list(v)?));
+        return Some(Formula::Or(list(v, to)?));
     }
     let (mut all, mut not, mut tests, mut focus) = (vec![], vec![], vec![], None);
     let (mut outside, mut of) = (vec![], vec![]);
@@ -824,22 +893,19 @@ fn formula(n: &Node, lang: Language) -> Option<Formula> {
         let [pair] = &k.kids[..] else { return None };
         let v = &pair.kids[1];
         match &pair.kids[0].text[..] {
-            "pattern-not" => not.push(either(v)?),
-            "pattern-not-inside" => outside.push(either(v)?),
+            "pattern-not" => not.push(either(v, to)?),
+            "pattern-not-inside" => outside.push(either(v, to)?),
             "metavariable-pattern" => {
                 let mut rest = v.clone();
                 rest.kids.retain(|p| p.kids[0].text != "metavariable");
-                of.push((
-                    v.get("metavariable")?.text.to_string(),
-                    formula(&rest, lang)?,
-                ));
+                of.push((v.get("metavariable")?.text.to_string(), formula(&rest, to)?));
             }
             "metavariable-regex" => tests.push((
                 v.get("metavariable")?.text.to_string(),
-                Regex::new(&v.get("regex")?.text).ok()?,
+                to.expression(&v.get("regex")?.text)?,
             )),
             "focus-metavariable" => focus = Some(v.text.to_string()),
-            _ => all.push(formula(k, lang)?),
+            _ => all.push(formula(k, to)?),
         }
     }
     all.sort_by_key(inside);
@@ -880,7 +946,10 @@ fn follows(r: &Node) -> bool {
 
 pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
     let docs = yaml(text, false).ok()?;
-    let mut parts: Vec<(String, Formula)> = Vec::new();
+    let mut to = Compiler::new(lang);
+    let mut parts: Vec<Formula> = Vec::new();
+    // Equal text means an equal part.
+    let mut known: HashMap<(&str, Option<&str>), usize> = HashMap::new();
     let mut list = Vec::new();
     let mut bits = 0;
     for r in &docs.first()?.get("rules")?.kids {
@@ -888,7 +957,14 @@ pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
             continue;
         }
         let mut part = |k: &Node, focus: Option<&Node>| {
-            let mut part = formula(k, lang)?;
+            let from = (
+                text.get(k.start..k.end)?,
+                focus.and_then(|f| text.get(f.start..f.end)),
+            );
+            if let Some(known) = known.get(&from) {
+                return Some(*known);
+            }
+            let mut part = formula(k, &mut to)?;
             if let Some(name) = focus {
                 part = Formula::And {
                     all: vec![part],
@@ -899,11 +975,9 @@ pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
                     focus: Some(name.text.to_string()),
                 }
             }
-            let text = format!("{part:?}");
-            Some(parts.iter().position(|p| p.0 == text).unwrap_or_else(|| {
-                parts.push((text, part));
-                parts.len() - 1
-            }))
+            parts.push(part);
+            known.insert(from, parts.len() - 1);
+            Some(parts.len() - 1)
         };
         let all = |name| r.get(name).map_or(&[][..], |n| &n.kids[..]);
         let (sources, sinks) = (all("pattern-sources"), all("pattern-sinks"));
@@ -959,7 +1033,6 @@ pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
         });
         bits += labels.len();
     }
-    let parts = parts.into_iter().map(|p| p.1).collect();
     Some(Flows { parts, list })
 }
 
@@ -1039,6 +1112,8 @@ pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Op
 
 /// The policies of an embedded-layout config.
 pub(super) fn rules(text: &str, lang: Language) -> Option<Vec<Rule>> {
+    let mut to = Compiler::new(lang);
+    let mut java = Compiler::new(Language::Java);
     yaml(text, false)
         .ok()?
         .first()?
@@ -1049,17 +1124,17 @@ pub(super) fn rules(text: &str, lang: Language) -> Option<Vec<Rule>> {
         .map(|r| {
             let include = r.get("paths").and_then(|p| p.get("include"));
             // A policy for both languages is written in Java.
-            let java = |n: &Node| n.kids.iter().any(|k| k.text == "java");
-            let lang = match lang {
-                Language::Kotlin if r.get("languages").is_some_and(java) => Language::Java,
-                _ => lang,
+            let shared = |n: &Node| n.kids.iter().any(|k| k.text == "java");
+            let to = match r.get("languages").is_some_and(shared) {
+                true => &mut java,
+                false => &mut to,
             };
             Some(Rule {
                 id: r.get("id")?.text.to_string(),
                 include: include.map_or(Vec::new(), |n| {
                     n.kids.iter().map(|k| k.text.to_string()).collect()
                 }),
-                formula: formula(r, lang)?,
+                formula: formula(r, to)?,
             })
         })
         .collect()
@@ -1321,6 +1396,7 @@ fn eval<'t>(
 ) -> Vec<Range<'t>> {
     match f {
         Formula::Pattern(p) => {
+            let p = p.get();
             let mut out = Vec::new();
             for root in roots {
                 if root.kind == Kind::Value {
@@ -1403,6 +1479,7 @@ fn eval<'t>(
             out
         }
         Formula::Regex(r) => r
+            .get()
             .find_iter(src)
             .flatten()
             .map(|m| Range {
@@ -1436,7 +1513,9 @@ fn eval<'t>(
                 all.collect()
             };
             let mut out = parts.next().map_or_else(whole, |p| p.1);
-            for (within, next) in parts {
+            while !out.is_empty()
+                && let Some((within, next)) = parts.next()
+            {
                 let mut both = Vec::new();
                 for a in &out {
                     for b in &next {
@@ -1458,6 +1537,16 @@ fn eval<'t>(
                 }
                 out = both;
             }
+            out.retain(|r| {
+                tests.iter().all(|(name, re)| {
+                    r.env
+                        .iter()
+                        .find(|(n, _)| *n == name[..])
+                        .is_some_and(|(_, v)| {
+                            re.get().is_match(content(v, src, lang)).unwrap_or(false)
+                        })
+                })
+            });
             for f in outside {
                 if out.is_empty() {
                     break;
@@ -1482,6 +1571,9 @@ fn eval<'t>(
                 })
             });
             for f in not {
+                if out.is_empty() {
+                    break;
+                }
                 let bad = eval(left, f, roots, src, lang);
                 out.retain(|a| {
                     !bad.iter().any(|b| {
@@ -1489,14 +1581,6 @@ fn eval<'t>(
                     })
                 });
             }
-            out.retain(|r| {
-                tests.iter().all(|(name, re)| {
-                    r.env
-                        .iter()
-                        .find(|(n, _)| *n == name[..])
-                        .is_some_and(|(_, v)| re.is_match(content(v, src, lang)).unwrap_or(false))
-                })
-            });
             if let Some(name) = focus {
                 let bound = |r: &Range<'t>, name: &str| {
                     let mut env = r.env.iter();
