@@ -6859,8 +6859,8 @@ for files that could not be fully read fell from 242 to 222.
 The 12 C and C++ policies now run in Rust, so these files no longer start
 Opengrep. It stays in the image for Java, Kotlin and the remaining
 fallbacks. The stripped arm64 executable grew by 4,205,984 bytes
-(54,605,784 to 58,811,768), mostly the C++ grammar's tables, and the
-compressed image layers by 413,496 bytes.
+(54,605,784 to 58,811,768) and the compressed image layers by 413,496
+bytes.
 
 Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
 2 GiB, no network, compared with `0302935`. Medians, before → after. Worker
