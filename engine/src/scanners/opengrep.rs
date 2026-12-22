@@ -14,7 +14,6 @@ use std::{
 
 pub(crate) mod csharp;
 pub(crate) mod formats;
-pub(crate) mod go;
 pub(crate) mod javascript;
 pub(crate) mod php;
 pub(crate) mod python;
@@ -319,7 +318,6 @@ impl Sast {
             }
             if provider.policies() != rust::RULES
                 && provider.policies() != php::RULES
-                && provider.policies() != go::RULES
                 && provider.policies() != ruby::RULES
             {
                 return true;
@@ -1902,12 +1900,6 @@ fn native_policies_come_from_the_embedded_rules() {
         .filter_map(|r| r.lines().next())
         .collect();
     assert_eq!(php, php::RULES.iter().copied().collect());
-    let go: BTreeSet<_> = RULES
-        .split("\n  - id: ")
-        .filter(|r| r.contains("\n    languages: [go]\n"))
-        .filter_map(|r| r.lines().next())
-        .collect();
-    assert_eq!(go, go::RULES.iter().copied().collect());
     let ruby: BTreeSet<_> = RULES
         .split("\n  - id: ")
         .filter(|r| r.contains("\n    languages: [ruby]\n"))
@@ -1925,6 +1917,7 @@ fn native_policies_come_from_the_embedded_rules() {
         ("bash", formats::BASH),
         ("c, cpp", formats::C),
         ("dockerfile", formats::DOCKER),
+        ("go", formats::GO),
         ("json", formats::JSON),
         ("terraform", formats::TERRAFORM),
         ("yaml", formats::YAML),

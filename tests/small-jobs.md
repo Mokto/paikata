@@ -7034,3 +7034,53 @@ Of 6,000 generated programs, 331 differ. They are denser in recursion than
 real code, and about nine in ten of the differing ones have functions that
 call themselves or each other. 2,000 of them hadn't been used while writing
 the port; 114 of those differ, against 113 and 104 of the others.
+
+## Go policies in Rust
+
+All 21 Go policies now run on the matcher and taint engine that C, Java and
+Kotlin use, so Go files no longer start Opengrep. They replace the separate
+Go provider, which left 3,982 of 8,968 Go files (44%) in a sample of public
+repositories to Opengrep. Opengrep stays in the image for the remaining
+fallbacks. The stripped arm64 executable shrank by 983,408 bytes (70,688,312
+to 69,704,904) and the compressed image layers by 57,954 bytes.
+
+Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
+2 GiB, no network, compared with `16951c8`. Medians, before → after. Worker
+rows run ten jobs per container. CPU includes children, RSS is the largest
+process peak and cgroup peak includes the harness and file cache. JSON and
+SARIF were byte-identical in every pair. Other work was running on the
+machine.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 3.4 → 3.7 | 5.5 → 5.7 | 19.1 → 19.0 | 12.0 → 11.8 |
+| `scan` | One Go file | 9.7 → 19.3 | 11.6 → 21.4 | 20.9 → 26.1 | 11.9 → 14.8 |
+| `scan` | Go fixtures | 11.1 → 31.5 | 15.0 → 45.2 | 23.1 → 28.1 | 13.1 → 17.0 |
+| `run` | Go fixtures | 12.8 → 33.2 | 16.8 → 46.3 | 23.5 → 28.2 | 13.8 → 16.8 |
+| `worker` | One Go file | 10.8 → 20.1 | 12.3 → 21.8 | 21.7 → 26.8 | 19.6 → 17.6 |
+| `worker` | Go fixtures | 13.0 → 32.2 | 16.6 → 45.5 | 23.9 → 29.2 | 19.7 → 20.2 |
+| `scan` | 865 public files | 2,852 → 808 | 5,353 → 1,613 | 196.6 → 47.0 | 183.4 → 53.4 |
+
+Small Go scans that the old provider finished without Opengrep are slower,
+by 9 to 20 ms of wall time and up to 30 ms of CPU. Each process compiles the
+policies it needs from `rules.yaml`; the old provider had them written in
+Rust. Patterns are compiled when first needed, which halved this cost: the
+single-file scan took 43 ms without it. Anonymous memory of the idle worker
+stayed at 1.3 MiB.
+
+On 7,218 public Go files, checked apart from the rest of the scanner, the
+policies give 155 of Opengrep's 157 findings and no others. The two missing
+ones are `go-sql-injection` in one Gitea file,
+`models/unittest/fixtures_loader.go`. Opengrep reaches them by taking
+`Load` on a `sync.Map` for the file's own `Load` method. The SQL there is
+built from fixture names, so the report isn't baseless, and this is lost
+coverage.
+
+Whole scans of Loki, Vault, MinIO, Hugo, Traefik and Gin return the same
+findings in the same order; Gitea loses those two of its 45. No file is newly
+incomplete, and 33 files that Opengrep couldn't parse are now read. That
+completes `sast` on Loki and Traefik. One scan each took 0.06 to 8.1 s,
+against 0.5 to 17.6 s before.
+
+Of 4,500 generated programs, 87 differ from Opengrep. 1,500 of them were
+generated after the port was written; 24 of those differ.

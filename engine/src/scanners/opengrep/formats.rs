@@ -15,9 +15,11 @@ use std::{
 
 mod c;
 mod docker;
+mod go;
 mod hcl;
 mod jvm;
 mod matcher;
+mod program;
 mod shell;
 mod taint;
 
@@ -47,6 +49,29 @@ pub(super) const DOCKER: &[&str] = &[
     "docker-mutable-base",
     "docker-remote-add-checksum",
     "docker-remote-http-add",
+];
+pub(super) const GO: &[&str] = &[
+    "go-disabled-tls-check",
+    "go-legacy-tls-minimum",
+    "go-sql-injection",
+    "go-command-injection",
+    "go-path-traversal",
+    "go-archive-path-traversal",
+    "go-ssrf",
+    "go-open-redirect",
+    "go-reflected-xss",
+    "go-template-injection",
+    "go-text-template-html",
+    "go-math-rand-secret",
+    "go-http-server-timeouts",
+    "go-gin-debug-mode",
+    "go-weak-hash",
+    "go-weak-cipher",
+    "go-jwt-none-algorithm",
+    "go-hardcoded-jwt-secret",
+    "go-cookie-insecure",
+    "go-cors-any-origin-credentials",
+    "go-world-writable-permissions",
 ];
 const JVM: [&str; 8] = [
     "jvm-weak-hash",
@@ -148,7 +173,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 8]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 9]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -164,22 +189,23 @@ pub(crate) struct Format<'a> {
     state: &'a State,
 }
 
-pub(super) fn formats(state: &State) -> [Format<'_>; 8] {
+pub(super) fn formats(state: &State) -> [Format<'_>; 9] {
     use Language::*;
-    [Bash, C, Docker, Java, Json, Kotlin, Terraform, Yaml]
+    [Bash, C, Docker, Go, Java, Json, Kotlin, Terraform, Yaml]
         .map(|language| Format { language, state })
 }
 
 pub(super) fn owns(policies: &[&str]) -> bool {
-    [BASH, C, DOCKER, JAVA, JSON, KOTLIN, TERRAFORM, YAML].contains(&policies)
+    [BASH, C, DOCKER, GO, JAVA, JSON, KOTLIN, TERRAFORM, YAML].contains(&policies)
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 8] = [
+    static ALL: [LazyLock<Vec<Rule>>; 9] = [
         LazyLock::new(|| load(BASH, Bash)),
         LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
+        LazyLock::new(|| load(GO, Go)),
         LazyLock::new(|| load(JAVA, Java)),
         LazyLock::new(|| load(JSON, Json)),
         LazyLock::new(|| load(KOTLIN, Kotlin)),
@@ -190,6 +216,7 @@ fn rules(language: Language) -> &'static [Rule] {
 }
 
 fn flows(language: Language) -> &'static Flows {
+    static GO: LazyLock<Flows> = LazyLock::new(|| load(self::GO, Language::Go));
     static JAVA: LazyLock<Flows> = LazyLock::new(|| load(self::JAVA, Language::Java));
     static KOTLIN: LazyLock<Flows> = LazyLock::new(|| load(self::KOTLIN, Language::Kotlin));
     fn load(ids: &'static [&'static str], language: Language) -> Flows {
@@ -197,6 +224,7 @@ fn flows(language: Language) -> &'static Flows {
         matcher::flows(&text, language).expect("embedded policies compile")
     }
     match language {
+        Language::Go => &GO,
         Language::Java => &JAVA,
         _ => &KOTLIN,
     }
@@ -207,7 +235,7 @@ fn follow(
     language: Language,
     src: &str,
     root: &matcher::Node,
-    program: &jvm::program::Program,
+    program: &program::Program,
     deadline: Instant,
 ) -> Option<Vec<(usize, usize, &'static str)>> {
     let flows = flows(language);
@@ -217,8 +245,8 @@ fn follow(
     }
     let mut out = Vec::new();
     for (start, end, mask) in taint::run(program, &marks, deadline)? {
-        for (i, flow) in flows.list.iter().enumerate() {
-            if mask & (1 << i) != 0 {
+        for flow in &flows.list {
+            if mask & flow.mask != 0 {
                 out.push((start, end, &flow.id[..]))
             }
         }
@@ -241,6 +269,7 @@ impl Provider for Format<'_> {
             Language::Bash => BASH,
             Language::C => C,
             Language::Docker => DOCKER,
+            Language::Go => GO,
             Language::Java => JAVA,
             Language::Json => JSON,
             Language::Kotlin => KOTLIN,
@@ -262,6 +291,7 @@ impl Provider for Format<'_> {
                 matches!(name, "Dockerfile" | "dockerfile")
                     || matches!(ext, "Dockerfile" | "dockerfile")
             }
+            Language::Go => ext == "go" && !name.ends_with("_test.go"),
             Language::Java => ext == "java",
             Language::Kotlin => matches!(ext, "kt" | "kts" | "ktm"),
             // Both policies name their files.
@@ -295,8 +325,11 @@ impl Provider for Format<'_> {
                 Err(at) => (Vec::new(), Some(at)),
             },
             Language::C => one(c::parse(&src, deadline)?),
-            Language::Java | Language::Kotlin => {
-                let (root, error, program) = jvm::parse(&src, self.language, deadline)?;
+            Language::Go | Language::Java | Language::Kotlin => {
+                let (root, error, program) = match self.language {
+                    Language::Go => go::parse(&src, deadline)?,
+                    _ => jvm::parse(&src, self.language, deadline)?,
+                };
                 followed = follow(self.language, &src, &root, &program, deadline)?;
                 (vec![root], error)
             }
@@ -520,7 +553,7 @@ fn formats_match_recorded_opengrep_results() {
         assert!(failed || error.is_none(), "{name}: {src}");
         files += 1;
     }
-    assert!(files > 4700);
+    assert!(files > 7900);
 }
 
 /// Opengrep misses these, or reads the lines after them as part of the same instruction.
@@ -789,4 +822,77 @@ fn c_errors_are_gaps_only_around_policy_calls() {
     ] {
         assert!(found("a.c", src).1.is_some(), "{src}");
     }
+}
+
+#[test]
+fn hostile_go_input_stays_bounded() {
+    let check = || {
+        let state = State::default();
+        let formats = formats(&state);
+        let format = formats.iter().find(|f| f.selects(Path::new("a.go")));
+        let run = |body: &str| {
+            let start = Instant::now();
+            let end = start + std::time::Duration::from_secs(5);
+            let source = "x := r.FormValue(\"a\")";
+            let src = format!("package a\nfunc f(r *http.Request) {{\n{source}\n{body}\n}}\n");
+            let found = format
+                .unwrap()
+                .analyse(Path::new("a.go"), src.as_bytes(), end);
+            assert!(start.elapsed().as_secs() < 20);
+            found
+        };
+        let nest = |open: &str, close: &str, n| format!("{}{}", open.repeat(n), close.repeat(n));
+        assert!(run(&nest("g(", ")", 50_000)).is_none());
+        for (open, close, n) in [
+            ("g(func() { x = g(x); exec.Command(x); ", "})", 200),
+            (
+                "func() { x = g(x) }(); func(y string) { exec.Command(y); ",
+                "}(x)",
+                200,
+            ),
+            ("for { x += y; y = x; ", "}", 300),
+            ("if slices.Contains(l, x) { exec.Command(x); ", "}", 300),
+            ("switch { case z: x = y; y = g(x); ", "}", 300),
+            ("a: for { x += y; goto a; ", "}", 200),
+        ] {
+            run(&nest(open, close, n));
+        }
+        run(&format!("x = {}", nest("(", ")", 900)));
+        run(&format!("x = a{}", " + x".repeat(1900)));
+        run(&format!("x = \"a\"{}", " + \"b\"".repeat(1900)));
+        let vars: String = (0..6_000).map(|i| format!("v{i} := x\n")).collect();
+        for body in [
+            "x = x + y; exec.Command(x)\n".repeat(10_000),
+            "x, y = y, x\n".repeat(10_000),
+            "json.Unmarshal(x, &y); json.Unmarshal(y, &x)\n".repeat(5_000),
+            "s.WriteString(x); exec.Command(s)\n".repeat(5_000),
+            "x.a = y; y.b = x\n".repeat(2_000),
+            "if !slices.Contains(l, x) { return }\n".repeat(2_000),
+            "goto a; a: x = g(x)\n".repeat(2_000),
+            format!(
+                "{vars}{}",
+                "if z { v1 = x } else { v2 = x }\n".repeat(5_000)
+            ),
+            "x = T{a: x, b: []string{x}}\n".repeat(5_000),
+        ] {
+            run(&body);
+        }
+        let calls = |i: usize| -> String {
+            let call = |j| format!("s{j} := f{j}(s{i}, x); exec.Command(s{j})\n");
+            (0..40).filter(|j| *j != i).map(call).collect()
+        };
+        let all: String = (0..40)
+            .map(|i| {
+                format!(
+                    "}}\nfunc f{i}(a, b string) string {{\n{}\nreturn a",
+                    calls(i)
+                )
+            })
+            .collect();
+        run(&all);
+    };
+    std::thread::scope(|s| {
+        let builder = std::thread::Builder::new().stack_size(crate::scanners::providers::STACK);
+        builder.spawn_scoped(s, check).unwrap();
+    });
 }

@@ -1,25 +1,29 @@
-//! Follows untrusted values through one Java or Kotlin file, from the sources to the sinks that
+//! Follows untrusted values through one file, from the sources to the sinks that
 //! the policies' patterns matched. The oddities are Opengrep's, whose results this repeats.
-use super::jvm::program::{Case, E, Expr, Function, Loop, Name, On, Program, Role, S, Var};
+use super::matcher::Language;
+use super::program::{Case, E, Expr, Function, Loop, Name, On, Program, Role, S, Var};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     rc::Rc,
     time::Instant,
 };
 
-/// One bit per policy, in layers of eight: a source's taint in the lowest, then the ones below.
+/// One bit per policy or label, in layers of twelve: a source's taint in the lowest, then the ones
+/// below.
 pub(super) type Mask = u64;
 
-const LAYER: Mask = 0xff;
+const LAYER: Mask = 0xfff;
+/// Repeats a mask in each layer.
+const EACH: Mask = 0x1_0010_0100_1001;
 /// Taint that an argument or the object's field brought into the function.
-const GIVEN: u32 = 8;
+const GIVEN: u32 = 12;
 /// Taint in the parts of an argument. It reaches a sink with the whole, but isn't returned.
-const NESTED: u32 = 16;
+const NESTED: u32 = 24;
 /// Taint that a later value replaced. It reaches no sink here, but leaves the function: Opengrep
 /// adds to a variable when the new value depends on an argument.
-const REPLACED: u32 = 24;
+const REPLACED: u32 = 36;
 /// Whether the value depends on an argument, tainted or not.
-const OPEN: u32 = 32;
+const OPEN: u32 = 48;
 
 fn layer(mask: Mask, layer: u32) -> Mask {
     mask >> layer & LAYER
@@ -39,6 +43,15 @@ pub(super) struct Marks {
     /// Sinks inside another one, with the outermost one's range. Opengrep keeps those that are
     /// places in a lambda.
     pub(super) inner: HashMap<(usize, usize), (Mask, (usize, usize))>,
+    /// Places that a call fills with untrusted data.
+    pub(super) filled: HashMap<(usize, usize), Mask>,
+    /// What a call passes from a value to a place, by where each of the two is, and the policies
+    /// that say so.
+    pub(super) from: HashMap<(usize, usize), Vec<usize>>,
+    pub(super) to: HashMap<(usize, usize), Vec<usize>>,
+    pub(super) passes: Vec<Mask>,
+    /// The bits of each policy that has labels.
+    pub(super) labels: Vec<Mask>,
 }
 
 /// How often a loop, or a file with calls that lead to themselves, is read again before its state
@@ -113,6 +126,7 @@ impl Cell {
 
     /// The value as the caller gets it back, after giving `from`.
     fn release(&self, from: Mask) -> Cell {
+        // A value set along with others is only clean for sure when no argument is in it.
         let given = layer(self.taint, GIVEN);
         let source = layer(self.taint, 0) | layer(self.taint, REPLACED) | given & layer(from, 0);
         let taint = source
@@ -120,7 +134,16 @@ impl Cell {
             | (layer(self.taint, OPEN) & layer(from, OPEN)) << OPEN;
         let parts = self.parts.iter().map(|(k, p)| {
             let mut part = p.release(from);
-            part.clean = !part.taint;
+            let sure = !matches!(k, Key::At(_)) || layer(p.taint, OPEN) == 0;
+            part.clean = match k {
+                // Another `return` may have given a value that taints it.
+                Key::At(_) if sure => {
+                    let clean = layer(p.clean, 0) & layer(p.clean, GIVEN);
+                    (clean * EACH) & !part.taint
+                }
+                _ if sure => !part.taint,
+                _ => 0,
+            };
             (k.clone(), part)
         });
         Cell {
@@ -248,6 +271,8 @@ struct Frame {
     given: BTreeMap<Var, Cell>,
     /// What calls did to variables.
     changes: BTreeMap<Var, Cell>,
+    /// The states in which each `goto` jumps.
+    jumps: HashMap<Name, State>,
 }
 
 /// A function, its arguments and its object's fields.
@@ -280,6 +305,9 @@ struct Run<'a> {
     /// What lambdas given to `map` and the like return inside another lambda. Opengrep mistakes it
     /// for the value of the outer one.
     leak: Mask,
+    /// What the calls being read pass on, or the places that wait for it.
+    passing: HashMap<usize, Mask>,
+    waiting: HashMap<usize, (Var, Vec<Key>)>,
 }
 
 impl Frame {
@@ -292,6 +320,7 @@ impl Frame {
             own: HashSet::new(),
             given: BTreeMap::new(),
             changes: BTreeMap::new(),
+            jumps: HashMap::new(),
         }
     }
 }
@@ -316,9 +345,15 @@ pub(super) fn run(
         made: vec![Env::default(); program.classes.len()],
         fixed: vec![Env::default(); program.classes.len()],
         fields: HashSet::new(),
-        shared: program.others.values().copied().collect(),
+        // Go's package variables aren't followed from one function to another.
+        shared: match program.language {
+            Language::Go => HashSet::new(),
+            _ => program.others.values().copied().collect(),
+        },
         found: BTreeSet::new(),
         leak: 0,
+        passing: HashMap::new(),
+        waiting: HashMap::new(),
         before: HashMap::new(),
         guessed: HashSet::new(),
     };
@@ -335,7 +370,7 @@ pub(super) fn run(
             run.class(class)
         }
         for (id, f) in program.functions.iter().enumerate() {
-            if f.role == Role::Method {
+            if f.role == Role::Method || f.alone {
                 run.function(id, &[], BTreeMap::new());
             }
         }
@@ -438,8 +473,15 @@ impl<'a> Run<'a> {
         for (i, (var, rest)) in f.params.iter().enumerate() {
             let value = match rest {
                 true => {
-                    let rest = args.iter().skip(i);
-                    Cell::of(rest.fold(LAYER << OPEN, |m, c| m | c.all()))
+                    let rest = args.get(i..).unwrap_or_default();
+                    let mut value = Cell::of(rest.iter().fold(LAYER << OPEN, |m, c| m | c.all()));
+                    // Go's keep their places, unless there is only one.
+                    if self.program.language == Language::Go && rest.len() > 1 {
+                        for (i, arg) in rest.iter().enumerate() {
+                            value.set(&[Key::At(i as i64)], arg.clone())
+                        }
+                    }
+                    value
                 }
                 false => args.get(i).cloned().unwrap_or(Cell::of(LAYER << OPEN)),
             };
@@ -459,7 +501,21 @@ impl<'a> Run<'a> {
         };
         let outer = std::mem::replace(&mut self.frame, frame);
         self.state = Some(before.clone());
-        let last = self.body(body, f.value);
+        let mut last = self.body(body, f.value);
+        // A `goto` can lead back.
+        for _ in 0..MAX_ROUNDS {
+            let known = self.frame.jumps.clone();
+            if known.is_empty() {
+                break;
+            }
+            let after = self.leave();
+            self.state = Some(before.clone());
+            last = self.body(body, f.value);
+            self.frame.left = join(self.frame.left.take(), after);
+            if self.frame.jumps == known {
+                break;
+            }
+        }
         let end = self.leave();
         let frame = std::mem::replace(&mut self.frame, outer);
         self.active.pop();
@@ -534,6 +590,7 @@ impl<'a> Run<'a> {
         match &e.kind {
             E::Var(var) | E::Own(var) => Some((*var, Vec::new())),
             E::Paren(e) => self.place(e),
+            E::Same(e) if self.program.language == Language::Go => self.place(e),
             E::Field(object, name) => {
                 let (var, mut path) = self.place(object)?;
                 path.push(Key::Name(name.clone()));
@@ -578,6 +635,9 @@ impl<'a> Run<'a> {
         if safe != 0 {
             value.drop(safe)
         }
+        if !marks.filled.is_empty() || !marks.passes.is_empty() {
+            self.pass(e, &mut value)
+        }
         if let Some(sink) = marks.sinks.get(&(e.start, e.end)) {
             let hit = sink & live(value.all());
             if hit != 0 {
@@ -591,6 +651,39 @@ impl<'a> Run<'a> {
             }
         }
         value
+    }
+
+    /// Fills a place that a call takes, and passes on what it reads.
+    fn pass(&mut self, e: &Expr, value: &mut Cell) {
+        let marks = self.marks;
+        let here = (e.start, e.end);
+        let place = self.place(e);
+        let mut more = marks.filled.get(&here).copied().unwrap_or(0);
+        for i in marks.to.get(&here).into_iter().flatten() {
+            match (self.passing.remove(i), &place) {
+                (Some(passed), _) => more |= passed,
+                (None, Some(place)) => {
+                    self.waiting.insert(*i, place.clone());
+                }
+                _ => {}
+            }
+        }
+        more &= !Self::marked(&marks.sanitizers, e);
+        if more != 0 {
+            value.mark(more);
+            if let Some((var, path)) = &place {
+                self.change(*var, path, &Cell::of(more))
+            }
+        }
+        for i in marks.from.get(&here).into_iter().flatten() {
+            let more = value.all() & (marks.passes[*i] * EACH);
+            match self.waiting.remove(i) {
+                Some((var, path)) => self.change(var, &path, &Cell::of(more)),
+                None => {
+                    self.passing.insert(*i, more);
+                }
+            }
+        }
     }
 
     /// The values of an expression's parts. Those without a call are read last.
@@ -608,10 +701,24 @@ impl<'a> Run<'a> {
 
     fn follow(&mut self, e: &'a Expr) -> Cell {
         match &e.kind {
+            E::This if self.program.language == Language::Go => {
+                let mut out = Cell::default();
+                for (name, var) in &self.program.classes[self.here()].fields {
+                    let part = self.get(*var);
+                    if part.all() & !(LAYER << OPEN) != 0 {
+                        out.set(&[Key::Name(name.clone())], part)
+                    }
+                }
+                out
+            }
             E::Value | E::This | E::Text(_) | E::Number(_) => Cell::default(),
             E::Var(var) | E::Own(var) => self.get(*var),
             // An array's length has its own taint.
-            E::Field(object, name) if **name == *"length" => Cell::of(self.eval(object).all()),
+            E::Field(object, name)
+                if **name == *"length" && self.program.language != Language::Go =>
+            {
+                Cell::of(self.eval(object).all())
+            }
             E::Field(object, name) => {
                 let object = self.eval(object);
                 object.part(&Key::Name(name.clone()))
@@ -654,6 +761,26 @@ impl<'a> Run<'a> {
             E::All(parts) => {
                 let values = self.values(parts);
                 Cell::of(values.iter().fold(0, |m, v| m | v.all()))
+            }
+            E::Lost(parts) => {
+                self.values(parts);
+                Cell::default()
+            }
+            E::Tuple(parts) => {
+                let values = self.values(parts);
+                let mut out = Cell::of(values.iter().fold(0, |m, v| m | v.all()));
+                for (i, value) in values.into_iter().enumerate() {
+                    out.set(&[Key::At(i as i64)], value)
+                }
+                out
+            }
+            E::Spread(left, right) => {
+                let value = self.eval(right);
+                for (i, left) in left.iter().enumerate() {
+                    let safe = Self::marked(&self.marks.sanitizers, left);
+                    self.assign(left, value.part(&Key::At(i as i64)).without(safe))
+                }
+                value
             }
             E::Array(items) if items.iter().any(|i| matches!(i.kind, E::Array(_))) => {
                 let values = self.values(items);
@@ -721,6 +848,15 @@ impl<'a> Run<'a> {
                 self.frame.own.insert(var);
             }
             let mut value = value;
+            // Opengrep adds a tainted value's labels to the ones that were there.
+            for mask in &self.marks.labels {
+                let mask = mask * EACH;
+                if value.taint & mask & !(LAYER << OPEN) != 0 {
+                    let old = self.state.as_ref().and_then(|s| s.get(&var));
+                    let old = path.iter().fold(old, |c, k| c?.parts.get(k));
+                    value.taint |= old.map_or(0, |c| c.taint) & mask
+                }
+            }
             let open = layer(value.taint, OPEN);
             if path.is_empty() && open != 0 {
                 let old = self.get(var).all();
@@ -781,7 +917,9 @@ impl<'a> Run<'a> {
     /// The only class with a function of this name.
     fn only(&self, name: &str) -> Option<usize> {
         let mut found = None;
-        for class in &self.program.classes {
+        // A Go function isn't a method.
+        let first = usize::from(self.program.language == Language::Go);
+        for class in &self.program.classes[first..] {
             if let Some(id) = class.functions.get(name)
                 && found.replace(*id).is_some_and(|other| other != *id)
             {
@@ -800,7 +938,9 @@ impl<'a> Run<'a> {
     fn resolve(&self, on: &On, name: &str) -> Option<usize> {
         let program = self.program;
         match on {
+            On::Code(_) if program.language == Language::Go => self.find(0, name),
             On::Safe(_) | On::Code(_) => None,
+            On::Bare if program.language == Language::Go => self.find(0, name),
             On::Bare => {
                 // Opengrep doesn't look outside the class for a constructor's calls.
                 let made = self.active.last();
@@ -844,6 +984,11 @@ impl<'a> Run<'a> {
                         }
                     }
                     E::New(ty, _) => self.find(self.named(ty)?, name),
+                    E::Call(On::Bare, ty, _)
+                        if program.language == Language::Go && self.named(ty).is_some() =>
+                    {
+                        self.find(self.named(ty)?, name)
+                    }
                     _ => self.only(name),
                 }
             }
@@ -864,7 +1009,9 @@ impl<'a> Run<'a> {
             _ => Cell::default(),
         };
         let made = match on {
-            On::Bare if known.is_none() && !self.program.java => self.named(name),
+            On::Bare if known.is_none() && self.program.language == Language::Kotlin => {
+                self.named(name)
+            }
             _ => None,
         };
         let made = made.and_then(|c| Some((c, self.maker(c)?)));
@@ -944,12 +1091,45 @@ impl<'a> Run<'a> {
                 let names = &self.program.functions[id].names;
                 let implicit = value && names.len() == 1 && *names[0] == *"it";
                 let values = if implicit { &[][..] } else { &values };
-                let (given, last) = self.lambda(id, values);
+                let before = self.state.clone();
+                let (mut given, last) = self.lambda(id, values);
+                if self.program.language == Language::Go {
+                    // Its result doesn't depend on the variables around it. But Opengrep takes the
+                    // outer function's parameters for its own ones at the same place.
+                    let functions = &self.program.functions;
+                    let mut active = self.active.iter().rev();
+                    let outer = active.find(|f| functions[**f].role != Role::Lambda);
+                    let params = outer.map_or(&[][..], |f| &functions[*f].params);
+                    // A method's object is the first one.
+                    let first = outer.map_or(0, |f| usize::from(functions[*f].class != 0));
+                    let env = params.iter().zip(values.iter().skip(first));
+                    let env = env.map(|(p, v)| (p.0, v.clone())).collect();
+                    let after = self.state.replace(Rc::new(env));
+                    given = self.lambda(id, values).0;
+                    self.state = match on {
+                        On::Code(_) => before,
+                        _ => after,
+                    }
+                }
                 return if value { given.join(&last) } else { given };
             }
         }
         match known {
-            Some(id) => self.enter(id, on, &object, args, values, safe),
+            Some(id) => {
+                // Opengrep doesn't know the result yet when a Go method calls itself.
+                let functions = &self.program.functions;
+                let mut active = self.active.iter().rev();
+                let current = active.find(|f| functions[**f].role != Role::Lambda);
+                let again = functions[id].returns
+                    && current == Some(&id)
+                    && matches!(on, On::Value(_) | On::This);
+                let given = values.iter().fold(0, |m, v| m | v.all());
+                let mut value = self.enter(id, on, &object, args, values, safe);
+                if again {
+                    value.mark(given)
+                }
+                value
+            }
             None => {
                 let value = self.builtin(on, name, args, object, values);
                 if !plain {
@@ -983,14 +1163,15 @@ impl<'a> Run<'a> {
             return false;
         };
         let ty = self.program.types.get(var);
-        ty.is_some_and(|t| is_map(t, self.program.java))
+        ty.is_some_and(|t| is_map(t, self.program.language == Language::Java))
             && matches!(args.first().map(|a| &a.kind), Some(E::Text(_)))
     }
 
     /// Whether a method passes its receiver to the lambda it is given.
     fn higher(&self, on: &On, name: &str, args: &[Expr]) -> bool {
-        let java = self.program.java;
+        let java = self.program.language == Language::Java;
         args.len() == 1
+            && self.program.language != Language::Go
             && matches!(on, On::Value(object) if !own(object))
             && (matches!(name, "filter" | "flatMap" | "forEach" | "map")
                 || !java
@@ -1100,7 +1281,10 @@ impl<'a> Run<'a> {
         let from = all.fold(0, |m, c| m | c.all());
         let mut values: Vec<_> = values.iter().map(Cell::bind).collect();
         let none = Cell::default().bind();
-        while values.last() == Some(&none) {
+        // How many a variadic Go function gets matters.
+        let params = &self.program.functions[id].params;
+        let counts = self.program.language == Language::Go && params.last().is_some_and(|p| p.1);
+        while !counts && values.last() == Some(&none) {
             values.pop();
         }
         let own = &self.program.functions[id].own;
@@ -1214,10 +1398,11 @@ impl<'a> Run<'a> {
         object: Cell,
         values: Vec<Cell>,
     ) -> Cell {
-        let java = self.program.java;
+        let java = self.program.language == Language::Java;
         let given = values.iter().fold(0, |m, v| m | v.all());
         let default = Cell::of(object.all() | given);
         let target = match on {
+            _ if self.program.language == Language::Go => return default,
             On::Value(target) if !own(target) => target,
             _ => return default,
         };
@@ -1301,7 +1486,8 @@ impl<'a> Run<'a> {
     fn body(&mut self, body: &'a [S], value: bool) -> Cell {
         let mut out = Cell::default();
         for (i, s) in body.iter().enumerate() {
-            if self.late() || self.state.is_none() && !self.dead {
+            let lost = self.state.is_none() && !self.dead && self.frame.jumps.is_empty();
+            if self.late() || lost {
                 break;
             }
             if value && i + 1 == body.len() {
@@ -1327,6 +1513,11 @@ impl<'a> Run<'a> {
     }
 
     fn run(&mut self, s: &'a S) {
+        if let S::Label(label) = s {
+            let from = self.frame.jumps.get(label).cloned().flatten();
+            self.state = join(self.state.take(), from);
+            return;
+        }
         if self.state.is_none() {
             match s {
                 S::Loop(l) if l.always != Some(false) => {}
@@ -1375,7 +1566,10 @@ impl<'a> Run<'a> {
             S::Loop(l) => self.repeat(l),
             S::Each(vars, of, body) => {
                 let first = |run: &mut Self| {
-                    let of = Cell::of(run.eval(of).all());
+                    let mut of = Cell::of(run.eval(of).all());
+                    if run.program.language == Language::Go {
+                        of.taint &= !(LAYER << NESTED)
+                    }
                     for var in vars {
                         run.put(*var, &[], of.clone())
                     }
@@ -1412,6 +1606,14 @@ impl<'a> Run<'a> {
                 self.state = None;
                 self.dead = false
             }
+            S::Goto(label) => {
+                let state = self.state.take();
+                self.dead = false;
+                let to = self.frame.jumps.entry(label.clone()).or_default();
+                *to = join(to.take(), state)
+            }
+            // `run` has joined it.
+            S::Label(_) => {}
             S::Break(label) => self.jump(label, false),
             S::Continue(label) => self.jump(label, true),
             S::Block(body) => {
@@ -1635,7 +1837,7 @@ impl Cell {
     }
 
     fn drop(&mut self, safe: Mask) {
-        self.taint &= !(safe * 0x01_0101_0101);
+        self.taint &= !(safe * EACH);
         for part in self.parts.values_mut() {
             part.drop(safe)
         }
@@ -1648,7 +1850,9 @@ fn plain(e: &Expr) -> bool {
         E::Value | E::Text(_) | E::Number(_) | E::Var(_) | E::Own(_) | E::This => true,
         E::Field(e, _) | E::Safe(e, _) | E::Paren(e) | E::Same(e) | E::Named(_, e) => plain(e),
         E::Index(a, b) => plain(a) && plain(b),
-        E::All(parts) | E::Array(parts) => parts.iter().all(plain),
+        E::All(parts) | E::Array(parts) | E::Tuple(parts) | E::Lost(parts) => {
+            parts.iter().all(plain)
+        }
         _ => false,
     }
 }

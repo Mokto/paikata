@@ -1,170 +1,17 @@
-//! A Java or Kotlin file reduced to what taint analysis follows: values, places and control flow.
+//! Reduces a Java or Kotlin file for taint analysis.
+use super::super::matcher::Language;
+use super::super::program::{
+    Case, Class, E, Expr, Function, Loop, Name, On, Program, Role, S, Var,
+};
 use super::{
     Const, Names, after, child, child_token, declared, has_modifier, is_class, kids, member,
 };
-use std::{
-    collections::{HashMap, HashSet},
-    rc::Rc,
-};
+use std::collections::HashSet;
 use tree_sitter as ts;
-
-pub(in super::super) type Name = Rc<str>;
-/// A variable, by where it is declared. Others are numbered by name, from the top.
-pub(in super::super) type Var = usize;
-
-#[derive(Debug)]
-pub(in super::super) struct Expr {
-    pub start: usize,
-    pub end: usize,
-    pub kind: E,
-}
-
-#[derive(Debug)]
-pub(in super::super) enum E {
-    /// Nothing to follow.
-    Value,
-    Text(Name),
-    Number(i64),
-    Var(Var),
-    /// `this.x`
-    Own(Var),
-    This,
-    Field(Box<Expr>, Name),
-    /// `x?.y`, which Opengrep doesn't see as a place.
-    Safe(Box<Expr>, Name),
-    Index(Box<Expr>, Box<Expr>),
-    Call(On, Name, Vec<Expr>),
-    New(Name, Vec<Expr>),
-    Named(Name, Box<Expr>),
-    Lambda(usize),
-    /// Tainted when any part is.
-    All(Vec<Expr>),
-    Array(Vec<Expr>),
-    Paren(Box<Expr>),
-    /// The same value in another place, such as a cast.
-    Same(Box<Expr>),
-    /// `a instanceof B b`
-    Is(Box<Expr>, Var),
-    /// Values of which one is taken, after a condition.
-    Either(Box<Expr>, Vec<Expr>),
-    Assign(Box<Expr>, Box<Expr>),
-    Update(Box<Expr>, Box<Expr>),
-    /// A statement that has a value.
-    Do(Box<S>),
-}
-
-#[derive(Debug)]
-pub(in super::super) enum On {
-    /// A call without a receiver.
-    Bare,
-    This,
-    Super,
-    Value(Box<Expr>),
-    /// `x?.f()`
-    Safe(Box<Expr>),
-    /// A variable that holds a function.
-    Code(Var),
-}
-
-#[derive(Debug)]
-pub(in super::super) struct Case {
-    pub tests: Vec<Expr>,
-    /// Whether a constant takes it.
-    pub always: Option<bool>,
-    pub body: Vec<S>,
-}
-
-#[derive(Debug)]
-pub(in super::super) struct Loop {
-    pub start: Vec<S>,
-    pub test: Option<Expr>,
-    /// A constant test.
-    pub always: Option<bool>,
-    pub step: Vec<Expr>,
-    pub body: Vec<S>,
-    /// The body runs before the test.
-    pub first: bool,
-}
-
-#[derive(Debug)]
-pub(in super::super) enum S {
-    Expr(Expr),
-    Let(Vec<Var>, Option<Expr>),
-    If(Expr, Option<bool>, Vec<S>, Vec<S>),
-    Loop(Loop),
-    Each(Vec<Var>, Expr, Vec<S>),
-    Switch {
-        on: Option<Box<S>>,
-        cases: Vec<Case>,
-        falls: bool,
-        default: bool,
-    },
-    Try {
-        with: Vec<S>,
-        body: Vec<S>,
-        catches: Vec<(Option<Var>, Vec<S>)>,
-        last: Option<Vec<S>>,
-    },
-    Return(Option<Expr>),
-    Throw(Expr),
-    Break(Option<Name>),
-    Continue(Option<Name>),
-    Block(Vec<S>),
-    Labeled(Name, Vec<S>),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(in super::super) enum Role {
-    Method,
-    Constructor,
-    /// Code that runs when an object is made.
-    Start,
-    Lambda,
-}
-
-#[derive(Debug)]
-pub(in super::super) struct Function {
-    pub class: usize,
-    pub role: Role,
-    /// Each parameter, and whether it takes the remaining arguments.
-    pub params: Vec<(Var, bool)>,
-    pub names: Vec<Name>,
-    pub body: Option<Vec<S>>,
-    /// Whether the last statement is the result.
-    pub value: bool,
-    /// The fields it names as `this.x`.
-    pub own: HashSet<Var>,
-}
-
-#[derive(Debug, Default)]
-pub(in super::super) struct Class {
-    pub name: Name,
-    pub outer: Option<usize>,
-    /// The last function of each name.
-    pub functions: HashMap<Name, usize>,
-    pub made: Vec<usize>,
-    pub fields: HashMap<Name, Var>,
-    /// Fields that keep the value they are declared with.
-    pub fixed: Vec<(Var, Expr)>,
-}
-
-#[derive(Debug, Default)]
-pub(in super::super) struct Program {
-    pub java: bool,
-    pub functions: Vec<Function>,
-    pub classes: Vec<Class>,
-    /// Where the lambdas are.
-    pub lambdas: HashSet<(usize, usize)>,
-    /// Declared types, without packages and arguments.
-    pub types: HashMap<Var, Name>,
-    /// The classes of the objects that variables start with.
-    pub starts: HashMap<Var, Name>,
-    /// Numbers for names that nothing declares.
-    pub others: HashMap<Name, Var>,
-}
 
 pub(super) struct Build<'a, 's> {
     pub(super) names: &'a Names<'s>,
+    java: bool,
     pub(super) out: Program,
     class: usize,
     own: HashSet<Var>,
@@ -174,10 +21,11 @@ impl<'a, 's> Build<'a, 's> {
     pub(super) fn run(names: &'a Names<'s>, java: bool, root: ts::Node) -> Program {
         let mut b = Build {
             names,
-            out: Program {
-                java,
-                ..Default::default()
-            },
+            java,
+            out: Program::new(match java {
+                true => Language::Java,
+                false => Language::Kotlin,
+            }),
             class: 0,
             own: HashSet::new(),
         };
@@ -230,7 +78,7 @@ impl<'a, 's> Build<'a, 's> {
         match &value.kind {
             E::New(ty, _) => Some(ty.clone()),
             E::Call(On::Bare, name, _)
-                if !self.out.java && name.starts_with(|c: char| c.is_uppercase()) =>
+                if !self.java && name.starts_with(|c: char| c.is_uppercase()) =>
             {
                 Some(name.clone()).filter(|n| !super::super::taint::is_map(n, false))
             }
@@ -304,7 +152,7 @@ impl<'a, 's> Build<'a, 's> {
         }
         let mut script = Vec::new();
         for k in all {
-            if !self.out.java && self.class == 0 && !kind_is_head(k.kind()) {
+            if !self.java && self.class == 0 && !kind_is_head(k.kind()) {
                 match k.kind() {
                     "property_declaration" => script.push(k),
                     "function_declaration" | "class_declaration" | "object_declaration" => {}
@@ -413,6 +261,8 @@ impl<'a, 's> Build<'a, 's> {
             body: Some(body),
             value: false,
             own: std::mem::take(&mut self.own),
+            alone: false,
+            returns: false,
         });
         self.out.classes[self.class].made.push(id);
     }
@@ -473,7 +323,7 @@ impl<'a, 's> Build<'a, 's> {
             names.push(self.text(name).into());
             params.push((var, std::mem::take(&mut rest)))
         }
-        if role == Role::Lambda && !self.out.java && list.is_none() {
+        if role == Role::Lambda && !self.java && list.is_none() {
             let it = self.other("it");
             names.push("it".into());
             params.push((it, false))
@@ -485,7 +335,7 @@ impl<'a, 's> Build<'a, 's> {
             .or_else(|| child(n, "statements"));
         let body = body.map(|b| match b.kind() {
             "block" | "constructor_body" | "statements" => {
-                value = role == Role::Lambda && !self.out.java;
+                value = role == Role::Lambda && !self.java;
                 self.block(b)
             }
             "function_body" => match after(b, "=") {
@@ -509,6 +359,8 @@ impl<'a, 's> Build<'a, 's> {
             body,
             value,
             own,
+            alone: false,
+            returns: false,
         });
         let class = &mut self.out.classes[self.class];
         match role {
@@ -564,7 +416,7 @@ impl<'a, 's> Build<'a, 's> {
             let own = kids(var)
                 .into_iter()
                 .find(|k| k.kind().ends_with("_type"))
-                .filter(|_| !self.out.java)
+                .filter(|_| !self.java)
                 .map(|t| self.ty(t));
             let ty = shared.clone().filter(|t| **t != *"var").or(own);
             let start = value.as_ref().and_then(|v| self.made(v));
@@ -734,14 +586,14 @@ impl<'a, 's> Build<'a, 's> {
                 out.push(S::If(test, always, yes, no))
             }
             "while_statement" | "do_statement" | "do_while_statement" | "for_statement"
-                if self.out.java || n.kind() != "for_statement" =>
+                if self.java || n.kind() != "for_statement" =>
             {
                 let body = field("body").or_else(|| {
                     child(n, "control_structure_body").or_else(|| child(n, "statements"))
                 });
                 let test = field("condition").or_else(|| {
                     let mut all = kids(n).into_iter();
-                    all.find(|k| Some(*k) != body && !self.out.java)
+                    all.find(|k| Some(*k) != body && !self.java)
                 });
                 let mut c = n.walk();
                 let first: Vec<_> = n.children_by_field_name("init", &mut c).collect();
@@ -1080,7 +932,7 @@ impl<'a, 's> Build<'a, 's> {
                     .into_iter()
                     .filter(|k| k.kind().starts_with("interpolated"))
                     .collect();
-                if self.out.java || parts.is_empty() {
+                if self.java || parts.is_empty() {
                     return E::Text(super::inner(self.text(n)).0.into());
                 }
                 E::All(parts.into_iter().map(|k| self.expr(k)).collect())
