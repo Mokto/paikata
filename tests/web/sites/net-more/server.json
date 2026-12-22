@@ -1,0 +1,118 @@
+{
+ "/basic": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/basic?from=307": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/basic?from=302": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/basic-close": {
+  "raw": "basic.raw",
+  "then": "close"
+ },
+ "/keepalive-timeout": {
+  "raw": "keepalive-timeout.raw",
+  "then": "keep"
+ },
+ "/switching": {
+  "raw": "switching.raw",
+  "then": "close"
+ },
+ "/event-stream": {
+  "raw": "event-stream.raw",
+  "then": "close"
+ },
+ "/event-stream-chunked": {
+  "raw": "event-stream-chunked.raw",
+  "then": "close"
+ },
+ "/head-chunked": {
+  "raw": "head-chunked.raw",
+  "then": "keep"
+ },
+ "/no-content-body": {
+  "raw": "no-content-body.raw",
+  "then": "keep"
+ },
+ "/redirect-307": {
+  "raw": "redirect-307.raw",
+  "then": "keep"
+ },
+ "/redirect-302": {
+  "raw": "redirect-302.raw",
+  "then": "keep"
+ },
+ "/redirect-no-location": {
+  "raw": "redirect-no-location.raw",
+  "then": "keep"
+ },
+ "/redirect-bad-location": {
+  "raw": "redirect-bad-location.raw",
+  "then": "keep"
+ },
+ "/loop": {
+  "raw": "loop.raw",
+  "then": "keep"
+ },
+ "/dir/sub/redirect-dots": {
+  "raw": "redirect-dots.raw",
+  "then": "keep"
+ },
+ "/dir/a/b?x=1": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/redirect-unencoded": {
+  "raw": "redirect-unencoded.raw",
+  "then": "keep"
+ },
+ "/basic?q=a%20b%7Cc": {
+  "raw": "basic.raw",
+  "then": "keep"
+ },
+ "/redirect-host": {
+  "raw": "redirect-host.raw",
+  "then": "keep"
+ },
+ "/status-99": {
+  "raw": "status-99.raw",
+  "then": "close"
+ },
+ "/large-cl": {
+  "raw": "large-cl.raw",
+  "then": "close"
+ },
+ "/trailer-bad": {
+  "raw": "trailer-bad.raw",
+  "then": "close"
+ },
+ "/chunk-negative": {
+  "raw": "chunk-negative.raw",
+  "then": "close"
+ },
+ "/chunk-crlf": {
+  "raw": "chunk-crlf.raw",
+  "then": "close"
+ },
+ "/http10-te": {
+  "raw": "http10-te.raw",
+  "then": "close"
+ },
+ "/proxy-connection": {
+  "raw": "proxy-connection.raw",
+  "then": "keep"
+ },
+ "/cl-dup-same": {
+  "raw": "cl-dup-same.raw",
+  "then": "keep"
+ },
+ "/malformed-cl-head": {
+  "raw": "malformed-cl-head.raw",
+  "then": "keep"
+ }
+}

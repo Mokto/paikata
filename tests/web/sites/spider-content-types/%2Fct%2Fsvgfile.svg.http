@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK
+Content-Type: image/svg+xml
+
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><a href="http://127.0.0.1:8081/ct/svgfile-abs"/><image xlink:href="/ct/svgfile-rel"/><use href="#x"/></svg>

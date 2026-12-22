@@ -1,0 +1,287 @@
+[
+ {
+  "name": "site-spider-content-types",
+  "source": "tests/web/sites/spider-content-types",
+  "rules": [],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "http://127.0.0.1:8081/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "job",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 374\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/ct/plain\">plain</a>\n<a href=\"/ct/js\">js</a>\n<a href=\"/ct/css\">css</a>\n<a href=\"/ct/json\">json</a>\n<a href=\"/ct/xml\">xml</a>\n<a href=\"/ct/odata\">odata</a>\n<a href=\"/ct/png\">png</a>\n<a href=\"/ct/none\">none</a>\n<a href=\"/ct/svg\">svg</a>\n<a href=\"/ct/svgfile.svg\">svgfile.svg</a>\n<a href=\"/ct/xhtml\">xhtml</a>\n<a href=\"/ct/octet\">octet</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 374\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/ct/plain\">plain</a>\n<a href=\"/ct/js\">js</a>\n<a href=\"/ct/css\">css</a>\n<a href=\"/ct/json\">json</a>\n<a href=\"/ct/xml\">xml</a>\n<a href=\"/ct/odata\">odata</a>\n<a href=\"/ct/png\">png</a>\n<a href=\"/ct/none\">none</a>\n<a href=\"/ct/svg\">svg</a>\n<a href=\"/ct/svgfile.svg\">svgfile.svg</a>\n<a href=\"/ct/xhtml\">xhtml</a>\n<a href=\"/ct/octet\">octet</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/robots.txt HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/sitemap.xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/plain HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 169\r\n\r\n",
+    "response_body": "text http://127.0.0.1:8081/ct/from-plain and (http://127.0.0.1:8081/ct/paren) x\"http://127.0.0.1:8081/ct/quoted\"\nhttp://127.0.0.1:8081/ct/start-of-line /ct/not-absolute\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/js HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 68\r\n\r\n",
+    "response_body": "var u='http://127.0.0.1:8081/ct/from-js'; fetch(\"/ct/js-relative\");\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/css HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: 82\r\n\r\n",
+    "response_body": "body{background:url(/ct/css-bg.png)} @import 'http://127.0.0.1:8081/ct/from-css';\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/json HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 72\r\n\r\n",
+    "response_body": "{\"u\":\"http://127.0.0.1:8081/ct/from-json\",\"h\":\"href=\\\"/ct/json-href\\\"\"}\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: 87\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><r><a href=\"/ct/xml-href\"/> http://127.0.0.1:8081/ct/from-xml</r>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/odata HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/atom+xml\r\nContent-Length: 168\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?><feed xml:base=\"http://127.0.0.1:8081/ct/odata-base/\" base=\"http://127.0.0.1:8081/ct/obase/\"><link href=\"Items(1)\"/><link href=\"Rel/Path\"/></feed>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/png HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 60\r\n\r\n",
+    "response_body": "PNG http://127.0.0.1:8081/ct/from-png <a href=\"/ct/png-a\">"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/none HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Length: 61\r\n\r\n",
+    "response_body": "<a href=\"/ct/none-a\">x</a> http://127.0.0.1:8081/ct/from-none"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/svg HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 141\r\n\r\n",
+    "response_body": "<html><body><svg><image href=\"/ct/svg-image\"/><script xlink:href=\"/ct/svg-script\"></script></svg><a href=\"/ct/svg-page-a\">a</a></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/svgfile.svg HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: image/svg+xml\r\nContent-Length: 190\r\n\r\n",
+    "response_body": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"><a href=\"http://127.0.0.1:8081/ct/svgfile-abs\"/><image xlink:href=\"/ct/svgfile-rel\"/><use href=\"#x\"/></svg>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/xhtml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\nContent-Length: 89\r\n\r\n",
+    "response_body": "<html><body><a href=\"/ct/xhtml-a\">a</a> http://127.0.0.1:8081/ct/from-xhtml</body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/octet HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 63\r\n\r\n",
+    "response_body": "<a href=\"/ct/octet-a\">x</a> http://127.0.0.1:8081/ct/from-octet"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/from-plain HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/plain\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/paren HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/plain\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/quoted HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/plain\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/start-of-line HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/plain\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/from-js HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/js\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/from-css HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/css\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/from-json HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/json\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/xml-href HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/xml\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/odata-base/Items(1) HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/odata\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/odata-base/Rel/Path HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/odata\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/svg-image HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/svg\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/svgfile-abs HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/svgfile.svg\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/svgfile-rel HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/svgfile.svg\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ct/xhtml-a HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/ct/xhtml\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   }
+  ]
+ }
+]

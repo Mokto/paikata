@@ -1,0 +1,251 @@
+[
+ {
+  "name": "site-spider-redirects",
+  "source": "tests/web/sites/spider-redirects",
+  "rules": [],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "http://127.0.0.1:8081/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "job",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 320\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/rd/301\">301</a>\n<a href=\"/rd/302\">302</a>\n<a href=\"/rd/303\">303</a>\n<a href=\"/rd/307\">307</a>\n<a href=\"/rd/308\">308</a>\n<a href=\"/rd/300\">300</a>\n<a href=\"/rd/304\">304</a>\n<a href=\"/rd/loc-empty\">loc-empty</a>\n<a href=\"/rd/headers\">headers</a>\n<a href=\"/rd/html-body\">html-body</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 320\r\n\r\n",
+    "response_body": "<html><body>\n<a href=\"/rd/301\">301</a>\n<a href=\"/rd/302\">302</a>\n<a href=\"/rd/303\">303</a>\n<a href=\"/rd/307\">307</a>\n<a href=\"/rd/308\">308</a>\n<a href=\"/rd/300\">300</a>\n<a href=\"/rd/304\">304</a>\n<a href=\"/rd/loc-empty\">loc-empty</a>\n<a href=\"/rd/headers\">headers</a>\n<a href=\"/rd/html-body\">html-body</a>\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/robots.txt HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/sitemap.xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/301 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: /rd/target-301\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/302 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: http://127.0.0.1:8081/rd/target-302\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/303 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 303 See Other\r\nContent-Type: text/html\r\nLocation: http://other.invalid/rd/target-303\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/307 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 307 Temporary Redirect\r\nContent-Type: text/html\r\nLocation: target-307?x=1\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/308 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 308 Permanent Redirect\r\nContent-Type: text/html\r\nLocation: /rd/target-308#frag\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/300 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 300 Multiple Choices\r\nContent-Type: text/html\r\nLocation: /rd/target-300\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/304 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 304 Not Modified\r\nLocation: /rd/target-304\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/loc-empty HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: \r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/headers HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Location: /rd/content-location\r\nRefresh: 3; url=/rd/refresh-header\r\nLink: </rd/link1>; rel=preload, </rd/link2>; rel=next\r\nLink: <http://127.0.0.1:8081/rd/link3>\r\nContent-Length: 2\r\n\r\n",
+    "response_body": "ok"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/html-body HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: /rd/target-html\r\nContent-Length: 64\r\n\r\n",
+    "response_body": "<html><body><a href=\"/rd/from-redirect-body\">x</a></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-301 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/301\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-302 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/302\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-307?x=1 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/307\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-308 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/308\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-300 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/300\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-304 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/304\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/content-location HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/headers\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/refresh-header HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/headers\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/link1 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/headers\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/link2 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/headers\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/link3 HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/headers\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/rd/target-html HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/rd/html-body\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   }
+  ]
+ }
+]

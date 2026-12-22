@@ -1,0 +1,287 @@
+[
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotStatusOk",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotStatusOk",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 406\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHtml",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotHtml",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoContentType",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfResponseHasNoContentType",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name= HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfResponseContainsNoAttributes",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfResponseContainsNoAttributes",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><H1>Title</H1></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamValuesNotUsedInAttribute",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamValuesNotUsedInAttribute",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><img src=\"x.jpg\" alt=\"Some image (x)\")></img></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamValuesNotUsedInMetaAttribute",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamValuesNotUsedInMetaAttribute",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta name=\"description\" content=\"UnitTest Content\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldRaiseAlertIfRequestParamValuesUsedInMetaAttribute",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldRaiseAlertIfRequestParamValuesUsedInMetaAttribute",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta name=\"description\" content=\"fred\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamValuesNotUsedInMetaRefresh",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamValuesNotUsedInMetaRefresh",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta http-equiv=\"refresh\" content=\"0; url=http://example.com/\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldRaiseAlertIfRequestParamValuesUsedInMetaRefresh",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldRaiseAlertIfRequestParamValuesUsedInMetaRefresh",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http://example.com/ HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta http-equiv=\"refresh\" content=\"0; url=http://example.com/\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertForSingleCharParamMatchingMetaContent[0]",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertForSingleCharParamMatchingMetaContent ['step', '1', 'viewport', 'width=device-width, initial-scale=1']",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?step=1 HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldNotRaiseAlertForSingleCharParamMatchingMetaContent[1]",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldNotRaiseAlertForSingleCharParamMatchingMetaContent ['flag', 'y', 'apple-mobile-web-app-capable', 'yes']",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?flag=y HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta name=\"apple-mobile-web-app-capable\" content=\"yes\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldRaiseMultipleAlertsIfRequestParamValuesUsedInAttributes",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldRaiseMultipleAlertsIfRequestParamValuesUsedInAttributes",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=http://example.com/&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><meta http-equiv=\"refresh\" content=\"0; url=http://example.com/\"><img src=\"x.jpg\" alt=fred></img></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10031-UserControlledHTMLAttributesScanRuleUnitTest.shouldRaiseAlertIfRequestParamsValuesUsedInAttributes",
+  "source": "UserControlledHTMLAttributesScanRuleUnitTest.java shouldRaiseAlertIfRequestParamsValuesUsedInAttributes",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><img src=\"x.jpg\" alt=\"fred, here\")></img></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

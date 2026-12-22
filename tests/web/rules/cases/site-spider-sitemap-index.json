@@ -1,0 +1,89 @@
+[
+ {
+  "name": "site-spider-sitemap-index",
+  "source": "tests/web/sites/spider-sitemap-index",
+  "rules": [],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "http://127.0.0.1:8081/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "job",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36\r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 29\r\n\r\n",
+    "response_body": "<html><body>\n\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/ HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 29\r\n\r\n",
+    "response_body": "<html><body>\n\n</body></html>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/robots.txt HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/sitemap.xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/xml\r\nContent-Length: 258\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n<sitemap><loc>http://127.0.0.1:8081/si/sitemap.xml</loc></sitemap>\n<sitemap><loc>http://127.0.0.1:8081/si/other-map.xml</loc></sitemap>\n</sitemapindex>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/si/sitemap.xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/sitemap.xml\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: 97\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?>\n<urlset><url><loc>http://127.0.0.1:8081/si/nested-one</loc></url></urlset>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/si/other-map.xml HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/sitemap.xml\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xml\r\nContent-Length: 96\r\n\r\n",
+    "response_body": "<?xml version=\"1.0\"?>\n<urlset><url><loc>http://127.0.0.1:8081/si/other-one</loc></url></urlset>\n"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/si/nested-one HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/si/sitemap.xml\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://127.0.0.1:8081/si/other-one HTTP/1.1\r\nhost: 127.0.0.1:8081\r\nuser-agent: \r\npragma: no-cache\r\ncache-control: no-cache\r\nreferer: http://127.0.0.1:8081/si/other-map.xml\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\n\r\n",
+    "response_body": "Not Found"
+   }
+  ]
+ }
+]

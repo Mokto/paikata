@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><head><base href="/svgbase/"></head><body>
+<svg><image href="img-href.png"/><image xlink:href="/sv/img-xlink.png" href="/sv/img-both.png"/><script href="/sv/script-href.js"></script></svg>
+<svg><script xlink:href="/sv/script2.js"></script></svg>
+<a href="/sv/plain">a</a>
+</body></html>

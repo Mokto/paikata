@@ -1,0 +1,439 @@
+[
+ {
+  "name": "extra-10109-0-valueless-href",
+  "source": "crafted for 10109: valueless-href",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-0.example.com/ HTTP/1.1\r\nHost: x10109-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 52\r\n\r\n",
+    "response_body": "<html><head></head><body><a href>x</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-1-no-href",
+  "source": "crafted for 10109: no-href",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-1.example.com/ HTTP/1.1\r\nHost: x10109-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 58\r\n\r\n",
+    "response_body": "<html><head></head><body><a name=\"top\">x</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-2-href-space-hash",
+  "source": "crafted for 10109: href-space-hash",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-2.example.com/ HTTP/1.1\r\nHost: x10109-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 77\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\" #\">x</a><a href=\"#top\">y</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-3-entity-hash",
+  "source": "crafted for 10109: entity-hash",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-3.example.com/ HTTP/1.1\r\nHost: x10109-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 60\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"&#35;\">x</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-4-self-case",
+  "source": "crafted for 10109: self-case",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-4.example.com/ HTTP/1.1\r\nHost: x10109-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 128\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"/x\" target=\"_SELF\">a</a><a href=\"/y\" target=\" _self\">b</a><noscript>n</noscript></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-5-self-then-empty",
+  "source": "crafted for 10109: self-then-empty",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-5.example.com/ HTTP/1.1\r\nHost: x10109-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 88\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"/x\" target=\"_self\">a</a><a href=\"\">b</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-6-empty-then-self",
+  "source": "crafted for 10109: empty-then-self",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-6.example.com/ HTTP/1.1\r\nHost: x10109-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 88\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"\">b</a><a href=\"/x\" target=\"_self\">a</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-7-good-links-and-scripts",
+  "source": "crafted for 10109: good-links-and-scripts",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-7.example.com/ HTTP/1.1\r\nHost: x10109-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 75\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"/a\">a</a><script>1</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-8-good-links-noscript-first",
+  "source": "crafted for 10109: good-links-noscript-first",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-8.example.com/ HTTP/1.1\r\nHost: x10109-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 110\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"/a\">a</a><noscript>first</noscript><noscript>second</noscript></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-9-no-links-no-scripts-noscript",
+  "source": "crafted for 10109: no-links-no-scripts-noscript",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-9.example.com/ HTTP/1.1\r\nHost: x10109-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 76\r\n\r\n",
+    "response_body": "<html><head></head><body><NOSCRIPT><p>enable js</p></NOSCRIPT></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-10-nothing",
+  "source": "crafted for 10109: nothing",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-10.example.com/ HTTP/1.1\r\nHost: x10109-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 51\r\n\r\n",
+    "response_body": "<html><head></head><body><p>plain</p></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-11-unclosed-a",
+  "source": "crafted for 10109: unclosed-a",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-11.example.com/ HTTP/1.1\r\nHost: x10109-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 63\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#\">open <b>bold</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-12-unclosed-script",
+  "source": "crafted for 10109: unclosed-script",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-12.example.com/ HTTP/1.1\r\nHost: x10109-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 58\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"x.js\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-13-script-in-comment",
+  "source": "crafted for 10109: script-in-comment",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-13.example.com/ HTTP/1.1\r\nHost: x10109-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 74\r\n\r\n",
+    "response_body": "<html><head></head><body><!-- <script>1</script> --><p>x</p></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-14-a-in-comment-and-script",
+  "source": "crafted for 10109: a-in-comment-and-script",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-14.example.com/ HTTP/1.1\r\nHost: x10109-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 83\r\n\r\n",
+    "response_body": "<html><head></head><body><!-- <a href=\"/\">x</a> --><script>1</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-15-self-closing-a",
+  "source": "crafted for 10109: self-closing-a",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-15.example.com/ HTTP/1.1\r\nHost: x10109-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 52\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#\"/></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-16-upper-A",
+  "source": "crafted for 10109: upper-A",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-16.example.com/ HTTP/1.1\r\nHost: x10109-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 56\r\n\r\n",
+    "response_body": "<html><head></head><body><A HREF=\"#\">x</A></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-17-not-html",
+  "source": "crafted for 10109: not-html",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-17.example.com/ HTTP/1.1\r\nHost: x10109-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 56\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#\">x</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-18-xhtml",
+  "source": "crafted for 10109: xhtml",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-18.example.com/ HTTP/1.1\r\nHost: x10109-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/xhtml+xml\r\nContent-Length: 56\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#\">x</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-19-not-200",
+  "source": "crafted for 10109: not-200",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-19.example.com/ HTTP/1.1\r\nHost: x10109-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 57\r\n\r\n",
+    "response_body": "<html><head></head><body><script>1</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-20-unicode",
+  "source": "crafted for 10109: unicode",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-20.example.com/ HTTP/1.1\r\nHost: x10109-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 65\r\n\r\n",
+    "response_body": "<html><head></head><body><a href=\"#\">日本😀</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-21-empty-noscript",
+  "source": "crafted for 10109: empty-noscript",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-21.example.com/ HTTP/1.1\r\nHost: x10109-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 60\r\n\r\n",
+    "response_body": "<html><head></head><body><noscript></noscript></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10109-22-svg-a",
+  "source": "crafted for 10109: svg-a",
+  "rules": [
+   10109
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10109-22.example.com/ HTTP/1.1\r\nHost: x10109-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 74\r\n\r\n",
+    "response_body": "<html><head></head><body><svg><a xlink:href=\"/x\">x</a></svg></body></html>"
+   }
+  ]
+ }
+]

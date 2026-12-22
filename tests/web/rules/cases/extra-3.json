@@ -1,0 +1,439 @@
+[
+ {
+  "name": "extra-3-param-long",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-a.example/p?jsessionid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href='http://r3-a.example/x'>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-param-upper-name",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-b.example/p?JSESSIONID=ABCDEFGHIJ&PHPSESSID=123456789&sid=12345678&ViewState=aaaaaaaaaaaaa HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "src=\"https://other.example/a.js\"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-param-8",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-c.example/p?jsessionid=12345678 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-param-encoded",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-d.example/p?zenid=%41%42%43%44%45%46%47%48%49&cfid=a+b+c+d+e&cftoken=%zz12345678&sessid=%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC%E2%82%AC HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-param-surrogates",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-e.example/p?sessid=%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80%F0%9F%98%80 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-param-hexsign",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-f.example/p?siteserver=%+1%-0abcdefgh&aspsessionid=%EF%BC%A1%41bcdefghij&asp.net_sessionid=%%41 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-param-and-path",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-h.example/p;jsessionid=ABCDEFGHIJ?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-path",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-i.example/p;jsessionid=1A530637289A03B07199A44E8D531427?foo=bar HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src='http://cdn.r3-other.example/x.js'></script>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-path-upper",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-j.example/p;JSESSIONID=abcdefgh1/x HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-path-short",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-k.example/p;jsessionid=abcdefg/x HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-path-escaped",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-l.example/a%3Bjsessionid%3DABCDEFGH12 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-path-nonascii",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-m.example/a;j%C5%BFessionid=ABCDEFGH12;jsessionid=abc;jsessionid=ABCDEFGHI%C3%A9 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-src-same-first",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-n.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<script src='http://R3-N.example/a.js'></script><script src='http://evil.example/b.js'></script><a href = \"https://evil2.example/x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-https",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://r3-o.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a HREF=https://evil3.example:8080/x>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-dom",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-p.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "window.open( 'http://evil4.example/x') ; location.href=\"HTTPS://evil5.example\"",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-dom-noquote",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-q.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "x=( http://evil6.example/ y=('ftp://a' z=(\"http://\" w=('https://_a-b.c_d'",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-none",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-r.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "nothing here src=http:/x href='http//y'",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-same-all",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-s.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "src='http://r3-s.example' href='http://r3-s.example' =('http://r3-s.example'",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-exposure-path",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-t.example/p;jsessionid=ABCDEFGH12 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<img src=\"https://img.example/a.png\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-not-text-404",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-u.example/p?sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\ncontent-type: image/png\r\n\r\n",
+    "response_body": "src='http://evil7.example'",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-empty-query",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-v.example/p? HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-query-separators",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://r3-w.example/p?&&sid=123456789&&=&sid&sid=123456789 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-3-post-form",
+  "source": "crafted for rule 3",
+  "rules": [
+   3
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://r3-x.example/p HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "sid=123456789",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

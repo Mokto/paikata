@@ -1,0 +1,8 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/lg/exact">e</a>
+<a href="/lg/over">o</a>
+<a href="/lg/over-gzip">g</a>
+</body></html>

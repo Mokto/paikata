@@ -1,0 +1,14 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/dup">1</a>
+<a href="/dup#a">2</a>
+<a href="/dup#b">3</a>
+<a href="./dup">4</a>
+<a href="http://127.0.0.1:8081/dup">5</a>
+<a href="/dup2">6</a>
+<a href="/">self</a>
+<a href="/robots.txt">robots</a>
+<a href="/index.html">i</a>
+</body></html>

@@ -1,0 +1,686 @@
+[
+ {
+  "name": "extra-10032-0-v2-mac-clean",
+  "source": "crafted for 10032: v2-mac-clean",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-0.example.com/ HTTP/1.1\r\nHost: x10032-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 171\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" id=\"__VIEWSTATE\" value=\"/wFoZWxsbyB3b3JsZCAwMTIzNDU2Nzg5ZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-1-v2-nomac",
+  "source": "crafted for 10032: v2-nomac",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-1.example.com/ HTTP/1.1\r\nHost: x10032-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" id=\"__VIEWSTATE\" value=\"/wFoZWxsbyB3b3JsZCAwMTIzNDU2Nzg5eHhkZA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-2-v1-mac",
+  "source": "crafted for 10032: v1-mac",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-2.example.com/ HTTP/1.1\r\nHost: x10032-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 150\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"dDw8cDxsPGFiYz4+PjsgMTAuMC4wLjE+PkFCQ0RFRkdISUpLTE1OT1BRUlNU\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-3-v1-nomac",
+  "source": "crafted for 10032: v1-nomac",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-3.example.com/ HTTP/1.1\r\nHost: x10032-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 114\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"dDw8cDxsPGFiYz4+Pjt4eD4+\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-4-v2-emails-ips",
+  "source": "crafted for 10032: v2-emails-ips",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-4.example.com/ HTTP/1.1\r\nHost: x10032-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 262\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFhQGIuY2QgSm9lLlhATWFpbC5FWEFNUExFLm9yZyAxLjIuMy40IDEyMzQuNS42Ljc4IDk5OS45OTkuOTk5Ljk5OSBhQGIuY2QgdGVzdEB4Lm11c2V1bSAxMC4wLjAuMSAxLjIuMy40ZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-5-v2-many-emails",
+  "source": "crafted for 10032: v2-many-emails",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-5.example.com/ HTTP/1.1\r\nHost: x10032-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 394\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wF1c2VyMEBleDAuY29tIHVzZXIxQGV4MS5jb20gdXNlcjJAZXgyLmNvbSB1c2VyM0BleDMuY29tIHVzZXI0QGV4NC5jb20gdXNlcjVAZXg1LmNvbSB1c2VyNkBleDYuY29tIHVzZXI3QGV4Ny5jb20gdXNlcjhAZXg4LmNvbSB1c2VyOUBleDkuY29tIHVzZXIxMEBleDEwLmNvbSB1c2VyMTFAZXgxMS5jb20gdXNlcjEyQGV4MTIuY29tIHVzZXIxM0BleDEzLmNvbWRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-6-v2-utf8-invalid",
+  "source": "crafted for 10032: v2-utf8-invalid",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-6.example.com/ HTTP/1.1\r\nHost: x10032-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 146\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wHtoIDigiDwn5iAIHhAeS56emRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-7-v2-utf8-len-mac",
+  "source": "crafted for 10032: v2-utf8-len-mac",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-7.example.com/ HTTP/1.1\r\nHost: x10032-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 190\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFhYmPDqcOpw6lkZO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggO2ggA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-8-v2-short",
+  "source": "crafted for 10032: v2-short",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-8.example.com/ HTTP/1.1\r\nHost: x10032-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 102\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFzaG9ydA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-9-v2-len-21",
+  "source": "crafted for 10032: v2-len-21",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-9.example.com/ HTTP/1.1\r\nHost: x10032-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 118\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFhYWFhYWFhYWFhYWFhYWFhYWFh\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-10-v2-len-22",
+  "source": "crafted for 10032: v2-len-22",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-10.example.com/ HTTP/1.1\r\nHost: x10032-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 122\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFkZGFhYWFhYWFhYWFhYWFhYWFhYQ==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-11-v2-invalid-b64",
+  "source": "crafted for 10032: v2-invalid-b64",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-11.example.com/ HTTP/1.1\r\nHost: x10032-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 126\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/w!!YmNkZEFCQ0RFRkdISUpLTE1OT1BRUlNU\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-12-v2-last-unit-retry",
+  "source": "crafted for 10032: v2-last-unit-retry",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-12.example.com/ HTTP/1.1\r\nHost: x10032-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFhYmNkZWZnaGkgMS4xLjEuMWRkQUJDREVGR0hJSktMTU5PUFFSU1Q=Q\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-13-v2-ending-unit-retry",
+  "source": "crafted for 10032: v2-ending-unit-retry",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-13.example.com/ HTTP/1.1\r\nHost: x10032-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFhYmNkZWZnaCAyLjIuMi4yZGRBQkNERUZHSElKS0xNTk9QUVJTVA===\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-14-v2-ending-unit-retry-pad",
+  "source": "crafted for 10032: v2-ending-unit-retry-pad",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-14.example.com/ HTTP/1.1\r\nHost: x10032-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 139\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFxcXFkZA==x\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-15-v2-nonascii",
+  "source": "crafted for 10032: v2-nonascii",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-15.example.com/ HTTP/1.1\r\nHost: x10032-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 128\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFhYmNkZEFCQ0RFRkdISUpLTE1OT1BRUlNUé\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-16-unknown-version",
+  "source": "crafted for 10032: unknown-version",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-16.example.com/ HTTP/1.1\r\nHost: x10032-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 142\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"cGxhaW4gdGV4dCB3aXRob3V0IG1hYyAzLjMuMy4zIGFAYi5jYw==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-17-no-value",
+  "source": "crafted for 10032: no-value",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-17.example.com/ HTTP/1.1\r\nHost: x10032-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 98\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" id=\"__VIEWSTATE\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-18-empty-value",
+  "source": "crafted for 10032: empty-value",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-18.example.com/ HTTP/1.1\r\nHost: x10032-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 90\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-19-id-over-name",
+  "source": "crafted for 10032: id-over-name",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-19.example.com/ HTTP/1.1\r\nHost: x10032-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 263\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"other\" id=\"__VIEWSTATE\" value=\"/wFieSBpZCA0LjQuNC40ZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /><input type=\"hidden\" name=\"__VIEWSTATE\" id=\"x\" value=\"/wFieSBuYW1lIDUuNS41LjVkZEFCQ0RFRkdISUpLTE1OT1BRUlNU\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-20-last-wins",
+  "source": "crafted for 10032: last-wins",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-20.example.com/ HTTP/1.1\r\nHost: x10032-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 245\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFmaXJzdCA2LjYuNi42ZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFzZWNvbmQgNy43LjcuN2RkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-21-uppercase-tag-charref",
+  "source": "crafted for 10032: uppercase-tag-charref",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-21.example.com/ HTTP/1.1\r\nHost: x10032-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 136\r\n\r\n",
+    "response_body": "<HTML><FORM><INPUT TYPE=hidden NAME=__VIEWSTATE VALUE=\"&#x2F;wFjciA4LjguOC44IGErYkBjLmRlZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\"></FORM></HTML>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-22-in-comment",
+  "source": "crafted for 10032: in-comment",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-22.example.com/ HTTP/1.1\r\nHost: x10032-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 117\r\n\r\n",
+    "response_body": "<html><!-- <input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFjIDkuOS45LjlkZEFCQ0RFRkdISUpLTE1OT1BRUlNU\" /> --></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-23-in-script",
+  "source": "crafted for 10032: in-script",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-23.example.com/ HTTP/1.1\r\nHost: x10032-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 134\r\n\r\n",
+    "response_body": "<html><script>var s='<input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFzIDkuOS45LjhkZEFCQ0RFRkdISUpLTE1OT1BRUlNU\" />';</script></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-24-split-3",
+  "source": "crafted for 10032: split-3",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-24.example.com/ HTTP/1.1\r\nHost: x10032-24.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 312\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"3\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFwYXJ0\" /><input type=\"hidden\" name=\"__VIEWSTATE1\" value=\"IG9uZSAx\" /><input type=\"hidden\" name=\"__VIEWSTATE2\" value=\"LjEuMS4yZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-25-split-1",
+  "source": "crafted for 10032: split-1",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-25.example.com/ HTTP/1.1\r\nHost: x10032-25.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 212\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"1\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFzaW5nbGUgc3BsaXQgMy4xLjEuMWRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-26-split-0-neg",
+  "source": "crafted for 10032: split-0-neg",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-26.example.com/ HTTP/1.1\r\nHost: x10032-26.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 201\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"-5\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFuZWcgMy4xLjEuMmRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-27-split-missing-part",
+  "source": "crafted for 10032: split-missing-part",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-27.example.com/ HTTP/1.1\r\nHost: x10032-27.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 244\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"3\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wF4eGRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /><input type=\"hidden\" name=\"__VIEWSTATE1\" value=\"AAAA\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-28-split-missing-main",
+  "source": "crafted for 10032: split-missing-main",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-28.example.com/ HTTP/1.1\r\nHost: x10032-28.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 157\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"2\" /><input type=\"hidden\" name=\"__VIEWSTATE1\" value=\"AAAA\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-29-split-bad-count",
+  "source": "crafted for 10032: split-bad-count",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-29.example.com/ HTTP/1.1\r\nHost: x10032-29.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 198\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"two\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFiYWQgY291bnRkZEFCQ0RFRkdISUpLTE1OT1BRUlNU\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-30-split-null-count",
+  "source": "crafted for 10032: split-null-count",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-30.example.com/ HTTP/1.1\r\nHost: x10032-30.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 190\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFudWxsIGNvdW50ZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-31-split-unicode-count",
+  "source": "crafted for 10032: split-unicode-count",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-31.example.com/ HTTP/1.1\r\nHost: x10032-31.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 253\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"٢\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFh\" /><input type=\"hidden\" name=\"__VIEWSTATE1\" value=\"cmFiaWMgdHdvZGRBQkNERUZHSElKS0xNTk9QUVJTVA==\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-32-split-null-part",
+  "source": "crafted for 10032: split-null-part",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-32.example.com/ HTTP/1.1\r\nHost: x10032-32.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 251\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"2\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wFudWxsIHBhcnQgNC4zLjIuMWRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /><input type=\"hidden\" name=\"__VIEWSTATE1\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-33-split-v1",
+  "source": "crafted for 10032: split-v1",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-33.example.com/ HTTP/1.1\r\nHost: x10032-33.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 228\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATEFIELDCOUNT\" value=\"2\" /><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"dDw8cD47IDcu\" /><input type=\"hidden\" name=\"__VIEWSTATE1\" value=\"Ny43LjF4eD4+\" /></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-34-no-inputs",
+  "source": "crafted for 10032: no-inputs",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-34.example.com/ HTTP/1.1\r\nHost: x10032-34.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 43\r\n\r\n",
+    "response_body": "<html><body>__VIEWSTATE &#65;</body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10032-35-non-input-other-name",
+  "source": "crafted for 10032: non-input-other-name",
+  "rules": [
+   10032
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10032-35.example.com/ HTTP/1.1\r\nHost: x10032-35.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 213\r\n\r\n",
+    "response_body": "<html><body><form><input type=\"hidden\" name=\"__VIEWSTATE\" value=\"/wF3aXRoIG1ldGEgMS4wLjAuOWRkQUJDREVGR0hJSktMTU5PUFFSU1Q=\" /></form><meta name=\"__other\" content=\"x\"><div name=\"__x\" id=\"y\">&#65;</div></body></html>"
+   }
+  ]
+ }
+]

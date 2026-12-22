@@ -1,0 +1,933 @@
+[
+ {
+  "name": "extra-10031-starts-with",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-0.example/p?q=Hello HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"hello world\"><img alt=\"HELLO\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-short-param",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-1.example/p?q=h&r= HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"hello\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-domain",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-2.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://evil.com/x\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-domain-port-userinfo",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-3.example/p?q=u@evil.com:8080&r=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"https://u@evil.com:8080/x\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-protocol",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-4.example/p?q=ftp HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"ftp://h/x\">x</a><a href=\"FILE:///etc\">y</a><a href=\"file://h/x\">z</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-protocol-file",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-5.example/p?q=file HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"file:///etc/passwd\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-token",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-6.example/p?q=abc&r=a=1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://h/x?abc/def\">x</a><a href=\"http://h/y?a=1\">y</a><a href=\"http://h/z?/abc\">z</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-token-after-fragment",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-7.example/p?q=abc HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://h/x#f?abc\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-param-starts-with-attr",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-8.example/p?q=http://h/xyz HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://h/x\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-relative-with-scheme",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-9.example/p?q=zz HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"zz\">a</a><a href=\"/r?u=http://h/\">b</a><a href=\"zzz\">c</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-relative-query",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-10.example/p?q=zz HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"?u=http://h/\">b</a><a href=\"zzz\">c</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-uri-syntax-space",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-11.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://evil.com/a b\">x</a><a href=\"http://evil.com/ok\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-uri-syntax-brace",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-12.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://evil.com/{x}\">x</a><a href=\"http://evil.com/%zz\">y</a><a href=\"http://evil.com/%41\">z</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-scheme-invalid",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-13.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"1http://evil.com/\">x</a><a href=\"h_t://evil.com/\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-unknown-schemes",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-14.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"ws://evil.com/\">x</a><a href=\"wss://evil.com/\">x</a><a href=\"android-app://evil.com/\">x</a><a href=\"data://evil.com/\">x</a><a href=\"zap://evil.com/\">x</a><a href=\"javascript://evil.com/\">x</a><a href=\"chrome://evil.com/\">x</a><a href=\"about://evil.com/\">x</a><a href=\"ldap://evil.com/\">x</a><a href=\"ssh://evil.com/\">x</a><a href=\"tel://evil.com/\">x</a><a href=\"git://evil.com/\">x</a><a href=\"s3://evil.com/\">x</a><a href=\"x-y.z+w://evil.com/\">x</a><a href=\"netdoc://evil.com/\">x</a><a href=\"gopher://evil.com/\">x</a><a href=\"https+x://evil.com/\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-url-prefix",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-15.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"url:http://evil.com/\">x</a><a href=\"URL:ftp://evil.com/\">y</a><a href=\"url:%41://evil.com/\">z</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-port-registry",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-16.example/p?q=a:b&r=a:-5&s=a:+5 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://a:b/\">x</a><a href=\"http://a:-5/\">y</a><a href=\"http://a:+5/\">z</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-port-big",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-17.example/p?q=a:99999999999 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://a:99999999999/\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-port-empty",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-18.example/p?q=a: HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://a:/\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-two-at",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-19.example/p?q=a@b@c HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://a@b@c/\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-ipv6",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-20.example/p?q=[::1]:80&r=[::1]&s=[1:2:3:4:5:6:7:8] HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://[::1]:80/\">x</a><a href=\"http://[::1]/\">y</a><a href=\"http://[1:2:3:4:5:6:7:8]/\">z</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-ipv6-v4",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-21.example/p?q=[::ffff:1.2.3.4] HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://[::ffff:1.2.3.4]/\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-ipv6-scope",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-22.example/p?q=[fe80::1%25eth0] HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://[fe80::1%25eth0]/\">x</a><a href=\"http://[fe80::1%eth0]/\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-ipv6-nfe",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-23.example/p?q=zz HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://[::99999999999.1.1.1]/\">x</a><a href=\"zzz\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-ipv4-big",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-24.example/p?q=99999999999.1.1.1 HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://99999999999.1.1.1/\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-host-others",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-25.example/p?q=a%E2%81%87b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http://a⁇b/\">x</a><a href=\"http://aéb/\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-unc",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-26.example/p?q=h HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"file:////h/share\">x</a><a href=\"http:////hh/x\">y</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-empty-authority",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-27.example/p?q=xx HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<a href=\"http:///xx\">x</a>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-unicode-lower",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-28.example/p?q=%C4%B0x HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"İxyz\"><input value=\"i̇xyz\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-refresh",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-29.example/p?q=evil.com&r=other HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"5; URL=http://evil.com/\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-refresh-space",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-30.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"5;url = http://evil.com/\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-refresh-rl",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-31.example/p?q=rl HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"0;url =x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-refresh-newline",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-32.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"5;url=http://evil.com/\nx\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-refresh-nodigit",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-33.example/p?q=evil.com HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"a;url=http://evil.com/\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-split",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-34.example/p?q=foo&r=bar HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta name=\"x\" content=\"a=foo, b ; bar\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-split-return",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-35.example/p?q=foo&r=fo HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta name=\"x\" content=\"foo;fooo\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-charset-skip",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-36.example/p?q=text/html HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-short",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-37.example/p?q=a HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta name=\"x\" content=\"a;b\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-meta-empty-after",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-38.example/p?q=xx HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"refresh\" content=\"1;url=   \">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-valueless-attr",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-39.example/p?q=checked HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input checked><input type=checked>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-entity-value",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-40.example/p?q=a%26b HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"a&amp;bc\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-comment-tags",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-41.example/p?q=hello HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<!-- <input value=\"hello\"> --><input value=\"hello\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-form-post",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c31-42.example/p HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "f=postval",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"postval1\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-xhtml",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-43.example/p?q=hello HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: application/xhtml+xml\r\n\r\n",
+    "response_body": "<input value=\"hello\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-not-html",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-44.example/p?q=hello HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\n\r\n",
+    "response_body": "<input value=\"hello\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-no-elements",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-45.example/p?q=hello HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "hello",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-no-params",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-46.example/p HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"hello\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-not-200",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-47.example/p?q=hello HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"hello\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10031-braces",
+  "source": "crafted for rule 10031",
+  "rules": [
+   10031
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c31-48.example/p?q=%7B0%7D HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<input value=\"{0}x\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

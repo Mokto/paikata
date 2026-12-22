@@ -1,0 +1,274 @@
+[
+ {
+  "name": "extra-90002-0-query",
+  "source": "crafted for 90002: query",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-0.example.com/?a=rO0ABXNyAEVvcmc&b=1&c=%C2%AC%C3%AD%00%05x HTTP/1.1\r\nHost: x90002-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-1-query-split",
+  "source": "crafted for 90002: query-split",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-1.example.com/?a=b=rO0ABXNyAEVvcmc&==rO0ABXNyAEVvcmc&=rO0ABXNyAEVvcmc&rO0ABXNyAEVvcmc&a== HTTP/1.1\r\nHost: x90002-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-2-query-encoded-percent",
+  "source": "crafted for 90002: query-encoded-percent",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-2.example.com/?a=%25C2rO0ABXNyAEVvcmc HTTP/1.1\r\nHost: x90002-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-3-req-header",
+  "source": "crafted for 90002: req-header",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-3.example.com/ HTTP/1.1\r\nHost: x90002-3.example.com\r\nX-Custom-Info: rO0ABXNyAEVvcmc\r\nX-Other:   %C2%AC%C3%AD%00%05\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-4-req-cookie",
+  "source": "crafted for 90002: req-cookie",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-4.example.com/ HTTP/1.1\r\nHost: x90002-4.example.com\r\nCookie: a=rO0ABXNyAEVvcmc; b=c; d=%C2%AC%C3%AD%00%05; e=\"rO0ABXNyAEVvcmc\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-5-resp-header",
+  "source": "crafted for 90002: resp-header",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-5.example.com/ HTTP/1.1\r\nHost: x90002-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-J: rO0ABXNyAEVvcmc\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-6-resp-cookie",
+  "source": "crafted for 90002: resp-cookie",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-6.example.com/ HTTP/1.1\r\nHost: x90002-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nSet-Cookie: s=rO0ABXNyAEVvcmc; Path=/; HttpOnly\r\nSet-Cookie: v=rO0ABXNyAEVvcmc; Version=1; Path=/p; Domain=.example.com\r\nSet-Cookie2: w=rO0ABXNyAEVvcmc; Version=1\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-7-resp-body-bytes",
+  "source": "crafted for 90002: resp-body-bytes",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-7.example.com/ HTTP/1.1\r\nHost: x90002-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/x-java-serialized-object\r\nContent-Length: 6\r\n\r\n",
+    "response_body": {
+     "base64": "rO0ABXNy"
+    }
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-8-resp-body-b64",
+  "source": "crafted for 90002: resp-body-b64",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-8.example.com/ HTTP/1.1\r\nHost: x90002-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 24\r\n\r\n",
+    "response_body": "rO0ABXNyAEVvcmc trailing"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-9-resp-body-b64-not-start",
+  "source": "crafted for 90002: resp-body-b64-not-start",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-9.example.com/ HTTP/1.1\r\nHost: x90002-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 16\r\n\r\n",
+    "response_body": " rO0ABXNyAEVvcmc"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-10-resp-body-short",
+  "source": "crafted for 90002: resp-body-short",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-10.example.com/ HTTP/1.1\r\nHost: x90002-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\n\r\n",
+    "response_body": {
+     "base64": "rO0A"
+    }
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-11-req-body-bytes",
+  "source": "crafted for 90002: req-body-bytes",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://x90002-11.example.com/ HTTP/1.1\r\nHost: x90002-11.example.com\r\nContent-Type: application/octet-stream\r\n\r\n",
+    "request_body": "rO0ABXNyAEVvcmc",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-12-dup-header",
+  "source": "crafted for 90002: dup-header",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-12.example.com/ HTTP/1.1\r\nHost: x90002-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-J: rO0ABXNyAEVvcmc\r\nX-J: rO0ABXNyAEVvcmc\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "x"
+   }
+  ]
+ },
+ {
+  "name": "extra-90002-13-gzip-encoded-body",
+  "source": "crafted for 90002: gzip-encoded-body",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90002-13.example.com/ HTTP/1.1\r\nHost: x90002-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Encoding: gzip\r\nContent-Length: 4\r\n\r\n",
+    "response_body": {
+     "base64": "rO0ABQ=="
+    }
+   }
+  ]
+ }
+]

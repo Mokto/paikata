@@ -1,0 +1,192 @@
+[
+ {
+  "name": "extra-10056-token",
+  "source": "crafted for rule 10056: token",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://token.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token: 97b958\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-link",
+  "source": "crafted for rule 10056: link",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://link.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token-Link: /_profiler/97b958\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-both-token-first",
+  "source": "crafted for rule 10056: both-token-first",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://both-token-first.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token: 97b958\r\nX-Debug-Token-Link: /_profiler/97b958\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-multi-link",
+  "source": "crafted for rule 10056: multi-link",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://multi-link.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-debug-token-link: /a\r\nX-DEBUG-TOKEN-LINK: /b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-token-prefixed-first",
+  "source": "crafted for rule 10056: token-prefixed-first",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://token-prefixed-first.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Tokens: zz\r\nX-Debug-Token: 1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-token-empty",
+  "source": "crafted for rule 10056: token-empty",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://token-empty.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-link-nel",
+  "source": "crafted for rule 10056: link-nel",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://link-nel.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token-Link: /ab\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-token-lone-cr",
+  "source": "crafted for rule 10056: token-lone-cr",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://token-lone-cr.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token: a\rb\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-prefixed-only",
+  "source": "crafted for rule 10056: prefixed-only",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://prefixed-only.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Debug-Token-Foo: 1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10056-500",
+  "source": "crafted for rule 10056: 500",
+  "rules": [
+   10056
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://500.b1-10056.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/html\r\nX-Debug-Token: 1\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

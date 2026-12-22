@@ -1,0 +1,9 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><head><base href="/b/dir/"></head><body>
+<a href="rel1">rel</a> <a href="/abs1">abs</a> <a href="../up1">up</a>
+<p>see /inline-abs and ./inline-dot and ../inline-dotdot and http://127.0.0.1:8081/inline-full</p>
+<p>also /b/inline-in-basepath for base path</p>
+<a href="/page2">p2</a>
+</body></html>

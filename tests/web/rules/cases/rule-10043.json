@@ -1,0 +1,154 @@
+[
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotStatusOk",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotStatusOk",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 406\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfResponseIsNotHtml",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfResponseIsNotHtml",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: application/json\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasNoContentType",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfResponseHasNoContentType",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: \r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name= HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamValuesNotUsedInJsEvent",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamValuesNotUsedInJsEvent",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><img src=\"x.jpg\" onerror=alert(\"Error\")></img></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasUnknownJsEvent",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldNotRaiseAlertIfResponseHasUnknownJsEvent",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><img src=\"x.jpg\" onblah=fred></img></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10043-UserControlledJavascriptEventScanRuleUnitTest.shouldRaiseAlertIfRequestParamValuesUsedInJsEvent",
+  "source": "UserControlledJavascriptEventScanRuleUnitTest.java shouldRaiseAlertIfRequestParamValuesUsedInJsEvent",
+  "rules": [
+   10043
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=here&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "<html><img src=\"x.jpg\" onerror=fred></img></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

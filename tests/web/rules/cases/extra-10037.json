@@ -1,0 +1,249 @@
+[
+ {
+  "name": "extra-10037-single",
+  "source": "crafted for rule 10037: single",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://single.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-lower",
+  "source": "crafted for rule 10037: lower",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://lower.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nx-powered-by: Express\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-empty",
+  "source": "crafted for rule 10037: empty",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://empty.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-multi",
+  "source": "crafted for rule 10037: multi",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://multi.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP/5.4\r\nServer: x\r\nx-powered-by: ASP.NET\r\nX-POWERED-BY: Servlet\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-longer-name-first",
+  "source": "crafted for rule 10037: longer-name-first",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://longer-name-first.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By-Plesk: PleskLin\r\nX-Powered-By: PHP\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-longer-name-only",
+  "source": "crafted for rule 10037: longer-name-only",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://longer-name-only.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By-Plesk: PleskLin\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-nel",
+  "source": "crafted for rule 10037: nel",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://nel.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHPtail\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-lone-cr",
+  "source": "crafted for rule 10037: lone-cr",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://lone-cr.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: PHP\rtail\r\nX-Powered-By: two\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-ls",
+  "source": "crafted for rule 10037: ls",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://ls.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: a b\r\nX-Powered-By: c d\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-spaces",
+  "source": "crafted for rule 10037: spaces",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://spaces.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n  X-Powered-By   :   PHP  \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-404",
+  "source": "crafted for rule 10037: 404",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://404.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\nX-Powered-By: PHP\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-body-only",
+  "source": "crafted for rule 10037: body-only",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://body-only.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "X-Powered-By: PHP",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10037-non-ascii",
+  "source": "crafted for rule 10037: non-ascii",
+  "rules": [
+   10037
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://non-ascii.b1-10037.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Powered-By: café 😀\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

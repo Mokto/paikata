@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body>
+<a href="/w/13/child">c</a>
+<a href="/w/n13">n</a>
+</body></html>

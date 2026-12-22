@@ -1,0 +1,458 @@
+[
+ {
+  "name": "extra-10115-0-each-domain-src",
+  "source": "crafted for 10115: each-domain-src",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-0.example.com/ HTTP/1.1\r\nHost: x10115-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 529\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.polyfill.io/x0.js\"></script><script src=\"https://cdn.bootcss.com/x1.js\"></script><script src=\"https://cdn.bootcdn.net/x2.js\"></script><script src=\"https://cdn.staticfile.net/x3.js\"></script><script src=\"https://cdn.staticfile.org/x4.js\"></script><script src=\"https://cdn.unionadjs.com/x5.js\"></script><script src=\"https://cdn.xhsbpza.com/x6.js\"></script><script src=\"https://cdn.union.macoms.la/x7.js\"></script><script src=\"https://cdn.newcrbpc.com/x8.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-1-upper-src",
+  "source": "crafted for 10115: upper-src",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-1.example.com/ HTTP/1.1\r\nHost: x10115-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 94\r\n\r\n",
+    "response_body": "<html><head></head><body><SCRIPT SRC=\"HTTPS://CDN.POLYFILL.IO/V3/A.JS\"></SCRIPT></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-2-src-trailing-nonword",
+  "source": "crafted for 10115: src-trailing-nonword",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-2.example.com/ HTTP/1.1\r\nHost: x10115-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 224\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://polyfill.io/\"></script><script src=\"https://polyfill.io/a/\"></script><script src=\"https://polyfill.io/a.js?\"></script><script>var a=\"https://polyfill.io/\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-3-src-newline-and-space",
+  "source": "crafted for 10115: src-newline-and-space",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-3.example.com/ HTTP/1.1\r\nHost: x10115-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 213\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://\npolyfill.io/a\"></script><script src=\" https://polyfill.io/a\"></script><script src=\"//polyfill.io/a\"></script><script src=\"ftp://polyfill.io/a\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-4-src-unicode-fold",
+  "source": "crafted for 10115: src-unicode-fold",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-4.example.com/ HTTP/1.1\r\nHost: x10115-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 226\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://bootcſs.com/a\"></script><script src=\"https://polyfill.io/aK\"></script><script src=\"https://polyfill.io/aé\"></script><script src=\"https://polyfill.io/a_\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-5-src-wildcard-dot",
+  "source": "crafted for 10115: src-wildcard-dot",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-5.example.com/ HTTP/1.1\r\nHost: x10115-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 84\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://polyfillXio/a\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-6-src-two-patterns",
+  "source": "crafted for 10115: src-two-patterns",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-6.example.com/ HTTP/1.1\r\nHost: x10115-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 95\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"http://polyfill.io/bootcss.com/x\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-7-src-entities",
+  "source": "crafted for 10115: src-entities",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-7.example.com/ HTTP/1.1\r\nHost: x10115-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 94\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://polyfill&#46;io/a&amp;b\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-8-high-suppresses-low",
+  "source": "crafted for 10115: high-suppresses-low",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-8.example.com/ HTTP/1.1\r\nHost: x10115-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 131\r\n\r\n",
+    "response_body": "<html><head></head><body><script>var u=\"https://bootcdn.net/x\";</script><script src=\"https://polyfill.io/a\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-9-low-basic",
+  "source": "crafted for 10115: low-basic",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-9.example.com/ HTTP/1.1\r\nHost: x10115-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 124\r\n\r\n",
+    "response_body": "<html><head></head><body><script>\nvar s = \"https://polyfill.io/v3/polyfill.min.js\"; load(s);\nnext();\n</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-10-low-two-scripts",
+  "source": "crafted for 10115: low-two-scripts",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-10.example.com/ HTTP/1.1\r\nHost: x10115-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 130\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"http://staticfile.org/b\";</script><script>b=\"https://union.macoms.la/c\"</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-11-low-two-domains-one-script",
+  "source": "crafted for 10115: low-two-domains-one-script",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-11.example.com/ HTTP/1.1\r\nHost: x10115-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 110\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"https://newcrbpc.com/z\"; b=\"https://polyfill.io/y\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-12-low-contains-no-regex-then-next",
+  "source": "crafted for 10115: low-contains-no-regex-then-next",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-12.example.com/ HTTP/1.1\r\nHost: x10115-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 101\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"polyfill.io/x\"; b=\"https://bootcss.com/q\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-13-low-upper-content",
+  "source": "crafted for 10115: low-upper-content",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-13.example.com/ HTTP/1.1\r\nHost: x10115-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 82\r\n\r\n",
+    "response_body": "<html><head></head><body><script>A=\"HTTPS://POLYFILL.IO/X\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-14-low-wildcard-earlier",
+  "source": "crafted for 10115: low-wildcard-earlier",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-14.example.com/ HTTP/1.1\r\nHost: x10115-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 110\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"http://polyfillXio/aa\"; b=\"https://polyfill.io/bb\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-15-low-dotless-i",
+  "source": "crafted for 10115: low-dotless-i",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-15.example.com/ HTTP/1.1\r\nHost: x10115-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 83\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"https://polyfİll.io/a\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-16-low-kelvin-lower",
+  "source": "crafted for 10115: low-kelvin-lower",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-16.example.com/ HTTP/1.1\r\nHost: x10115-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 84\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"https://polyfill.io/K\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-17-low-src-and-content",
+  "source": "crafted for 10115: low-src-and-content",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-17.example.com/ HTTP/1.1\r\nHost: x10115-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 97\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"/local.js\">x=\"https://polyfill.io/q\"</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-18-low-only-nonword-tail",
+  "source": "crafted for 10115: low-only-nonword-tail",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-18.example.com/ HTTP/1.1\r\nHost: x10115-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 81\r\n\r\n",
+    "response_body": "<html><head></head><body><script>x=\"https://polyfill.io/\";</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-19-not-html",
+  "source": "crafted for 10115: not-html",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-19.example.com/ HTTP/1.1\r\nHost: x10115-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 45\r\n\r\n",
+    "response_body": "<script src=\"https://polyfill.io/a\"></script>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-20-empty-body",
+  "source": "crafted for 10115: empty-body",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-20.example.com/ HTTP/1.1\r\nHost: x10115-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-21-not-200",
+  "source": "crafted for 10115: not-200",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-21.example.com/ HTTP/1.1\r\nHost: x10115-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 84\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://polyfill.io/a\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-22-comment-script",
+  "source": "crafted for 10115: comment-script",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-22.example.com/ HTTP/1.1\r\nHost: x10115-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 93\r\n\r\n",
+    "response_body": "<html><head></head><body><!-- <script src=\"https://polyfill.io/a\"></script> --></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10115-23-unclosed-script",
+  "source": "crafted for 10115: unclosed-script",
+  "rules": [
+   10115
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10115-23.example.com/ HTTP/1.1\r\nHost: x10115-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 73\r\n\r\n",
+    "response_body": "<html><head></head><body><script>a=\"https://polyfill.io/a\";</body></html>"
+   }
+  ]
+ }
+]

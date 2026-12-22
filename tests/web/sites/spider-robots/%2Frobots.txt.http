@@ -1,0 +1,20 @@
+HTTP/1.1 200 OK
+Content-Type: text/plain
+
+User-agent: *
+Disallow: /r/disallowed
+Allow: /r/allowed
+disallow:/r/lower
+ALLOW:   /r/upper-allow   
+Disallow: /r/wild*
+Disallow: /r/mid*dle
+Disallow: /r/commented # comment
+# Disallow: /r/fully-commented
+Disallow: <b>/r/tagged</b>
+Disallow:
+Disallow: *
+Sitemap: http://127.0.0.1:8081/r/sitemap-from-robots.xml
+Crawl-delay: 10
+Disallow: /r/crlf
+Disallow: r/relative
+Noindex: /r/noindex

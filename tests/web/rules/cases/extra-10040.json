@@ -1,0 +1,325 @@
+[
+ {
+  "name": "extra-10040-0-all-attrs-order",
+  "source": "crafted for 10040: all-attrs-order",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-0.example.com/ HTTP/1.1\r\nHost: x10040-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 318\r\n\r\n",
+    "response_body": "<html><head></head><body><img src=\"http://a/1\" usemap=\"http://a/m\"><table background=\"HTTP://a/bg\"><tr><td>x</td></tr></table><object classid=\"http:c\" codebase=\"http://a/cb\" data=\"http://a/d\"></object><menuitem icon=\"http://a/i\"><form action=\"http://a/f\"><button formaction=\"hTtP://a/b\">b</button></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-1-script-src",
+  "source": "crafted for 10040: script-src",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-1.example.com/ HTTP/1.1\r\nHost: x10040-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 102\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"http://a/s.js\"></script><img src=\"http://a/i.png\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-2-SCRIPT-upper",
+  "source": "crafted for 10040: SCRIPT-upper",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-2.example.com/ HTTP/1.1\r\nHost: x10040-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 76\r\n\r\n",
+    "response_body": "<html><head></head><body><SCRIPT SRC=\"Http://a/s.js\"></SCRIPT></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-3-http-request",
+  "source": "crafted for 10040: http-request",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://x10040-3.example.com/ HTTP/1.1\r\nHost: x10040-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 61\r\n\r\n",
+    "response_body": "<html><head></head><body><img src=\"http://a/1\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-4-https-values",
+  "source": "crafted for 10040: https-values",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-4.example.com/ HTTP/1.1\r\nHost: x10040-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 165\r\n\r\n",
+    "response_body": "<html><head></head><body><img src=\"https://a/1\"><img src=\"//a/2\"><img src=\" http://a/3\"><img src=\"httpx://a\"><img src=\"http\"><img src=\"http:\"><img src></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-5-entities",
+  "source": "crafted for 10040: entities",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-5.example.com/ HTTP/1.1\r\nHost: x10040-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 121\r\n\r\n",
+    "response_body": "<html><head></head><body><img src=\"&#104;ttp://a/e\"><img src=\"http&#58;//a/f\"><a href=\"http://a/link\">l</a></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-6-comment-and-cdata",
+  "source": "crafted for 10040: comment-and-cdata",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-6.example.com/ HTTP/1.1\r\nHost: x10040-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 94\r\n\r\n",
+    "response_body": "<html><head></head><body><!-- <img src=\"http://a/c\"> --><img src=\"https://a/ok\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-7-only-comment",
+  "source": "crafted for 10040: only-comment",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-7.example.com/ HTTP/1.1\r\nHost: x10040-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 82\r\n\r\n",
+    "response_body": "<html><head></head><body><!-- <script src=\"http://a/c\"></script> --></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-8-empty-body",
+  "source": "crafted for 10040: empty-body",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-8.example.com/ HTTP/1.1\r\nHost: x10040-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 0\r\n\r\n",
+    "response_body": ""
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-9-not-html",
+  "source": "crafted for 10040: not-html",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-9.example.com/ HTTP/1.1\r\nHost: x10040-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 18\r\n\r\n",
+    "response_body": "{\"src\":\"http://a\"}"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-10-no-ctype",
+  "source": "crafted for 10040: no-ctype",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-10.example.com/ HTTP/1.1\r\nHost: x10040-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Length: 61\r\n\r\n",
+    "response_body": "<html><head></head><body><img src=\"http://a/1\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-11-namespaced-tag",
+  "source": "crafted for 10040: namespaced-tag",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-11.example.com/ HTTP/1.1\r\nHost: x10040-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 116\r\n\r\n",
+    "response_body": "<html><head></head><body><svg><svg:image src=\"http://a/n\"/><foo:bar data=\"http://a/x\"></foo:bar></svg></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-12-dotless-i",
+  "source": "crafted for 10040: dotless-i",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-12.example.com/ HTTP/1.1\r\nHost: x10040-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 104\r\n\r\n",
+    "response_body": "<html><head></head><body><img src=\"İhttp://a/x\"><img src=\"ſhttp://a\"><img src=\"HTTP:İ\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-13-frame-iframe-embed",
+  "source": "crafted for 10040: frame-iframe-embed",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-13.example.com/ HTTP/1.1\r\nHost: x10040-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 186\r\n\r\n",
+    "response_body": "<html><head></head><body><iframe src=\"http://a/f\"></iframe><embed src=\"http://a/e\"><video src=\"http://a/v\"><source src=\"http://a/s\"></video><audio src=\"http://a/a\"></audio></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-14-not-200",
+  "source": "crafted for 10040: not-200",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-14.example.com/ HTTP/1.1\r\nHost: x10040-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 73\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"http://a/x\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-15-unclosed-script-then-img",
+  "source": "crafted for 10040: unclosed-script-then-img",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-15.example.com/ HTTP/1.1\r\nHost: x10040-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 86\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"http://a/1\"><img src=\"http://a/2\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10040-16-server-tag",
+  "source": "crafted for 10040: server-tag",
+  "rules": [
+   10040
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10040-16.example.com/ HTTP/1.1\r\nHost: x10040-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 83\r\n\r\n",
+    "response_body": "<html><head></head><body><% x %><?php echo 1 ?><img src=\"http://a/p\"></body></html>"
+   }
+  ]
+ }
+]

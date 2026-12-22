@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "paikata",
+          "version": "0.21.0"
+        }
+      },
+      "properties": {
+        "diagnostics": [],
+        "failed_scopes": []
+      },
+      "results": [
+        {
+          "level": "warning",
+          "message": {
+            "text": "CSP: Failure to Define Directive with No Fallback: https://www.zaproxy.org/docs/alerts/10055-13/ Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-13/ and repeat the passive check after the change."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "02c4e763cd0ae2ea5afb65131f60727ad75c682f4e225d5bfa6572dd47b26cb2"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "1fd896c414f507a55ad0ecc8edb5c7f48ee7fd1ca24c3bdcba6a50161a1b6fe5",
+            "kev": null,
+            "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-13/ and repeat the passive check after the change.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "MEDIUM"
+          },
+          "ruleId": "zap/10055-13"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "CSP: Meta Policy Invalid Directive: https://www.zaproxy.org/docs/alerts/10055-11/ Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-11/ and repeat the passive check after the change."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "0ccf268a87a8ed66ffe90105e74543cc6d48f2ca6c4a32fd6bb0037ca003e2b0"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "54d94cb9b46a363ff598b1d2fbca1eaed54fc051f805429f6df74c0e500e7238",
+            "kev": null,
+            "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-11/ and repeat the passive check after the change.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "MEDIUM"
+          },
+          "ruleId": "zap/10055-11"
+        },
+        {
+          "level": "warning",
+          "message": {
+            "text": "Missing Anti-clickjacking Header: https://www.zaproxy.org/docs/alerts/10020-1/ Set a Content-Security-Policy frame-ancestors directive and verify legitimate embeds."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "23e8cc5c26c0f9dc8db6caf003de7852ebb9306ce313c2c160b8deac8d96c7e0"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "fbd13b92aa46a22961fe200b54c9766f2621702c47328ef1c4ab6c12fab4b99f",
+            "kev": null,
+            "remediation": "Set a Content-Security-Policy frame-ancestors directive and verify legitimate embeds.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "MEDIUM"
+          },
+          "ruleId": "zap/10020-1"
+        },
+        {
+          "level": "note",
+          "message": {
+            "text": "CSP: Notices: https://www.zaproxy.org/docs/alerts/10055-3/ Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-3/ and repeat the passive check after the change."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "565ae8d5b5da0e16df7e0e1761576fccafb5a2e28a4b4e4693d38dbde505714e"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "51d5b1a3eae66ee53ec1a07f775c1d4a89e8c4bbec76fadee5ef9c89f6dfdb86",
+            "kev": null,
+            "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10055-3/ and repeat the passive check after the change.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "LOW"
+          },
+          "ruleId": "zap/10055-3"
+        },
+        {
+          "level": "note",
+          "message": {
+            "text": "X-Content-Type-Options Header Missing: https://www.zaproxy.org/docs/alerts/10021/ Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "6400d8df3f09baa400df0ecdf5dc54a12de15f477586d55fa78894ff03ff946f"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "689376b8cea218ca4e27507324acb26e8b101bb88649d9752fc8baf0b6b758e7",
+            "kev": null,
+            "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "LOW"
+          },
+          "ruleId": "zap/10021"
+        },
+        {
+          "level": "note",
+          "message": {
+            "text": "Modern Web Application: https://www.zaproxy.org/docs/alerts/10109/ Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10109/ and repeat the passive check after the change."
+          },
+          "partialFingerprints": {
+            "wipSec/v1": "0078ba4ddf3831b13f4f9554e71bb72f79a118ade868fbe5786a8b1eec03c269"
+          },
+          "properties": {
+            "epss": null,
+            "issue_id": "88d3d7dc6f2b23daf4dd900041d19309c676f0001df9d840f948d9f2b8887ae7",
+            "kev": null,
+            "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10109/ and repeat the passive check after the change.",
+            "scope": "web:http://127.0.0.1:8081",
+            "severity": "UNKNOWN"
+          },
+          "ruleId": "zap/10109"
+        }
+      ]
+    }
+  ]
+}

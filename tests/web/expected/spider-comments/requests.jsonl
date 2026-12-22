@@ -1,0 +1,10 @@
+{"method": "GET", "target": "/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/robots.txt", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/sitemap.xml", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"]], "body": ""}
+{"method": "GET", "target": "/c/commented-link", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/c/plain-url", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/c/proto-rel", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/c/comment-inline", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/c/img.png", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}
+{"method": "GET", "target": "/c/doctype.dtd", "headers": [["host", "127.0.0.1:8081"], ["user-agent", ""], ["pragma", "no-cache"], ["cache-control", "no-cache"], ["referer", "http://127.0.0.1:8081/"]], "body": ""}

@@ -1,0 +1,1370 @@
+[
+ {
+  "name": "extra-10035-https-missing",
+  "source": "crafted for rule 10035: https-missing",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://https-missing.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-https-missing-404",
+  "source": "crafted for rule 10035: https-missing-404",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://https-missing-404.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-https-missing-empty",
+  "source": "crafted for rule 10035: https-missing-empty",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://https-missing-empty.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-http-missing",
+  "source": "crafted for rule 10035: http-missing",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://http-missing.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-http-sts",
+  "source": "crafted for rule 10035: http-sts",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://http-sts.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-relative",
+  "source": "crafted for rule 10035: redir-relative",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-relative.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: /next\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-relative-dot",
+  "source": "crafted for rule 10035: redir-relative-dot",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-relative-dot.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: next?a=b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-netpath",
+  "source": "crafted for rule 10035: redir-netpath",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-netpath.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: //redir-netpath.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-same",
+  "source": "crafted for rule 10035: redir-same",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-same.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-same.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-same-upper-scheme",
+  "source": "crafted for rule 10035: redir-same-upper-scheme",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-same-upper-scheme.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: HTTPS://redir-same-upper-scheme.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-same-upper-host",
+  "source": "crafted for rule 10035: redir-same-upper-host",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-same-upper-host.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://REDIR-SAME-UPPER-HOST.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-same-port443",
+  "source": "crafted for rule 10035: redir-same-port443",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-same-port443.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-same-port443.b1-10035.example:443/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-req-port443",
+  "source": "crafted for rule 10035: redir-req-port443",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-req-port443.b1-10035.example:443/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-req-port443.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-both-port",
+  "source": "crafted for rule 10035: redir-both-port",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-both-port.b1-10035.example:8443/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-both-port.b1-10035.example:8443/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-http",
+  "source": "crafted for rule 10035: redir-http",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-http.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: http://redir-http.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-other",
+  "source": "crafted for rule 10035: redir-other",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-other.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://elsewhere.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-none",
+  "source": "crafted for rule 10035: redir-none",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-none.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-empty",
+  "source": "crafted for rule 10035: redir-empty",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-empty.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-opaque",
+  "source": "crafted for rule 10035: redir-opaque",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-opaque.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https:opaque\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-mailto",
+  "source": "crafted for rule 10035: redir-mailto",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-mailto.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: mailto:a@b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-badescape",
+  "source": "crafted for rule 10035: redir-badescape",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-badescape.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-badescape.b1-10035.example/%zz\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-badhost",
+  "source": "crafted for rule 10035: redir-badhost",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-badhost.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://ho%zzst/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-hostesc",
+  "source": "crafted for rule 10035: redir-hostesc",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-hostesc.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-hostesc.b1-10035.ex%61mple/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-space",
+  "source": "crafted for rule 10035: redir-space",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-space.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-space.b1-10035.example/a b\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-userinfo",
+  "source": "crafted for rule 10035: redir-userinfo",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-userinfo.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://u:p@redir-userinfo.b1-10035.example/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-302",
+  "source": "crafted for rule 10035: redir-302",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-302.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 302 Found\r\nContent-Type: text/html\r\nLocation: /x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-304",
+  "source": "crafted for rule 10035: redir-304",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-304.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 304 Not Modified\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-399",
+  "source": "crafted for rule 10035: redir-399",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-399.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 399 Odd\r\nContent-Type: text/html\r\nLocation: /x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-200-rel",
+  "source": "crafted for rule 10035: redir-200-rel",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-200-rel.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nLocation: /x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-badport",
+  "source": "crafted for rule 10035: redir-badport",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-badport.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://redir-badport.b1-10035.example:99999/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-ipv6",
+  "source": "crafted for rule 10035: redir-ipv6",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://[::1]/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https://[::1]/x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-ws",
+  "source": "crafted for rule 10035: redir-ws",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-ws.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation:   /x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-scheme-only",
+  "source": "crafted for rule 10035: redir-scheme-only",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-scheme-only.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: https:\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-redir-fragment",
+  "source": "crafted for rule 10035: redir-fragment",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://redir-fragment.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 301 Moved Permanently\r\nContent-Type: text/html\r\nLocation: #frag\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-multi",
+  "source": "crafted for rule 10035: multi",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://multi.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=1\r\nstrict-transport-security: max-age=2\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-multi-bad",
+  "source": "crafted for rule 10035: multi-bad",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://multi-bad.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=0\r\nStrict-Transport-Security: “x”\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-ok",
+  "source": "crafted for rule 10035: ok",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://ok.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=31536000; includeSubDomains; preload\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero",
+  "source": "crafted for rule 10035: zero",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero-upper",
+  "source": "crafted for rule 10035: zero-upper",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero-upper.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: MAX-AGE = '0'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero-quoted",
+  "source": "crafted for rule 10035: zero-quoted",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero-quoted.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=\"0\"\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero-leading",
+  "source": "crafted for rule 10035: zero-leading",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero-leading.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=00300\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero-spaces",
+  "source": "crafted for rule 10035: zero-spaces",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero-spaces.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: includeSubDomains; max-age =  0 ; preload\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero-mixquotes",
+  "source": "crafted for rule 10035: zero-mixquotes",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero-mixquotes.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age='\"0\"'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-zero-quotes-order",
+  "source": "crafted for rule 10035: zero-quotes-order",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://zero-quotes-order.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=\"'0'\"\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-missing-val",
+  "source": "crafted for rule 10035: missing-val",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://missing-val.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-missing-all",
+  "source": "crafted for rule 10035: missing-all",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://missing-all.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: includeSubDomains\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-empty",
+  "source": "crafted for rule 10035: empty",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://empty.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: \r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-quoted",
+  "source": "crafted for rule 10035: quoted",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://quoted.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: \"max-age=31536000\"\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-single-quoted",
+  "source": "crafted for rule 10035: single-quoted",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://single-quoted.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: 'max-age=31536000'\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-plus",
+  "source": "crafted for rule 10035: plus",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://plus.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: +max-age=5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-pipe",
+  "source": "crafted for rule 10035: pipe",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://pipe.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: |max-age=5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-later-quote",
+  "source": "crafted for rule 10035: later-quote",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://later-quote.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=5; 'max\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-curly",
+  "source": "crafted for rule 10035: curly",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://curly.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=“31536000”\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-tab",
+  "source": "crafted for rule 10035: tab",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://tab.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=1;\tpreload\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-nbsp",
+  "source": "crafted for rule 10035: nbsp",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://nbsp.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=1; preload\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-del",
+  "source": "crafted for rule 10035: del",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://del.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-xprefix",
+  "source": "crafted for rule 10035: xprefix",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://xprefix.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: xmax-age=1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-underscore",
+  "source": "crafted for rule 10035: underscore",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://underscore.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: _max-age=0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-dash",
+  "source": "crafted for rule 10035: dash",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://dash.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: -max-age=0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-digit-prefix",
+  "source": "crafted for rule 10035: digit-prefix",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://digit-prefix.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: 1max-age=0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-neg",
+  "source": "crafted for rule 10035: neg",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://neg.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=-1\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-float",
+  "source": "crafted for rule 10035: float",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://float.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=1.5\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-both",
+  "source": "crafted for rule 10035: both",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://both.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=10; max-age=0\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-quote-then-zero",
+  "source": "crafted for rule 10035: quote-then-zero",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://quote-then-zero.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age = ' \" 0 \" ' x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-evidence-trailing",
+  "source": "crafted for rule 10035: evidence-trailing",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://evidence-trailing.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=0   ;x\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-kelvin",
+  "source": "crafted for rule 10035: kelvin",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://kelvin.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=0 K\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-sharp-s",
+  "source": "crafted for rule 10035: sharp-s",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://sharp-s.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: MAX-AGE=5 \"ſmax\r\n\r\n",
+    "response_body": "<html>x</html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-meta-https",
+  "source": "crafted for rule 10035: meta-https",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://meta-https.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nStrict-Transport-Security: max-age=10\r\n\r\n",
+    "response_body": "<meta http-equiv=\"Strict-Transport-Security\" content=\"max-age=1\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-meta-http",
+  "source": "crafted for rule 10035: meta-http",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-http.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<META HTTP-EQUIV=\"strict-transport-security\" CONTENT=\"max-age=1\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-meta-https-missing",
+  "source": "crafted for rule 10035: meta-https-missing",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://meta-https-missing.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta name=x><meta http-equiv=STRICT-TRANSPORT-SECURITY content=x><meta http-equiv=\"Strict-Transport-Security\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-meta-ent",
+  "source": "crafted for rule 10035: meta-ent",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-ent.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<meta http-equiv=\"Strict&#45;Transport-Security\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10035-meta-plain",
+  "source": "crafted for rule 10035: meta-plain",
+  "rules": [
+   10035
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://meta-plain.b1-10035.example/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<meta http-equiv=\"Strict-Transport-Security\">",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

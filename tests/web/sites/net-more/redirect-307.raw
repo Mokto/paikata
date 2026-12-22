@@ -1,0 +1,4 @@
+HTTP/1.1 307 Temporary Redirect
+Location: /basic?from=307
+Content-Length: 0
+

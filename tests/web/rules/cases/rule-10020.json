@@ -1,0 +1,420 @@
+[
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsDeny",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsDeny",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: DENY\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsDenyLc",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsDenyLc",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: deny\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsDenyMc",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsDenyMc",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: dEnY\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsSameOrigin",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsSameOrigin",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: SAMEORIGIN\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsAllowFrom",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsAllowFrom",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: ALLOW-FROM https://www.anotherdomain.com/\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptions",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptions",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptionsErrorLow",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptionsErrorLow (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptionsErrorMed",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptionsErrorMed",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptionsErrorHigh",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptionsErrorHigh (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptionsPlainTextLow",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptionsPlainTextLow (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/plain;charset=ISO-8859-1\r\nContent-Length: 4\r\n\r\n",
+    "response_body": "Blah",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptionsPlainTextMed",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptionsPlainTextMed",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/plain;charset=ISO-8859-1\r\nContent-Length: 4\r\n\r\n",
+    "response_body": "blah",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.noXframeOptionsPlainTextHigh",
+  "source": "AntiClickjackingScanRuleUnitTest.java noXframeOptionsPlainTextHigh (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/plain;charset=ISO-8859-1\r\nContent-Length: 4\r\n\r\n",
+    "response_body": "blah",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.multipleXframeOptions",
+  "source": "AntiClickjackingScanRuleUnitTest.java multipleXframeOptions",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: DENY\r\nX-Frame-Options: SAMEORIGIN\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsViaMetaTag",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsViaMetaTag",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 63\r\n\r\n",
+    "response_body": "<html><meta http-equiv=\"X-Frame-Options\" content=\"DENY\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.xframeOptionsViaMetaTagAndHeader",
+  "source": "AntiClickjackingScanRuleUnitTest.java xframeOptionsViaMetaTagAndHeader",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: DENY\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 63\r\n\r\n",
+    "response_body": "<html><meta http-equiv=\"X-Frame-Options\" content=\"DENY\"></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.malformedXframeOptions",
+  "source": "AntiClickjackingScanRuleUnitTest.java malformedXframeOptions",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nX-Frame-Options: STUFF\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.cspNoFaNoXframeOptions",
+  "source": "AntiClickjackingScanRuleUnitTest.java cspNoFaNoXframeOptions",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Security-Policy: default-src 'self';\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.cspWithFaNoXframeOptions",
+  "source": "AntiClickjackingScanRuleUnitTest.java cspWithFaNoXframeOptions",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.cspWithFaWithXframeOptions",
+  "source": "AntiClickjackingScanRuleUnitTest.java cspWithFaWithXframeOptions",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\nX-Frame-Options: DENY\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.cspWithFaWithBadXframeOptionsLow",
+  "source": "AntiClickjackingScanRuleUnitTest.java cspWithFaWithBadXframeOptionsLow (input only; not the test's scenario: threshold LOW)",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\nX-Frame-Options: BAD\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.cspWithFaWithBadXframeOptionsMedium",
+  "source": "AntiClickjackingScanRuleUnitTest.java cspWithFaWithBadXframeOptionsMedium",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\nX-Frame-Options: BAD\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10020-AntiClickjackingScanRuleUnitTest.cspWithFaWithBadXframeOptionsHigh",
+  "source": "AntiClickjackingScanRuleUnitTest.java cspWithFaWithBadXframeOptionsHigh (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10020
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nServer: Apache-Coyote/1.1\r\nContent-Security-Policy: default-src 'self'; frame-ancestors 'none'\r\nX-Frame-Options: BAD\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

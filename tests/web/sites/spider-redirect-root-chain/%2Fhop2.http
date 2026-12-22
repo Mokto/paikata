@@ -1,0 +1,7 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+Set-Cookie: hop2c=2
+
+<html><body>
+<a href="/rc/child">c</a>
+</body></html>

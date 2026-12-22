@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK
+Content-Type: application/javascript
+
+var u='http://127.0.0.1:8081/ct/from-js'; fetch("/ct/js-relative");

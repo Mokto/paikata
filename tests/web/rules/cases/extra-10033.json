@@ -1,0 +1,405 @@
+[
+ {
+  "name": "extra-10033-0-apache",
+  "source": "crafted for 10033: apache",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-0.example.com/ HTTP/1.1\r\nHost: x10033-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 93\r\n\r\n",
+    "response_body": "<html><head><title>Index of /files</title></head><body><h1>Index of /files</h1></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-1-apache-multiline",
+  "source": "crafted for 10033: apache-multiline",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-1.example.com/ HTTP/1.1\r\nHost: x10033-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 31\r\n\r\n",
+    "response_body": "<title>Index of /a\nb\r\nc</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-2-apache-empty-dir",
+  "source": "crafted for 10033: apache-empty-dir",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-2.example.com/ HTTP/1.1\r\nHost: x10033-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 25\r\n\r\n",
+    "response_body": "<title>Index of /</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-3-apache-lt-inside",
+  "source": "crafted for 10033: apache-lt-inside",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-3.example.com/ HTTP/1.1\r\nHost: x10033-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 28\r\n\r\n",
+    "response_body": "<title>Index of /a<b</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-4-apache-two-titles",
+  "source": "crafted for 10033: apache-two-titles",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-4.example.com/ HTTP/1.1\r\nHost: x10033-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 56\r\n\r\n",
+    "response_body": "<title>Index of /one</title><title>Index of /two</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-5-apache-case",
+  "source": "crafted for 10033: apache-case",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-5.example.com/ HTTP/1.1\r\nHost: x10033-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 52\r\n\r\n",
+    "response_body": "<TITLE>Index of /x</TITLE><title>index of /x</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-6-apache-space-variants",
+  "source": "crafted for 10033: apache-space-variants",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-6.example.com/ HTTP/1.1\r\nHost: x10033-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 54\r\n\r\n",
+    "response_body": "<title>Index  of /x</title><title> Index of /x</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-7-apache-unicode",
+  "source": "crafted for 10033: apache-unicode",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-7.example.com/ HTTP/1.1\r\nHost: x10033-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 35\r\n\r\n",
+    "response_body": "<title>Index of /日本😀</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-8-iis",
+  "source": "crafted for 10033: iis",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-8.example.com/ HTTP/1.1\r\nHost: x10033-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 76\r\n\r\n",
+    "response_body": "<html><body><pre><A HREF=\"/\">[To Parent Directory]</A><br><br></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-9-iis-whitespace",
+  "source": "crafted for 10033: iis-whitespace",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-9.example.com/ HTTP/1.1\r\nHost: x10033-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 66\r\n\r\n",
+    "response_body": "<pre><A \t\u000b\f\r\nHREF \n= \t\"/dir/sub\">[To Parent Directory]</A><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-10-iis-nbsp",
+  "source": "crafted for 10033: iis-nbsp",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-10.example.com/ HTTP/1.1\r\nHost: x10033-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 51\r\n\r\n",
+    "response_body": "<pre><A HREF=\"/\">[To Parent Directory]</A><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-11-iis-no-space",
+  "source": "crafted for 10033: iis-no-space",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-11.example.com/ HTTP/1.1\r\nHost: x10033-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 49\r\n\r\n",
+    "response_body": "<pre><AHREF=\"/\">[To Parent Directory]</A><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-12-iis-gt-in-href",
+  "source": "crafted for 10033: iis-gt-in-href",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-12.example.com/ HTTP/1.1\r\nHost: x10033-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 53\r\n\r\n",
+    "response_body": "<pre><A HREF=\"/a>b\">[To Parent Directory]</A><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-13-iis-lower",
+  "source": "crafted for 10033: iis-lower",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-13.example.com/ HTTP/1.1\r\nHost: x10033-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 50\r\n\r\n",
+    "response_body": "<pre><a href=\"/\">[To Parent Directory]</a><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-14-iis-relative",
+  "source": "crafted for 10033: iis-relative",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-14.example.com/ HTTP/1.1\r\nHost: x10033-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 51\r\n\r\n",
+    "response_body": "<pre><A HREF=\"x/\">[To Parent Directory]</A><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-15-iis-then-apache",
+  "source": "crafted for 10033: iis-then-apache",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-15.example.com/ HTTP/1.1\r\nHost: x10033-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 80\r\n\r\n",
+    "response_body": "<pre><A HREF=\"/\">[To Parent Directory]</A><br><br><title>Index of /later</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-16-not-html-404",
+  "source": "crafted for 10033: not-html-404",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-16.example.com/ HTTP/1.1\r\nHost: x10033-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 26\r\n\r\n",
+    "response_body": "<title>Index of /x</title>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-17-no-ctype",
+  "source": "crafted for 10033: no-ctype",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-17.example.com/ HTTP/1.1\r\nHost: x10033-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n",
+    "response_body": "<pre><A HREF=\"/\">[To Parent Directory]</A><br><br>"
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-18-latin1",
+  "source": "crafted for 10033: latin1",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-18.example.com/ HTTP/1.1\r\nHost: x10033-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=ISO-8859-1\r\nContent-Length: 29\r\n\r\n",
+    "response_body": {
+     "base64": "PHRpdGxlPkluZGV4IG9mIC9jYWbpPC90aXRsZT4="
+    }
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-19-utf16",
+  "source": "crafted for 10033: utf16",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-19.example.com/ HTTP/1.1\r\nHost: x10033-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-16\r\nContent-Length: 58\r\n\r\n",
+    "response_body": {
+     "base64": "//48AHQAaQB0AGwAZQA+AEkAbgBkAGUAeAAgAG8AZgAgAC8AdQAxADYAPAAvAHQAaQB0AGwAZQA+AA=="
+    }
+   }
+  ]
+ },
+ {
+  "name": "extra-10033-20-nothing",
+  "source": "crafted for 10033: nothing",
+  "rules": [
+   10033
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x10033-20.example.com/ HTTP/1.1\r\nHost: x10033-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 32\r\n\r\n",
+    "response_body": "<html><title>Home</title></html>"
+   }
+  ]
+ }
+]

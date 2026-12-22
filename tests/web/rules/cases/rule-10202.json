@@ -1,0 +1,268 @@
+[
+ {
+  "name": "rule-10202-crafted-post-no-token",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"POST\" action=\"/x\"><input name=\"user\"><input id=\"pass\" name=\"p\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-post-anticsrf",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input type=\"hidden\" name=\"anticsrf\" value=\"1\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-post-token-by-id",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input id=\"csrf_token\"><input name=\"b\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-post-token-case",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"CSRFTOKEN\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-post-django",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"><input name=\"csrfmiddlewaretoken\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-get-form",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"GET\"><input name=\"q\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-no-method",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form><input name=\"q\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-two-forms",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\" id=\"f1\"><input name=\"a\"></form><form method=\"post\" name=\"f2\"><input name=\"_token\"></form><form method=\"post\"><input name=\"z\"><input name=\"A\"><input name=\"a\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-no-inputs",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"post\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-no-parent",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<form method=\"post\"><input name=\"a\"></form>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-nested-elements",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><div><form method=\"put\"><select name=\"s\"></select><input name=\"b\" id=\"B\"></form></div></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-no-form",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><head></head><body><p>hello</p></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-not-html",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"POST\" action=\"/x\"><input name=\"user\"><input id=\"pass\" name=\"p\"></form></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10202-crafted-no-content-type",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/CsrfCountermeasuresScanRule.java",
+  "rules": [
+   10202
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET http://example.com/ HTTP/1.1\r\nHost: example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\n\r\n",
+    "response_body": "<html><head></head><body><form method=\"POST\" action=\"/x\"><input name=\"user\"><input id=\"pass\" name=\"p\"></form></body></html>"
+   }
+  ]
+ }
+]

@@ -1,0 +1,97 @@
+[
+ {
+  "name": "extra-10011-upper-scheme",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET HTTPS://c10011-0.example.com/p HTTP/1.1\r\nHost: c10011-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1; HttpOnly\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10011-https-port",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10011-1.example.com:8443/p HTTP/1.1\r\nHost: c10011-1.example.com:8443\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\nSet-Cookie: b=2; secure\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10011-http-port-443",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10011-2.example.com:443/p HTTP/1.1\r\nHost: c10011-2.example.com:443\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10011-secure-first-elem",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10011-3.example.com/p HTTP/1.1\r\nHost: c10011-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: Secure; a=1\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10011-secure-attr-spaced",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10011
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10011-4.example.com/p HTTP/1.1\r\nHost: c10011-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nSet-Cookie: a=1 ;  SECURE ; Path=/\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

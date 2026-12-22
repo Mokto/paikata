@@ -1,0 +1,10 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "/c/doctype.dtd">
+<html><body>
+<!-- <a href="/c/commented-link">x</a> -->
+<!-- plain http://127.0.0.1:8081/c/plain-url and //127.0.0.1:8081/c/proto-rel and /c/not-matched -->
+<!-- <p>inline /c/comment-inline</p> -->
+<!--<img src="/c/img.png">-->
+</body></html>

@@ -454,8 +454,9 @@ are baked into the image; [refresh snapshots separately](#offline-worker-snapsho
 The parity job summary reports installed regular-file bytes for the whole
 image, `/usr/lib/jvm` and `/zap` on each architecture, not download size.
 It counts `java` and `zap.sh` executables, JVM libraries, Java archives,
-class files, shared class archives, module images and ZAP add-ons. To fail
-on these artifacts in a flattened Linux image, run:
+class files, shared class archives, module images and ZAP add-ons. The
+[image workflow](.github/workflows/scanner.yml) fails if any of these
+remain. To run the same check on a flattened Linux image:
 
 ```sh
 (
@@ -465,11 +466,10 @@ on these artifacts in a flattened Linux image, run:
 )
 ```
 
-This check **fails on the current image**: live web jobs still need ZAP.
-It checks paths, not embedded runtimes or remote services. Passing it alone
-would not establish Java independence. Docker parity also compares the JSON
-and SARIF from saved web report imports with and without Java and ZAP,
-including a missing report after a successful import.
+The image contains no ZAP, JVM or Java runtime, and live web jobs need
+none. The check looks at paths, not embedded runtimes or remote services.
+Docker parity also imports a saved web report with an empty `PATH` and no
+network, including a missing report after a successful import.
 
 For a local [gzip and Zstandard comparison](tests/small-jobs.md#comparing-transport-compression),
 check the expanded layer digests and the SPDX and provenance subjects for
@@ -546,8 +546,8 @@ For a native install on macOS or Linux, install a C compiler, Rust 1.100 or newe
 `cargo install --locked --path .`. This installs **only the CLI**. Install
 the external tools below for the checks you use. Secret and history checks
 need none: they run in Rust, and `GITLEAKS_BIN` no longer has any effect.
-Absolute paths in `TRIVY_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
-(the ZAP `zap.sh` launcher), `GIT_BIN` (external checkout and history reference),
+Absolute paths in `TRIVY_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`,
+`GIT_BIN` (external checkout and history reference),
 `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
 `PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
 one-shot commands. Use the Docker image for `worker`; its child processes
@@ -613,16 +613,17 @@ paikata web http://127.0.0.1:8081 --zap-report fixtures/json/web.json --out impo
   through Trivy.
 - `web` accepts a bare HTTP(S) origin with optional port, not credentials,
   paths, queries or fragments. Without `--zap-report`, use a disposable
-  test site. A single-thread spider issues real requests for up to one
-  minute, depth 3, at most 15 children per node. No form submission,
-  authentication or active scan.
-  Unsafe GET handlers can still change state. Only the matching site's rule
+  test site. The [passive web baseline](#passive-web-baseline) runs in Rust.
+  A single-thread spider issues real requests for up to one minute, depth 3,
+  at most 15 children per node. No form submission, authentication or
+  active scan. Unsafe GET handlers can still change state. A start URL that
+  is unreachable or does not answer 200 OK leaves the `web` scope
+  incomplete. Only the matching site's rule
   identifiers, alert names and risk levels are used, not instances, URLs,
   cookies, tokens, attack strings or evidence.
 - `web ORIGIN --zap-report FILE` imports an existing ZAP JSON report in
-  Rust. It needs no ZAP or Java installation, makes no network requests and
-  conflicts with `--enrich`. The file must be a regular file, not a symlink,
-  at most 16 MiB. Exactly one `site` entry must have `@name` equal to the
+  Rust. It makes no network requests and conflicts with `--enrich`. The
+  file must be a regular file, not a symlink, at most 16 MiB. Exactly one `site` entry must have `@name` equal to the
   normalized origin. The shared web report reader accepts up to 4,096
   alerts for that site. Each needs a numeric, optionally hyphenated
   `alertRef` (up to 64 bytes), an `alert` title (up to 512 bytes, no
@@ -2696,27 +2697,9 @@ affect recommendations.
 
 Scanners run as separate executables. The Dockerfile pins the official
 multi-architecture images by digest. The [runtime image](tests/small-jobs.md#headless-scanner-image)
-uses Debian Bookworm slim with headless OpenJDK 17. It copies ZAP's launcher,
-libraries, data, licences and the latest version of each add-on **in the
-pinned image**. It does not ship a browser, desktop, Webswing or JDK.
-The image omits `ct.sym`, which `javac --release` uses to compile against
-older Java APIs. At build time `jlink` removes Java debug attributes, so
-JDK stack frames can lack source names and line numbers. It also [shares
-constant strings, compresses selected resources and keeps 25 modules](tests/small-jobs.md#java-runtime-modules).
-The build verifies the module list and regenerates both class-sharing
-archives. It keeps Debian's Java configuration, trust store, locales and
-character sets. ZAP and its add-ons are not relinked.
-
-This is not a general-purpose Java runtime. It omits the Java compiler
-implementation, debugger, Flight Recorder, JVMCI, remote JMX, JNDI DNS
-and RMI providers, `rmiregistry`, smart cards, PKCS#11, XML signatures,
-extra JAAS and GSS providers, the ZIP filesystem, extended DOM interfaces
-and `jdk.random`. Normal JAR loading and TLS remain available; custom
-Java scripts or extensions that require omitted APIs can fail.
-
-The `web` check uses the traditional spider and passive rules, not browser
-automation. [Docker parity](tests/docker-parity.sh) runs it against a
-loopback fixture with external networking disabled.
+uses Debian Bookworm slim. It contains no ZAP, JVM, Java runtime or
+browser. It runs as uid 1000, user `zap`, with `HOME=/home/zap`; the name
+is kept for compatibility with existing deployments.
 
 Opengrep uses the official standalone release. If the release URL fails, the build
 requests the same asset by GitHub release asset ID. Both paths verify the
@@ -2804,13 +2787,49 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | eol | [endoflife.date](https://endoflife.date/docs/api/v1/) | Recognized component names and numeric image tags for Debian, Ubuntu, Alpine, Node.js, Python, Go, Ruby and PHP. LOW within 90 days, MEDIUM within 30, HIGH at or after EOL. Unrecognized products are not assessed. |
 | k8s, rbac | Rust with [ureq](https://crates.io/crates/ureq) · MIT/Apache-2.0 and [rustls](https://crates.io/crates/rustls) · Apache-2.0/ISC/MIT; Trivy fallback | Workload configuration and RBAC. |
 | psa-… | Rust with [serde-saphyr](https://crates.io/crates/serde-saphyr) · MIT/Apache-2.0 and [k8s-openapi](https://crates.io/crates/k8s-openapi) · Apache-2.0; policy behavior pinned to [Kubernetes Pod Security Admission v0.34.13](https://github.com/kubernetes/pod-security-admission/tree/v0.34.13) · Apache-2.0 | [Versioned Baseline and Restricted policy checks](#kubernetes-pod-security). |
-| web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) · Apache-2.0 | Automation Framework spider and passive rules only. |
+| web | [OWASP ZAP 2.17.0](https://github.com/zaproxy/zaproxy) core and [add-ons](https://github.com/zaproxy/zap-extensions) (pscanrules, pscan, spider, network, authhelper, soap, retire, commonlib) · Apache-2.0 | Ported to Rust: spider, HTTP client behaviour, passive scanner and passive rules. |
+| web | [Jericho HTML Parser 3.4](https://jericho.htmlparser.net/) · EPL-1.0, LGPL or Apache-2.0; used under Apache-2.0 | Ported to Rust. |
+| web | [htmlunit-csp 5.6.0](https://github.com/HtmlUnit/htmlunit-csp) · Apache-2.0 | CSP parser, ported to Rust for rule 10055. |
+| web | [Retire.js](https://github.com/RetireJS/retire.js) repository as shipped in ZAP retire 0.68.0 · Apache-2.0 | Embedded data for rule 10003. |
+| web | [grammars-v4 `JavaScriptLexer.g4`](https://github.com/antlr/grammars-v4/tree/master/javascript/javascript) · MIT | JavaScript lexer for rule 10027, ported to Rust. |
+| web | PHP known-vulnerabilities data from ZAP pscanrules, generated from [php-src security advisories](https://github.com/php/php-src/security/advisories) · Apache-2.0 | Embedded data for rule 20020. |
+| web | [bin-list-data](https://github.com/venelinkochev/bin-list-data) · CC BY 4.0 | Card issuer data for the PII and referrer rules, as ZAP commonlib ships it. |
 | epss, kev | [FIRST EPSS](https://www.first.org/epss/) and [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog) | Optional CVE metadata; no severity changes. Missing data is not a negative result. |
 
 The upstream [Opengrep rules licence](https://github.com/opengrep/opengrep-rules/blob/f1d2b562b414783763fd02a6ed2736eaed622efa/LICENSE)
 includes a Commons Clause restriction. No upstream rule pack is bundled or
 downloaded. This project's code and original rules are [MIT](LICENSE).
 External tools and data retain their own licences.
+
+### Passive web baseline
+
+`paikata web ORIGIN` runs a Rust port of the passive baseline that ZAP 2.17
+ran from an Automation Framework plan. The port is in
+[engine/src/web/](engine/src/web/baseline.rs). The plan uses context
+`<origin>/`, the traditional spider limited to the origin (depth 3, 15
+children per node, one minute, one thread, no forms), passive scanning of
+in-scope messages only, a two-minute passive scan wait, and the traditional
+JSON report converted to findings. The port covers ZAP's spider, HTTP
+client behaviour, passive scanner and the 62 passive rules that plan ran.
+It is not browser automation and runs no active rules.
+
+Findings keep the `web` scope, tool `zap`, ZAP alert references as rule
+IDs, severities, fingerprints and order. On every recorded test site, JSON
+and SARIF are byte-identical to the former ZAP-backed scanner. Input the port cannot evaluate exactly
+as ZAP would leaves the `web` scope incomplete instead of guessing. This
+includes responses that would reach ZAP's GraphQL, OpenAPI or WSDL spider
+parsers, Brotli-encoded bodies, some Java-specific edge cases and results
+that depend on timing between ZAP's spider and passive scanner. A start URL
+that is unreachable or does not answer 200 OK also leaves the scope
+incomplete, as ZAP's non-zero exit did.
+
+ZAP 2.17 is a test-only oracle; it is not in the image. `cargo test`
+replays answers recorded under [tests/web/](tests/web/): `expected/` holds
+real ZAP runs of the production plan against test sites, `rules/` per-rule
+cases, `jericho/` HTML parser cases and `oracle/` message, cookie, URI and
+passive scanner cases. [Docker parity](tests/docker-parity.sh) runs the
+check against a loopback fixture with external networking disabled.
+`--zap-report` still imports a saved ZAP JSON report instead.
 
 ### Static policy coverage
 
@@ -3302,8 +3321,9 @@ with `--enrich`. Warm the Trivy and OSV caches first and reuse them (set
 mounts). Missing data or a required lifecycle lookup marks the scope
 incomplete. For network isolation, run source scans or image archives with
 Docker `--network none`; the flag is not an OS-level firewall. Cluster and live
-web checks still need connectivity to their target. Use `--zap-report` for an
-offline web import; `--offline` alone does not select file input.
+web checks still need connectivity to their target; they need no ZAP or
+Java. Use `--zap-report` to import a saved report offline; `--offline` alone
+does not select file input.
 
 Advisory data includes [OSV](https://osv.dev/) and the
 [GitHub Advisory Database](https://github.com/github/advisory-database)

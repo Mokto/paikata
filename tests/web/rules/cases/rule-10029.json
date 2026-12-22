@@ -1,0 +1,173 @@
+[
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfResponseDoesntSetCookie",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfResponseDoesntSetCookie",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfRequestHasNoGetParams",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfResponseHasCookiesButRequestHasNoParams",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfResponseHasCookiesButRequestHasNoParams",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\nset-cookie: Set-Cookie: aCookie=aValue; Secure\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamsHaveNoValues",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name= HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\nset-cookie: Set-Cookie: aCookie=aValue; Secure\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfCookieHasNoValue",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfCookieHasNoValue",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\nset-cookie: Set-Cookie: aCookie=\"\"; Secure\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfCookieIsEmpty",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfCookieIsEmpty",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\nset-cookie: \r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldRaiseAlertIfRequestParamsAppearAsCookieValue",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldRaiseAlertIfRequestParamsAppearAsCookieValue",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\nset-cookie: Set-Cookie: aCookie=fred; Secure\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldNotRaiseAlertIfRequestParamsAppearWithinCookieValue",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldNotRaiseAlertIfRequestParamsAppearWithinCookieValue",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://example.com/i.php?place=&name=fred HTTP/1.0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.0 200\r\ncontent-type: text/html\r\nset-cookie: Set-Cookie: aCookie=freddy; Secure\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10029-UserControlledCookieScanRuleUnitTest.shouldRaiseAlertIfCookieBasedOnGetParamDuringPost",
+  "source": "UserControlledCookieScanRuleUnitTest.java shouldRaiseAlertIfCookieBasedOnGetParamDuringPost",
+  "rules": [
+   10029
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://example.com/i.php?place=evil HTTP/1.0\r\n\r\n",
+    "request_body": "name=jane",
+    "response_header": "HTTP/1.0 302\r\ncontent-type: text/html\r\nset-cookie: Set-Cookie: aCookie=evil; Secure\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

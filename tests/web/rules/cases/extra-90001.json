@@ -1,0 +1,515 @@
+[
+ {
+  "name": "extra-90001-0-gzip-java",
+  "source": "crafted for 90001: gzip-java",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-0.example.com/ HTTP/1.1\r\nHost: x90001-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 165\r\n\r\n",
+    "response_body": "<form><input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"H4sIAAAAAAAC/1vzloG1tIhBONonK7EsUS8nMS9dzz8pKzW5xBoARcmfIhsAAAA=\" /></form>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-1-gzip-safe",
+  "source": "crafted for 90001: gzip-safe",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-1.example.com/ HTTP/1.1\r\nHost: x90001-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 132\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"H4sIAAAAAAAC/8tIzcnJVyjPL8pJAQCFEUoNCwAAAA==\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-2-plain-b64-java",
+  "source": "crafted for 90001: plain-b64-java",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-2.example.com/ HTTP/1.1\r\nHost: x90001-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 132\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"j_id1:javax.faces.ViewState:0\" value=\"rO0ABXVyABNbTGphdmEubGFuZy5PYmplY3Q7\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-3-raw-java",
+  "source": "crafted for 90001: raw-java",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-3.example.com/ HTTP/1.1\r\nHost: x90001-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 107\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"JAVAX.FACES.VIEWSTATE\" value=\"rO0 java.lang stuff\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-4-raw-javaX",
+  "source": "crafted for 90001: raw-javaX",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-4.example.com/ HTTP/1.1\r\nHost: x90001-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 92\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"JAVA\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-5-underscore",
+  "source": "crafted for 90001: underscore",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-5.example.com/ HTTP/1.1\r\nHost: x90001-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 187\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"_id123\" /><input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState2\" value=\"java\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-6-server-colon",
+  "source": "crafted for 90001: server-colon",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-6.example.com/ HTTP/1.1\r\nHost: x90001-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 95\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"123:456\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-7-no-value",
+  "source": "crafted for 90001: no-value",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-7.example.com/ HTTP/1.1\r\nHost: x90001-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 50\r\n\r\n",
+    "response_body": "<input type=\"hidden\" id=\"javax.faces.ViewState\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-8-empty-value",
+  "source": "crafted for 90001: empty-value",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-8.example.com/ HTTP/1.1\r\nHost: x90001-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 88\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-9-two-insecure",
+  "source": "crafted for 90001: two-insecure",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-9.example.com/ HTTP/1.1\r\nHost: x90001-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 190\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"java1\" /><input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"x-javax.faces.viewstate-y\" value=\"java2\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-10-insecure-then-underscore",
+  "source": "crafted for 90001: insecure-then-underscore",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-10.example.com/ HTTP/1.1\r\nHost: x90001-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 183\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"java1\" /><input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"_x\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-11-bad-padding",
+  "source": "crafted for 90001: bad-padding",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-11.example.com/ HTTP/1.1\r\nHost: x90001-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 189\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"amF2YQ=\" /><input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"amF2YQ\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-12-b64-short",
+  "source": "crafted for 90001: b64-short",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-12.example.com/ HTTP/1.1\r\nHost: x90001-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 92\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"amF2\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-13-gzip-corrupt-java",
+  "source": "crafted for 90001: gzip-corrupt-java",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-13.example.com/ HTTP/1.1\r\nHost: x90001-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 144\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"H4sIAAAAAAAC/1vzloG1tIhBONonK7EsUS8nMS9dzz8pKzW5xBoARck=\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-14-gzip-trailing",
+  "source": "crafted for 90001: gzip-trailing",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-14.example.com/ HTTP/1.1\r\nHost: x90001-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 160\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"H4sIAAAAAAAC/1vzloG1tIhBONonK7EsUS8nMS9dzz8pKzW5xBoARcmfIhsAAABnYXJiYWdl\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-15-gzip-magic-short",
+  "source": "crafted for 90001: gzip-magic-short",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-15.example.com/ HTTP/1.1\r\nHost: x90001-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 96\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"H4tqYXZh\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-16-not-text",
+  "source": "crafted for 90001: not-text",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-16.example.com/ HTTP/1.1\r\nHost: x90001-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 92\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"java\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-17-entity",
+  "source": "crafted for 90001: entity",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-17.example.com/ HTTP/1.1\r\nHost: x90001-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 102\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState&amp;\" value=\"&#106;ava\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-18-dotted-i",
+  "source": "crafted for 90001: dotted-i",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-18.example.com/ HTTP/1.1\r\nHost: x90001-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 93\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.vİewstate\" value=\"java\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-19-textarea",
+  "source": "crafted for 90001: textarea",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-19.example.com/ HTTP/1.1\r\nHost: x90001-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 52\r\n\r\n",
+    "response_body": "<textarea id=\"javax.faces.ViewState\">java</textarea>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-20-quote-otherinfo",
+  "source": "crafted for 90001: quote-otherinfo",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-20.example.com/ HTTP/1.1\r\nHost: x90001-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 101\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"it's javax.faces.ViewState {0}\" value=\"java\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-21-entity-raw",
+  "source": "crafted for 90001: entity-raw",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-21.example.com/ HTTP/1.1\r\nHost: x90001-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 103\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState&amp;\" value=\"&#106;ava!\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-22-dotted-i-raw",
+  "source": "crafted for 90001: dotted-i-raw",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-22.example.com/ HTTP/1.1\r\nHost: x90001-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 94\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.vİewstate\" value=\"java!\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-23-dotted-i-raw2",
+  "source": "crafted for 90001: dotted-i-raw2",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-23.example.com/ HTTP/1.1\r\nHost: x90001-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 95\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"İjavax.faces.viewstate\" value=\"java!\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-24-quote-otherinfo-raw",
+  "source": "crafted for 90001: quote-otherinfo-raw",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-24.example.com/ HTTP/1.1\r\nHost: x90001-24.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 102\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"it's javax.faces.ViewState {0}\" value=\"java!\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-25-kelvin-id",
+  "source": "crafted for 90001: kelvin-id",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-25.example.com/ HTTP/1.1\r\nHost: x90001-25.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 96\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.viewstateK\" value=\"java!\" />"
+   }
+  ]
+ },
+ {
+  "name": "extra-90001-26-b64-whitespace",
+  "source": "crafted for 90001: b64-whitespace",
+  "rules": [
+   90001
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90001-26.example.com/ HTTP/1.1\r\nHost: x90001-26.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 97\r\n\r\n",
+    "response_body": "<input type=\"hidden\" name=\"javax.faces.ViewState\" id=\"javax.faces.ViewState\" value=\"amF2 YQ==\" />"
+   }
+  ]
+ }
+]

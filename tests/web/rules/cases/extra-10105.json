@@ -1,0 +1,1218 @@
+[
+ {
+  "name": "extra-10105-none",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-0.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-userpass",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-1.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-1.example.com\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-https",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10105-2.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-2.example.com\r\nAuthorization: Basic YWRtaW46c2VjcmV0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-3.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-3.example.com\r\nAuthorization: basic YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-4.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-4.example.com\r\nAuthorization: BASIC YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-mixed",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-5.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-5.example.com\r\nAuthorization: bAsIc YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-user-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-6.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-6.example.com\r\nAuthorization: Basic YWRtaW4=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-empty-pass",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-7.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-7.example.com\r\nAuthorization: Basic YWRtaW46\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-colon-only",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-8.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-8.example.com\r\nAuthorization: Basic Og==\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-multi-colon",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-9.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-9.example.com\r\nAuthorization: Basic YTpiOmM=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-nopad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-10.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-10.example.com\r\nAuthorization: Basic YWI6Yw\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-nopad1",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-11.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-11.example.com\r\nAuthorization: Basic YTo\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-one-pad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-12.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-12.example.com\r\nAuthorization: Basic YTpiYw=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-pad-wrong",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-13.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-13.example.com\r\nAuthorization: Basic YTo==\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-pad-unit",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-14.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-14.example.com\r\nAuthorization: Basic YWJj=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-single-char",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-15.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-15.example.com\r\nAuthorization: Basic Y\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-dangling",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-16.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-16.example.com\r\nAuthorization: Basic YWJjZ\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-dangling-pad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-17.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-17.example.com\r\nAuthorization: Basic YWJjZ===\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-after-pad",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-18.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-18.example.com\r\nAuthorization: Basic YTo=x\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-after-pad2",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-19.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-19.example.com\r\nAuthorization: Basic YQ==YQ==\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-invalid-char",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-20.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-20.example.com\r\nAuthorization: Basic YT!6Yg==\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-urlsafe",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-21.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-21.example.com\r\nAuthorization: Basic _-8=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-leftover-bits",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-22.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-22.example.com\r\nAuthorization: Basic YTpb\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-leftover-bits2",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-23.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-23.example.com\r\nAuthorization: Basic YTpiZ\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-leftover-bits3",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-24.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-24.example.com\r\nAuthorization: Basic YTpiZz\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-empty-token",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-25.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-25.example.com\r\nAuthorization: Basic  YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-three-parts",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-26.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-26.example.com\r\nAuthorization: Basic YTpi extra\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-tab",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-27.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-27.example.com\r\nAuthorization: Basic\tYTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-latin1-char",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-28.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-28.example.com\r\nAuthorization: Basic YTpié\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-nonlatin",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-29.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-29.example.com\r\nAuthorization: Basic YTpi一\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-utf8",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-30.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-30.example.com\r\nAuthorization: Basic am9zw6k6cMOkc3Pwn5iA\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-bad-utf8",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-31.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-31.example.com\r\nAuthorization: Basic Yf/+OsMo4oI=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-cesu",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-32.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-32.example.com\r\nAuthorization: Basic dTrtoIB4\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-nul",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-33.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-33.example.com\r\nAuthorization: Basic dQA6cAE=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-braces",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-34.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-34.example.com\r\nAuthorization: Basic J3swfSc6ezF9IGl0J3M=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-two-headers",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-35.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-35.example.com\r\nAuthorization: Basic YTpi\r\nAuthorization: Basic Yw==\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basic-dup-headers",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-36.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-36.example.com\r\nAuthorization: Basic YTpi\r\nAuthorization: Basic YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-basicx",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-37.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-37.example.com\r\nAuthorization: Basicx YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-bearer",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-38.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-38.example.com\r\nAuthorization: Bearer abc\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-39.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-39.example.com\r\nAuthorization: Digest username=\"Mufasa\", realm=\"testrealm@host.com\", nonce=\"dcd98b\", uri=\"/dir/index.html\", response=\"6629fae4\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-40.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-40.example.com\r\nAuthorization: digest username=\"u\", realm=\"r\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-41.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-41.example.com\r\nAuthorization: DIGEST realm=\"r\", USERNAME=\"u\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-no-username",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-42.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-42.example.com\r\nAuthorization: Digest realm=\"r\", nonce=\"n\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-empty-username",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-43.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-43.example.com\r\nAuthorization: Digest username=\"\", realm=\"r\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-two-usernames",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-44.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-44.example.com\r\nAuthorization: Digest username=\"a\", x=\"b\", username=\"c\", y=\"z\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-username-unclosed",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-45.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-45.example.com\r\nAuthorization: Digest username=\"abc\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-xusername",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-46.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-46.example.com\r\nAuthorization: Digest xusername=\"abc\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-double-space",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-47.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-47.example.com\r\nAuthorization: Digest  username=\"a\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-u2028",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-48.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-48.example.com\r\nAuthorization: Digest a username=\"u\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-nel-after",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-49.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-49.example.com\r\nAuthorization: Digest username=\"u\"x\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-braces",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-50.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-50.example.com\r\nAuthorization: Digest username=\"{0}'q\", realm=\"'{1}'\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-then-basic",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-51.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-51.example.com\r\nAuthorization: Digest realm=\"r\"\r\nAuthorization: Basic YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-digest-https",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10105-52.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-52.example.com\r\nAuthorization: Digest username=\"u\"\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-post-method",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "POST http://c10105-53.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-53.example.com\r\nAuthorization: Basic YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-basic",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-54.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-54.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Basic realm=\"Private\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-digest",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-55.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-55.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Digest realm=\"x\", qop=\"auth\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-56.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-56.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: basic realm=\"x\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-contains",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-57.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-57.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Negotiate, xBASICy\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-bearer",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-58.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-58.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Bearer realm=\"x\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-multi",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-59.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-59.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Bearer\r\nWWW-Authenticate: Basic realm=\"a\"\r\nWWW-Authenticate: Digest realm=\"b\"\r\nWWW-Authenticate: Basic realm=\"a\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-https",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://c10105-60.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-60.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-200",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-61.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-61.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-www-dotted-i",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-62.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-62.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: BASİC realm=\"x\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10105-both",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10105
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10105-63.example.com/p?q=1%20x HTTP/1.1\r\nHost: c10105-63.example.com\r\nAuthorization: Basic YTpi\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

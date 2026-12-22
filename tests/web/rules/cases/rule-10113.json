@@ -1,0 +1,180 @@
+[
+ {
+  "name": "rule-10113-crafted-form-login-flow",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/VerificationDetectionScanRule.java",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://www.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><form method=\"post\" action=\"/login\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "username=alice&password=secret",
+    "response_header": "HTTP/1.1 302 Found\r\nSet-Cookie: SESSIONID=abc123def456; Path=/; HttpOnly\r\nLocation: /home\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/home HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body>Welcome alice <a href=/logout>Logout</a></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/profile HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\",\"email\":\"alice@example.com\"}"
+   }
+  ]
+ },
+ {
+  "name": "rule-10113-crafted-json-login-flow",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/VerificationDetectionScanRule.java",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://www.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/api/login HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/json\r\n\r\n",
+    "request_body": "{\"email\":\"alice@example.com\",\"password\":\"secret\"}",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"token\":\"eyJhbGciOiJIUzI1NiJ9.e30.sig\"}"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/me HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\"}"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/me HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.e30.sig\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\"}"
+   }
+  ]
+ },
+ {
+  "name": "rule-10113-crafted-basic-auth",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/VerificationDetectionScanRule.java",
+  "rules": [
+   10113
+  ],
+  "contexts": [
+   {
+    "name": "site",
+    "include": [
+     "https://www.example.com/.*"
+    ]
+   }
+  ],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/admin HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Basic YWxpY2U6c2VjcmV0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html>admin alice</html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/admin HTTP/1.1\r\nHost: www.example.com\r\nAuthorization: Basic YWxpY2U6c2VjcmV0\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html>admin alice</html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-10113-crafted-form-login-flow-no-context",
+  "source": "authhelper/addOns/authhelper/src/main/java/org/zaproxy/addon/authhelper/VerificationDetectionScanRule.java",
+  "rules": [
+   10113
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body><form method=\"post\" action=\"/login\"><input name=\"username\"><input type=\"password\" name=\"password\"></form></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/login HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/x-www-form-urlencoded\r\n\r\n",
+    "request_body": "username=alice&password=secret",
+    "response_header": "HTTP/1.1 302 Found\r\nSet-Cookie: SESSIONID=abc123def456; Path=/; HttpOnly\r\nLocation: /home\r\n\r\n",
+    "response_body": ""
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/home HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html><body>Welcome alice <a href=/logout>Logout</a></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/api/profile HTTP/1.1\r\nHost: www.example.com\r\nCookie: SESSIONID=abc123def456\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\r\n",
+    "response_body": "{\"user\":\"alice\",\"email\":\"alice@example.com\"}"
+   }
+  ]
+ }
+]

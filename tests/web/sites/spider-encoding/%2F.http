@@ -1,0 +1,4 @@
+HTTP/1.1 200 OK
+Content-Type: text/html
+
+<html><body><a href="/gz">gz</a> <a href="/latin">latin</a> <a href="/utf8meta">meta</a> <a href="/gz-bad">bad</a></body></html>

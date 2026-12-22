@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "findings": [
+    {
+      "fingerprint": "6400d8df3f09baa400df0ecdf5dc54a12de15f477586d55fa78894ff03ff946f",
+      "issue_id": "689376b8cea218ca4e27507324acb26e8b101bb88649d9752fc8baf0b6b758e7",
+      "scope": "web:http://127.0.0.1:8081",
+      "title": "X-Content-Type-Options Header Missing",
+      "severity": "LOW",
+      "detail": "https://www.zaproxy.org/docs/alerts/10021/",
+      "remediation": "Review the ZAP guidance at https://www.zaproxy.org/docs/alerts/10021/ and repeat the passive check after the change.",
+      "tool": "zap",
+      "rule_id": "10021"
+    }
+  ],
+  "failed_scopes": [],
+  "diagnostics": []
+}

@@ -1,7 +1,15 @@
 FROM ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS trivy
-FROM ghcr.io/zaproxy/zaproxy:2.17.0@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af AS zap
 
-FROM zap AS opengrep
+FROM rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS rust
+
+FROM rust AS cpansa
+WORKDIR /db
+ADD --checksum=sha256:966bec9cff9b2161014a7e845874789966756e62301267a9a3f3750a97019f1b https://cpan.metacpan.org/authors/id/B/BR/BRIANDFOY/CPANSA-DB-20261214.001.tar.gz /cpansa.tar.gz
+RUN tar xzf /cpansa.tar.gz --strip-components=1 CPANSA-DB-20261214.001/cpan-security-advisory.json CPANSA-DB-20261214.001/LICENSE
+
+FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
+
+FROM go AS opengrep
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       amd64) arch=x86; asset=791960319; sha=d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974 ;; \
@@ -12,15 +20,6 @@ RUN case "$TARGETARCH" in \
      curl --proto '=https' -fsSL --retry 3 --max-time 180 -H 'Accept: application/octet-stream' \
         "https://api.github.com/repos/opengrep/opengrep/releases/assets/$asset" -o /tmp/opengrep) && \
     echo "$sha  /tmp/opengrep" | sha256sum -c - && chmod 755 /tmp/opengrep
-
-FROM rust:1-slim-bookworm@sha256:e7e97f5b70b6b2ddad4aa07a235d2cf56863618ea254483aebf9e93fbac6f3bc AS rust
-
-FROM rust AS cpansa
-WORKDIR /db
-ADD --checksum=sha256:966bec9cff9b2161014a7e845874789966756e62301267a9a3f3750a97019f1b https://cpan.metacpan.org/authors/id/B/BR/BRIANDFOY/CPANSA-DB-20261214.001.tar.gz /cpansa.tar.gz
-RUN tar xzf /cpansa.tar.gz --strip-components=1 CPANSA-DB-20261214.001/cpan-security-advisory.json CPANSA-DB-20261214.001/LICENSE
-
-FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
 
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS literals
 ARG TARGETARCH
@@ -117,12 +116,6 @@ FROM scratch AS reference
 COPY --from=psa /paikata-psa /
 COPY --from=decode /paikata-decode /
 
-FROM zap AS headless
-WORKDIR /zap
-RUN mkdir -p /tmp/zap/plugin && \
-    cp -R CHANGELOG.md README db lang lib license xml zap.sh zap-*.jar /tmp/zap/ && \
-    cd plugin && printf '%s\n' *.zap | sort -Vr | awk -F- '!seen[$1]++' | xargs cp -t /tmp/zap/plugin/
-
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS debian-base
 
 FROM debian-base AS python
@@ -132,45 +125,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-yaml op
     cp /usr/bin/git /test-python/lib/git-core/ && \
     ln -s git /test-python/lib/git-core/git-upload-pack && \
     printf '%s\n' '#!/bin/sh' 'exec /test-python/lib/git-core/git --exec-path=/test-python/lib/git-core "$@"' > /test-python/bin/git && \
-    chmod +x /test-python/bin/git
+    mkdir /test-python/lib/native && cp /usr/lib/*-linux-gnu/libexpat.so.1 /usr/lib/*-linux-gnu/libsqlite3.so.0 /test-python/lib/native/ && \
+    printf '%s\n' '#!/bin/sh' 'LD_LIBRARY_PATH=/test-python/lib/native exec /test-python/bin/python3.11 "$@"' > /test-python/bin/python3 && \
+    chmod +x /test-python/bin/git /test-python/bin/python3
 
 FROM scratch AS test-python
 COPY --from=python /test-python/ /
-COPY --from=python /usr/bin/python3.11 /bin/python3
+COPY --from=python /usr/bin/python3.11 /bin/python3.11
 COPY --from=python /usr/bin/openssl /bin/openssl
 COPY --from=python /usr/lib/python3.11 /lib/python3.11
 COPY --from=python /usr/lib/python3/dist-packages/yaml /lib/python3.11/yaml
 
 FROM debian-base AS fast
-RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates openjdk-17-jre-headless openjdk-17-jdk-headless && \
-    printf '%s\n' java.base java.compiler java.datatransfer java.desktop java.instrument \
-        java.logging java.management java.naming java.net.http java.prefs java.rmi java.scripting \
-        java.security.jgss java.security.sasl java.sql java.sql.rowset java.transaction.xa java.xml \
-        jdk.charsets jdk.crypto.ec jdk.dynalink jdk.localedata jdk.management jdk.net jdk.unsupported \
-        > /tmp/runtime-modules && \
-    jlink --add-modules "$(paste -sd, /tmp/runtime-modules)" \
-        --strip-java-debug-attributes --compress=1 \
-        '--compress=2:filter=/jdk.localedata/**,**.properties,**.pf,**.wav,**.icu,**.nrm' --output /tmp/jre && \
-    jimage verify /tmp/jre/lib/modules && \
-    apt-get purge -y openjdk-17-jdk-headless && \
-    cd /usr/lib/jvm/java-17-openjdk-* && \
-    update-alternatives --remove jpackage "$PWD/bin/jpackage" && \
-    update-alternatives --remove rmiregistry "$PWD/bin/rmiregistry" && \
-    sed -i -E '/^hl (jpackage|rmiregistry) /d' ../.java-*.jinfo && \
-    rm bin/jpackage man/man1/jpackage.1.gz bin/rmiregistry man/man1/rmiregistry.1.gz \
-        lib/libattach.so lib/libdt_socket.so lib/libj2pcsc.so lib/libj2pkcs11.so lib/libjaas.so \
-        lib/libjdwp.so lib/libsaproc.so lib/libmanagement_agent.so lib/libsctp.so lib/libsyslookup.so && \
-    mv /tmp/jre/lib/modules lib/modules && \
-    sed -i '/^MODULES=/d' release && grep '^MODULES=' /tmp/jre/release >> release && \
-    java --list-modules | cut -d@ -f1 | cmp - /tmp/runtime-modules && \
-    rm -rf /tmp/jre /tmp/runtime-modules && \
-    java -Xshare:dump && java -XX:-UseCompressedOops -Xshare:dump && \
-    rm /usr/bin/openssl lib/ct.sym && \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && \
+    rm /usr/bin/openssl && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd -g 1000 zap && useradd -m -u 1000 -g zap zap
-ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8 PATH="/zap:${PATH}"
-COPY --from=headless /tmp/zap/ /zap/
+ENV HOME=/home/zap LANG=C.UTF-8 LC_ALL=C.UTF-8
 USER zap
 LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"

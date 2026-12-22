@@ -1,0 +1,494 @@
+[
+ {
+  "name": "extra-90003-0-script-no-src",
+  "source": "crafted for 90003: script-no-src",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-0.example.com/ HTTP/1.1\r\nHost: x90003-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 64\r\n\r\n",
+    "response_body": "<html><head></head><body><script>alert(1)</script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-1-script-relative-and-data",
+  "source": "crafted for 90003: script-relative-and-data",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-1.example.com/ HTTP/1.1\r\nHost: x90003-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 172\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"/a.js\"></script><script src=\"a.js\"></script><script src=\"data:text/javascript,1\"></script><script src=\"Data:x\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-2-script-other-host",
+  "source": "crafted for 90003: script-other-host",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-2.example.com/ HTTP/1.1\r\nHost: x90003-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 91\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.example.org/a.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-3-integrity-valueless-and-empty",
+  "source": "crafted for 90003: integrity-valueless-and-empty",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-3.example.com/ HTTP/1.1\r\nHost: x90003-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 312\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.example.org/a.js\" integrity></script><script src=\"https://cdn.example.org/b.js\" integrity=\"\"></script><script src=\"https://cdn.example.org/c.js\" integrity=\"sha384-x\"></script><script src=\"https://cdn.example.org/d.js\" INTEGRITY=\"sha384-x\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-4-link-rel-variants",
+  "source": "crafted for 90003: link-rel-variants",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-4.example.com/ HTTP/1.1\r\nHost: x90003-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 597\r\n\r\n",
+    "response_body": "<html><head><link rel=\"stylesheet\" href=\"https://cdn.example.org/1.css\"><link rel=\"icon\" href=\"https://cdn.example.org/2.ico\"><link rel=\"Preload x\" href=\"https://cdn.example.org/3.js\"><link rel=\"a\tstylesheet\" href=\"https://cdn.example.org/4.css\"><link href=\"https://cdn.example.org/5.css\"><link rel=\"\" href=\"https://cdn.example.org/6.css\"><link rel=\"  modulepreload\" href=\"https://cdn.example.org/7.js\"><link rel=\"STYLESHEET\" href=\"/8.css\"><link rel=\"stylesheet\"><link rel=\"stylesheet\" href=\"data:text/css,a\"><link rel=\"ſtylesheet\" href=\"https://cdn.example.org/9.css\"></head><body></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-5-upper-case-src-host",
+  "source": "crafted for 90003: upper-case-src-host",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-5.example.com/ HTTP/1.1\r\nHost: x90003-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 153\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"HTTPS://X90003-5.EXAMPLE.COM/a.js\"></script><script src=\"https://X90003-5.example.com/b.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-6-regex-dot-wildcard",
+  "source": "crafted for 90003: regex-dot-wildcard",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-6.example.com/ HTTP/1.1\r\nHost: x90003-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 236\r\n\r\n",
+    "response_body": "<html><head></head><body><link rel=\"stylesheet\" href=\"https://x90003-6Xexample.com/a.css\"><link rel=\"stylesheet\" href=\"https://x90003-6.exampleXcom:8443/b.css\"><script src=\"https://x90003-6.example.com.evil/c.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-7-unparsable-src",
+  "source": "crafted for 90003: unparsable-src",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-7.example.com/ HTTP/1.1\r\nHost: x90003-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 202\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.example.org/a b.js\"></script><script src=\" https://cdn.example.org/c.js\"></script><script src=\"https://cdn.example.org/d.js#a#b\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-8-opaque-and-hostless",
+  "source": "crafted for 90003: opaque-and-hostless",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-8.example.com/ HTTP/1.1\r\nHost: x90003-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 288\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"http:foo\"></script><script src=\"javascript:void(0)\"></script><script src=\"http:/x.js\"></script><script src=\"https://a_b.example.org/x.js\"></script><script src=\"https://[::1]/x.js\"></script><script src=\"https://1.2.3.4:99/x.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-9-ipv6-number-format",
+  "source": "crafted for 90003: ipv6-number-format",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-9.example.com/ HTTP/1.1\r\nHost: x90003-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 206\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.example.org/ok.js\"></script><script src=\"https://[::99999999999.1.1.1]/a.js\"></script><script src=\"https://cdn.example.org/after.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-10-ipv6-number-format-with-integrity",
+  "source": "crafted for 90003: ipv6-number-format-with-integrity",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-10.example.com/ HTTP/1.1\r\nHost: x90003-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 111\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://[::99999999999.1.1.1]/a.js\" integrity=\"x\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-11-element-name-case",
+  "source": "crafted for 90003: element-name-case",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-11.example.com/ HTTP/1.1\r\nHost: x90003-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 147\r\n\r\n",
+    "response_body": "<html><head></head><body><SCRIPT SRC=\"https://cdn.example.org/a.js\"></SCRIPT><LiNk ReL=StyleSheet HREF=https://cdn.example.org/b.css></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-12-entities-in-src",
+  "source": "crafted for 90003: entities-in-src",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-12.example.com/ HTTP/1.1\r\nHost: x90003-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 173\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn&#46;example.org/a.js?x=1&amp;y=2\"></script><script src=\"https://x90003-12&#46;example&#46;com/a.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-13-protocol-relative",
+  "source": "crafted for 90003: protocol-relative",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-13.example.com/ HTTP/1.1\r\nHost: x90003-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 85\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"//cdn.example.org/a.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-14-same-host-other-port",
+  "source": "crafted for 90003: same-host-other-port",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-14.example.com/ HTTP/1.1\r\nHost: x90003-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 159\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://x90003-14.example.com:8443/a.js\"></script><script src=\"http://x90003-14.example.com/a.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-15-not-html",
+  "source": "crafted for 90003: not-html",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-15.example.com/ HTTP/1.1\r\nHost: x90003-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 52\r\n\r\n",
+    "response_body": "<script src=\"https://cdn.example.org/a.js\"></script>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-16-not-200",
+  "source": "crafted for 90003: not-200",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-16.example.com/ HTTP/1.1\r\nHost: x90003-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 91\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.example.org/a.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-17-nested-and-unclosed",
+  "source": "crafted for 90003: nested-and-unclosed",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-17.example.com/ HTTP/1.1\r\nHost: x90003-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 197\r\n\r\n",
+    "response_body": "<html><head></head><body><div><script src=\"https://cdn.example.org/a.js\"><link rel=preload href=https://cdn.example.org/b.js></script></div><script src=\"https://cdn.example.org/c.js\"></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-18-link-with-src-attr",
+  "source": "crafted for 90003: link-with-src-attr",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-18.example.com/ HTTP/1.1\r\nHost: x90003-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 188\r\n\r\n",
+    "response_body": "<html><head><link rel=\"stylesheet\" src=\"https://cdn.example.org/a.css\" href=\"https://cdn.example.org/b.css\"><script href=\"https://cdn.example.org/c.js\"></script></head><body></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-19-tree-hit-hash",
+  "source": "crafted for 90003: tree-hit-hash",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-19.example.com/ HTTP/1.1\r\nHost: x90003-19.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 103\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn-x90003-19.example.org/lib.js\"></script></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://cdn-x90003-19.example.org/lib.js HTTP/1.1\r\nHost: cdn-x90003-19.example.org\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 10\r\n\r\n",
+    "response_body": "alert(1);\n"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-20-tree-hit-relative-resolve",
+  "source": "crafted for 90003: tree-hit-relative-resolve",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://cdn-x90003-20.example.org/lib.js HTTP/1.1\r\nHost: cdn-x90003-20.example.org\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 2\r\n\r\n",
+    "response_body": "é"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-20.example.com/ HTTP/1.1\r\nHost: x90003-20.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 240\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn-x90003-20.example.org/x/../lib.js\"></script><script src=\"https://cdn-x90003-20.example.org/lib.js?q=1\"></script><script src=\"https://cdn-x90003-20.example.org/LIB.js\"></script></body></html>"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-21-tree-hit-not-from-target",
+  "source": "crafted for 90003: tree-hit-not-from-target",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-21.example.com/ HTTP/1.1\r\nHost: x90003-21.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 103\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn-x90003-21.example.org/lib.js\"></script></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": false,
+    "request_header": "GET https://cdn-x90003-21.example.org/lib.js HTTP/1.1\r\nHost: cdn-x90003-21.example.org\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "a"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-22-tree-folder-and-host-nodes",
+  "source": "crafted for 90003: tree-folder-and-host-nodes",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://x90003-22.example.com/ HTTP/1.1\r\nHost: x90003-22.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 277\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn-x90003-22.example.org/dir\"></script><script src=\"https://cdn-x90003-22.example.org/dir/\"></script><script src=\"https://cdn-x90003-22.example.org/\"></script><script src=\"https://cdn-x90003-22.example.org\"></script></body></html>"
+   },
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://cdn-x90003-22.example.org/dir/x.js HTTP/1.1\r\nHost: cdn-x90003-22.example.org\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nContent-Length: 1\r\n\r\n",
+    "response_body": "b"
+   }
+  ]
+ },
+ {
+  "name": "extra-90003-23-host-name-unclosed-class",
+  "source": "crafted for 90003: host-name-unclosed-class",
+  "rules": [
+   90003
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://[x90003-23.example.com/ HTTP/1.1\r\nHost: [x90003-23.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Length: 91\r\n\r\n",
+    "response_body": "<html><head></head><body><script src=\"https://cdn.example.org/a.js\"></script></body></html>"
+   }
+  ]
+ }
+]

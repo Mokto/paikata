@@ -1,0 +1,312 @@
+[
+ {
+  "name": "rule-90002-JsoScanRuleUnitTest.shouldNotRaiseAlertGivenNoJsoHasBeenDetectedInResponse",
+  "source": "JsoScanRuleUnitTest.java shouldNotRaiseAlertGivenNoJsoHasBeenDetectedInResponse",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://null/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Custom-Info: NOPE\r\nSet-Cookie: NOPE=NOPE\r\n\r\n",
+    "response_body": "",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-query-base64",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app?a=1&data=rO0ABXNyAGphdmEubGFuZy5PYmplY3Q%3D HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-query-uri",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app?data=%C2%AC%C3%AD%00%05sr HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-query-no-value",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app?rO0AB&x= HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-request-header",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\nX-Data: rO0ABXNyAGphdmEubGFuZy5PYmplY3Q=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-request-cookie",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\nCookie: a=1; session=rO0ABXNyAGphdmEubGFuZy5PYmplY3Q=\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-request-body-bytes",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: application/x-java-serialized-object\r\n\r\n",
+    "request_body": {
+     "base64": "rO0ABXNyAGphdmEubGFuZy5PYmplY3Q="
+    },
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-request-body-base64",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "POST https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\nContent-Type: text/plain\r\n\r\n",
+    "request_body": "rO0ABXNyAGphdmEubGFuZy5PYmplY3Q=",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-header",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nX-Custom-Info: rO0ABXNyAGphdmEubGFuZy5PYmplY3Q=\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-set-cookie",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nSet-Cookie: s=rO0ABXNyAGphdmEubGFuZy5PYmplY3Q=; Path=/\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-set-cookie-uri",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\nSet-Cookie: s=%C2%AC%C3%AD%00%05; Path=/\r\n\r\n",
+    "response_body": "<html></html>"
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-body-bytes",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n",
+    "response_body": {
+     "base64": "rO0ABXNyAGphdmEubGFuZy5PYmplY3Q="
+    }
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-body-base64",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "rO0ABXNyAGphdmEubGFuZy5PYmplY3Q="
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-body-short",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\n",
+    "response_body": {
+     "base64": "rO0="
+    }
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-response-body-not-start",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n",
+    "response_body": "xrO0ABXNyAGphdmEubGFuZy5PYmplY3Q="
+   }
+  ]
+ },
+ {
+  "name": "rule-90002-crafted-nothing",
+  "source": "pscanrules/addOns/pscanrules/src/main/java/org/zaproxy/zap/extension/pscanrules/JsoScanRule.java",
+  "rules": [
+   90002
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "type": 2,
+    "tree": "structure",
+    "from_target_host": true,
+    "request_header": "GET https://www.example.com/app HTTP/1.1\r\nHost: www.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=UTF-8\r\n\r\n",
+    "response_body": "<html>rO0A</html>"
+   }
+  ]
+ }
+]

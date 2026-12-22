@@ -1,0 +1,382 @@
+[
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOnlyTargetBlank",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOnlyTargetBlank",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 70\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example.com\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenNoLinks",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenNoLinks",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 13\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkNoTarget",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkNoTarget",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 54\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example.com\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetSameDomain",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithBlankTargetSameDomain (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(Arrays.asList(context1)))",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 86\r\n\r\n",
+    "response_body": "<html><a href=\"https://www.example2.com/\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetTrustedDomain",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithBlankTargetTrustedDomain (input only; not the test's scenario: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, \"https://www.example2.com/.*\"))",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 91\r\n\r\n",
+    "response_body": "<html><a href=\"https://www.example2.com/page1\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenOneLinkWithBlankTargetUntrustedDomain",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenOneLinkWithBlankTargetUntrustedDomain (input only; not the test's scenario: mocked/configured environment: rule.getConfig().setProperty(RuleConfigParam.RULE_DOMAINS_TRUSTED, \"https://www.example2.com/.*\"))",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 91\r\n\r\n",
+    "response_body": "<html><a href=\"https://www.example3.com/page1\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenOneLinkWithBlankTargetDifferentDomain",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenOneLinkWithBlankTargetDifferentDomain",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 84\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenOneLinkWithOtherTarget",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenOneLinkWithOtherTarget",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 83\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" rel=\"opener\" target=\"other\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithOtherTargetHighThreshold",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithOtherTargetHighThreshold (input only; not the test's scenario: threshold HIGH)",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 83\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" rel=\"opener\" target=\"other\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenAreaWithBlankTargetDifferentDomain",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenAreaWithBlankTargetDifferentDomain",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 497\r\n\r\n",
+    "response_body": "<html> <img src=\"planets.gif\" width=\"145\" height=\"126\" alt=\"Planets\"  usemap=\"#planetmap\"><map name=\"planetmap\">  <area shape=\"rect\" coords=\"0,0,82,126\" href=\"https://www.example.com/sun.html\" rel=\"opener\" target=\"_blank\" alt=\"Sun\">  <area shape=\"circle\" coords=\"90,58,3\" href=\"https://www.example.com2/mercur.html\" rel=\"opener\" target=\"_blank\" alt=\"Mercury\">  <area shape=\"circle\" coords=\"124,58,8\" href=\"https://www.example.com/venus.html\" rel=\"opener\" target=\"_blank\" alt=\"Venus\"></map> </html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenAreaWithOtherTarget",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenAreaWithOtherTarget",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 471\r\n\r\n",
+    "response_body": "<html> <img src=\"planets.gif\" width=\"145\" height=\"126\" alt=\"Planets\"  usemap=\"#planetmap\"><map name=\"planetmap\">  <area shape=\"rect\" coords=\"0,0,82,126\" href=\"https://www.example.com/sun.html\" rel=\"opener\" target=\"_blank\" alt=\"Sun\">  <area shape=\"circle\" coords=\"90,58,3\" href=\"mercur.html\" rel=\"opener\" target=\"_blank\"alt=\"Mercury\">  <area shape=\"circle\" coords=\"124,58,8\" href=\"https://www.example.com/venus.html\" rel=\"opener\" target=\"_blank\" alt=\"Venus\"></map> </html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenManyLinksWithBlankTargetSameDomain",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenManyLinksWithBlankTargetSameDomain",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 433\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example.com\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenManyLinksWithBlankTargetDifferentDomain",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenManyLinksWithBlankTargetDifferentDomain",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 439\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetNoopenerNoReferrer",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithBlankTargetNoopenerNoReferrer",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 97\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" target=\"_blank\" rel=\"noopener noreferrer\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetNoreferrerNoopener",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithBlankTargetNoreferrerNoopener",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 97\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" target=\"_blank\" rel=\"noreferrer noopener\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenManyLinksWithOneBlankTargetSameDomain",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenManyLinksWithOneBlankTargetSameDomain",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 377\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example.com/1\">link</a><a href=\"http://www.example.com/2\">link</a><a href=\"http://www.example.com/3\" rel=\"opener\" target=\"other\">link</a><a href=\"http://www.example.com/4\" target=\"_blank\" rel=\"noopener\">link</a><a href=\"http://www.example.com/5\" target=\"_blank\" rel=\"noopener\">link</a><a href=\"http://www.example.com/6\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenManyLinksWithOneBlankTargetDifferentDomain",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenManyLinksWithOneBlankTargetDifferentDomain",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 389\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com/1\">link</a><a href=\"http://www.example.com/2\">link</a><a href=\"http://www.example2.com/3\">link</a><a href=\"http://www.example2.com/4\" target=\"_blank\" rel=\"noopener noreferrer\">link</a><a href=\"http://www.example2.com/5\" target=\"_blank\" rel=\"noreferrer noopener\">link</a><a href=\"http://www.example2.com/6\" target=\"_blank\" rel=\"opener\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetNonHtml",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithBlankTargetNonHtml",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=us-ascii\r\nContent-Length: 84\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example2.com\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.dontRaiseIssueWhenOneLinkWithBlankTargetInContext",
+  "source": "LinkTargetScanRuleUnitTest.java dontRaiseIssueWhenOneLinkWithBlankTargetInContext (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(Arrays.asList(context)))",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 86\r\n\r\n",
+    "response_body": "<html><a href=\"https://www.example2.com/\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "rule-10108-LinkTargetScanRuleUnitTest.raiseIssueWhenOneLinkWithBlankTargetNotInContext",
+  "source": "LinkTargetScanRuleUnitTest.java raiseIssueWhenOneLinkWithBlankTargetNotInContext (input only; not the test's scenario: mocked/configured environment: when(session.getContextsForUrl(anyString())).thenReturn(Arrays.asList(context)))",
+  "rules": [
+   10108
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET https://www.example.com/test/ HTTP/1.1\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nContent-Type: text/html;charset=ISO-8859-1\r\nContent-Length: 85\r\n\r\n",
+    "response_body": "<html><a href=\"http://www.example3.com/\" rel=\"opener\" target=\"_blank\">link</a></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]

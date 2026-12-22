@@ -1,0 +1,363 @@
+[
+ {
+  "name": "extra-10098-star",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-0.example.com/p HTTP/1.1\r\nHost: c10098-0.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-lower-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-1.example.com/p HTTP/1.1\r\nHost: c10098-1.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\naccess-control-allow-origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-upper-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-2.example.com/p HTTP/1.1\r\nHost: c10098-2.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nACCESS-CONTROL-ALLOW-ORIGIN: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-spaces",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-3.example.com/p HTTP/1.1\r\nHost: c10098-3.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin:   *  \r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-not-star",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-4.example.com/p HTTP/1.1\r\nHost: c10098-4.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: https://a.example\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-star-star",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-5.example.com/p HTTP/1.1\r\nHost: c10098-5.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: **\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-star-null",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-6.example.com/p HTTP/1.1\r\nHost: c10098-6.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: null\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-second-star",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-7.example.com/p HTTP/1.1\r\nHost: c10098-7.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: https://a\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-first-star-second",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-8.example.com/p HTTP/1.1\r\nHost: c10098-8.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Origin: https://a\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-earlier-mention",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-9.example.com/p HTTP/1.1\r\nHost: c10098-9.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Note: see access-control-allow-origin below\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-earlier-mention-upper",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-10.example.com/p HTTP/1.1\r\nHost: c10098-10.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Note: ACCESS-CONTROL-ALLOW-ORIGIN-ish\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-prefixed-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-11.example.com/p HTTP/1.1\r\nHost: c10098-11.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-Access-Control-Allow-Origin: 1\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-expanding-lower",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-12.example.com/p HTTP/1.1\r\nHost: c10098-12.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-I: İİİİ\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-expanding-lower-many",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-13.example.com/p HTTP/1.1\r\nHost: c10098-13.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-I: İİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİİ\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-dotless-i-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-14.example.com/p HTTP/1.1\r\nHost: c10098-14.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Orıgin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-long-s-name",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-15.example.com/p HTTP/1.1\r\nHost: c10098-15.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nAcceſs-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-astral-before",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-16.example.com/p HTTP/1.1\r\nHost: c10098-16.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-E: 😀😀\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-sigma",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-17.example.com/p HTTP/1.1\r\nHost: c10098-17.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 200 OK\r\nX-S: ΑΣ\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ },
+ {
+  "name": "extra-10098-status-404",
+  "source": "crafted (rules-b2)",
+  "rules": [
+   10098
+  ],
+  "contexts": [],
+  "messages": [
+   {
+    "request_header": "GET http://c10098-18.example.com/p HTTP/1.1\r\nHost: c10098-18.example.com\r\n\r\n",
+    "request_body": "",
+    "response_header": "HTTP/1.1 404 Not Found\r\nAccess-Control-Allow-Origin: *\r\n\r\n",
+    "response_body": "<html></html>",
+    "from_target_host": true,
+    "type": 2,
+    "tree": "structure"
+   }
+  ]
+ }
+]
