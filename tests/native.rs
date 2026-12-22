@@ -507,7 +507,7 @@ fn javascript_only_scans_need_no_opengrep_when_native_analysis_finishes() {
 }
 
 #[test]
-fn go_uses_native_policies_and_limits_fallback_to_unresolved_files() {
+fn go_never_starts_opengrep() {
     let source = "package demo\nfunc sum(b []byte) { _ = md5.Sum(b) }\n";
     let run = scan(
         &[
@@ -584,38 +584,22 @@ fn go_uses_native_policies_and_limits_fallback_to_unresolved_files() {
             ),
         ],
         |_| vec![],
-        |root| vec![row(&root.join("shadow.go"), "go-weak-hash", 3, 58, 66)],
+        |_| vec![],
     );
-    let [(config, paths)] = run.calls.as_slice() else {
-        panic!("expected a single fallback")
-    };
-    assert_eq!(
-        paths,
-        &[
-            "/broken.go",
-            "/carried.go",
-            "/conversion.go",
-            "/cycle.go",
-            "/deferred.go",
-            "/dispatch.go",
-            "/fields.go",
-            "/jump.go",
-            "/mixed.go",
-            "/recursive.go",
-            "/servers.go",
-            "/shadow.go"
-        ]
-    );
-    assert_eq!(ids(config).len(), 21);
-    assert!(ids(config).iter().all(|id| id.starts_with("go-")));
+    assert!(run.calls.is_empty());
     let mut rows = sast(&run.report);
     rows.sort();
+    let found = [
+        ("go-archive-path-traversal", "carried.go", 2),
+        ("go-path-traversal", "cycle.go", 2),
+        ("go-sql-injection", "conversion.go", 5),
+        ("go-weak-hash", "shadow.go", 3),
+        ("go-weak-hash", "sum.go", 2),
+    ];
+    assert_eq!(rows, found.map(|(a, b, line)| (a.into(), b.into(), line)));
     assert_eq!(
-        rows,
-        [
-            ("go-weak-hash".into(), "shadow.go".into(), 3),
-            ("go-weak-hash".into(), "sum.go".into(), 2)
-        ]
+        run.report["configuration_issues"],
+        serde_json::json!([{"file": "broken.go", "code": "unparsed_source_file", "line": 2}])
     );
 }
 

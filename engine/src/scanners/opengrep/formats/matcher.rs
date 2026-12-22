@@ -129,6 +129,11 @@ impl Node {
         if self.kind != other.kind || self.text != other.text {
             return false;
         }
+        // A field's name can come with its type.
+        let bare = |n: &Node| n.kids.iter().all(|k| k.text == TYPE);
+        if self.kind == Kind::Str && bare(self) && bare(other) {
+            return true;
+        }
         held(self) && held(other)
             || self.kids.len() == other.kids.len()
                 && self.kids.iter().zip(&other.kids).all(|(a, b)| a.same(b))
@@ -972,6 +977,7 @@ pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Op
         });
         found.clone()
     };
+    let mut passed = HashMap::new();
     for flow in &flows.list {
         if flow.mask.count_ones() > 1 {
             out.labels.push(flow.mask)
@@ -1013,13 +1019,14 @@ pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Op
         for [from, to] in &flow.passes {
             // Both come from the same matches, in the same order.
             for (from, to) in find(*from).into_iter().zip(find(*to)) {
-                match out.passed.iter().position(|p| *p == [from, to]) {
-                    Some(i) => out.passes[i] |= flow.mask,
-                    None => {
-                        out.passed.push([from, to]);
-                        out.passes.push(flow.mask)
-                    }
-                }
+                let i = *passed.entry((from, to)).or_insert_with(|| {
+                    out.passes.push(0);
+                    let i = out.passes.len() - 1;
+                    out.from.entry(from).or_default().push(i);
+                    out.to.entry(to).or_default().push(i);
+                    i
+                });
+                out.passes[i] |= flow.mask
             }
         }
     }

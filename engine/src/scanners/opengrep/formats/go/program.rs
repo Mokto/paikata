@@ -5,7 +5,7 @@ use super::super::program::{
     Case, Class, E, Expr, Function, Loop, Name, On, Program, Role, S, Var,
 };
 use super::{
-    Names, RENAMED, callee, declared, kids, list, operand, span, specs, statements, written,
+    Names, RENAMED, callee, declared, kids, list, number, operand, span, specs, statements, written,
 };
 use std::collections::HashSet;
 use tree_sitter as ts;
@@ -637,7 +637,7 @@ impl<'a, 's, 't> Build<'a, 's, 't> {
                 let text = self.text(n);
                 E::Text(text.get(1..text.len() - 1).unwrap_or("").into())
             }
-            "int_literal" => self.text(n).parse().map_or(E::Value, E::Number),
+            "int_literal" => number(self.text(n)).map_or(E::Value, E::Number),
             "parenthesized_expression" => match kids(n)[..] {
                 [e] => self.kind(e),
                 _ => E::Value,

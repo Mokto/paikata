@@ -338,7 +338,7 @@ impl<'s, 't> Names<'s, 't> {
                     Const::Text(text.into())
                 })
             }
-            "int_literal" => self.text(n).parse().ok().map(Const::Int),
+            "int_literal" => number(self.text(n)).map(Const::Int),
             "identifier" => self.values.get(&n.start_byte()).cloned(),
             "parenthesized_expression" => self.eval(*kids(n).first()?),
             "binary_expression" => {
@@ -735,6 +735,18 @@ fn written(mut n: ts::Node) -> Ty {
     }
 }
 
+fn number(text: &str) -> Option<i64> {
+    let text = text.replace('_', "").to_ascii_lowercase();
+    let (digits, radix) = match text.get(..2) {
+        Some("0x") => (&text[2..], 16),
+        Some("0b") => (&text[2..], 2),
+        Some("0o") => (&text[2..], 8),
+        Some(_) if text.starts_with('0') => (&text[1..], 8),
+        _ => (&text[..], 10),
+    };
+    i64::from_str_radix(digits, radix).ok()
+}
+
 fn sum(op: &str, a: Const, b: Const) -> Option<Const> {
     match (op, a, b) {
         ("+", Const::Text(a), Const::Text(b)) if a.len() + b.len() <= MAX_STRING => {
@@ -1110,6 +1122,11 @@ impl<'s> Lower<'s, '_> {
             | "float_literal" | "imaginary_literal" | "rune_literal" | "true" | "false" | "nil"
             | "iota" => {
                 let mut out = self.word(n);
+                if n.kind() == "int_literal"
+                    && let Some(value) = number(self.text(n))
+                {
+                    out.text = value.to_string().into()
+                }
                 if n.kind() == "field_identifier" && !self.pattern {
                     out.kids.extend(self.typed(n))
                 }
@@ -1244,7 +1261,6 @@ impl<'s> Lower<'s, '_> {
                 let mut out = Node::new(Kind::List, "params", n.start_byte(), n.end_byte());
                 for p in kids(n) {
                     let ty = p.child_by_field_name("type");
-                    let ty_node = ty;
                     if self.pattern && ty.is_some_and(|t| self.text(t) == "DOTS__") {
                         out.kids.push(Node::new(Kind::Dots, "", 0, 0));
                         continue;
@@ -1254,21 +1270,19 @@ impl<'s> Lower<'s, '_> {
                         .children_by_field_name("name", &mut c)
                         .filter(|k| k.is_named())
                         .collect();
-                    let ty = |out: &mut Vec<Node>| out.extend(ty.map(|t| self.lower(t)));
                     let whole = |t: &ts::Node| self.pattern && self.text(*t).starts_with("META__");
-                    if let Some(all) = ty_node.filter(whole).filter(|_| names.is_empty()) {
+                    if let Some(all) = ty.filter(whole).filter(|_| names.is_empty()) {
                         out.kids.push(self.word(all));
                         continue;
                     }
+                    let ty = || ty.map(|t| self.lower(t));
                     if names.is_empty() {
-                        let mut parts = Vec::new();
-                        ty(&mut parts);
-                        out.kids.push(self.node("parameter", p, parts))
+                        out.kids
+                            .push(self.node("parameter", p, ty().into_iter().collect()))
                     }
                     for name in names {
-                        let mut parts = vec![self.word(name)];
-                        ty(&mut parts);
-                        out.kids.push(self.node("parameter", p, parts))
+                        let parts = [self.word(name)].into_iter().chain(ty());
+                        out.kids.push(self.node("parameter", p, parts.collect()))
                     }
                 }
                 out

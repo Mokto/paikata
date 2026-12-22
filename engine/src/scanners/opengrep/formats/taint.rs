@@ -13,6 +13,8 @@ use std::{
 pub(super) type Mask = u64;
 
 const LAYER: Mask = 0xfff;
+/// Repeats a mask in each layer.
+const EACH: Mask = 0x1_0010_0100_1001;
 /// Taint that an argument or the object's field brought into the function.
 const GIVEN: u32 = 12;
 /// Taint in the parts of an argument. It reaches a sink with the whole, but isn't returned.
@@ -43,8 +45,10 @@ pub(super) struct Marks {
     pub(super) inner: HashMap<(usize, usize), (Mask, (usize, usize))>,
     /// Places that a call fills with untrusted data.
     pub(super) filled: HashMap<(usize, usize), Mask>,
-    /// Values that a call passes on to a place: where both are, and the policies that say so.
-    pub(super) passed: Vec<[(usize, usize); 2]>,
+    /// What a call passes from a value to a place, by where each of the two is, and the policies
+    /// that say so.
+    pub(super) from: HashMap<(usize, usize), Vec<usize>>,
+    pub(super) to: HashMap<(usize, usize), Vec<usize>>,
     pub(super) passes: Vec<Mask>,
     /// The bits of each policy that has labels.
     pub(super) labels: Vec<Mask>,
@@ -135,7 +139,7 @@ impl Cell {
                 // Another `return` may have given a value that taints it.
                 Key::At(_) if sure => {
                     let clean = layer(p.clean, 0) & layer(p.clean, GIVEN);
-                    (clean * 0x1_0010_0100_1001) & !part.taint
+                    (clean * EACH) & !part.taint
                 }
                 _ if sure => !part.taint,
                 _ => 0,
@@ -469,8 +473,15 @@ impl<'a> Run<'a> {
         for (i, (var, rest)) in f.params.iter().enumerate() {
             let value = match rest {
                 true => {
-                    let rest = args.iter().skip(i);
-                    Cell::of(rest.fold(LAYER << OPEN, |m, c| m | c.all()))
+                    let rest = args.get(i..).unwrap_or_default();
+                    let mut value = Cell::of(rest.iter().fold(LAYER << OPEN, |m, c| m | c.all()));
+                    // Go's keep their places, unless there is only one.
+                    if self.program.language == Language::Go && rest.len() > 1 {
+                        for (i, arg) in rest.iter().enumerate() {
+                            value.set(&[Key::At(i as i64)], arg.clone())
+                        }
+                    }
+                    value
                 }
                 false => args.get(i).cloned().unwrap_or(Cell::of(LAYER << OPEN)),
             };
@@ -624,7 +635,7 @@ impl<'a> Run<'a> {
         if safe != 0 {
             value.drop(safe)
         }
-        if !marks.filled.is_empty() || !marks.passed.is_empty() {
+        if !marks.filled.is_empty() || !marks.passes.is_empty() {
             self.pass(e, &mut value)
         }
         if let Some(sink) = marks.sinks.get(&(e.start, e.end)) {
@@ -648,15 +659,13 @@ impl<'a> Run<'a> {
         let here = (e.start, e.end);
         let place = self.place(e);
         let mut more = marks.filled.get(&here).copied().unwrap_or(0);
-        for (i, [_, to]) in marks.passed.iter().enumerate() {
-            if *to == here {
-                match (self.passing.remove(&i), &place) {
-                    (Some(passed), _) => more |= passed,
-                    (None, Some(place)) => {
-                        self.waiting.insert(i, place.clone());
-                    }
-                    _ => {}
+        for i in marks.to.get(&here).into_iter().flatten() {
+            match (self.passing.remove(i), &place) {
+                (Some(passed), _) => more |= passed,
+                (None, Some(place)) => {
+                    self.waiting.insert(*i, place.clone());
                 }
+                _ => {}
             }
         }
         more &= !Self::marked(&marks.sanitizers, e);
@@ -666,14 +675,12 @@ impl<'a> Run<'a> {
                 self.change(*var, path, &Cell::of(more))
             }
         }
-        for (i, [from, _]) in marks.passed.iter().enumerate() {
-            if *from == here {
-                let more = value.all() & (marks.passes[i] * 0x1_0010_0100_1001);
-                match self.waiting.remove(&i) {
-                    Some((var, path)) => self.change(var, &path, &Cell::of(more)),
-                    None => {
-                        self.passing.insert(i, more);
-                    }
+        for i in marks.from.get(&here).into_iter().flatten() {
+            let more = value.all() & (marks.passes[*i] * EACH);
+            match self.waiting.remove(i) {
+                Some((var, path)) => self.change(var, &path, &Cell::of(more)),
+                None => {
+                    self.passing.insert(*i, more);
                 }
             }
         }
@@ -843,7 +850,7 @@ impl<'a> Run<'a> {
             let mut value = value;
             // Opengrep adds a tainted value's labels to the ones that were there.
             for mask in &self.marks.labels {
-                let mask = mask * 0x1_0010_0100_1001;
+                let mask = mask * EACH;
                 if value.taint & mask & !(LAYER << OPEN) != 0 {
                     let old = self.state.as_ref().and_then(|s| s.get(&var));
                     let old = path.iter().fold(old, |c, k| c?.parts.get(k));
@@ -1087,8 +1094,8 @@ impl<'a> Run<'a> {
                 let before = self.state.clone();
                 let (mut given, last) = self.lambda(id, values);
                 if self.program.language == Language::Go {
-                    // Its result doesn't depend on the variables around it.
-                    // Opengrep takes the outer function's parameters for the ones at their place.
+                    // Its result doesn't depend on the variables around it. But Opengrep takes the
+                    // outer function's parameters for its own ones at the same place.
                     let functions = &self.program.functions;
                     let mut active = self.active.iter().rev();
                     let outer = active.find(|f| functions[**f].role != Role::Lambda);
@@ -1274,7 +1281,10 @@ impl<'a> Run<'a> {
         let from = all.fold(0, |m, c| m | c.all());
         let mut values: Vec<_> = values.iter().map(Cell::bind).collect();
         let none = Cell::default().bind();
-        while values.last() == Some(&none) {
+        // How many a variadic Go function gets matters.
+        let params = &self.program.functions[id].params;
+        let counts = self.program.language == Language::Go && params.last().is_some_and(|p| p.1);
+        while !counts && values.last() == Some(&none) {
             values.pop();
         }
         let own = &self.program.functions[id].own;
@@ -1827,7 +1837,7 @@ impl Cell {
     }
 
     fn drop(&mut self, safe: Mask) {
-        self.taint &= !(safe * 0x1_0010_0100_1001);
+        self.taint &= !(safe * EACH);
         for part in self.parts.values_mut() {
             part.drop(safe)
         }
