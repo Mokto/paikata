@@ -2087,8 +2087,8 @@ of 42 scans ran without Trivy. Reports still matched forced Trivy in all 126
 pairs.
 
 That panel guided the Cargo, Swift, Elixir, Pub, licence and flat-package
-changes. A second panel, chosen by the same rule with no overlap, was run once
-at the end and guided nothing. Jobs without a Trivy command:
+changes. A second panel, chosen by the same rule with no overlap, was first run
+on the finished code and guided none of it. Jobs without a Trivy command:
 
 | Mode | Guiding panel | Unseen panel |
 | --- | ---: | ---: |
@@ -2121,8 +2121,10 @@ generated pairs. The 78 added licence IDs are those Trivy keeps unchanged as
 SPDX IDs, with its category and severity.
 
 The most common remaining causes on the unseen panel are packages only OSV
-finds whose version the matcher declines (9 scans), configuration files the
-native checks decline (9) and lock features across eleven formats.
+finds with an ecosystem or version the matcher doesn't cover (9 scans),
+configuration files the native checks decline (9) and lock features across
+eleven formats.
+See the [timings](small-jobs.md#lock-reader-timings).
 
 ## Native Dockerfile policies
 
