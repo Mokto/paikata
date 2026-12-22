@@ -31,6 +31,11 @@ pub(super) enum Kind {
     Block,
     /// A pipeline's stages.
     Pipe,
+    /// A Java or Kotlin name, by the variable it refers to. Its kids are the full names it can
+    /// stand for.
+    Name(usize),
+    /// An expression with a constant value: that value, then the expression.
+    Value,
     /// A value no pattern spells out.
     Other,
 }
@@ -55,6 +60,15 @@ impl Node {
         }
     }
     fn same(&self, other: &Node) -> bool {
+        match (self.kind, other.kind) {
+            (Kind::Value, _) => return self.kids[1].same(other),
+            (_, Kind::Value) => return self.same(&other.kids[1]),
+            (Kind::Name(a), Kind::Name(b)) => {
+                let known = a != usize::MAX && b != usize::MAX;
+                return self.text == other.text && (a == b || !known);
+            }
+            _ => {}
+        }
         // A variable is the same one whatever string it holds.
         let held = |n: &Node| n.kind == Kind::Str && n.kids.iter().all(|k| k.kind == Kind::Lit);
         if self.kind != other.kind || self.text != other.text {
@@ -86,8 +100,10 @@ fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
 pub(super) struct Budget(Cell<u64>);
 
 impl Budget {
-    pub(super) fn new() -> Self {
-        Budget(Cell::new(50_000_000))
+    fn new(lang: Language) -> Self {
+        // Java and Kotlin try far more patterns on each node.
+        let jvm = matches!(lang, Language::Java | Language::Kotlin);
+        Budget(Cell::new(if jvm { 250_000_000 } else { 50_000_000 }))
     }
     fn spend(&self) -> bool {
         self.0.set(self.0.get().saturating_sub(1));
@@ -112,6 +128,84 @@ fn matches<'t>(
     let mark = env.len();
     match (p.kind, n.kind) {
         (Kind::Deep, _) => deep(left, &p.kids[0], n, env, then),
+        (Kind::Lit | Kind::Bool(_), Kind::Value) => matches(left, p, &n.kids[0], env, then),
+        (_, Kind::Value) => matches(left, p, &n.kids[1], env, then),
+        (Kind::Lit | Kind::Bool(_) | Kind::Str | Kind::Other, Kind::Other)
+            if n.text == "cast" && !n.kids.is_empty() =>
+        {
+            matches(left, p, &n.kids[0], env, then)
+        }
+        (Kind::Str, Kind::Name(_)) if p.text == n.text => then(env),
+        (Kind::Other, Kind::Name(_)) if p.text == "dot" && !n.kids.is_empty() => {
+            if let Some(full) = dotted(p)
+                && n.kids.iter().any(|k| k.text == full)
+            {
+                then(env)
+            }
+        }
+        (Kind::Other, Kind::Other) if p.text == "expr" => statement(left, &p.kids[0], n, env, then),
+        (Kind::Other, Kind::Other) if p.text == "variable" && n.text == "variable" => {
+            let (set, want) = (n.kids.last().unwrap(), p.kids.last().unwrap());
+            if set.kids.len() == 2 && modifiers(&p.kids[0], &n.kids[0]) {
+                let typed = |env: &mut Env<'t>, then: &mut dyn FnMut(&mut Env<'t>)| {
+                    if p.kids[1].kind == Kind::Null {
+                        then(env)
+                    } else {
+                        matches(left, &p.kids[1], &n.kids[1], env, then)
+                    }
+                };
+                typed(env, &mut |env| {
+                    matches(left, &want.kids[0], &set.kids[0], env, &mut |env| {
+                        if want.kids[1].kind == Kind::Dots {
+                            then(env)
+                        } else {
+                            matches(left, &want.kids[1], &set.kids[1], env, then)
+                        }
+                    })
+                })
+            }
+        }
+        (Kind::Other, Kind::Other) if p.text == "function" && n.text == "function" => {
+            if modifiers(&p.kids[0], &n.kids[0])
+                && (p.kids[1].kind == Kind::Null || p.kids[1].text == n.kids[1].text)
+                && p.kids[2].text == n.kids[2].text
+            {
+                let (want, body) = (&p.kids[4], &n.kids[4]);
+                matches(left, &p.kids[3], &n.kids[3], env, &mut |env| match (
+                    &want.kids[..],
+                    &body.kids[..],
+                ) {
+                    _ if want.text != body.text => {}
+                    ([], []) => then(env),
+                    ([want], [body]) if body.text == "expr" => {
+                        matches(left, &want.kids[0], &body.kids[0], env, then)
+                    }
+                    _ => {}
+                })
+            }
+        }
+        (Kind::Other, Kind::Other) if p.text == "lambda" && n.text == "lambda" => {
+            let (want, body) = (&p.kids[1].kids, &n.kids[1].kids);
+            matches(left, &p.kids[0], &n.kids[0], env, &mut |env| {
+                if want[..]
+                    .iter()
+                    .all(|w| w.text == "expr" && w.kids[0].kind == Kind::Dots)
+                {
+                    return then(env);
+                }
+                let ([want], [body]) = (&want[..], &body[..]) else {
+                    return;
+                };
+                if want.kids[0].kind != Kind::Meta {
+                    matches(left, want, body, env, then)
+                } else if body.text == "expr"
+                    && body.start == body.kids[0].start
+                    && bind(env, &want.kids[0].text, &body.kids[0])
+                {
+                    then(env)
+                }
+            })
+        }
         (Kind::Lit, Kind::Lit) if p.text == "..." && n.text != "\0mixed" || p.text == n.text => {
             then(env)
         }
@@ -178,6 +272,150 @@ fn matches<'t>(
         _ => {}
     }
     env.truncate(mark);
+}
+
+fn modifiers(p: &Node, n: &Node) -> bool {
+    let has = |m: &Node| n.kids.iter().any(|k| k.text == m.text);
+    p.kids.iter().all(has)
+}
+
+/// The name a pattern such as `a.b.C` spells out.
+fn dotted(p: &Node) -> Option<String> {
+    match p.kind {
+        Kind::Str => Some(p.text.clone()),
+        Kind::Other if p.text == "dot" => {
+            Some(format!("{}.{}", dotted(&p.kids[0])?, p.kids[1].text))
+        }
+        _ => None,
+    }
+}
+
+/// An expression as a statement matches inside a Java or Kotlin statement. Opengrep searches all
+/// of a declaration or `return`, but leaves some operands out of others.
+fn statement<'t>(
+    left: &Budget,
+    p: &Node,
+    n: &'t Node,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    let all = match &n.text[..] {
+        "expr" => false,
+        "return" | "variable" => true,
+        _ => return,
+    };
+    for k in &n.kids {
+        operands(left, p, k, all, env, then)
+    }
+}
+
+fn operands<'t>(
+    left: &Budget,
+    p: &Node,
+    n: &'t Node,
+    all: bool,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>),
+) {
+    match n.kind {
+        Kind::Value => return operands(left, p, &n.kids[1], all, env, then),
+        Kind::Name(_) => return matches(left, p, n, env, then),
+        // Statements are matched on their own.
+        Kind::List if n.text == "block" => return,
+        _ => {}
+    }
+    matches(left, p, n, env, then);
+    let mut kids = &n.kids[..];
+    if !all && n.kind == Kind::Other {
+        match &n.text[..] {
+            "ternary_expression"
+            | "new"
+            | "array_access"
+            | "array_creation_expression"
+            | "indexing_expression"
+            | "lambda"
+            | "switch_value"
+            | "method_reference"
+            | "callable_reference"
+            | "object_literal"
+            | "try_expression"
+            | "when_entry"
+            | "safe" => return,
+            "assign" | "update" => kids = &kids[1..],
+            _ => {}
+        }
+    }
+    for k in kids {
+        if all && k.kind == Kind::Other && k.text == "expr" {
+            // A lambda's body without braces.
+            operands(left, p, &k.kids[0], all, env, then)
+        } else {
+            operands(left, p, k, all, env, then)
+        }
+    }
+}
+
+/// The statements inside a statement, which `...` can also skip into.
+fn flatten<'t>(left: &Budget, n: &'t Node, end: usize, out: &mut Vec<(&'t Node, usize)>) {
+    if !left.spend() {
+        return;
+    }
+    match n.kind {
+        Kind::Value => return flatten(left, &n.kids[1], end, out),
+        Kind::Name(_) => return,
+        Kind::Other
+            if matches!(
+                &n.text[..],
+                "anonymous"
+                    | "object_literal"
+                    | "switch_value"
+                    | "if_expression"
+                    | "when_expression"
+                    | "try_expression"
+            ) =>
+        {
+            return;
+        }
+        _ => {}
+    }
+    for k in &n.kids {
+        if n.kind == Kind::List && n.text == "block" {
+            out.push((k, end))
+        }
+        flatten(left, k, end, out)
+    }
+}
+
+/// Matches statements in order. `then` gets the end of the last outer statement as well.
+fn run<'t>(
+    left: &Budget,
+    p: &[Node],
+    n: &[(&'t Node, usize)],
+    end: usize,
+    env: &mut Env<'t>,
+    then: &mut dyn FnMut(&mut Env<'t>, usize),
+) {
+    let Some((first, rest)) = p.split_first() else {
+        return then(env, end);
+    };
+    let dots = |n: &Node| n.kind == Kind::Dots || n.text == "expr" && n.kids[0].kind == Kind::Dots;
+    if dots(first) {
+        if rest.is_empty() {
+            return then(env, n.last().map_or(end, |n| n.1.max(end)));
+        }
+        let mut inside = Vec::new();
+        for (k, end) in n {
+            inside.push((*k, *end));
+            flatten(left, k, *end, &mut inside)
+        }
+        for i in 0..inside.len() {
+            run(left, rest, &inside[i..], end, env, then)
+        }
+    } else if let Some(((head, end), tail)) = n.split_first() {
+        matches(left, first, head, env, &mut |env| {
+            run(left, rest, tail, *end, env, then)
+        })
+    }
 }
 
 /// Like `deep`, without the operands Opengrep leaves out for a statement.
@@ -290,7 +528,9 @@ pub(super) enum Language {
     Bash,
     C,
     Docker,
+    Java,
     Json,
+    Kotlin,
     Terraform,
     Yaml,
 }
@@ -395,6 +635,12 @@ pub(super) fn rules(text: &str, lang: Language) -> Option<Vec<Rule>> {
         .iter()
         .map(|r| {
             let include = r.get("paths").and_then(|p| p.get("include"));
+            // A policy for both languages is written in Java.
+            let java = |n: &Node| n.kids.iter().any(|k| k.text == "java");
+            let lang = match lang {
+                Language::Kotlin if r.get("languages").is_some_and(java) => Language::Java,
+                _ => lang,
+            };
             Some(Rule {
                 id: r.get("id")?.text.clone(),
                 include: include.map_or(Vec::new(), |n| {
@@ -430,6 +676,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
             (n.kids.len() == 1).then(|| n.kids.pop())?
         }
         Language::C => super::c::pattern(text),
+        Language::Java | Language::Kotlin => super::jvm::pattern(text, lang),
     }
 }
 
@@ -624,7 +871,15 @@ fn size(n: &Node) -> usize {
 }
 
 fn visit<'t>(n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
+    match n.kind {
+        Kind::Value => return visit(&n.kids[1], f),
+        Kind::Other if n.text == "cast" => return n.kids.iter().for_each(|k| visit(k, f)),
+        _ => {}
+    }
     f(n);
+    if matches!(n.kind, Kind::Name(_)) {
+        return;
+    }
     for k in &n.kids {
         visit(k, f)
     }
@@ -657,6 +912,30 @@ fn eval<'t>(
                                     env: env.clone(),
                                 })
                             });
+                        }
+                        return;
+                    }
+                    if p.kind == Kind::List
+                        && p.text == "run"
+                        && matches!(lang, Language::Java | Language::Kotlin)
+                    {
+                        if n.kind == Kind::List && n.text == "block" {
+                            let list: Vec<_> = n.kids.iter().map(|k| (k, k.end)).collect();
+                            for (i, (k, end)) in list.iter().enumerate() {
+                                let start = k.start;
+                                let mut env = Vec::new();
+                                run(
+                                    left,
+                                    &p.kids,
+                                    &list[i..],
+                                    *end,
+                                    &mut env,
+                                    &mut |env, end| {
+                                        let env = env.clone();
+                                        out.push(Range { start, end, env })
+                                    },
+                                );
+                            }
                         }
                         return;
                     }
@@ -805,6 +1084,10 @@ fn content<'a>(n: &'a Node, src: &'a str, lang: Language) -> &'a str {
     if n.kind == Kind::Str && n.text == "${" {
         return "";
     }
+    // A constant that isn't written out in the source.
+    if n.start == n.end {
+        return &n.text;
+    }
     &src[n.start..n.end]
 }
 
@@ -816,7 +1099,7 @@ pub(super) fn search<'r>(
     src: &str,
     roots: &[Node],
 ) -> Option<BTreeSet<(usize, usize, &'r str)>> {
-    let left = Budget::new();
+    let left = Budget::new(lang);
     let mut out = BTreeSet::new();
     for rule in rules
         .iter()

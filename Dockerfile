@@ -167,6 +167,8 @@ COPY engine/src/scanners/opengrep/formats/bash.LICENSE /usr/share/doc/tree-sitte
 COPY engine/src/scanners/opengrep/formats/c.LICENSE /usr/share/doc/tree-sitter-c/copyright
 COPY engine/src/scanners/opengrep/formats/cpp.LICENSE /usr/share/doc/tree-sitter-cpp/copyright
 COPY engine/src/scanners/opengrep/formats/hcl.LICENSE /usr/share/doc/tree-sitter-hcl/copyright
+COPY engine/src/scanners/opengrep/formats/java.LICENSE /usr/share/doc/tree-sitter-java/copyright
+COPY engine/src/scanners/opengrep/formats/kotlin.LICENSE /usr/share/doc/tree-sitter-kotlin/copyright
 COPY engine/src/scanners/opengrep/formats/fancy-regex.LICENSE /usr/share/doc/fancy-regex/copyright
 COPY engine/src/image/zstd.LICENSE /usr/share/doc/paikata-zstd/copyright
 COPY engine/src/runner/gitoxide.LICENSE /usr/share/doc/paikata-gitoxide/copyright

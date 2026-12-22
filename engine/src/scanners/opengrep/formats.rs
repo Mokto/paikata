@@ -16,6 +16,7 @@ use std::{
 mod c;
 mod docker;
 mod hcl;
+mod jvm;
 mod matcher;
 mod shell;
 
@@ -45,6 +46,47 @@ pub(super) const DOCKER: &[&str] = &[
     "docker-mutable-base",
     "docker-remote-add-checksum",
     "docker-remote-http-add",
+];
+const JVM: [&str; 8] = [
+    "jvm-weak-hash",
+    "jvm-weak-cipher",
+    "jvm-trust-all-certificates",
+    "spring-csrf-disabled",
+    "spring-cors-any-origin-credentials",
+    "jvm-cookie-insecure",
+    "jvm-hardcoded-jwt-secret",
+    "jvm-jwt-none-algorithm",
+];
+pub(super) const JAVA: &[&str] = &[
+    "java-android-webview-debug",
+    "java-android-webview-mixed-content",
+    "java-unsafe-deserialization",
+    "java-xml-external-entities",
+    JVM[0],
+    JVM[1],
+    JVM[2],
+    JVM[3],
+    JVM[4],
+    JVM[5],
+    JVM[6],
+    JVM[7],
+];
+pub(super) const KOTLIN: &[&str] = &[
+    "kotlin-unsafe-deserialization",
+    "kotlin-xml-external-entities",
+    "kotlin-spring-csrf-disabled",
+    "kotlin-trust-all-certificates",
+    "kotlin-cookie-insecure",
+    "kotlin-android-webview-debug",
+    "kotlin-android-webview-mixed-content",
+    JVM[0],
+    JVM[1],
+    JVM[2],
+    JVM[3],
+    JVM[4],
+    JVM[5],
+    JVM[6],
+    JVM[7],
 ];
 pub(super) const JSON: &[&str] = &["npm-floating-dependency", "npm-missing-integrity"];
 pub(super) const TERRAFORM: &[&str] = &[
@@ -93,7 +135,7 @@ pub(super) const YAML: &[&str] = &[
 ];
 
 static STATE: LazyLock<State> = LazyLock::new(State::default);
-pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 6]> = LazyLock::new(|| formats(&STATE));
+pub(crate) static PROVIDERS: LazyLock<[Format<'static>; 8]> = LazyLock::new(|| formats(&STATE));
 
 /// What one scan knows about its files beyond their paths.
 #[derive(Default)]
@@ -109,22 +151,25 @@ pub(crate) struct Format<'a> {
     state: &'a State,
 }
 
-pub(super) fn formats(state: &State) -> [Format<'_>; 6] {
+pub(super) fn formats(state: &State) -> [Format<'_>; 8] {
     use Language::*;
-    [Bash, C, Docker, Json, Terraform, Yaml].map(|language| Format { language, state })
+    [Bash, C, Docker, Java, Json, Kotlin, Terraform, Yaml]
+        .map(|language| Format { language, state })
 }
 
 pub(super) fn owns(policies: &[&str]) -> bool {
-    [BASH, C, DOCKER, JSON, TERRAFORM, YAML].contains(&policies)
+    [BASH, C, DOCKER, JAVA, JSON, KOTLIN, TERRAFORM, YAML].contains(&policies)
 }
 
 fn rules(language: Language) -> &'static [Rule] {
     use Language::*;
-    static ALL: [LazyLock<Vec<Rule>>; 6] = [
+    static ALL: [LazyLock<Vec<Rule>>; 8] = [
         LazyLock::new(|| load(BASH, Bash)),
         LazyLock::new(|| load(self::C, Language::C)),
         LazyLock::new(|| load(DOCKER, Docker)),
+        LazyLock::new(|| load(JAVA, Java)),
         LazyLock::new(|| load(JSON, Json)),
+        LazyLock::new(|| load(KOTLIN, Kotlin)),
         LazyLock::new(|| load(TERRAFORM, Terraform)),
         LazyLock::new(|| load(YAML, Yaml)),
     ];
@@ -146,7 +191,9 @@ impl Provider for Format<'_> {
             Language::Bash => BASH,
             Language::C => C,
             Language::Docker => DOCKER,
+            Language::Java => JAVA,
             Language::Json => JSON,
+            Language::Kotlin => KOTLIN,
             Language::Terraform => TERRAFORM,
             Language::Yaml => YAML,
         }
@@ -165,6 +212,8 @@ impl Provider for Format<'_> {
                 matches!(name, "Dockerfile" | "dockerfile")
                     || matches!(ext, "Dockerfile" | "dockerfile")
             }
+            Language::Java => ext == "java",
+            Language::Kotlin => matches!(ext, "kt" | "kts" | "ktm"),
             // Both policies name their files.
             Language::Json => matches!(
                 name,
@@ -195,6 +244,7 @@ impl Provider for Format<'_> {
                 Err(at) => (Vec::new(), Some(at)),
             },
             Language::C => one(c::parse(&src, deadline)?),
+            Language::Java | Language::Kotlin => one(jvm::parse(&src, self.language, deadline)?),
             Language::Docker => one(docker::parse(&src, false)?),
             Language::Bash => one(script(&src, deadline)?),
             Language::Terraform => {
@@ -414,7 +464,7 @@ fn formats_match_recorded_opengrep_results() {
         assert!(failed || error.is_none(), "{name}: {src}");
         files += 1;
     }
-    assert!(files > 1099);
+    assert!(files > 1799);
 }
 
 /// Opengrep misses these, or reads the lines after them as part of the same instruction.
@@ -520,6 +570,89 @@ fn joined_lines_and_hostile_input_stay_complete() {
         &format!("void f() {{ {vars} {} }}", "if (z) { g(); }".repeat(25_000)),
     );
     assert!(start.elapsed().as_secs() < 20);
+}
+
+#[test]
+fn hostile_jvm_input_stays_bounded() {
+    let check = || {
+        let state = State::default();
+        let formats = formats(&state);
+        let run = |name: &str, src: &str| {
+            let format = formats.iter().find(|f| f.selects(Path::new(name))).unwrap();
+            let start = Instant::now();
+            let end = start + std::time::Duration::from_secs(5);
+            let found = format.analyse(Path::new(name), src.as_bytes(), end);
+            assert!(start.elapsed().as_secs() < 20);
+            found
+        };
+        let nest = |open: &str, close: &str, n| format!("{}x{}", open.repeat(n), close.repeat(n));
+        let java = |body: &str| format!("class A {{ void f() {{ {body} }} }}");
+        assert!(run("a.java", &java(&nest("g(() -> ", ");", 50_000))).is_none());
+        assert!(run("a.kt", &nest("g { ", "}", 50_000)).is_none());
+        // As deep as a file may go.
+        for (open, close, n) in [("g(", ")", 900), ("(", ")", 1900), ("g(() -> ", ")", 600)] {
+            run("a.java", &java(&format!("a = {};", nest(open, close, n))));
+        }
+        for (open, close, n) in [("g(", ")", 450), ("g { ", " }", 300), ("a + (", ")", 900)] {
+            run("a.kt", &nest(open, close, n));
+        }
+        let vars: String = (0..12_000)
+            .map(|i| format!("String v{i} = \"\";"))
+            .collect();
+        let loops = "while (z) { v1 = v2; }".repeat(25_000);
+        let nested = format!("{}g(v1);{}", "for (;;) { ".repeat(300), "}".repeat(300));
+        for body in [
+            format!("{vars}{loops}"),
+            format!("{vars}{nested}"),
+            format!(
+                "String a = \"{}\"; {}",
+                "x".repeat(90),
+                "g(a);".repeat(150_000)
+            ),
+            format!("String a = \"a\"{};", " + \"b\"".repeat(1900)),
+            format!("{} {{ }}", "if (z) { g(); } else ".repeat(1800)),
+        ] {
+            run("a.java", &java(&body));
+        }
+    };
+    // Half of what a scan gives its threads.
+    std::thread::Builder::new()
+        .stack_size(crate::scanners::providers::STACK / 2)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn reads_valid_syntax_the_jvm_grammars_reject() {
+    let rule = "jvm-weak-hash";
+    let hash = "MessageDigest.getInstance(\"MD5\")";
+    for (name, src) in [
+        (
+            "a.java",
+            "class A {\n  void f(@N String @N ... a) { # ; }\n}\n",
+        ),
+        (
+            "a.kt",
+            "val a = when {\n  b -> 1\n  else if c -> # \n  else -> 2\n}\n",
+        ),
+        (
+            "a.kt",
+            "class A(private inline val a: () -> B) {\n  val b = #\n}\n",
+        ),
+    ] {
+        let at = src.find('#').unwrap();
+        let src = src.replace('#', hash);
+        let want = (vec![(rule, at, at + hash.len())], None);
+        assert_eq!(found(name, &src), want, "{src}");
+    }
+    for (name, src) in [
+        ("a.java", "class A {\n  void f() { g(; }\n}\n"),
+        ("a.kt", "fun f() {\n  g(\n"),
+    ] {
+        assert!(found(name, src).1.is_some(), "{src}");
+    }
 }
 
 /// Opengrep leaves these C files incomplete, though it reads every call that a policy names.

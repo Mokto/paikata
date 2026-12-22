@@ -2847,17 +2847,20 @@ a custom ignore file leaves selection to Opengrep. A policy change must
 also update the [provider](engine/src/scanners/opengrep/javascript.rs)
 and its Opengrep parity tests. See [the JS/TS parity and timing results](tests/small-jobs.md#all-36-javascript-and-typescript-policies).
 
-All 51 Terraform, YAML, Bash, Dockerfile and JSON policies and the 12 for C
-and C++ also run in Rust.
+All 51 Terraform, YAML, Bash, Dockerfile and JSON policies, the 12 for C and
+C++ and 19 of the 31 for Java and Kotlin also run in Rust. The other 12, which
+follow untrusted data, still run in Opengrep.
 Instead of a provider per policy, a [matcher](engine/src/scanners/opengrep/formats/matcher.rs)
 reads their patterns from rules.yaml, so changing one needs no Rust change
 beyond the pinned digest. YAML uses the existing granit parser, Dockerfiles
 and JSON small parsers of their own, and the others
 [tree-sitter-bash](https://github.com/tree-sitter/tree-sitter-bash),
 [tree-sitter-c](https://github.com/tree-sitter/tree-sitter-c),
-[tree-sitter-cpp](https://github.com/tree-sitter/tree-sitter-cpp) (MIT) and
+[tree-sitter-cpp](https://github.com/tree-sitter/tree-sitter-cpp),
+[tree-sitter-java](https://github.com/tree-sitter/tree-sitter-java),
+[tree-sitter-kt](https://github.com/joowani/tree-sitter-kotlin) (MIT) and
 [tree-sitter-hcl](https://github.com/tree-sitter-grammars/tree-sitter-hcl)
-(Apache-2.0). Opengrep never gets these files: one that doesn't parse, or
+(Apache-2.0). Opengrep never runs these policies: a file that doesn't parse, or
 exceeds the matching budget, is a gap that leaves `sast` incomplete. Only a
 root ignore file or uncertain discovery still leaves their selection to
 Opengrep. [Recorded Opengrep results](engine/src/scanners/opengrep/formats.tsv)

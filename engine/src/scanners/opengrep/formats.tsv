@@ -1185,3 +1185,713 @@ f-804.cc	"const char *a = \"x\";\nvoid f(char *x, char *y) {\n  static char *a =
 f-822.c	"void f(void) {\n  c = NULL;\n  b = z ? b : b;\n  char d[9] = \"%s\";\n  char *b = y;\n  scanf(d, x);\n}\n"	c-unbounded-copy:81:92
 f-844.cc	"void f(void) {\n  if (z) { g(&a); } else if (y) { fprintf(stderr, d); execl(\"/bin/sh\", \"sh\", b, x); } else { execl(\"/bin/sh\", \"sh\", d, x); c = x; do { strcpy(q, a); c = (d); } while (z); }\n  sprintf(q, c, x);\n  scanf(b, x);\n  char *c = b;\n  const char *d = x;\n  while (z) { char a[9] = \"x\"; fprintf(stderr, a); char *c = y; }\n}\n"	c-format-string:49:67 c-unbounded-copy:150:162 c-format-string:290:308
 f-893.c	"const char *a = \"x\";\nvoid f(void) {\n  char c[9] = \"x\";\n  if (z) { system(d); char *b = z ? c : c; return; }\n  fprintf(stderr, a);\n}\n"	c-command-injection:66:75
+cookie-ands.java	"class A {\n  void f(Object x) throws Exception {\n    a.b.c.setSecure(false);\n  }\n}\n"	jvm-cookie-insecure:52:74
+cookie-arr.java	"class A {\n  void f(Object x) throws Exception {\n    c[0].setSecure(false);\n  }\n}\n"	jvm-cookie-insecure:52:73
+cookie-bare.java	"class A {\n  void f(Object x) throws Exception {\n    setSecure(false);\n  }\n}\n"	
+cookie-lam.java	"class A {\n  void f(Object x) throws Exception {\n    g(x -> x.setSecure(false));\n  }\n}\n"	jvm-cookie-insecure:59:77
+cookie-not.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure(!true);\n  }\n}\n"	jvm-cookie-insecure:52:70
+cookie-t.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure(true);\n  }\n}\n"	
+cookie-two.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure(false, 1);\n  }\n}\n"	
+cookie-v.java	"class A {\n  void f(Object x) throws Exception {\n    boolean s = false; c.setSecure(s);\n  }\n}\n"	jvm-cookie-insecure:71:85
+cors-c-a.java	"@CrossOrigin(origins = \"*\", allowCredentials = \"true\")\npublic class B {\n  static final String A = \"*\";\n}\n"	spring-cors-any-origin-credentials:0:54
+cors-c-arr.java	"@CrossOrigin(origins = {\"*\"}, allowCredentials = \"true\")\npublic class B {\n  static final String A = \"*\";\n}\n"	
+cors-c-b.java	"@CrossOrigin(allowCredentials = \"true\", origins = \"*\")\npublic class B {\n  static final String A = \"*\";\n}\n"	spring-cors-any-origin-credentials:0:54
+cors-c-f.java	"@CrossOrigin(origins = \"*\", allowCredentials = \"false\")\npublic class B {\n  static final String A = \"*\";\n}\n"	
+cors-c-val.java	"@CrossOrigin(value = \"*\", allowCredentials = \"true\")\npublic class B {\n  static final String A = \"*\";\n}\n"	
+cors-m-a.java	"class A {\n  @CrossOrigin(origins = \"*\", allowCredentials = \"true\")\n  void f() {}\n}\n"	spring-cors-any-origin-credentials:12:66
+cors-m-b.java	"class A {\n  @CrossOrigin(allowCredentials = \"true\", origins = \"*\")\n  void f() {}\n}\n"	spring-cors-any-origin-credentials:12:66
+cors-m-both.java	"class A {\n  @CrossOrigin(origins = \"*\", originPatterns = \"*\", allowCredentials = \"true\")\n  void f() {}\n}\n"	spring-cors-any-origin-credentials:12:88
+cors-m-d.java	"class A {\n  @CrossOrigin(maxAge = 1, allowCredentials = \"true\", methods = {}, originPatterns = \"*\")\n  void f() {}\n}\n"	spring-cors-any-origin-credentials:12:99
+cors-m-f.java	"class A {\n  @CrossOrigin(origins = \"*\", allowCredentials = \"false\")\n  void f() {}\n}\n"	
+cors-m-par.java	"class A {\n  @CrossOrigin(origins = (\"*\"), allowCredentials = \"true\")\n  void f() {}\n}\n"	spring-cors-any-origin-credentials:12:68
+cors-p-b.java	"class A {\n  void f(@CrossOrigin(allowCredentials = \"true\", origins = \"*\") int x) {}\n  @X @CrossOrigin(allowCredentials = \"true\", origins = \"*\") @Y public int y;\n}\n"	spring-cors-any-origin-credentials:19:73 spring-cors-any-origin-credentials:89:143
+cors-p-both.java	"class A {\n  void f(@CrossOrigin(origins = \"*\", originPatterns = \"*\", allowCredentials = \"true\") int x) {}\n  @X @CrossOrigin(origins = \"*\", originPatterns = \"*\", allowCredentials = \"true\") @Y public int y;\n}\n"	spring-cors-any-origin-credentials:19:95 spring-cors-any-origin-credentials:111:187
+cors-p-con.java	"class A {\n  void f(@CrossOrigin(origins = A, allowCredentials = \"true\") int x) {}\n  @X @CrossOrigin(origins = A, allowCredentials = \"true\") @Y public int y;\n}\n"	
+cors-p-d.java	"class A {\n  void f(@CrossOrigin(maxAge = 1, allowCredentials = \"true\", methods = {}, originPatterns = \"*\") int x) {}\n  @X @CrossOrigin(maxAge = 1, allowCredentials = \"true\", methods = {}, originPatterns = \"*\") @Y public int y;\n}\n"	spring-cors-any-origin-credentials:19:106 spring-cors-any-origin-credentials:122:209
+cors-p-par.java	"class A {\n  void f(@CrossOrigin(origins = (\"*\"), allowCredentials = \"true\") int x) {}\n  @X @CrossOrigin(origins = (\"*\"), allowCredentials = \"true\") @Y public int y;\n}\n"	spring-cors-any-origin-credentials:19:75 spring-cors-any-origin-credentials:91:147
+cors-q-c.java	"class A {\n  @org.foo.CrossOrigin(originPatterns = \"*\", allowCredentials = \"true\", maxAge = 1)\n  void f() {}\n}\n"	
+cors-q-con.java	"class A {\n  @org.foo.CrossOrigin(origins = A, allowCredentials = \"true\")\n  void f() {}\n}\n"	
+corsc-cfg.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\");\n    c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:116
+corsc-cfg3.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\");\n    c.setAllowCredentials(true);\n    c.setAllowCredentials(true);\n    c.addAllowedOriginPattern(\"*\");\n  }\n}\n"	spring-cors-any-origin-credentials:52:116 spring-cors-any-origin-credentials:52:149 spring-cors-any-origin-credentials:88:185 spring-cors-any-origin-credentials:121:185
+corsc-cfgblk.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\");\n    { c.setAllowCredentials(true); }\n  }\n}\n"	spring-cors-any-origin-credentials:52:120
+corsc-cfgif2.java	"class A {\n  void f(Object x) throws Exception {\n    if (z) { c.addAllowedOriginPattern(\"*\"); }\n    c.setAllowCredentials(true);\n  }\n}\n"	
+corsc-cfgr.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\");\n    return g(c.setAllowCredentials(true));\n  }\n}\n"	spring-cors-any-origin-credentials:52:125
+corsc-cfgtry.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\");\n    try { g(); c.setAllowCredentials(true); } finally {}\n  }\n}\n"	spring-cors-any-origin-credentials:52:140
+corsc-regs.java	"class A {\n  void f(Object x) throws Exception {\n    r.addMapping(\"a\").allowedOriginPatterns(\"*\").allowCredentials(true).maxAge(1);\n  }\n}\n"	spring-cors-any-origin-credentials:52:119
+csrf-bare2.java	"class A {\n  void f(Object x) throws Exception {\n    csrf().disable();\n  }\n}\n"	
+csrf-chain.java	"class A {\n  void f(Object x) throws Exception {\n    http.csrf().disable().cors().disable();\n  }\n}\n"	spring-csrf-disabled:52:73
+csrf-lamc.java	"class A {\n  void f(Object x) throws Exception {\n    http.csrf(c -> c.a().disable());\n  }\n}\n"	spring-csrf-disabled:52:83
+csrf-lamo.java	"class A {\n  void f(Object x) throws Exception {\n    http.csrf(c -> d.disable());\n  }\n}\n"	spring-csrf-disabled:52:79
+csrf-ref.java	"class A {\n  void f(Object x) throws Exception {\n    http.csrf(AbstractHttpConfigurer::disable);\n  }\n}\n"	
+csrf-ref2.java	"class A {\n  void f(Object x) throws Exception {\n    http.csrf(AbstractHttpConfigurer<A, B>::disable);\n  }\n}\n"	
+des-anon.java	"class A {\n  void f(Object x) throws Exception {\n    new ObjectInputStream(i) { void q() {} }.readObject();\n  }\n}\n"	
+des-args.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); o.readObject(1);\n  }\n}\n"	
+des-asg.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o; o = new ObjectInputStream(i); o.readObject();\n  }\n}\n"	
+des-blockout.java	"class A {\n  void f(Object x) throws Exception {\n    { ObjectInputStream o = new ObjectInputStream(i); } o.readObject();\n  }\n}\n"	
+des-filterafter.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); o.readObject(); o.setObjectInputFilter(z);\n  }\n}\n"	java-unsafe-deserialization:100:114
+des-filterif.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); if (z) { o.setObjectInputFilter(z); } o.readObject();\n  }\n}\n"	java-unsafe-deserialization:138:152
+des-filterother.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); p.setObjectInputFilter(z); o.readObject();\n  }\n}\n"	java-unsafe-deserialization:127:141
+des-fin.java	"class A {\n  void f(Object x) throws Exception {\n    try { g(); } finally { ObjectInputStream o = new ObjectInputStream(i); o.readObject(); }\n  }\n}\n"	java-unsafe-deserialization:123:137
+des-for.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); for (;;) { Object y = o.readObject(); }\n  }\n}\n"	java-unsafe-deserialization:122:136
+des-lam.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); g(() -> o.readObject());\n  }\n}\n"	java-unsafe-deserialization:108:122
+des-multi.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i), p = new ObjectInputStream(i); o.readObject(); p.readObject();\n  }\n}\n"	java-unsafe-deserialization:130:144 java-unsafe-deserialization:146:160
+des-paren.java	"class A {\n  void f(Object x) throws Exception {\n    (new ObjectInputStream(i)).readObject();\n  }\n}\n"	java-unsafe-deserialization:52:91
+des-redecl.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); { Object o = g(); o.readObject(); }\n  }\n}\n"	
+des-ret.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); return o.readObject();\n  }\n}\n"	java-unsafe-deserialization:107:121
+des-typed.java	"class A {\n  void f(Object x) throws Exception {\n    ObjectInputStream o = new ObjectInputStream(i); o.readObject();\n  }\n}\n"	java-unsafe-deserialization:100:114
+des-var.java	"class A {\n  void f(Object x) throws Exception {\n    var o = new ObjectInputStream(i); o.readObject();\n  }\n}\n"	java-unsafe-deserialization:86:100
+des-xml.java	"class A {\n  void f(Object x) throws Exception {\n    XMLDecoder o = new XMLDecoder(i); o.readObject();\n  }\n}\n"	java-unsafe-deserialization:86:100
+des-xs.java	"class A {\n  void f(Object x) throws Exception {\n    new XStream().fromXML(x);\n  }\n}\n"	java-unsafe-deserialization:52:76
+field-fs-cls.java	"class A {\n  static final String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A.A);\n  }\n}\n"	
+field-fs-this.java	"class A {\n  static final String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:85:118
+field-fs-use.java	"class A {\n  static final String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	jvm-weak-hash:85:113
+field-fsc-cls.java	"class A {\n  static final String A = \"MD\" + \"5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A.A);\n  }\n}\n"	
+field-p-this.java	"class A {\n  private String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:80:113
+field-pc-this.java	"class A {\n  private String A = \"MD5\";\n  void h() { A = \"x\"; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	
+field-ps-cls.java	"class A {\n  private static String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A.A);\n  }\n}\n"	
+field-pubnf-use.java	"class A {\n  public String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	
+field-two-cls.java	"class A {\n  static final String B = \"MD5\";\n  static final String A = B;\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A.A);\n  }\n}\n"	
+field-two-this.java	"class A {\n  static final String B = \"MD5\";\n  static final String A = B;\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:114:147
+field2-enum.java	"enum A {\n  X;\n  static final String B = \"MD5\";\n  void f() { MessageDigest.getInstance(B); }\n}\n"	jvm-weak-hash:60:88
+hash-assert.java	"class A {\n  void f(Object x) throws Exception {\n    assert MessageDigest.getInstance(\"MD5\") != null;\n  }\n}\n"	jvm-weak-hash:59:91
+hash-catv.java	"class A {\n  void f(Object x) throws Exception {\n    String a = \"MD\"; MessageDigest.getInstance(a + \"5\");\n  }\n}\n"	jvm-weak-hash:69:103
+hash-chain.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(\"MD5\").digest(x);\n  }\n}\n"	jvm-weak-hash:52:84
+hash-cmt.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest /* a */ . getInstance( /* b */ \"MD5\" /* c */ );\n  }\n}\n"	jvm-weak-hash:52:112
+hash-const.java	"class A {\n  void f(Object x) throws Exception {\n    String a = \"MD5\"; MessageDigest.getInstance(a);\n  }\n}\n"	jvm-weak-hash:70:98
+hash-lower.java	"class A {\n  void f(Object x) throws Exception {\n    messageDigest.getInstance(\"MD5\");\n  }\n}\n"	
+hash-plain.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(\"MD5\");\n  }\n}\n"	jvm-weak-hash:52:84
+hash-re.java	"class A {\n  void f(Object x) throws Exception {\n    String a = \"MD5\"; a = g(); MessageDigest.getInstance(a);\n  }\n}\n"	
+hash-ref.java	"class A {\n  void f(Object x) throws Exception {\n    g(MessageDigest::getInstance);\n  }\n}\n"	
+hash-switch.java	"class A {\n  void f(Object x) throws Exception {\n    switch (z) { case 1: MessageDigest.getInstance(\"MD5\"); }\n  }\n}\n"	jvm-weak-hash:73:105
+hash-tern.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(x ? \"MD5\" : \"MD5\");\n  }\n}\n"	jvm-weak-hash:52:96
+hash-text.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(\"\"\"\n      MD5\"\"\");\n  }\n}\n"	
+hash-this.java	"class A {\n  void f(Object x) throws Exception {\n    this.MessageDigest.getInstance(\"MD5\");\n  }\n}\n"	
+host-Bt.java	"class A {\n  void f(Object x) throws Exception {\n    c.setHostnameVerifier((h, s) -> Boolean.TRUE);\n  }\n}\n"	
+host-allow.java	"class A {\n  void f(Object x) throws Exception {\n    g(SSLConnectionSocketFactory.ALLOW_ALL_HOSTNAME_VERIFIER);\n  }\n}\n"	jvm-trust-all-certificates:54:108
+host-asgn.java	"class A {\n  void f(Object x) throws Exception {\n    v = (h, s) -> true;\n  }\n}\n"	
+host-b.java	"class A {\n  void f(Object x) throws Exception {\n    b.hostnameVerifier((h, s) -> true);\n  }\n}\n"	jvm-trust-all-certificates:72:85
+host-call.java	"class A {\n  void f(Object x) throws Exception {\n    HostnameVerifier((h, s) -> true);\n  }\n}\n"	jvm-trust-all-certificates:70:83
+host-constt.java	"class A {\n  void f(Object x) throws Exception {\n    final boolean t = true; c.setHostnameVerifier((h, s) -> t);\n  }\n}\n"	
+host-false.java	"class A {\n  void f(Object x) throws Exception {\n    c.setHostnameVerifier((h, s) -> false);\n  }\n}\n"	
+host-gener.java	"class A {\n  void f(Object x) throws Exception {\n    c.<T>setHostnameVerifier((h, s) -> true);\n  }\n}\n"	jvm-trust-all-certificates:78:91
+host-ins.java	"class A {\n  void f(Object x) throws Exception {\n    g(InsecureTrustManagerFactory.INSTANCE);\n  }\n}\n"	jvm-trust-all-certificates:54:90
+host-insm.java	"class A {\n  void f(Object x) throws Exception {\n    InsecureTrustManagerFactory.INSTANCE.foo();\n  }\n}\n"	jvm-trust-all-certificates:52:88
+host-noopf.java	"class A {\n  void f(Object x) throws Exception {\n    g(org.apache.http.conn.ssl.NoopHostnameVerifier.INSTANCE);\n  }\n}\n"	
+host-one.java	"class A {\n  void f(Object x) throws Exception {\n    c.setHostnameVerifier(h -> true);\n  }\n}\n"	
+host-two.java	"class A {\n  void f(Object x) throws Exception {\n    b.hostnameVerifier((h, s) -> true).foo((a, c) -> true);\n  }\n}\n"	jvm-trust-all-certificates:72:85
+host-typf.java	"class A {\n  void f(Object x) throws Exception {\n    c.setHostnameVerifier((String h, javax.net.ssl.SSLSession s) -> true);\n  }\n}\n"	jvm-trust-all-certificates:75:120
+host-varn.java	"class A {\n  void f(Object x) throws Exception {\n    HostnameVerifier v = new HostnameVerifier() { public boolean verify(String h, SSLSession s) { return true; } };\n  }\n}\n"	
+import-imp-full.java	"import java.security.MessageDigest;\nclass A {\n  void f(Object x) throws Exception {\n    java.security.MessageDigest.getInstance(\"MD5\");\n  }\n}\n"	jvm-weak-hash:88:134
+import-pkg-full.java	"package a.b;\nclass A {\n  void f(Object x) throws Exception {\n    java.security.MessageDigest.getInstance(\"MD5\");\n  }\n}\n"	jvm-weak-hash:65:111
+import-star-bare.java	"import java.security.*;\nclass A {\n  void f(Object x) throws Exception {\n    getInstance(\"MD5\");\n  }\n}\n"	
+import-star-full.java	"import java.security.*;\nclass A {\n  void f(Object x) throws Exception {\n    java.security.MessageDigest.getInstance(\"MD5\");\n  }\n}\n"	jvm-weak-hash:76:122
+import-stat-full.java	"import static java.security.MessageDigest.getInstance;\nclass A {\n  void f(Object x) throws Exception {\n    java.security.MessageDigest.getInstance(\"MD5\");\n  }\n}\n"	jvm-weak-hash:107:153
+import-statstar-bare.java	"import static java.security.MessageDigest.*;\nclass A {\n  void f(Object x) throws Exception {\n    getInstance(\"MD5\");\n  }\n}\n"	jvm-weak-hash:97:115
+import-wrong-bare.java	"import org.foo.MessageDigest;\nclass A {\n  void f(Object x) throws Exception {\n    getInstance(\"MD5\");\n  }\n}\n"	
+jwt-a.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(\"s\");\n  }\n}\n"	jvm-hardcoded-jwt-secret:52:74
+jwt-cat.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(\"a\" + \"b\");\n  }\n}\n"	jvm-hardcoded-jwt-secret:52:80
+jwt-cat2.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(\"a\" + b);\n  }\n}\n"	
+jwt-nonec.java	"class A {\n  void f(Object x) throws Exception {\n    JWT.create().sign(Algorithm.none());\n  }\n}\n"	jvm-jwt-none-algorithm:70:86
+jwt-pskb.java	"class A {\n  void f(Object x) throws Exception {\n    p.setSigningKey(\"s\".getBytes());\n  }\n}\n"	
+jwt-pu.java	"class A {\n  void f(Object x) throws Exception {\n    p.parseUnsecuredClaims(t).getBody();\n  }\n}\n"	jvm-jwt-none-algorithm:52:77
+jwt-sw.java	"class A {\n  void f(Object x) throws Exception {\n    Jwts.builder().signWith(SignatureAlgorithm.HS256, \"s\").compact();\n  }\n}\n"	jvm-hardcoded-jwt-secret:52:106
+jwt-tern.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(z ? \"a\" : \"b\");\n  }\n}\n"	jvm-hardcoded-jwt-secret:52:84
+jwt-val.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(String.valueOf(\"a\"));\n  }\n}\n"	
+jwti-b.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC384(\"s\"); Algorithm.HMAC512(\"\");\n  }\n}\n"	jvm-hardcoded-jwt-secret:133:155 jvm-hardcoded-jwt-secret:157:178
+jwti-chr.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256('a');\n  }\n}\n"	
+jwti-fmt.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(String.format(\"a\"));\n  }\n}\n"	jvm-hardcoded-jwt-secret:133:170
+jwti-nonec.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    JWT.create().sign(Algorithm.none());\n  }\n}\n"	jvm-jwt-none-algorithm:151:167
+jwti-p.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(s);\n  }\n}\n"	
+jwti-psk.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Jwts.parser().setSigningKey(\"s\").parseClaimsJws(t);\n  }\n}\n"	jvm-hardcoded-jwt-secret:133:165
+jwti-pu.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    p.parseUnsecuredClaims(t).getBody();\n  }\n}\n"	jvm-jwt-none-algorithm:133:158
+jwti-sw.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Jwts.builder().signWith(SignatureAlgorithm.HS256, \"s\").compact();\n  }\n}\n"	jvm-hardcoded-jwt-secret:133:187
+jwti-v.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    String s = \"x\"; Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:149:169
+jwti-val.java	"import com.auth0.jwt.algorithms.Algorithm;\nimport io.jsonwebtoken.security.Keys;\nclass A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(String.valueOf(\"a\"));\n  }\n}\n"	
+mixed-imp-bare.java	"import android.webkit.WebSettings;\nclass A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	
+mixed-imp-chain.java	"import android.webkit.WebSettings;\nclass A {\n  void f(Object x) throws Exception {\n    v.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	java-android-webview-mixed-content:87:163
+mixed-imp-full.java	"import android.webkit.WebSettings;\nclass A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	java-android-webview-mixed-content:87:164
+mixed-imp-nob.java	"import android.webkit.WebSettings;\nclass A {\n  void f(Object x) throws Exception {\n    setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	
+mixed-imp-plain.java	"import android.webkit.WebSettings;\nclass A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	java-android-webview-mixed-content:87:149
+mixed-none-bare.java	"class A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	
+mixed-none-full.java	"class A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	java-android-webview-mixed-content:52:129
+mixed-none-plain.java	"class A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	
+mixed-star-chain.java	"import android.webkit.*;\nclass A {\n  void f(Object x) throws Exception {\n    v.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	java-android-webview-mixed-content:77:153
+mixed-stat-chain.java	"import static android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW;\nclass A {\n  void f(Object x) throws Exception {\n    v.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	
+mixed-web-plain.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  void f(Object x) throws Exception {\n    s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n}\n"	java-android-webview-mixed-content:118:180
+trust-client.java	"class A {\n  public void checkClientTrusted(X[] a, String b) {}\n}\n"	
+trust-doc.java	"class A {\n  /** d */\n  public void checkServerTrusted(X a) {}\n}\n"	jvm-trust-all-certificates:23:61
+trust-gen.java	"class A {\n  public <T> void checkServerTrusted(T a) {}\n}\n"	jvm-trust-all-certificates:12:54
+trust-iface.java	"interface A {\n  public void checkServerTrusted(X a);\n  default void checkServerTrusted(X a) {}\n}\n"	jvm-trust-all-certificates:16:50
+trust-int.java	"class A {\n  public int checkServerTrusted(X[] a, String b) {}\n}\n"	
+trust-noarg.java	"class A {\n  public void checkServerTrusted() {}\n}\n"	jvm-trust-all-certificates:12:47
+trust-over.java	"class A {\n  @Override\n  public void checkServerTrusted(X[] a, String b) {}\n}\n"	jvm-trust-all-certificates:12:74
+trust-prot.java	"class A {\n  protected void checkServerTrusted(X[] a, String b) {}\n}\n"	
+trust-semi.java	"class A {\n  public void checkServerTrusted(X[] a, String b) { ; }\n}\n"	
+trust-thr.java	"class A {\n  public void checkServerTrusted(X[] a, String b) throws E {}\n}\n"	jvm-trust-all-certificates:12:71
+trusta-abs.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  public abstract void checkServerTrusted(X[] a, String b);\n  } };\n}\n"	jvm-trust-all-certificates:57:112
+trusta-doc.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  /** d */\n  public void checkServerTrusted(X a) {}\n  } };\n}\n"	jvm-trust-all-certificates:68:106
+trusta-final.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  public final void checkServerTrusted(X[] a, String b) {}\n  } };\n}\n"	jvm-trust-all-certificates:57:113
+trusta-finalb.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  final public void checkServerTrusted(X[] a, String b) {}\n  } };\n}\n"	jvm-trust-all-certificates:57:113
+trusta-int.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  public int checkServerTrusted(X[] a, String b) {}\n  } };\n}\n"	
+trusta-ret.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  public void checkServerTrusted(X[] a, String b) { return; }\n  } };\n}\n"	
+trusta-static.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  public static void checkServerTrusted(X a) {}\n  } };\n}\n"	jvm-trust-all-certificates:57:102
+trusta-throver.java	"class A {\n  T[] t = new T[] { new X509TrustManager() {\n  @Override public void checkServerTrusted(final X[] a, final String b) throws E, F {}\n  } };\n}\n"	jvm-trust-all-certificates:57:141
+web-foo-box.java	"import org.foo.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    boolean b = true; WebView.setWebContentsDebuggingEnabled(b);\n  }\n}\n"	
+web-foo-false.java	"import org.foo.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(false);\n  }\n}\n"	
+web-foo-full.java	"import org.foo.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    android.webkit.WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:76:136
+web-imp-asg.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    y = WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:132
+web-none-box.java	"class A {\n  void f(Object x) throws Exception {\n    boolean b = true; WebView.setWebContentsDebuggingEnabled(b);\n  }\n}\n"	
+web-none-false.java	"class A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(false);\n  }\n}\n"	
+web-none-if.java	"class A {\n  void f(Object x) throws Exception {\n    if (x) WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	
+web-star-box.java	"import android.webkit.*;\nclass A {\n  void f(Object x) throws Exception {\n    boolean b = true; WebView.setWebContentsDebuggingEnabled(b);\n  }\n}\n"	java-android-webview-debug:95:137
+web-star-false.java	"import android.webkit.*;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(false);\n  }\n}\n"	
+web-star-lam.java	"import android.webkit.*;\nclass A {\n  void f(Object x) throws Exception {\n    g(() -> WebView.setWebContentsDebuggingEnabled(true));\n  }\n}\n"	java-android-webview-debug:85:129
+xxe-args.java	"class A {\n  void f(Object x) throws Exception {\n    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance(\"a\", b); f.newDocumentBuilder();\n  }\n}\n"	
+xxe-cast.java	"class A {\n  void f(Object x) throws Exception {\n    SAXParserFactory f = (SAXParserFactory) SAXParserFactory.newInstance(); f.newSAXParser();\n  }\n}\n"	java-xml-external-entities:124:140
+xxe-full.java	"class A {\n  void f(Object x) throws Exception {\n    javax.xml.parsers.DocumentBuilderFactory f = javax.xml.parsers.DocumentBuilderFactory.newInstance(); f.newDocumentBuilder();\n  }\n}\n"	
+xxe-ok3.java	"class A {\n  void f(Object x) throws Exception {\n    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance(); f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true); f.newDocumentBuilder();\n  }\n}\n"	
+xxe-okb.java	"class A {\n  void f(Object x) throws Exception {\n    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance(); boolean b = true; f.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", b); f.newDocumentBuilder();\n  }\n}\n"	
+xxe-okt.java	"class A {\n  void f(Object x) throws Exception {\n    DocumentBuilderFactory f = DocumentBuilderFactory.newInstance(); try { f.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true); } catch (E e) {} f.newDocumentBuilder();\n  }\n}\n"	java-xml-external-entities:216:238
+xxe-sax.java	"class A {\n  void f(Object x) throws Exception {\n    SAXParserFactory f = SAXParserFactory.newInstance(); f.newSAXParser().parse(x);\n  }\n}\n"	java-xml-external-entities:105:121
+xxe-var.java	"class A {\n  void f(Object x) throws Exception {\n    var f = DocumentBuilderFactory.newInstance(); f.newDocumentBuilder();\n  }\n}\n"	java-xml-external-entities:98:120
+xxe2-field.java	"class A {\n  private static final DocumentBuilderFactory f = DocumentBuilderFactory.newInstance();\n  void g() { f.newDocumentBuilder(); }\n}\n"	java-xml-external-entities:111:133
+ann-pkg.java	"@CrossOrigin(origins = \"*\", allowCredentials = \"true\")\npackage a;\n"	
+ann-type.java	"@CrossOrigin(origins = \"*\", allowCredentials = \"true\") interface A {}\n@CrossOrigin(origins = \"*\", allowCredentials = \"true\") enum B { @CrossOrigin(origins = \"*\", allowCredentials = \"true\") C }\n@CrossOrigin(origins = \"*\", allowCredentials = \"true\") record D(@CrossOrigin(origins = \"*\", allowCredentials = \"true\") int x) {}\n@CrossOrigin(origins = \"*\", allowCredentials = \"true\") @interface E {}\n"	spring-cors-any-origin-credentials:0:54 spring-cors-any-origin-credentials:70:124 spring-cors-any-origin-credentials:193:247 spring-cors-any-origin-credentials:257:311 spring-cors-any-origin-credentials:322:376
+cast-argcast.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure((boolean) false);\n  }\n}\n"	jvm-cookie-insecure:52:80
+cast-castcall.java	"class A {\n  void f(Object x) throws Exception {\n    ((C) Algorithm).none();\n  }\n}\n"	jvm-jwt-none-algorithm:52:74
+cast-lampar.java	"class A {\n  void f(Object x) throws Exception {\n    http.csrf((c -> c.disable()));\n  }\n}\n"	spring-csrf-disabled:52:81
+cast-noopcast.java	"class A {\n  void f(Object x) throws Exception {\n    ((V) NoopHostnameVerifier).INSTANCE.a();\n  }\n}\n"	jvm-trust-all-certificates:52:87
+cast-regcast.java	"class A {\n  void f(Object x) throws Exception {\n    Object f = (Object) (SAXParserFactory) SAXParserFactory.newInstance(); f.newSAXParser();\n  }\n}\n"	java-xml-external-entities:123:139
+const-a4.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(String.format(\"MD5\"));\n  }\n}\n"	
+const-b2.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(\"a\" + \"b\" + \"c\");\n  }\n}\n"	jvm-hardcoded-jwt-secret:52:86
+const-b6.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(s = \"a\");\n  }\n}\n"	
+const-c1.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; new Object() { void g() { Algorithm.HMAC256(s); } };\n  }\n}\n"	
+const-c3.java	"class A {\n  void f(Object x) throws Exception {\n    String s; try { s = \"a\"; } catch (E e) { s = \"b\"; } Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:104:124
+const-c4.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; for (int i = 0; i < 3; i++) { Algorithm.HMAC256(s); }\n  }\n}\n"	
+const-c7.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; for (int i : y) { g(); } Algorithm.HMAC256(s);\n  }\n}\n"	
+const-d4.java	"class A {\n  void f(Object x) throws Exception {\n    var s = \"a\"; Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:65:85
+const-d7.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; do { Algorithm.HMAC256(s); } while (z);\n  }\n}\n"	jvm-hardcoded-jwt-secret:73:93
+const-d9.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; s = null; Algorithm.HMAC256(s);\n  }\n}\n"	
+const-e4.java	"class A {\n  void f(Object x) throws Exception {\n    boolean b = false; b = !b; c.setSecure(b);\n  }\n}\n"	
+const-e5.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure(!Boolean.TRUE);\n  }\n}\n"	
+const-e6.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure(true && false);\n  }\n}\n"	jvm-cookie-insecure:52:78
+const-f1.java	"class A {\n  void f(Object x) throws Exception {\n    Boolean b = false; c.setSecure(b);\n  }\n}\n"	jvm-cookie-insecure:71:85
+fld-ann-t.java	"class A {\n  @V(\"x\") private String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:88:121
+fld-call-b.java	"class A {\n  private final String A = g(\"MD5\");\n  void f(Object x) throws Exception {\n    c.setSecure(A);\n  }\n}\n"	
+fld-call-u.java	"class A {\n  private final String A = g(\"MD5\");\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	
+fld-cast-b.java	"class A {\n  private final String A = (String) \"MD5\";\n  void f(Object x) throws Exception {\n    c.setSecure(A);\n  }\n}\n"	
+fld-cast-u.java	"class A {\n  private final String A = (String) \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	
+fld-fin-u.java	"class A {\n  final Object A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	jvm-weak-hash:78:106
+fld-inc-b.java	"class A {\n  private boolean A = false;\n  void f(Object x) throws Exception {\n    c.setSecure(A);\n  }\n}\n"	jvm-cookie-insecure:81:95
+fld-inc-t.java	"class A {\n  private boolean A = false;\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	
+fld-null-b.java	"class A {\n  private String A = null;\n  void s() { A = \"MD5\"; }\n  void f(Object x) throws Exception {\n    c.setSecure(A);\n  }\n}\n"	
+fld-other-t.java	"class A {\n  private String A = \"MD5\";\n  void s(String v) { b.A = v; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:112:145
+fld-other-u.java	"class A {\n  private String A = \"MD5\";\n  void s(String v) { b.A = v; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	jvm-weak-hash:112:140
+fld-par-t.java	"class A {\n  private final String A = (\"MD5\");\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:88:121
+fld-pre-b.java	"class A {\n  private String A;\n  A() { A = \"MD5\"; }\n  void f(Object x) throws Exception {\n    c.setSecure(A);\n  }\n}\n"	
+fld-prefin-t.java	"class A {\n  private final String A;\n  A() { A = \"MD5\"; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:99:132
+fld-prot-t.java	"class A {\n  protected static final String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:95:128
+fld-prot-u.java	"class A {\n  protected static final String A = \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	jvm-weak-hash:95:123
+fld-sh-b.java	"class A {\n  private final String A = \"MD5\";\n  void z() { String A = g(); A = h(); }\n  void f(Object x) throws Exception {\n    c.setSecure(A);\n  }\n}\n"	
+fld-tern-u.java	"class A {\n  private final String A = z ? \"MD5\" : \"MD5\";\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	jvm-weak-hash:98:126
+fld-thisin-t.java	"class A {\n  private final String A;\n  A() { this.A = \"MD5\"; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(this.A);\n  }\n}\n"	jvm-weak-hash:104:137
+fld-thisin-u.java	"class A {\n  private final String A;\n  A() { this.A = \"MD5\"; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	jvm-weak-hash:104:132
+fn-annm.java	"abstract class A {\n  @A\n  public native void checkServerTrusted(X a);\n}\n"	jvm-trust-all-certificates:21:69
+fn-arr.java	"abstract class A {\n  public abstract void checkServerTrusted(X a[]);\n}\n"	jvm-trust-all-certificates:21:64
+fn-ctor.java	"abstract class A {\n  public A(X a) {}\n}\n"	
+fn-gen.java	"abstract class A {\n  public <T> void checkServerTrusted(T a) {}\n}\n"	jvm-trust-all-certificates:21:63
+fn-two.java	"abstract class A {\n  public abstract void checkServerTrusted(X a, Y b);\n}\n"	jvm-trust-all-certificates:21:69
+imp-m1.java	"import a.*;\nimport android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:95:140
+imp-m2.java	"import android.webkit.*;\nimport a.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	
+imp-m3.java	"import android.*;\nclass A {\n  void f(Object x) throws Exception {\n    webkit.WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:70:122
+imp-m7.java	"import static android.webkit.WebView.*;\nclass A {\n  void f(Object x) throws Exception {\n    setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:92:129
+imp-n3.java	"class A {\n  void f(Object x) throws Exception {\n    new Yaml<A>().load(x);\n  }\n}\n"	
+imp-n4.java	"class A {\n  void f(Object x) throws Exception {\n    new Yaml<>().load(x);\n  }\n}\n"	
+imp-n8.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView v = g(); v.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	
+imp-st2.java	"import static a.NoopHostnameVerifier.*;\nclass A {\n  void f(Object x) throws Exception {\n    g(INSTANCE);\n  }\n}\n"	
+kconst-a5.kt	"class A {\n  fun f(x: Any) {\n    val s = \"a\"; if (z) { Algorithm.HMAC256(s) }\n  }\n}\n"	jvm-hardcoded-jwt-secret:54:74
+kconst-b4.kt	"class A {\n  fun f(x: Any) {\n    val s = \"a\" as String; Algorithm.HMAC256(s)\n  }\n}\n"	
+kconst-b5.kt	"class A {\n  fun f(x: Any) {\n    val s = (\"a\"); Algorithm.HMAC256(s)\n  }\n}\n"	jvm-hardcoded-jwt-secret:47:67
+kconst-b9.kt	"class A {\n  fun f(x: Any) {\n    val s = \"a\"; try { Algorithm.HMAC256(s) } catch (e: E) { }\n  }\n}\n"	jvm-hardcoded-jwt-secret:51:71
+kconst-c1.kt	"class A {\n  fun f(x: Any) {\n    val s: String; s = \"a\"; Algorithm.HMAC256(s)\n  }\n}\n"	jvm-hardcoded-jwt-secret:56:76
+kconst-c4.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"\"\"a\nb\"\"\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:60
+kconst-c5.kt	"class A {\n  fun f(x: Any) {\n    val s = \"a\"; val t = s; Algorithm.HMAC256(t)\n  }\n}\n"	jvm-hardcoded-jwt-secret:56:76
+kconst-d2.kt	"class A {\n  fun f(x: Any) {\n    val x = g(); Algorithm.HMAC256(\"a$x\")\n  }\n}\n"	
+kconst-d3.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"a\\n\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:56
+kconst-d4.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"\\n\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:55
+kconst-d5.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\" \")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:54
+kconst-d6.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"a\" + \"b\" + \"c\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:66
+kconst-d8.kt	"class A {\n  fun f(x: Any) {\n    val i = 1; Algorithm.HMAC256(\"a$i\")\n  }\n}\n"	
+kconst-e1.kt	"class A {\n  fun f(x: Any) {\n    c.secure = (false)\n  }\n}\n"	kotlin-cookie-insecure:32:50
+kconst-e2.kt	"class A {\n  fun f(x: Any) {\n    c.secure = false && true\n  }\n}\n"	kotlin-cookie-insecure:32:56
+kconst-e5.kt	"class A {\n  fun f(x: Any) {\n    (c.secure) = false\n  }\n}\n"	kotlin-cookie-insecure:32:50
+kconst-e7.kt	"class A {\n  fun f(x: Any) {\n    Cookie(secure = false) { }\n  }\n}\n"	kotlin-cookie-insecure:32:54
+kconst-e9.kt	"class A {\n  fun f(x: Any) {\n    val s = \"a\"; g { s -> Algorithm.HMAC256(s) }\n  }\n}\n"	
+kconst-f1.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(String.format(\"a%s\", \"b\"))\n  }\n}\n"	
+kconst-f2.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"a%s\".format(\"b\"))\n  }\n}\n"	
+kfn-gen.kt	"class A : T {\n  override fun <T> checkServerTrusted(a: T) {}\n}\n"	kotlin-trust-all-certificates:16:60
+kfn-inl.kt	"class A : T {\n  override inline fun checkServerTrusted(a: X) {}\n}\n"	kotlin-trust-all-certificates:16:63
+kfn-int.kt	"class A : T {\n  override fun checkServerTrusted(a: X): Int {}\n}\n"	kotlin-trust-all-certificates:16:61
+kfn-kub.kt	"class A : T {\n  override fun checkServerTrusted(a: X) = (Unit)\n}\n"	kotlin-trust-all-certificates:16:62
+kfn-recv.kt	"class A : T {\n  override fun X.checkServerTrusted(a: X) {}\n}\n"	kotlin-trust-all-certificates:16:58
+klam-arr.kt	"class A {\n  fun f(x: Any) {\n    csrf { c -> disable() }\n  }\n}\n"	
+klam-arr0.kt	"class A {\n  fun f(x: Any) {\n    csrf { -> disable() }\n  }\n}\n"	
+klam-calld.kt	"class A {\n  fun f(x: Any) {\n    http.csrf() { it.disable() }\n  }\n}\n"	
+klam-cmt.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { /* a */ it.disable() /* b */ }\n  }\n}\n"	spring-csrf-disabled:32:74
+klam-destr.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { (a, b) -> a.disable() }\n  }\n}\n"	spring-csrf-disabled:32:67
+klam-fun.kt	"class A {\n  fun f(x: Any) {\n    csrf(fun() { disable() })\n  }\n}\n"	
+klam-if.kt	"class A {\n  fun f(x: Any) {\n    csrf { if (z) disable() }\n  }\n}\n"	kotlin-spring-csrf-disabled:46:55
+klam-ifb.kt	"class A {\n  fun f(x: Any) {\n    csrf { if (z) { disable() } }\n  }\n}\n"	kotlin-spring-csrf-disabled:48:57
+klam-lab.kt	"class A {\n  fun f(x: Any) {\n    csrf l@{ disable() }\n  }\n}\n"	kotlin-spring-csrf-disabled:41:50
+klam-lamb.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { c -> { c.disable() } }\n  }\n}\n"	
+klam-nox.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { x.disable() }\n  }\n}\n"	spring-csrf-disabled:32:57
+klam-par.kt	"class A {\n  fun f(x: Any) {\n    csrf({ disable() })\n  }\n}\n"	kotlin-spring-csrf-disabled:39:48
+klam-par2.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { (it.disable()) }\n  }\n}\n"	spring-csrf-disabled:32:60
+klam-q.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { disable() }\n  }\n}\n"	
+klam-safe.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { it?.disable() }\n  }\n}\n"	
+klam-ty.kt	"class A {\n  fun f(x: Any) {\n    http.csrf<T> { it.disable() }\n  }\n}\n"	spring-csrf-disabled:32:61
+klam-val.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { val a = it.disable() }\n  }\n}\n"	spring-csrf-disabled:32:66
+kseq-anon.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(object : X { fun h() { c.setAllowCredentials(true) } })\n  }\n}\n"	
+kseq-arg.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(c.setAllowCredentials(true))\n  }\n}\n"	spring-cors-any-origin-credentials:32:94
+kseq-bang.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true)!!\n  }\n}\n"	spring-cors-any-origin-credentials:32:93
+kseq-else.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); if (z) { } else { c.setAllowCredentials(true) }\n  }\n}\n"	
+kseq-elv.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); a ?: c.setAllowCredentials(true)\n  }\n}\n"	spring-cors-any-origin-credentials:32:96
+kseq-elvr.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); val a = b ?: c.setAllowCredentials(true)\n  }\n}\n"	spring-cors-any-origin-credentials:32:104
+kseq-for.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); for (a in b) { c.setAllowCredentials(true) }\n  }\n}\n"	spring-cors-any-origin-credentials:32:108
+kseq-ifs.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); if (z) c.setAllowCredentials(true)\n  }\n}\n"	
+kseq-infun.kt	"class A {\n  fun f(x: Any) {\n    val a = fun() { c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true) }\n  }\n}\n"	spring-cors-any-origin-credentials:48:107
+kseq-inwhen.kt	"class A {\n  fun f(x: Any) {\n    when (z) { 1 -> { c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true) } }\n  }\n}\n"	spring-cors-any-origin-credentials:50:109
+kseq-lam2.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g { h { c.setAllowCredentials(true) } }\n  }\n}\n"	spring-cors-any-origin-credentials:32:103
+kseq-lamret.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); return { c.setAllowCredentials(true) }\n  }\n}\n"	spring-cors-any-origin-credentials:32:102
+kseq-lamv.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); val r = { c.setAllowCredentials(true) }\n  }\n}\n"	spring-cors-any-origin-credentials:32:103
+kseq-trail.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true) { }\n  }\n}\n"	spring-cors-any-origin-credentials:32:95
+kseq-vif.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); val a = if (z) { c.setAllowCredentials(true) } else { }\n  }\n}\n"	
+kseq-when.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); when (z) { 1 -> c.setAllowCredentials(true) }\n  }\n}\n"	
+kuse-anyuse.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(a).use { x -> y.use { z -> z.readObject() } }\n  }\n}\n"	kotlin-unsafe-deserialization:77:91
+kuse-itc.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { it.objectInputFilter = Config.create(\"a\"); it.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:102:117
+kuse-lvalid.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); val p = q; o.objectInputFilter = p; o.readObject()\n  }\n}\n"	
+kuse-nprop.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { s -> s.objectInputFilter = z; s.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:89:103
+kuse-nset.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { s -> s.setObjectInputFilter(z); s.readObject() }\n  }\n}\n"	
+kuse-ssemi.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { it.setObjectInputFilter(z); it.readObject() }\n  }\n}\n"	
+kuse-two.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { it.readObject() }; ObjectInputStream(i).use { it.setObjectInputFilter(z); it.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:59:74
+seq-ass.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); assert c.setAllowCredentials(true);\n  }\n}\n"	
+seq-do.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); do { c.setAllowCredentials(true); } while (z);\n  }\n}\n"	spring-cors-any-origin-credentials:52:128
+seq-fin.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); try { } finally { c.setAllowCredentials(true); }\n  }\n}\n"	spring-cors-any-origin-credentials:52:132
+seq-first.java	"class A {\n  void f(Object x) throws Exception {\n    if (z) { c.addAllowedOriginPattern(\"*\"); } else { c.setAllowCredentials(true); }\n  }\n}\n"	
+seq-ifs.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); if (z) c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:119
+seq-lamfirst.java	"class A {\n  void f(Object x) throws Exception {\n    g(() -> { c.addAllowedOriginPattern(\"*\"); }); c.setAllowCredentials(true);\n  }\n}\n"	
+seq-lamret.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); return () -> { c.setAllowCredentials(true); };\n  }\n}\n"	spring-cors-any-origin-credentials:52:129
+seq-lcls.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); class Q { void h() { c.setAllowCredentials(true); } }\n  }\n}\n"	spring-cors-any-origin-credentials:52:137
+seq-sw.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); switch (z) { case 1: c.setAllowCredentials(true); }\n  }\n}\n"	spring-cors-any-origin-credentials:52:133
+seq-swa.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); switch (z) { case 1 -> c.setAllowCredentials(true); }\n  }\n}\n"	spring-cors-any-origin-credentials:52:135
+seq-sync.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); synchronized (z) { c.setAllowCredentials(true); }\n  }\n}\n"	spring-cors-any-origin-credentials:52:133
+seq-thr.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); throw c.setAllowCredentials(true);\n  }\n}\n"	
+seq-three.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); g(); c.addAllowedOriginPattern(\"*\"); h(); c.setAllowCredentials(true); i();\n  }\n}\n"	spring-cors-any-origin-credentials:52:154 spring-cors-any-origin-credentials:89:154
+seq-while.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); while (z) { c.setAllowCredentials(true); }\n  }\n}\n"	spring-cors-any-origin-credentials:52:126
+stmt-ass.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    assert WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	
+stmt-ass2.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    assert z : WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	
+stmt-cast.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    (T) WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:132
+stmt-chain.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(true).foo();\n  }\n}\n"	java-android-webview-debug:83:134
+stmt-chain2.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(true).foo().bar(1);\n  }\n}\n"	java-android-webview-debug:83:141
+stmt-field.java	"import android.webkit.WebView;\nclass A {\n  int a = WebView.setWebContentsDebuggingEnabled(true);\n  static { WebView.setWebContentsDebuggingEnabled(true); }\n  int b = 1, c = WebView.setWebContentsDebuggingEnabled(true);\n}\n"	java-android-webview-debug:43:95 java-android-webview-debug:108:153 java-android-webview-debug:158:217
+stmt-idx3.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(true)[0] = 1;\n  }\n}\n"	
+stmt-lab.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    l: WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:86:131
+stmt-lamb.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    g(x -> { WebView.setWebContentsDebuggingEnabled(true); });\n  }\n}\n"	java-android-webview-debug:92:137
+stmt-lamv.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    R r = () -> WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:140 java-android-webview-debug:95:139
+stmt-mult.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a = b = WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:136
+stmt-ret.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return z && WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:139
+stmt-retc.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return z ? WebView.setWebContentsDebuggingEnabled(true) : 1;\n  }\n}\n"	java-android-webview-debug:83:142
+stmt-sel.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a = WebView.setWebContentsDebuggingEnabled(true).b;\n  }\n}\n"	java-android-webview-debug:83:134
+stmt-str.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a = \"\" + WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:137
+stmt-sw3.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    int a = switch (z) { case 1 -> WebView.setWebContentsDebuggingEnabled(true); default -> 2; };\n  }\n}\n"	java-android-webview-debug:114:159
+stmt-yld.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    int a = switch (z) { case 1: yield WebView.setWebContentsDebuggingEnabled(true); default: yield 2; };\n  }\n}\n"	java-android-webview-debug:112:162
+anp-at.java	"@CrossOrigin(origins = \"*\", allowCredentials = \"true\") @interface E {}\n"	spring-cors-any-origin-credentials:0:54
+anp-ctor.java	"class H { @CrossOrigin(origins = \"*\", allowCredentials = \"true\") H() {} }\n"	spring-cors-any-origin-credentials:10:64
+anp-econ.java	"enum B { @CrossOrigin(origins = \"*\", allowCredentials = \"true\") C }\n"	
+anp-lam.java	"class I { F f = (@CrossOrigin(origins = \"*\", allowCredentials = \"true\") int x) -> x; }\n"	spring-cors-any-origin-credentials:17:71
+anp-local.java	"class J { void f() { @CrossOrigin(origins = \"*\", allowCredentials = \"true\") int x = 1; } }\n"	spring-cors-any-origin-credentials:21:75
+anp-rec.java	"record D(@CrossOrigin(origins = \"*\", allowCredentials = \"true\") int x) {}\n"	spring-cors-any-origin-credentials:9:63
+anp-rec2.java	"@CrossOrigin(origins = \"*\", allowCredentials = \"true\") record G(int x) {}\n"	spring-cors-any-origin-credentials:0:54
+const-c2.java	"class A {\n  void f(Object x) throws Exception {\n    int i = 5; MessageDigest.getInstance(\"MD\" + i);\n  }\n}\n"	jvm-weak-hash:63:98
+const-c4.java	"class A {\n  void f(Object x) throws Exception {\n    String s = (String) \"a\"; Algorithm.HMAC256(s);\n  }\n}\n"	
+const-c9.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance((\"M\" + \"D\") + \"5\");\n  }\n}\n"	jvm-weak-hash:52:96
+const-d1.java	"class A {\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(\"MD\" + 5L);\n  }\n}\n"	
+const-d3.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(\"a\" + true);\n  }\n}\n"	
+const-d5.java	"class A {\n  void f(Object x) throws Exception {\n    c.setSecure(s = false);\n  }\n}\n"	
+const-d6.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(z ? \"a\" : x);\n  }\n}\n"	
+const-d7.java	"class A {\n  void f(Object x) throws Exception {\n    l: { String s = \"a\"; Algorithm.HMAC256(s); }\n  }\n}\n"	jvm-hardcoded-jwt-secret:73:93
+const-d8.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; l: Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:71:91
+const-d9.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; class Q { void h() { Algorithm.HMAC256(s); } }\n  }\n}\n"	
+const-e4.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; while (z) { s = \"b\"; } Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:91:111
+const-e6.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\", t = s; Algorithm.HMAC256(t);\n  }\n}\n"	
+const-e8.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; g(s.length()); Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:83:103
+const-e9.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; int n = s.length(); Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:88:108
+const-f1.java	"class A {\n  void f(Object x) throws Exception {\n    final String s = \"a\"; s.length(); Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:86:106
+const-f6.java	"class A {\n  void f(Object x) throws Exception {\n    String s = \"a\"; if (z) { return; } else { s = \"b\"; } Algorithm.HMAC256(s);\n  }\n}\n"	jvm-hardcoded-jwt-secret:105:125
+const-f8.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(String.format(\"a%d\", 1));\n  }\n}\n"	jvm-hardcoded-jwt-secret:52:94
+const-f9.java	"class A {\n  void f(Object x) throws Exception {\n    Algorithm.HMAC256(String.format(y, \"a\"));\n  }\n}\n"	
+end-decl.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); int a = c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:120
+end-dup.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:144 spring-cors-any-origin-credentials:84:144
+end-if.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); if (z) { a(); c.setAllowCredentials(true); b(); } e();\n  }\n}\n"	spring-cors-any-origin-credentials:52:133
+end-lamexp.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); R r = () -> c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:124
+end-last.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true); e();\n  }\n}\n"	spring-cors-any-origin-credentials:52:112
+end-nest.java	"class A {\n  void f(Object x) throws Exception {\n    if (z) { c.addAllowedOriginPattern(\"*\"); } c.addAllowedOriginPattern(\"*\"); if (y) { if (z) { c.setAllowCredentials(true); } }\n  }\n}\n"	spring-cors-any-origin-credentials:95:177
+end-ret.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); return c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:118
+end-swx.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); int a = switch (z) { case 1 -> { c.setAllowCredentials(true); yield 1; } default -> 2; };\n  }\n}\n"	
+end-try.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); try { c.setAllowCredentials(true); } catch (E e) { } b();\n  }\n}\n"	spring-cors-any-origin-credentials:52:136
+end-two.java	"class A {\n  void f(Object x) throws Exception {\n    c.addAllowedOriginPattern(\"*\"); if (z) { c.setAllowCredentials(true); } else { c.setAllowCredentials(true); } c.setAllowCredentials(true);\n  }\n}\n"	spring-cors-any-origin-credentials:52:161 spring-cors-any-origin-credentials:52:190
+fld-incr.java	"class A {\n  private int A = 1;\n  void s() { A++; }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	
+fld-inif.java	"class A {\n  private String A;\n  void s() { if (z) { A = \"MD5\"; } }\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	
+fld-innerset.java	"class A {\n  private String S = \"MD5\";\n  class B { void g() { S = \"x\"; } }\n  void f() { MessageDigest.getInstance(S); }\n}\n"	
+fld-innerset2.java	"class A {\n  private String S = \"MD5\";\n  class B { void g() { A.this.S = \"x\"; } }\n  void f() { MessageDigest.getInstance(S); }\n}\n"	jvm-weak-hash:94:122
+fld-rec.java	"class A {\n  record R(String A) {}\n  void f(Object x) throws Exception {\n    MessageDigest.getInstance(A);\n  }\n}\n"	
+fn-absann.java	"abstract class A {\n  @A\n  public abstract void checkServerTrusted(X a);\n}\n"	jvm-trust-all-certificates:21:69
+kacc-t1.kt	"class B {\n  val m: M\n    get() { return MessageDigest.getInstance(\"MD5\") }\n  var n: M = q\n    set(value) { field = MessageDigest.getInstance(\"MD5\") }\n  val z = MessageDigest.getInstance(\"MD2\")\n    get() = field\n}\n"	jvm-weak-hash:160:192
+kacc-t2.kt	"class B {\n  val m get() = f { MessageDigest.getInstance(\"MD5\") }\n  val n: M get() { val o = ObjectInputStream(i); return o.readObject() }\n}\n"	
+kacc-t3.kt	"val m get() = MessageDigest.getInstance(\"MD5\")\nval n: M\n  get() = MessageDigest.getInstance(\"MD5\")\n"	
+kacc-t4.kt	"class B : C { constructor() : super(MessageDigest.getInstance(\"MD5\")) }\n"	
+kacc-t5.kt	"class B(x: Int) : C(object : D { fun f() { MessageDigest.getInstance(\"MD5\") } }) { }\n"	jvm-weak-hash:43:75
+kacc-t9.kt	"class B { val a: X<@Y(MessageDigest.getInstance(\"MD5\")) Z> = 1; fun <T> f(vararg a: M = MessageDigest.getInstance(\"MD2\")) {} }\n"	jvm-weak-hash:22:54 jvm-weak-hash:88:120
+kconst-m1.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD${\"5\"}\")\n  }\n}\n"	jvm-weak-hash:32:69
+kconst-m2.kt	"class A {\n  fun f(x: Any) {\n    var s = \"MD\"; s += \"5\"; MessageDigest.getInstance(s)\n  }\n}\n"	jvm-weak-hash:56:84
+kconst-m5.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\"; g { q -> MessageDigest.getInstance(a) }\n  }\n}\n"	jvm-weak-hash:56:84
+kconst-m7.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; a.length; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:57:85
+kconst-m8.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; a.trim(); MessageDigest.getInstance(a)\n  }\n}\n"	
+kconst-m9.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\"; a.trim(); MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:57:85
+kconst-n2.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\".also { }; MessageDigest.getInstance(a)\n  }\n}\n"	
+kconst-n3.kt	"class A {\n  fun f(x: Any) {\n    val a = \"\"\"MD5\"\"\"; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:51:79
+kconst-n5.kt	"class A {\n  fun f(x: Any) {\n    fun q() = MessageDigest.getInstance(a); val a = \"MD5\"\n  }\n}\n"	
+kconst-n7.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; fun q() = MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:57:85
+kconst-n8.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\"; object : X { fun q() = MessageDigest.getInstance(a) }\n  }\n}\n"	jvm-weak-hash:70:98
+kconst-n9.kt	"class A {\n  fun f(x: Any) {\n    var a = \"x\"; a = \"MD5\"; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:56:84
+kconst-o2.kt	"class A {\n  fun f(x: Any) {\n    var a: String? = null; a = \"MD5\"; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:66:94
+kconst-o5.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; when (z) { 1 -> { } else -> { } }; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:82:110
+kconst-o7.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; for (i in y) { }; MessageDigest.getInstance(a)\n  }\n}\n"	
+kconst-o9.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; if (z) return; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:62:90
+kconst-p1.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; if (z) { a = x; return }; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:73:101
+kconst-p2.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\"; MessageDigest.getInstance(a!!)\n  }\n}\n"	
+kconst-p3.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD5\"!!)\n  }\n}\n"	
+kconst-p6.kt	"class A {\n  fun f(x: Any) {\n    lateinit var a: String; a = \"MD5\"; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:67:95
+kfld-a4.kt	"class B {\n  companion object { val A = \"MD5\"; fun f() { MessageDigest.getInstance(A) } }\n}\n"	jvm-weak-hash:56:84
+kfld-a5.kt	"class B {\n  companion object { val A = \"MD5\" }\n  val C = MessageDigest.getInstance(A)\n}\n"	
+kfld-a7.kt	"var A = \"MD5\"\nval B = MessageDigest.getInstance(A)\nMessageDigest.getInstance(A)\n"	jvm-weak-hash:22:50 jvm-weak-hash:51:79
+kseq-asgl.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true).b = 1\n  }\n}\n"	
+kseq-cmp.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); a == c.setAllowCredentials(true)\n  }\n}\n"	spring-cors-any-origin-credentials:32:96
+kseq-coll.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); val a by c.setAllowCredentials(true)\n  }\n}\n"	spring-cors-any-origin-credentials:32:100
+kseq-forc.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); for (a in c.setAllowCredentials(true)) { }\n  }\n}\n"	
+kseq-fun.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(fun() { c.setAllowCredentials(true) })\n  }\n}\n"	spring-cors-any-origin-credentials:32:104
+kseq-idxr.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true)[0]\n  }\n}\n"	
+kseq-ifexp.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); val a = if (c.setAllowCredentials(true)) 1 else 2\n  }\n}\n"	spring-cors-any-origin-credentials:32:113
+kseq-lamarg.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(1, { c.setAllowCredentials(true) })\n  }\n}\n"	spring-cors-any-origin-credentials:32:101
+kseq-named.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(a = c.setAllowCredentials(true))\n  }\n}\n"	spring-cors-any-origin-credentials:32:98
+kseq-objarg.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(object : X(c.setAllowCredentials(true)) { })\n  }\n}\n"	
+kseq-opas.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); a += c.setAllowCredentials(true)\n  }\n}\n"	spring-cors-any-origin-credentials:32:96
+kseq-prefix.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); -c.setAllowCredentials(true)\n  }\n}\n"	spring-cors-any-origin-credentials:32:92
+kseq-ref.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); c.setAllowCredentials(true)::foo\n  }\n}\n"	
+kseq-spread.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); g(*c.setAllowCredentials(true))\n  }\n}\n"	spring-cors-any-origin-credentials:32:95
+kseq-tryx.kt	"class A {\n  fun f(x: Any) {\n    c.addAllowedOriginPattern(\"*\"); val a = try { c.setAllowCredentials(true) } finally { }\n  }\n}\n"	
+stmt-annv.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    @Q T a = WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:83:137
+stmt-eanon.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    new X(g(WebView.setWebContentsDebuggingEnabled(true))) { };\n  }\n}\n"	java-android-webview-debug:83:142
+stmt-earr.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a = new int[]{WebView.setWebContentsDebuggingEnabled(true)};\n  }\n}\n"	
+stmt-earr2.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    g(new int[]{WebView.setWebContentsDebuggingEnabled(true)});\n  }\n}\n"	
+stmt-easl.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a[WebView.setWebContentsDebuggingEnabled(true)].b = 1;\n  }\n}\n"	
+stmt-easl2.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    WebView.setWebContentsDebuggingEnabled(true).b = 1;\n  }\n}\n"	
+stmt-edim.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a = new int[WebView.setWebContentsDebuggingEnabled(true)];\n  }\n}\n"	
+stmt-enewrecv.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    new A(WebView.setWebContentsDebuggingEnabled(true)).b();\n  }\n}\n"	
+stmt-epre.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    ++WebView.setWebContentsDebuggingEnabled(true).b;\n  }\n}\n"	java-android-webview-debug:83:132
+stmt-expl.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    a = (b) -> WebView.setWebContentsDebuggingEnabled(true);\n  }\n}\n"	java-android-webview-debug:94:138
+stmt-fori.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    for (int i = WebView.setWebContentsDebuggingEnabled(true);;) { }\n  }\n}\n"	
+stmt-rcond3.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return z ? 1 : g(WebView.setWebContentsDebuggingEnabled(true));\n  }\n}\n"	java-android-webview-debug:83:145
+stmt-rcond4.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return WebView.setWebContentsDebuggingEnabled(true) ? 1 : 2;\n  }\n}\n"	java-android-webview-debug:83:142
+stmt-ridx.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return a[WebView.setWebContentsDebuggingEnabled(true)];\n  }\n}\n"	java-android-webview-debug:83:137
+stmt-ridxarg.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return g(a[WebView.setWebContentsDebuggingEnabled(true)]);\n  }\n}\n"	java-android-webview-debug:83:140
+stmt-rnewarg.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    return g(new A(WebView.setWebContentsDebuggingEnabled(true)));\n  }\n}\n"	java-android-webview-debug:83:144
+stmt-tryv.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    try (A a = new A(WebView.setWebContentsDebuggingEnabled(true))) { }\n  }\n}\n"	java-android-webview-debug:88:145
+stmt-vcond.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    T a = z ? WebView.setWebContentsDebuggingEnabled(true) : 1;\n  }\n}\n"	java-android-webview-debug:83:142
+stmt-vcondarg.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    T a = g(z ? WebView.setWebContentsDebuggingEnabled(true) : 1);\n  }\n}\n"	java-android-webview-debug:83:145
+stmt-vinst.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    T a = g(WebView.setWebContentsDebuggingEnabled(true) instanceof X);\n  }\n}\n"	java-android-webview-debug:83:150
+stmt-vlamarg.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    T a = g(() -> WebView.setWebContentsDebuggingEnabled(true));\n  }\n}\n"	java-android-webview-debug:83:143 java-android-webview-debug:97:141
+stmt-vlamb2.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    R a = () -> { WebView.setWebContentsDebuggingEnabled(true); };\n  }\n}\n"	java-android-webview-debug:97:142
+stmt-vsw.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    T a = switch (WebView.setWebContentsDebuggingEnabled(true)) { default -> 1; };\n  }\n}\n"	java-android-webview-debug:83:161
+stmt-vtwo.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    T a = WebView.setWebContentsDebuggingEnabled(true), b = 1, c = 2;\n  }\n}\n"	java-android-webview-debug:83:133
+stmt-ythr.java	"import android.webkit.WebView;\nclass A {\n  void f(Object x) throws Exception {\n    throw new E(WebView.setWebContentsDebuggingEnabled(true));\n  }\n}\n"	
+cookie-app.kt	"class A {\n  fun f(x: Any) {\n    call.response.cookies.append(\"a\", \"b\", secure = false)\n  }\n}\n"	kotlin-cookie-insecure:32:86
+cookie-appo.kt	"class A {\n  fun f(x: Any) {\n    foo.append(secure = false)\n  }\n}\n"	kotlin-cookie-insecure:32:58
+cookie-b.kt	"class A {\n  fun f(x: Any) {\n    ResponseCookie.from(\"a\").secure(false).httpOnly(false).build()\n  }\n}\n"	jvm-cookie-insecure:32:70 jvm-cookie-insecure:32:86
+cookie-ck.kt	"class A {\n  fun f(x: Any) {\n    Cookie(\"a\", \"b\", secure = false)\n  }\n}\n"	kotlin-cookie-insecure:32:64
+cookie-ck2.kt	"class A {\n  fun f(x: Any) {\n    Cookie(\"a\", \"b\", secure = false, httpOnly = false)\n  }\n}\n"	kotlin-cookie-insecure:32:82
+cookie-ckn.kt	"class A {\n  fun f(x: Any) {\n    Cookie(\n      name = \"a\",\n      httpOnly = false,\n    )\n  }\n}\n"	kotlin-cookie-insecure:32:87
+cookie-eq.kt	"class A {\n  fun f(x: Any) {\n    c.secure == false\n  }\n}\n"	
+cookie-is.kt	"class A {\n  fun f(x: Any) {\n    c.isSecure = false\n  }\n}\n"	kotlin-cookie-insecure:32:50
+cookie-lam.kt	"class A {\n  fun f(x: Any) {\n    g { it.secure = false }\n  }\n}\n"	kotlin-cookie-insecure:36:53
+cookie-pos.kt	"class A {\n  fun f(x: Any) {\n    Cookie(\"a\", false)\n  }\n}\n"	
+cookie-safe.kt	"class A {\n  fun f(x: Any) {\n    c?.secure = false\n  }\n}\n"	
+cookie-sec.kt	"class A {\n  fun f(x: Any) {\n    c.setSecure(false)\n  }\n}\n"	jvm-cookie-insecure:32:50
+cookie-sp.kt	"class A {\n  fun f(x: Any) {\n    c.secure = false\n  }\n}\n"	kotlin-cookie-insecure:32:48
+cookie-t.kt	"class A {\n  fun f(x: Any) {\n    c.secure = true\n  }\n}\n"	
+cookie-v.kt	"class A {\n  fun f(x: Any) {\n    val s = false; c.secure = s\n  }\n}\n"	kotlin-cookie-insecure:47:59
+cookie-val.kt	"class A {\n  fun f(x: Any) {\n    val secure = false\n  }\n}\n"	
+cookie-when.kt	"class A {\n  fun f(x: Any) {\n    when (z) { 1 -> c.secure = false }\n  }\n}\n"	kotlin-cookie-insecure:48:64
+cors-c-arr.kt	"@CrossOrigin(origins = [\"*\"], allowCredentials = \"true\")\nclass B\n"	
+cors-c-b.kt	"@CrossOrigin(allowCredentials = \"true\", originPatterns = \"*\")\nclass B\n"	spring-cors-any-origin-credentials:0:61
+cors-c-f.kt	"@CrossOrigin(origins = \"*\", allowCredentials = \"false\")\nclass B\n"	
+cors-c-pos.kt	"@CrossOrigin(\"*\", allowCredentials = \"true\")\nclass B\n"	
+cors-m-a.kt	"class A {\n  @CrossOrigin(origins = \"*\", allowCredentials = \"true\")\n  fun f() {}\n}\n"	spring-cors-any-origin-credentials:12:66
+cors-m-arr.kt	"class A {\n  @CrossOrigin(origins = [\"*\"], allowCredentials = \"true\")\n  fun f() {}\n}\n"	
+cors-m-f.kt	"class A {\n  @CrossOrigin(origins = \"*\", allowCredentials = \"false\")\n  fun f() {}\n}\n"	
+cors-p-arr.kt	"class A(@CrossOrigin(origins = [\"*\"], allowCredentials = \"true\") val x: Int) {\n  @X @CrossOrigin(origins = [\"*\"], allowCredentials = \"true\") @Y val y = 1\n  fun g(@CrossOrigin(origins = [\"*\"], allowCredentials = \"true\") z: Int) {}\n}\n"	
+cors-p-pos.kt	"class A(@CrossOrigin(\"*\", allowCredentials = \"true\") val x: Int) {\n  @X @CrossOrigin(\"*\", allowCredentials = \"true\") @Y val y = 1\n  fun g(@CrossOrigin(\"*\", allowCredentials = \"true\") z: Int) {}\n}\n"	
+cors-p-spr.kt	"class A(@CrossOrigin(origins = *arrayOf(\"*\"), allowCredentials = \"true\") val x: Int) {\n  @X @CrossOrigin(origins = *arrayOf(\"*\"), allowCredentials = \"true\") @Y val y = 1\n  fun g(@CrossOrigin(origins = *arrayOf(\"*\"), allowCredentials = \"true\") z: Int) {}\n}\n"	
+cors-q-a.kt	"class A {\n  @org.foo.CrossOrigin(origins = \"*\", allowCredentials = \"true\")\n  fun f() {}\n  @field:CrossOrigin(origins = \"*\", allowCredentials = \"true\") val z = 1\n}\n"	spring-cors-any-origin-credentials:90:150
+cors-q-b.kt	"class A {\n  @org.foo.CrossOrigin(allowCredentials = \"true\", originPatterns = \"*\")\n  fun f() {}\n  @field:CrossOrigin(allowCredentials = \"true\", originPatterns = \"*\") val z = 1\n}\n"	spring-cors-any-origin-credentials:97:164
+corsc-cfg2.kt	"class A {\n  fun f(x: Any) {\n    c.setAllowCredentials(true)\n    g()\n    c.addAllowedOriginPattern(\"*\")\n  }\n}\n"	spring-cors-any-origin-credentials:32:102
+csrf-dsl.kt	"class A {\n  fun f(x: Any) {\n    http { csrf { disable() } }\n  }\n}\n"	kotlin-spring-csrf-disabled:46:55
+csrf-dsldeep.kt	"class A {\n  fun f(x: Any) {\n    http { csrf { g { disable() } } }\n  }\n}\n"	kotlin-spring-csrf-disabled:50:59
+csrf-ignore.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { it.ignoringRequestMatchers(\"a\") }\n  }\n}\n"	
+csrf-lam.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { it.disable() }\n  }\n}\n"	spring-csrf-disabled:32:58
+csrf-lamp.kt	"class A {\n  fun f(x: Any) {\n    http.csrf({ c -> c.disable() })\n  }\n}\n"	spring-csrf-disabled:32:63
+csrf-lamq.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { c -> d.disable() }\n  }\n}\n"	spring-csrf-disabled:32:62
+csrf-meth.kt	"class A {\n  fun f(x: Any) {\n    http.csrf { obj -> obj.disable() }\n  }\n}\n"	spring-csrf-disabled:32:66
+csrf-old.kt	"class A {\n  fun f(x: Any) {\n    http.csrf().disable()\n  }\n}\n"	spring-csrf-disabled:32:53
+des-asq.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); val y = o.readObject() as? Foo\n  }\n}\n"	kotlin-unsafe-deserialization:70:84
+des-bang.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); o!!.readObject()\n  }\n}\n"	
+des-destr.kt	"class A {\n  fun f(x: Any) {\n    val (o, p) = ObjectInputStream(i); o.readObject()\n  }\n}\n"	
+des-direct.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).readObject()\n  }\n}\n"	kotlin-unsafe-deserialization:32:65
+des-filter.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); o.setObjectInputFilter(z); o.readObject()\n  }\n}\n"	
+des-filterlam.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); o.setObjectInputFilter { z }; o.readObject()\n  }\n}\n"	
+des-for.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); for (a in b) { o.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:77:91
+des-if.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); if (z) { o.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:71:85
+des-ifn.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); if (z) o.readObject()\n  }\n}\n"	kotlin-unsafe-deserialization:69:83
+des-ifout.kt	"class A {\n  fun f(x: Any) {\n    if (z) { val o = ObjectInputStream(i); }; o.readObject()\n  }\n}\n"	
+des-lam.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); g { o.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:66:80
+des-lateinit.kt	"class A {\n  fun f(x: Any) {\n    lateinit var o: ObjectInputStream; o = ObjectInputStream(i); o.readObject()\n  }\n}\n"	
+des-map0.kt	"class A {\n  fun f(x: Any) {\n    enableDefaultTyping()\n  }\n}\n"	
+des-typed.kt	"class A {\n  fun f(x: Any) {\n    val o: ObjectInputStream = ObjectInputStream(i); o.readObject()\n  }\n}\n"	kotlin-unsafe-deserialization:81:95
+des-unreadso.kt	"class A {\n  fun f(x: Any) {\n    val o = ObjectInputStream(i); val p = o; p.readObject()\n  }\n}\n"	
+des-usec.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(a.b(c)).use { it.readObject() }.foo()\n  }\n}\n"	kotlin-unsafe-deserialization:64:79
+des-usel.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { g { it.readObject() } }\n  }\n}\n"	kotlin-unsafe-deserialization:63:78
+des-usel2.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use label@{ it.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:65:80
+des-useout.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use { q.readObject() }\n  }\n}\n"	kotlin-unsafe-deserialization:59:73
+des-useprop.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use {\n      it.objectInputFilter = z\n      it.readObject()\n    }\n  }\n}\n"	kotlin-unsafe-deserialization:96:111
+des-useref.kt	"class A {\n  fun f(x: Any) {\n    ObjectInputStream(i).use(X::readObject)\n  }\n}\n"	
+des-var.kt	"class A {\n  fun f(x: Any) {\n    var o = ObjectInputStream(i); o.readObject()\n  }\n}\n"	
+des-xs.kt	"class A {\n  fun f(x: Any) {\n    XStream().fromXML(x)\n  }\n}\n"	kotlin-unsafe-deserialization:32:52
+des-yamla.kt	"class A {\n  fun f(x: Any) {\n    Yaml(Safe()).load(x)\n  }\n}\n"	
+des-yamlv.kt	"class A {\n  fun f(x: Any) {\n    val y = Yaml(); y.load(x)\n  }\n}\n"	
+des2-expr.kt	"fun f(i: I) = ObjectInputStream(i).use { it.readObject() }\n"	kotlin-unsafe-deserialization:41:56
+des2-exprt.kt	"fun <T> f(i: I): T = ObjectInputStream(i).use { it.readObject() as T }\n"	kotlin-unsafe-deserialization:48:63
+des2-ext.kt	"fun ByteArray.g(): Any {\n  val o = ObjectInputStream(this)\n  return o.readObject()\n}\n"	kotlin-unsafe-deserialization:68:82
+des2-field.kt	"class A {\n  val o = ObjectInputStream(i)\n  fun f() { o.readObject() }\n}\n"	kotlin-unsafe-deserialization:53:67
+des2-top.kt	"val o = ObjectInputStream(i)\nfun f() { o.readObject() }\n"	kotlin-unsafe-deserialization:39:53
+field-cat-cls.kt	"class A {\n  val A = \"MD\" + \"5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-cat-use.kt	"class A {\n  val A = \"MD\" + \"5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A)\n  }\n}\n"	jvm-weak-hash:53:81
+field-comp-cls.kt	"class A {\n  companion object {\n    const val A = \"MD5\"\n  }\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-comp-this.kt	"class A {\n  companion object {\n    const val A = \"MD5\"\n  }\n  fun f(x: Any) {\n    MessageDigest.getInstance(this.A)\n  }\n}\n"	
+field-ctor-cls.kt	"class A {\n  constructor(A: String)\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-get-cls.kt	"class A {\n  val A get() = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-get-use.kt	"class A {\n  val A get() = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A)\n  }\n}\n"	
+field-pcomp-this.kt	"class A {\n  companion object {\n    private const val A = \"MD5\"\n  }\n  fun f(x: Any) {\n    MessageDigest.getInstance(this.A)\n  }\n}\n"	
+field-pval-use.kt	"class A {\n  private val A = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A)\n  }\n}\n"	jvm-weak-hash:56:84
+field-pvar-this.kt	"class A {\n  private var A = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(this.A)\n  }\n}\n"	
+field-pvarre-cls.kt	"class A {\n  private var A = \"MD5\"\n  fun h() { A = \"x\" }\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-pvarre-this.kt	"class A {\n  private var A = \"MD5\"\n  fun h() { A = \"x\" }\n  fun f(x: Any) {\n    MessageDigest.getInstance(this.A)\n  }\n}\n"	
+field-val-cls.kt	"class A {\n  val A = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-val-use.kt	"class A {\n  val A = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A)\n  }\n}\n"	jvm-weak-hash:48:76
+field-var-cls.kt	"class A {\n  var A = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A.A)\n  }\n}\n"	
+field-var-use.kt	"class A {\n  var A = \"MD5\"\n  fun f(x: Any) {\n    MessageDigest.getInstance(A)\n  }\n}\n"	
+hash-apply.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD5\").apply { update(x) }.digest()\n  }\n}\n"	jvm-weak-hash:32:64
+hash-bang.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest!!.getInstance(\"MD5\")\n  }\n}\n"	
+hash-by.kt	"class A {\n  fun f(x: Any) {\n    val y by lazy { MessageDigest.getInstance(\"MD5\") }\n  }\n}\n"	jvm-weak-hash:48:80
+hash-cipher.kt	"class A {\n  fun f(x: Any) {\n    Cipher.getInstance(\"DES\"); Cipher.getInstance(\"AES/ECB/PKCS5Padding\"); Cipher.getInstance(\"AES/GCM/NoPadding\"); javax.crypto.Cipher.getInstance(\"RC4\")\n  }\n}\n"	jvm-weak-cipher:32:57 jvm-weak-cipher:59:101 jvm-weak-cipher:144:182
+hash-const.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\"; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:47:75
+hash-elvis.kt	"class A {\n  fun f(x: Any) {\n    val y = z ?: MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:45:77
+hash-full.kt	"class A {\n  fun f(x: Any) {\n    java.security.MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:32:78
+hash-lamp.kt	"class A {\n  fun f(x: Any) {\n    g { it -> MessageDigest.getInstance(\"MD5\").digest(it) }\n  }\n}\n"	jvm-weak-hash:42:74
+hash-other.kt	"class A {\n  fun f(x: Any) {\n    Foo.MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	
+hash-prov.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD5\", p)\n  }\n}\n"	jvm-weak-hash:32:67
+hash-re.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; a = g(); MessageDigest.getInstance(a)\n  }\n}\n"	
+hash-ret.kt	"class A {\n  fun f(x: Any) {\n    return MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:39:71
+hash-safe.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest?.getInstance(\"MD5\")\n  }\n}\n"	
+hash-tmpl.kt	"class A {\n  fun f(x: Any) {\n    val a = \"5\"; MessageDigest.getInstance(\"MD$a\")\n  }\n}\n"	jvm-weak-hash:45:78
+hash-tmplb.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\"; MessageDigest.getInstance(\"${a}\")\n  }\n}\n"	jvm-weak-hash:47:80
+hash-trye.kt	"class A {\n  fun f(x: Any) {\n    val y = try { MessageDigest.getInstance(\"MD5\") } finally { }\n  }\n}\n"	jvm-weak-hash:46:78
+hash-typar.kt	"class A {\n  fun f(x: Any) {\n    MessageDigest.getInstance<T>(\"MD5\")\n  }\n}\n"	jvm-weak-hash:32:67
+hash-up.kt	"class A {\n  fun f(x: Any) {\n    val a = \"MD5\".uppercase(); MessageDigest.getInstance(a)\n  }\n}\n"	
+hash-varc.kt	"class A {\n  fun f(x: Any) {\n    var a = \"MD5\"; MessageDigest.getInstance(a)\n  }\n}\n"	jvm-weak-hash:47:75
+hash2-ann.kt	"@X(MessageDigest.getInstance(\"MD5\")) class B\n"	jvm-weak-hash:3:35
+hash2-cdflt.kt	"class B(val a: M = MessageDigest.getInstance(\"MD5\"))\n"	jvm-weak-hash:19:51
+hash2-enum.kt	"enum class E(val s: M) { A(MessageDigest.getInstance(\"MD5\")); fun f() { MessageDigest.getInstance(\"MD2\") } }\n"	jvm-weak-hash:27:59 jvm-weak-hash:72:104
+hash2-ext.kt	"fun String.md5() = MessageDigest.getInstance(\"MD5\").digest(toByteArray())\n"	jvm-weak-hash:19:51
+hash2-obj.kt	"object O {\n  const val A = \"MD5\"\n  fun f() { MessageDigest.getInstance(A) }\n}\n"	jvm-weak-hash:45:73
+hash2-script.kt	"MessageDigest.getInstance(\"MD5\")\n"	jvm-weak-hash:0:32
+hash2-sup.kt	"class B : C(MessageDigest.getInstance(\"MD5\"))\n"	jvm-weak-hash:12:44
+hash2-topv.kt	"val A = \"MD5\"\nfun f() { MessageDigest.getInstance(A) }\n"	jvm-weak-hash:24:52
+host-def.kt	"class A {\n  fun f(x: Any) {\n    HttpsURLConnection.setDefaultHostnameVerifier { h, s -> true }\n  }\n}\n"	jvm-trust-all-certificates:78:94
+host-false.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier { h, s -> false }\n  }\n}\n"	
+host-lam.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier { h, s -> true }\n  }\n}\n"	jvm-trust-all-certificates:51:67
+host-noargs.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier { true }\n  }\n}\n"	
+host-paren.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier { h, s -> (true) }\n  }\n}\n"	
+host-ret.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier { h, s -> return@hostnameVerifier true }\n  }\n}\n"	
+host-sam.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier(HostnameVerifier { h, s -> true })\n  }\n}\n"	jvm-trust-all-certificates:68:84
+host-samu.kt	"class A {\n  fun f(x: Any) {\n    b.hostnameVerifier(HostnameVerifier { _, _ -> true })\n  }\n}\n"	jvm-trust-all-certificates:68:84
+host-tasa.kt	"class A {\n  fun f(x: Any) {\n    g(TrustAllStrategy(1))\n  }\n}\n"	
+host-val.kt	"class A {\n  fun f(x: Any) {\n    val v = HostnameVerifier { h, s -> true }\n  }\n}\n"	jvm-trust-all-certificates:57:73
+import-alias-bare.kt	"import java.security.MessageDigest as MD\nclass A {\n  fun f(x: Any) {\n    getInstance(\"MD5\")\n  }\n}\n"	
+import-imp-al.kt	"import java.security.MessageDigest\nclass A {\n  fun f(x: Any) {\n    MD.getInstance(\"MD5\")\n  }\n}\n"	
+import-imp-bare.kt	"import java.security.MessageDigest\nclass A {\n  fun f(x: Any) {\n    getInstance(\"MD5\")\n  }\n}\n"	
+import-imp-full.kt	"import java.security.MessageDigest\nclass A {\n  fun f(x: Any) {\n    java.security.MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:67:113
+import-imp-plain.kt	"import java.security.MessageDigest\nclass A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:67:99
+import-star-plain.kt	"import java.security.*\nclass A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:55:87
+import-stat-al.kt	"import java.security.MessageDigest.getInstance\nclass A {\n  fun f(x: Any) {\n    MD.getInstance(\"MD5\")\n  }\n}\n"	
+import-stat-full.kt	"import java.security.MessageDigest.getInstance\nclass A {\n  fun f(x: Any) {\n    java.security.MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:79:125
+import-stat-plain.kt	"import java.security.MessageDigest.getInstance\nclass A {\n  fun f(x: Any) {\n    MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:79:111
+import-statstar-bare.kt	"import java.security.MessageDigest.*\nclass A {\n  fun f(x: Any) {\n    getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:69:87
+import-statstar-full.kt	"import java.security.MessageDigest.*\nclass A {\n  fun f(x: Any) {\n    java.security.MessageDigest.getInstance(\"MD5\")\n  }\n}\n"	jvm-weak-hash:69:115
+jwt-cat.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"a\" + \"b\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:60
+jwt-ch.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256('a')\n  }\n}\n"	
+jwt-elv.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(s ?: \"a\")\n  }\n}\n"	
+jwt-gb.kt	"class A {\n  fun f(x: Any) {\n    Keys.hmacShaKeyFor(\"s\".toByteArray())\n  }\n}\n"	
+jwt-gb2.kt	"class A {\n  fun f(x: Any) {\n    Keys.hmacShaKeyFor(\"s\".getBytes())\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:66
+jwt-named.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(secret = \"s\")\n  }\n}\n"	
+jwt-psk.kt	"class A {\n  fun f(x: Any) {\n    Jwts.parser().setSigningKey(\"s\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:64
+jwt-raw.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC512(\"\"\"a\"\"\")\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:58
+jwt-sign.kt	"class A {\n  fun f(x: Any) {\n    JWT.create().sign(Algorithm.HMAC256(\"s\"))\n  }\n}\n"	jvm-hardcoded-jwt-secret:50:72
+jwt-sw.kt	"class A {\n  fun f(x: Any) {\n    Jwts.builder().signWith(SignatureAlgorithm.HS256, \"s\").compact()\n  }\n}\n"	jvm-hardcoded-jwt-secret:32:86
+jwt-t.kt	"class A {\n  fun f(x: Any) {\n    Algorithm.HMAC256(\"a$b\")\n  }\n}\n"	
+jwt-v.kt	"class A {\n  fun f(x: Any) {\n    val s = \"x\"; Algorithm.HMAC256(s)\n  }\n}\n"	jvm-hardcoded-jwt-secret:45:65
+mixed-imp-bare.kt	"import android.webkit.WebSettings\nclass A {\n  fun f(x: Any) {\n    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:66:123
+mixed-imp-idx.kt	"import android.webkit.WebSettings\nclass A {\n  fun f(x: Any) {\n    v[0].mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:66:128
+mixed-imp-setf.kt	"import android.webkit.WebSettings\nclass A {\n  fun f(x: Any) {\n    s.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW)\n  }\n}\n"	kotlin-android-webview-mixed-content:66:142
+mixed-imp-val.kt	"import android.webkit.WebSettings\nclass A {\n  fun f(x: Any) {\n    val mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:70:127
+mixed-none-applyn.kt	"class A {\n  fun f(x: Any) {\n    s.apply {\n      a = b\n      mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n      c = d\n    }\n  }\n}\n"	kotlin-android-webview-mixed-content:60:117
+mixed-none-bare.kt	"class A {\n  fun f(x: Any) {\n    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:32:89
+mixed-none-baref.kt	"class A {\n  fun f(x: Any) {\n    mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	
+mixed-none-idx.kt	"class A {\n  fun f(x: Any) {\n    v[0].mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:32:94
+mixed-none-safe.kt	"class A {\n  fun f(x: Any) {\n    v?.settings?.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	
+mixed-none-this.kt	"class A {\n  fun f(x: Any) {\n    this.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:32:94
+mixed-none-val.kt	"class A {\n  fun f(x: Any) {\n    val mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	kotlin-android-webview-mixed-content:36:93
+trust-client.kt	"class A : T {\n  override fun checkClientTrusted(a: X, b: String) {}\n}\n"	
+trust-cmt.kt	"class A : T {\n  override fun checkServerTrusted(a: X, b: String) {\n    // a\n  }\n}\n"	kotlin-trust-all-certificates:16:79
+trust-doc.kt	"class A : T {\n  /** d */\n  override fun checkServerTrusted(a: X, b: String) {}\n}\n"	kotlin-trust-all-certificates:27:78
+trust-final.kt	"class A : T {\n  final override fun checkServerTrusted(a: X, b: String) {}\n}\n"	kotlin-trust-all-certificates:16:73
+trust-none.kt	"class A : T {\n  override fun checkServerTrusted() {}\n}\n"	kotlin-trust-all-certificates:16:52
+trust-pubb.kt	"class A : T {\n  override public fun checkServerTrusted(a: X, b: String) {}\n}\n"	kotlin-trust-all-certificates:16:74
+trust-pubn.kt	"class A : T {\n  public fun checkServerTrusted(a: X, b: String) {}\n}\n"	
+trust-ret.kt	"class A : T {\n  override fun checkServerTrusted(a: X, b: String) { return }\n}\n"	
+trust-sp.kt	"class A : T {\n  override fun checkServerTrusted(a: X, b: String) { }\n}\n"	kotlin-trust-all-certificates:16:68
+trust-susp.kt	"class A : T {\n  override suspend fun checkServerTrusted(a: X, b: String) {}\n}\n"	kotlin-trust-all-certificates:16:75
+trust-unit.kt	"class A : T {\n  override fun checkServerTrusted(a: X, b: String) = Unit\n}\n"	kotlin-trust-all-certificates:16:71
+trust-unitb.kt	"class A : T {\n  override fun checkServerTrusted(a: X, b: String) { Unit }\n}\n"	
+trusto-ann.kt	"val t = object : X509TrustManager {\n  @SuppressLint(\"a\")\n  override fun checkServerTrusted(a: X, b: String) {}\n  fun g() {}\n}\n"	kotlin-trust-all-certificates:38:110
+trusto-none.kt	"val t = object : X509TrustManager {\n  override fun checkServerTrusted() {}\n  fun g() {}\n}\n"	kotlin-trust-all-certificates:38:74
+trusto-noover.kt	"val t = object : X509TrustManager {\n  fun checkServerTrusted(a: X, b: String) {}\n  fun g() {}\n}\n"	
+trusto-pub.kt	"val t = object : X509TrustManager {\n  public override fun checkServerTrusted(a: X, b: String) {}\n  fun g() {}\n}\n"	kotlin-trust-all-certificates:38:96
+trusto-pubb.kt	"val t = object : X509TrustManager {\n  override public fun checkServerTrusted(a: X, b: String) {}\n  fun g() {}\n}\n"	kotlin-trust-all-certificates:38:96
+trusto-trailc.kt	"val t = object : X509TrustManager {\n  override fun checkServerTrusted(a: X, b: String,) {}\n  fun g() {}\n}\n"	kotlin-trust-all-certificates:38:90
+trusto-unit.kt	"val t = object : X509TrustManager {\n  override fun checkServerTrusted(a: X, b: String) = Unit\n  fun g() {}\n}\n"	kotlin-trust-all-certificates:38:93
+trusto-unitb.kt	"val t = object : X509TrustManager {\n  override fun checkServerTrusted(a: X, b: String) { Unit }\n  fun g() {}\n}\n"	
+web-foo-if.kt	"import org.foo.WebView\nclass A {\n  fun f(x: Any) {\n    if (x) WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:62:106
+web-foo-nob.kt	"import org.foo.WebView\nclass A {\n  fun f(x: Any) {\n    setWebContentsDebuggingEnabled(true)\n  }\n}\n"	
+web-foo-plain.kt	"import org.foo.WebView\nclass A {\n  fun f(x: Any) {\n    WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:55:99
+web-imp-full.kt	"import android.webkit.WebView\nclass A {\n  fun f(x: Any) {\n    android.webkit.WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:62:121
+web-imp-if.kt	"import android.webkit.WebView\nclass A {\n  fun f(x: Any) {\n    if (x) WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:69:113
+web-imp-nob.kt	"import android.webkit.WebView\nclass A {\n  fun f(x: Any) {\n    setWebContentsDebuggingEnabled(true)\n  }\n}\n"	
+web-imp-plain.kt	"import android.webkit.WebView\nclass A {\n  fun f(x: Any) {\n    WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:62:106
+web-imp-var.kt	"import android.webkit.WebView\nclass A {\n  fun f(x: Any) {\n    val b = true; WebView.setWebContentsDebuggingEnabled(b)\n  }\n}\n"	kotlin-android-webview-debug:76:117
+web-none-plain.kt	"class A {\n  fun f(x: Any) {\n    WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:32:76
+web-star-false.kt	"import android.webkit.*\nclass A {\n  fun f(x: Any) {\n    WebView.setWebContentsDebuggingEnabled(false)\n  }\n}\n"	
+web-star-full.kt	"import android.webkit.*\nclass A {\n  fun f(x: Any) {\n    android.webkit.WebView.setWebContentsDebuggingEnabled(true)\n  }\n}\n"	kotlin-android-webview-debug:56:115
+web-star-nob.kt	"import android.webkit.*\nclass A {\n  fun f(x: Any) {\n    setWebContentsDebuggingEnabled(true)\n  }\n}\n"	
+web-star-var.kt	"import android.webkit.*\nclass A {\n  fun f(x: Any) {\n    val b = true; WebView.setWebContentsDebuggingEnabled(b)\n  }\n}\n"	kotlin-android-webview-debug:70:111
+xxe-apply.kt	"class A {\n  fun f(x: Any) {\n    val f = DocumentBuilderFactory.newInstance(); f.apply { setFeature(\"a\", true) }; f.newDocumentBuilder()\n  }\n}\n"	kotlin-xml-external-entities:113:135
+xxe-lam.kt	"class A {\n  fun f(x: Any) {\n    val f = DocumentBuilderFactory.newInstance(); g { f.newDocumentBuilder() }\n  }\n}\n"	kotlin-xml-external-entities:82:104
+xxe-ok3.kt	"class A {\n  fun f(x: Any) {\n    val f = DocumentBuilderFactory.newInstance(); f.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true); f.newDocumentBuilder()\n  }\n}\n"	
+xxe-okapply.kt	"class A {\n  fun f(x: Any) {\n    val f = DocumentBuilderFactory.newInstance().apply { setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true) }; f.newDocumentBuilder()\n  }\n}\n"	
+xxe-okdir.kt	"class A {\n  fun f(x: Any) {\n    DocumentBuilderFactory.newInstance().apply { isExpandEntityReferences = false }.newDocumentBuilder()\n  }\n}\n"	
+xxe-prop.kt	"class A {\n  fun f(x: Any) {\n    val f = DocumentBuilderFactory.newInstance(); f.isNamespaceAware = true; f.newDocumentBuilder()\n  }\n}\n"	kotlin-xml-external-entities:105:127
+xxe-typed.kt	"class A {\n  fun f(x: Any) {\n    val f: DocumentBuilderFactory = DocumentBuilderFactory.newInstance(); f.newDocumentBuilder()\n  }\n}\n"	kotlin-xml-external-entities:102:124
+xxe-var.kt	"class A {\n  fun f(x: Any) {\n    var f = DocumentBuilderFactory.newInstance(); f.newDocumentBuilder()\n  }\n}\n"	
+xxe-xif.kt	"class A {\n  fun f(x: Any) {\n    XMLInputFactory.newInstance().createXMLStreamReader(x)\n  }\n}\n"	kotlin-xml-external-entities:32:86
+xxe-xifok.kt	"class A {\n  fun f(x: Any) {\n    val f = XMLInputFactory.newInstance(); f.setProperty(XMLInputFactory.SUPPORT_DTD, false); f.createXMLStreamReader(x)\n  }\n}\n"	
+xxe-xifv.kt	"class A {\n  fun f(x: Any) {\n    val f = XMLInputFactory.newFactory(); f.createXMLEventReader(x)\n  }\n}\n"	kotlin-xml-external-entities:70:95
+c-p1.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    MessageDigest.getInstance(b)\n    g { b = x }\n  }\n}\n"	jvm-weak-hash:50:78
+c-p2.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    do { MessageDigest.getInstance(b) } while (z)\n    g { b = \"MD5\" }\n  }\n}\n"	jvm-weak-hash:55:83
+c-p3.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    g { MessageDigest.getInstance(b)\n    b = x }\n  }\n}\n"	jvm-weak-hash:54:82
+c-p4.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    do { MessageDigest.getInstance(b) } while (z)\n  }\n}\n"	jvm-weak-hash:55:83
+c-p6.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    do { c = if (z) \"a\" else d\n    MessageDigest.getInstance(b) } while (z)\n  }\n}\n"	jvm-weak-hash:81:109
+c-p7.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    c = when (z) { 1 -> \"a\" else -> d }\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:90:118
+c-p8.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    g { b = \"MD5\" }\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:70:98
+c-p9.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    do { var o = !q\n    MessageDigest.getInstance(b) } while (z)\n    if (z) { a = 1 } else { g { b = \"MD5\"\n    h() } }\n  }\n}\n"	jvm-weak-hash:70:98
+c-q1.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    do { MessageDigest.getInstance(b) } while (z)\n    b = \"MD5\"\n  }\n}\n"	jvm-weak-hash:55:83
+c-q2.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    fun h() { b = x }\n    MessageDigest.getInstance(b)\n  }\n}\n"	
+c-q3.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    val f = { a += \"5\" }\n    try { p() } catch (e: E) { r()\n    MessageDigest.getInstance(b) }\n  }\n}\n"	jvm-weak-hash:110:138
+c-q4.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    try { p() } catch (e: E) { try { q() } catch (e: E) { r() }\n    MessageDigest.getInstance(b) }\n  }\n}\n"	jvm-weak-hash:114:142
+c-q5.kt	"class A {\n  fun f(x: Any) {\n    val b = a ?: b\n    var b = \"MD5\"\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:69:97
+c-q6.kt	"class A {\n  fun f(x: Any) {\n    val b = a\n    var b = \"MD5\"\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:64:92
+c-q7.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    try { p() } catch (e: E) { MessageDigest.getInstance(b) }\n  }\n}\n"	jvm-weak-hash:77:105
+c-q8.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    try { p()\n    return } catch (e: E) { b = \"MD2\" }\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:104:132
+c-q9.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    try { return p() } catch (e: E) { }\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:90:118
+c-r1.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    try { p() } catch (e: E) { }  finally { MessageDigest.getInstance(b) }\n  }\n}\n"	jvm-weak-hash:90:118
+c-r2.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    try { p() } finally { MessageDigest.getInstance(b) }\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:72:100 jvm-weak-hash:107:135
+c-r3.kt	"class A {\n  fun f(x: Any) {\n    this.b = \"MD5\"\n    MessageDigest.getInstance(this.b)\n  }\n}\n"	
+c-r4.kt	"class A {\n  fun f(x: Any) {\n    var b = \"MD5\"\n    this.b = x\n    MessageDigest.getInstance(b)\n  }\n}\n"	jvm-weak-hash:65:93
+f-1054.java	"class A {\n  private final String d = \"MD\" + \"5\";\n  void f(X q) {\n    String d = x;\n    MessageDigest.getInstance(b);\n    while (z) { p.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true); for (X i : y) { r.setAllowCredentials(true); } }\n    MessageDigest.getInstance(this.c).digest(x);\n    var p = o;\n    while (z) { Object o = false; b.signWith(x, a); }\n  }\n  void g() { b = \"x\"; }\n}\n"	
+f-1085.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  private val d = \"MD5\"\n  protected val b = \"MD5\"\n  fun f(a: String) {\n    val q = false\n    g { var a: String }\n    k.setHttpOnly(false)\n    Cookie(\"a\", secure = o)\n    p = !r\n    b = c\n  }\n}\n"	jvm-cookie-insecure:191:211
+f-1127.kt	"class A {\n  fun f(q: X) {\n    b = (c)\n    val d = \"MD5\"\n    ObjectInputStream(i).use { it.readObject() }\n    p.newSAXParser().parse(x)\n  }\n  init { a = \"MD5\" }\n}\n"	kotlin-unsafe-deserialization:87:102
+f-1252.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  String d = c;\n  void f(String a) {\n    p.readObject();\n    var o = XMLInputFactory.newFactory();\n    var a = String.format(\"a%s\", b);\n    d = z ? d : b;\n    o.setAllowCredentials(true);\n    String a = c + \"5\";\n    g(MessageDigest.getInstance(a), Algorithm.none());\n    h.csrf(q -> q.disable());\n  }\n  A() { this.b = \"MD5\"; }\n}\n"	jvm-jwt-none-algorithm:324:340 spring-csrf-disabled:347:371
+f-1303.kt	"import android.webkit.*\nclass A {\n  fun f(a: String) {\n    val p = true\n    val b: String = this.d\n    try { k.setSecure(o)\nreturn } catch (e: E) { try { var b = y\np.setAllowCredentials(true)\nreturn } catch (e: E) { val b: String = a\nx = c.length() }\nb.signWith(x, c)\ndo { var o = q\np.newDocumentBuilder()\ns.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW } while (z) }\n    val q = !p\n  }\n  fun g() { b = \"x\" }\n}\n"	kotlin-android-webview-mixed-content:306:365
+f-1452.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  void f(X q) {\n    Object o = new ObjectInputStream(i);\n    o.newSAXParser().parse(x);\n    q.addAllowedOriginPattern(\"*\");\n    if (z) { o.newDocumentBuilder(); } else if (y) { final String c = null; } else { Object p = new XMLDecoder(i); }\n  }\n  void g() { b = \"x\"; }\n}\n"	
+f-1465.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  val a = g()\n  fun f(q: X) {\n    q = !q\n    q.newSAXParser().parse(x)\n    k.setSecure(o)\n    val q = DocumentBuilderFactory.newInstance()\n    for (i in y) { k.setSecure(p) }\n  }\n  companion object { val b = \"MD5\" }\n}\n"	
+f-1634.java	"import android.webkit.*;\nclass A {\n  protected static String a = \"MD\" + \"5\";\n  private static String b = d;\n  void f() {\n    p.setObjectInputFilter(z);\n    Cipher.getInstance(a);\n    var d = g();\n  }\n  A() { this.b = \"MD5\"; }\n}\n"	
+f-164.java	"class A {\n  static final String d = \"MD5\";\n  void f(String a) {\n    q = false;\n    switch (z) { case 1 -> { r.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true); q.addAllowedOriginPattern(\"*\"); q.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true); } default -> { DocumentBuilderFactory r = p; final String c = \"M\" + \"D5\"; } }\n    final String c = c;\n    d = (a);\n    if (z) { k.setHttpOnly(false); Cipher.getInstance(a); r.newDocumentBuilder(); }\n  }\n}\n"	jvm-cookie-insecure:388:408
+f-170.java	"class A {\n  protected static String b = \"MD5\";\n  void f(String a) {\n    o.newSAXParser().parse(x);\n    r.setAllowCredentials(true);\n    String d = String.format(\"a%s\", b);\n    boolean p = q;\n    try (ObjectInputStream o = new ObjectInputStream(i)) { boolean p = SAXParserFactory.newInstance(); h.csrf(q -> q.disable()); }\n    boolean r = true;\n    var o = new ObjectInputStream(i);\n    s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);\n  }\n  static { c = \"MD5\"; }\n}\n"	spring-csrf-disabled:294:318
+f-1712.java	"class A {\n  String a = \"MD\" + \"5\";\n  private final String a = d;\n  void f(String a) {\n    g(MessageDigest.getInstance(d), Algorithm.none());\n    b = \"MD5\";\n    Object p = false;\n  }\n  A() { this.b = \"MD5\"; }\n}\n"	jvm-jwt-none-algorithm:122:138
+f-1727.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nconst val a = \"MD5\"\nclass A {\n  private val b = \"MD\" + \"5\"\n  private var a = \"MD\" + \"5\"\n  fun f(q: X) {\n    p.setAllowCredentials(true)\n    r.newDocumentBuilder()\n    k.setHttpOnly(false)\n    g(object : X { fun h() { var p = ObjectInputStream(i)\nk.secure = p\nq = r } })\n    val q = g()\n    var o = g()\n    for (i in y) { p.setAllowCredentials(true)\nvar c = x }\n    val b: String = c\n  }\n  companion object { val b = \"MD5\" }\n}\n"	jvm-cookie-insecure:231:251
+f-1743.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nconst val a = \"MD5\"\nclass A {\n  val d = g()\n  fun f() {\n    r = p\n    if (z) { q.addAllowedOriginPattern(\"*\")\no.readObject() }\n    b = g()\n    while (z) { MessageDigest.getInstance(c)\ng(MessageDigest.getInstance(b), Algorithm.none()) }\n    csrf { disable() }\n    Cipher.getInstance(d)\n    var p = o\n  }\n}\n"	jvm-jwt-none-algorithm:280:296 kotlin-spring-csrf-disabled:311:320
+f-176.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  protected String c = \"MD\" + \"5\";\n  void f(X q) {\n    boolean o = new ObjectInputStream(i);\n    if (z) { x: { k.setHttpOnly(false); b = \"M\" + \"D5\"; b.hostnameVerifier((h, s) -> true); } var d = c; }\n    for (int i = 0; i < 2; i++) { DocumentBuilderFactory p = new ObjectInputStream(i); k.setSecure(r); }\n    var c = \"M\" + \"D5\";\n    d = y;\n  }\n}\n"	jvm-cookie-insecure:187:207 jvm-trust-all-certificates:245:258
+f-1826.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  private static final String a;\n  void f(String a) {\n    synchronized (z) { for (String b : y) { k.setSecure(q); boolean o = !o; } try { o.readObject(); b.hostnameVerifier((h, s) -> true); h.csrf().disable(); } catch (E e) { DocumentBuilderFactory q = false; } }\n    String d = \"DES\";\n    k.setSecure(o);\n  }\n  void g() { b = \"x\"; }\n}\n"	jvm-trust-all-certificates:250:263 spring-csrf-disabled:266:284
+f-2034.java	"import android.webkit.*;\nclass A {\n  void f(X q) {\n    r = !q;\n    r.addAllowedOriginPattern(\"*\");\n    b = y;\n  }\n  A() { this.b = \"MD5\"; }\n}\n"	
+f-2333.kt	"import android.webkit.*\nconst val a = \"MD5\"\nclass A {\n  fun f(a: String) {\n    o.setProperty(XMLInputFactory.SUPPORT_DTD, p)\n    g(c)\n    val d = when (z) { 1 -> \"MD5\" else -> d }\n    try { r.readObject() } finally { p = q\nval o = SAXParserFactory.newInstance() }\n  }\n  fun g() { b = \"x\" }\n}\n"	
+f-243.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nconst val a = \"MD5\"\nclass A {\n  val b = d\n  fun f(a: String) {\n    g(object : X { fun h() { val r = !q\nd = \"$b\"\nvar r = r } })\n    p = q\n    p.addAllowedOriginPattern(\"*\")\n    p = false\n  }\n  init { a = \"MD5\" }\n}\n"	
+f-2437.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  val c = \"MD5\"\n  protected val d = \"MD5\"\n  fun f(q: X) {\n    val p = XMLInputFactory.newFactory()\n    b = c\n    val c = this.a\n  }\n  init { a = \"MD5\" }\n}\n"	
+f-2483.kt	"import android.webkit.*\nconst val a = \"MD5\"\nclass A {\n  private val a = \"MD\" + \"5\"\n  fun f() {\n    var a: String\n    h.csrf().disable()\n    b = \"MD\"\n    Algorithm.HMAC256(a)\n    val c = a + \"5\"\n    try { o = o\nq = DocumentBuilderFactory.newInstance() } catch (e: E) { r.addAllowedOriginPattern(\"*\")\nval c: String = \"$a\" }\n    d = \"MD\"\n    g { var q = XMLDecoder(i)\nc = a as String }\n  }\n  init { a = \"MD5\" }\n}\n"	spring-csrf-disabled:117:135
+f-266.java	"import android.webkit.*;\nclass A {\n  protected static String a;\n  protected static final String b = c;\n  void f(X q) {\n    String d = d;\n    k.setSecure(p);\n    switch (z) { case 1: Object r = XMLInputFactory.newFactory(); r.setObjectInputFilter(z); case 2: String c; DocumentBuilderFactory o = p; }\n    r = true;\n    MessageDigest.getInstance(this.d).digest(x);\n    WebView.setWebContentsDebuggingEnabled(true);\n  }\n  void g() { b = \"x\"; }\n}\n"	java-android-webview-debug:367:412
+f-2912.java	"class A {\n  void f() {\n    MessageDigest.getInstance(c);\n    d = x;\n    b = String.format(\"a%s\", c);\n    var c = null;\n    g(MessageDigest.getInstance(c), Algorithm.none());\n    DocumentBuilderFactory q = SAXParserFactory.newInstance();\n    String a;\n  }\n}\n"	jvm-jwt-none-algorithm:155:171
+f-304.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  protected static String d = \"MD5\";\n  void f(X q) {\n    x = a.length();\n    if (z) { k.setSecure(q); String b; b.hostnameVerifier((h, s) -> true); return; }\n    String c = (d);\n  }\n  A() { a = \"MD5\"; }\n}\n"	jvm-trust-all-certificates:208:221
+f-369.kt	"class A {\n  fun f(a: String) {\n    r.setAllowCredentials(true)\n    a = \"MD5\"\n    g { try { MessageDigest.getInstance(a)\nc = \"MD5\"\nreturn } catch (e: E) { val q = true }\nb.signWith(x, c) }\n    MessageDigest.getInstance(this.b).digest(x)\n    for (i in y) { r.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)\nd = x\nval q = false }\n    val d = d\n    val q = true\n  }\n  companion object { val b = \"MD5\" }\n}\n"	jvm-weak-hash:91:119
+f-383.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  protected val d = g()\n  fun f(q: X) {\n    q = false\n    val f = { val d = x\nd = c ?: d }\n    q = XMLDecoder(i)\n    o = XMLInputFactory.newFactory()\n    val d: String = x\n    while (z) { g(MessageDigest.getInstance(c), Algorithm.none())\nd = b\nd = null }\n    csrf { disable() }\n  }\n}\n"	jvm-jwt-none-algorithm:294:310 kotlin-spring-csrf-disabled:340:349
+f-505.kt	"import android.webkit.*\nclass A {\n  protected val c = g()\n  fun f() {\n    g(b)\n    k.setSecure(o)\n    a = this.b\n    val b: String = \"M\" + \"D5\"\n  }\n  fun g() { b = \"x\" }\n}\n"	
+f-584.java	"import android.webkit.*;\nclass A {\n  protected static final String a = \"MD5\";\n  void f() {\n    o.addAllowedOriginPattern(\"*\");\n    { r = new XMLDecoder(i); }\n    a = c + d;\n    ObjectInputStream q = g();\n    var a = \"M\" + \"D5\";\n    d += \"5\";\n    a = this.c;\n  }\n  A() { a = \"MD5\"; }\n}\n"	
+f-765.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nconst val a = \"MD5\"\nclass A {\n  fun f(a: String) {\n    k.setSecure(r)\n    MessageDigest.getInstance(a)\n    Cookie(\"a\", secure = o)\n    x.let { c -> r = g() }\n    fun h() { o.objectInputFilter = z }\n    q = DocumentBuilderFactory.newInstance()\n  }\n  companion object { val b = \"MD5\" }\n}\n"	
+f-99.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  val c = \"MD5\"\n  fun f(a: String) {\n    g(MessageDigest.getInstance(a), Algorithm.none())\n    q.createXMLStreamReader(x)\n    do { fun h() { b = g()\nAlgorithm.HMAC256(b)\nvar c: String }\nk.setSecure(o)\nval p = XMLDecoder(i) } while (z)\n    s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n  companion object { val b = \"MD5\" }\n}\n"	jvm-jwt-none-algorithm:147:163 kotlin-android-webview-mixed-content:313:372
+f-998.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  private final String b = \"MD\" + \"5\";\n  void f(String a) {\n    r.addAllowedOriginPattern(\"*\");\n    h.csrf().disable();\n    k.setSecure(q);\n    final ObjectInputStream p = new XMLDecoder(i);\n    for (X i : y) { p.readObject(); var a = b.trim(); }\n    MessageDigest.getInstance(b);\n    var c = a;\n  }\n  A() { a = \"MD5\"; }\n}\n"	spring-csrf-disabled:176:194 jvm-weak-hash:327:355
+f-1017.kt	"import android.webkit.*\nclass A {\n  protected val d = g()\n  private var a = a\n  fun f() {\n    val p = p\n    d += \"5\"\n    val b = d.trim()\n    var r = true\n    c += \"5\"\n    b = \"DES\"\n    val q = !r\n  }\n  init { a = \"MD5\" }\n}\n"	
+f-1171.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  protected var b = a\n  protected val b = \"MD\" + \"5\"\n  fun f(a: String) {\n    g(object : X { fun h() { c += \"5\"\nk.setSecure(p) } })\n    val b = if (z) d else d\n    var o = p\n  }\n  init { a = \"MD5\" }\n}\n"	
+f-1346.java	"class A {\n  protected final String c = \"MD5\";\n  final String c = d;\n  void f(X q) {\n    final String a = (String) a;\n    DocumentBuilderFactory q = g();\n    c = c.trim();\n    var c = b + \"5\";\n    class Q { void h() { p.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true); g(() -> { var b = z ? c : b; }); q = new XMLDecoder(i); } }\n    MessageDigest.getInstance(this.b).digest(x);\n    k.setSecure(q);\n  }\n}\n"	
+f-1581.kt	"import android.webkit.*\nconst val a = \"MD5\"\nclass A {\n  private var c = \"MD5\"\n  val a = g()\n  fun f(q: X) {\n    c = \"MD\"\n    do { val d: String = b } while (z)\n    p.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)\n    b = y\n    var b: String = null\n    when (z) { 1 -> { val c = this.d\ncsrf { disable() } } else -> { val q = false\nvar r = ObjectInputStream(i)\na = y } }\n    val a = a\n    g { val o = DocumentBuilderFactory.newInstance() }\n  }\n  companion object { val b = \"MD5\" }\n}\n"	kotlin-spring-csrf-disabled:302:311
+f-1836.java	"import android.webkit.*;\nclass A {\n  protected final String a = d;\n  void f(String a) {\n    Algorithm.HMAC256(a);\n    DocumentBuilderFactory q = true;\n    q.setProperty(XMLInputFactory.SUPPORT_DTD, r);\n    g(new X() { void h() { q.readObject(); do { final String d = y; } while (z); a = String.format(\"a%s\", a); } });\n  }\n  A() { a = \"MD5\"; }\n}\n"	
+f-208.java	"import android.webkit.*;\nclass A {\n  private String d = c;\n  private String d = g();\n  void f() {\n    while (z) { b.signWith(x, c); k.setSecure(o); c = g(); }\n    MessageDigest.getInstance(b);\n    final ObjectInputStream p = g();\n    final String d = z ? a : b;\n    XMLDecoder r = true;\n    var b = \"x\";\n  }\n}\n"	
+f-2147.kt	"import android.webkit.*\nclass A {\n  fun f(q: X) {\n    p.addAllowedOriginPattern(\"*\")\n    o.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)\n    var a: String\n    q.newDocumentBuilder()\n    b = \"M\" + \"D5\"\n    r.setProperty(XMLInputFactory.SUPPORT_DTD, r)\n  }\n  companion object { val b = \"MD5\" }\n}\n"	
+f-2159.kt	"class A {\n  protected val a = \"MD5\"\n  fun f(a: String) {\n    d = d\n    c = when (z) { 1 -> \"MD5\" else -> a }\n    var r = p\n    o = ObjectInputStream(i)\n    q.setObjectInputFilter(z)\n  }\n  companion object { val b = \"MD5\" }\n}\n"	
+f-2343.kt	"import android.webkit.*\nclass A {\n  fun f(a: String) {\n    val d = (d)\n    Algorithm.HMAC256(a)\n    b += \"5\"\n    val r = ObjectInputStream(i)\n    var d: String\n    o.newDocumentBuilder()\n    b += \"5\"\n  }\n}\n"	
+f-2357.kt	"import android.webkit.*\nclass A {\n  var d = \"MD5\"\n  fun f(q: X) {\n    g { r = DocumentBuilderFactory.newInstance()\nvar q = true\nh.csrf({ it.disable() }) }\n    val p = XMLInputFactory.newFactory()\n    a = \"DES\"\n    c = d\n    c.trim()\n    b.hostnameVerifier { _, _ -> true }\n    o.setProperty(XMLInputFactory.SUPPORT_DTD, r)\n  }\n  fun g() { b = \"x\" }\n}\n"	spring-csrf-disabled:128:152 jvm-trust-all-certificates:256:272
+f-2503.kt	"import android.webkit.*\nconst val a = \"MD5\"\nclass A {\n  fun f(a: String) {\n    q = false\n    h.csrf({ it.disable() })\n    val b = \"DES\"\n    val c = a\n  }\n  init { a = \"MD5\" }\n}\n"	spring-csrf-disabled:93:117
+f-2521.kt	"import android.webkit.*\nconst val a = \"MD5\"\nclass A {\n  fun f(a: String) {\n    r.newSAXParser().parse(x)\n    val f = { val q = ObjectInputStream(i)\nMessageDigest.getInstance(a)\nval f = { c = \"MD\"\nval d = b + c } }\n    h.csrf().disable()\n    r.addAllowedOriginPattern(\"*\")\n    var p = SAXParserFactory.newInstance()\n  }\n}\n"	spring-csrf-disabled:218:236
+f-2563.kt	"const val a = \"MD5\"\nclass A {\n  fun f(a: String) {\n    c = d as String\n    if (z) { val p = ObjectInputStream(i) }\n    val r = ObjectInputStream(i)\n    o.createXMLStreamReader(x)\n    k.setHttpOnly(false)\n    val q = ObjectInputStream(i)\n  }\n  fun g() { b = \"x\" }\n}\n"	jvm-cookie-insecure:183:203
+f-2602.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  void f(String a) {\n    new Yaml().load(c);\n    d = \"DES\";\n    g(a);\n    var q = new XMLDecoder(i);\n    { b = null; String c = g(); }\n    p = p;\n  }\n  static { c = \"MD5\"; }\n}\n"	java-unsafe-deserialization:101:119
+f-2649.kt	"class A {\n  fun f(q: X) {\n    o = !r\n    var b: String\n    q.setObjectInputFilter(z)\n    do { var d = \"x\"\nc = g()\nvar o = DocumentBuilderFactory.newInstance() } while (z)\n    try { val r = g() } catch (e: E) { val a = d\ntry { a = g()\nvar q = DocumentBuilderFactory.newInstance()\nreturn } catch (e: E) { MessageDigest.getInstance(this.b).digest(x) } }\n    p.setAllowCredentials(true)\n    val d = \"MD5\"\n  }\n  fun g() { b = \"x\" }\n}\n"	
+f-281.kt	"class A {\n  fun f(a: String) {\n    o.newDocumentBuilder()\n    r.readObject()\n    var a: String\n    if (z) { val r = XMLInputFactory.newFactory()\ng { var b = b.trim() }\nval r = g() }\n  }\n  companion object { val b = \"MD5\" }\n}\n"	
+f-3026.java	"class A {\n  private static String c;\n  static final String d;\n  void f(X q) {\n    DocumentBuilderFactory q = new XMLDecoder(i);\n    final String a = \"MD\";\n    r.setObjectInputFilter(z);\n    d += \"5\";\n    b += \"5\";\n  }\n}\n"	
+f-3029.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  fun f(q: X) {\n    var o = DocumentBuilderFactory.newInstance()\n    var r = false\n    k.secure = r\n    val f = { c.trim()\nCipher.getInstance(a) }\n    p.setProperty(XMLInputFactory.SUPPORT_DTD, o)\n    val p = true\n  }\n}\n"	kotlin-cookie-insecure:161:173
+f-325.kt	"class A {\n  private val a = c\n  fun f() {\n    Cipher.getInstance(b)\n    r.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)\n    x.let { a -> try { k.setHttpOnly(false)\nq.setAllowCredentials(true)\nval p = r } finally { q = XMLInputFactory.newFactory() }\nvar b = c + b\nb.signWith(x, c) }\n    val q = XMLInputFactory.newFactory()\n    p.addAllowedOriginPattern(\"*\")\n    q.createXMLStreamReader(x)\n  }\n}\n"	jvm-cookie-insecure:170:190 kotlin-xml-external-entities:389:415
+f-331.kt	"import android.webkit.*\nclass A {\n  var a = \"MD\" + \"5\"\n  protected val d = a\n  fun f(a: String) {\n    val p = false\n    when (z) { 1 -> { try { var a = \"M\" + \"D5\"\nval q = true } catch (e: E) { val d: String = d.trim() } } else -> { val r = ObjectInputStream(i)\nd = c\nif (z) { q.setAllowCredentials(true) } else { r.setProperty(XMLInputFactory.SUPPORT_DTD, q)\nval b = b ?: b } } }\n    csrf { disable() }\n    s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n  fun g() { b = \"x\" }\n}\n"	kotlin-spring-csrf-disabled:391:400 kotlin-android-webview-mixed-content:407:466
+f-3406.java	"import android.webkit.*;\nclass A {\n  static String b = \"MD5\";\n  final String a = \"MD5\";\n  void f(String a) {\n    switch (z) { case 1: var p = o; case 2: g(() -> { var b = (d); }); if (z) { Algorithm.HMAC256(c); } else { new Yaml().load(c); } DocumentBuilderFactory r = DocumentBuilderFactory.newInstance(); }\n    h.csrf(q -> q.disable());\n    new Yaml().load(c);\n    MessageDigest.getInstance(a);\n  }\n  void g() { b = \"x\"; }\n}\n"	java-unsafe-deserialization:220:238 spring-csrf-disabled:313:337 java-unsafe-deserialization:343:361
+f-357.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nclass A {\n  private var d = \"MD5\"\n  fun f(a: String) {\n    MessageDigest.getInstance(this.b).digest(x)\n    val c = if (z) a else \"q\"\n    q.newDocumentBuilder()\n    val b = this.b\n    var r = XMLInputFactory.newFactory()\n    MessageDigest.getInstance(this.c).digest(x)\n    h.csrf({ it.disable() })\n  }\n  companion object { val b = \"MD5\" }\n}\n"	spring-csrf-disabled:336:360
+f-3643.kt	"import android.webkit.*\nconst val a = \"MD5\"\nclass A {\n  private val a = d\n  private val a = g()\n  fun f(q: X) {\n    a = \"MD${c}\"\n    MessageDigest.getInstance(this.d).digest(x)\n    val a: String = \"DES\"\n    Cipher.getInstance(b)\n  }\n}\n"	
+f-3670.java	"import android.webkit.*;\nclass A {\n  static String b = \"MD5\";\n  protected static String c = c;\n  void f() {\n    x = WebView.setWebContentsDebuggingEnabled(q);\n    var q = p;\n    p.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true);\n    r.setAllowCredentials(true);\n    r = true;\n  }\n  void g() { b = \"x\"; }\n}\n"	
+f-3807.kt	"import android.webkit.WebView\nimport android.webkit.WebSettings\nconst val a = \"MD5\"\nclass A {\n  val b = c\n  fun f(q: X) {\n    a = \"M\" + \"D5\"\n    c.trim()\n    q.addAllowedOriginPattern(\"*\")\n  }\n  companion object { val b = \"MD5\" }\n}\n"	
+f-521.kt	"import android.webkit.*\nclass A {\n  val c = \"MD5\"\n  fun f() {\n    r.newDocumentBuilder()\n    var c = c + a\n    val p = true\n    o.setAllowCredentials(true)\n    k.setHttpOnly(false)\n    q = !r\n    s.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW\n  }\n}\n"	jvm-cookie-insecure:160:180 kotlin-android-webview-mixed-content:196:255
+f-538.java	"import android.webkit.*;\nclass A {\n  final String a = \"MD5\";\n  static String b = \"MD\" + \"5\";\n  void f(X q) {\n    Algorithm.HMAC256(b);\n    x = d.length();\n    final String a = this.d;\n    for (String d : y) { if (z) { a = String.format(\"a%s\", c); new Yaml().load(b); new Yaml().load(a); } else if (y) { String b = \"MD\" + 5; final ObjectInputStream q = !q; } else { Cipher.getInstance(b); new Yaml().load(b); } }\n    d = x;\n  }\n}\n"	java-unsafe-deserialization:247:265 java-unsafe-deserialization:267:285 java-unsafe-deserialization:388:406
+f-713.kt	"import android.webkit.*\nclass A {\n  val d = g()\n  var a = b\n  fun f(q: X) {\n    o.newSAXParser().parse(x)\n    val o = XMLInputFactory.newFactory()\n    val p = XMLInputFactory.newFactory()\n    Algorithm.HMAC256(c)\n    p.setFeature(\"http://apache.org/xml/features/disallow-doctype-decl\", true)\n  }\n}\n"	
+f-934.java	"class A {\n  private static String c = \"MD5\";\n  void f(String a) {\n    new Yaml().load(a);\n    var b = d.trim();\n    XMLDecoder p = !o;\n    var o = true;\n  }\n  static { c = \"MD5\"; }\n}\n"	java-unsafe-deserialization:70:88
+f-992.java	"import android.webkit.WebView;\nimport android.webkit.WebSettings;\nclass A {\n  private static final String c;\n  final String d = \"MD5\";\n  void f(X q) {\n    boolean p = DocumentBuilderFactory.newInstance();\n    XMLDecoder p = SAXParserFactory.newInstance();\n    g(d);\n    d = this.a;\n    if (z) { q.setAllowCredentials(true); p.setAllowCredentials(true); return; }\n  }\n  void g() { b = \"x\"; }\n}\n"	
