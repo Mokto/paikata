@@ -22,25 +22,16 @@ RUN tar xzf /cpansa.tar.gz --strip-components=1 CPANSA-DB-20261214.001/cpan-secu
 
 FROM golang:1.27.4-bookworm@sha256:ce59b41415e2524ae99926fe1f37ce48ba8c194dcbd2a56a65436cdcefa2bd34 AS go
 
-FROM go AS gitleaks
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS literals
 ARG TARGETARCH
 RUN case "$TARGETARCH" in \
       amd64) hs=libhyperscan-dev=5.4.0-2 ;; \
       arm64) hs=libvectorscan-dev=5.4.9-1 ;; \
       *) exit 1 ;; \
-    esac && apt-get update && apt-get install -y --no-install-recommends \
-      libre2-dev=20220601+dfsg-1+b1 python3 "$hs" && \
-    rm /usr/lib/*/libre2.so && cp /usr/lib/*/libhs_runtime.a / && \
-    cp "/usr/share/doc/${hs%%=*}/copyright" /hs.copyright
-COPY gitleaks.patch scripts/secret-policy.py /
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    go mod download -json github.com/zricethezav/gitleaks/v8@v8.28.0 > /tmp/module && \
-    grep -Fq 'h1:XXeibrt4XbdrYm3FnzXR3uUPs9HbgGduroICjBl6PMw=' /tmp/module && \
-    cp -R /go/pkg/mod/github.com/zricethezav/gitleaks/v8@v8.28.0 /gitleaks-src && \
-    cd /gitleaks-src && git apply /gitleaks.patch && python3 /secret-policy.py && \
-    go build -mod=readonly -trimpath -tags gore2regex,re2_cgo \
-      -ldflags="-s -w -X github.com/zricethezav/gitleaks/v8/cmd.Version=8.28.0" -o /gitleaks . && \
-    cp LICENSE /gitleaks.LICENSE
+    esac && apt-get update && apt-get install -y --no-install-recommends python3 "$hs" && \
+    cp /usr/lib/*/libhs_runtime.a / && cp "/usr/share/doc/${hs%%=*}/copyright" /hs.copyright
+COPY engine/src/scanners/gitleaks/default.json scripts/secret-policy.py /
+RUN python3 /secret-policy.py
 
 FROM rust AS deps
 RUN apt-get update && apt-get install -y --no-install-recommends libssl-dev pkg-config && \
@@ -54,7 +45,7 @@ RUN mkdir -p src/bin engine/src && echo 'fn main() {}' > src/bin/paikata.rs && t
     strip -o evp.so target/release/libpaikata_evp.so
 
 FROM deps AS build
-COPY --from=gitleaks /gitleaks-src/config/default.json /gitleaks-src/keywords.hs /libhs_runtime.a ./
+COPY --from=literals /keywords.hs /libhs_runtime.a ./
 COPY rules.yaml gitleaks.toml ./
 COPY src ./src
 COPY engine ./engine
@@ -183,10 +174,8 @@ COPY --from=headless /tmp/zap/ /zap/
 USER zap
 LABEL org.opencontainers.image.source="https://github.com/Mokto/paikata" \
       org.opencontainers.image.licenses="MIT"
-COPY --from=gitleaks /gitleaks /usr/local/bin/
-COPY --from=gitleaks /hs.copyright /usr/share/doc/hs/copyright
-COPY --from=gitleaks /gitleaks.LICENSE /usr/share/doc/gitleaks/copyright
-COPY --from=gitleaks /usr/share/doc/libre2-dev/copyright /usr/share/doc/libre2/copyright
+COPY --from=literals /hs.copyright /usr/share/doc/hs/copyright
+COPY engine/src/scanners/gitleaks/LICENSE /usr/share/doc/gitleaks/copyright
 COPY --from=opengrep /tmp/opengrep /usr/local/bin/
 COPY --from=osv /osv-scanner /usr/local/bin/
 COPY --from=osv /build/scanner/LICENSE /usr/share/doc/osv-scanner/copyright

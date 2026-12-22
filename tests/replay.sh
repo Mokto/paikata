@@ -16,8 +16,12 @@ case "${0##*/}:$1" in
             *" checkout "*)
                 /bin/mkdir -p .github/workflows
                 /bin/cp '@WORKFLOW@' .github/workflows/
-                echo 'FROM scratch' > Dockerfile; echo fixture > replay.p12 ;;
+                echo 'FROM scratch' > Dockerfile; printf '\n%s\n' AKIAQ3EGRIP5TBCWH7KD > example.env ;;
             *" rev-parse "*) echo @REVISION@ ;;
+            *" log "*)
+                echo 'commit @REVISION@'
+                printf 'diff --git a/example.env b/example.env\n--- /dev/null\n+++ b/example.env\n'
+                printf '@@ -0,0 +1,2 @@\n+\n+%s\n' AKIAQ3EGRIP5TBCWH7KD ;;
         esac
         exit 0 ;;
     trivy:fs)
@@ -59,12 +63,6 @@ case "${0##*/}:$1" in
         fi
         /usr/bin/sed '1,2d;3s/^.*"Results": //;$d;s|/data/repo/||g' "$FIXTURES/$result.json"
         exit 0 ;;
-    gitleaks:dir|gitleaks:git)
-        test "$GOMAXPROCS" = 2
-        if [ "$1" = dir ] && [ "${PAIKATA_SCREENED:-}" = 1 ]; then
-            /usr/bin/tr '\000' '\n' | /usr/bin/grep -q '/replay.p12$'
-        fi
-        result=$1 ;;
     opengrep:scan)
         case " $* " in
             *" --project-root "*" --force-exclude "*) test -f "$last" ;;

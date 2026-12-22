@@ -265,7 +265,6 @@ fn recorded_findings_survive_job_boundaries() {
         .replace("@WORKFLOW@", workflow.to_str().unwrap());
     for tool in [
         "git",
-        "gitleaks",
         "trivy",
         "paikata-trivy",
         "paikata-decode",
@@ -280,7 +279,11 @@ fn recorded_findings_survive_job_boundaries() {
     }
     fs::create_dir_all(root.join("checkout/.git")).unwrap();
     fs::write(root.join("checkout/Dockerfile"), "FROM scratch").unwrap();
-    fs::write(root.join("checkout/replay.p12"), "fixture").unwrap();
+    fs::write(
+        root.join("checkout/example.env"),
+        "\nAKIAQ3EGRIP5TBCWH7KD\n",
+    )
+    .unwrap();
     let workflows = root.join("checkout/.github/workflows");
     fs::create_dir_all(&workflows).unwrap();
     fs::copy(&workflow, workflows.join("sample.yml")).unwrap();

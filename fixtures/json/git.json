@@ -1,8 +1,0 @@
-[
-  {
-    "RuleID": "aws-access-token",
-    "StartLine": 2,
-    "File": "example.env",
-    "Commit": "eda971839e4407f83af4280b5ccace8019d25370"
-  }
-]

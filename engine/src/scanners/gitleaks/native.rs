@@ -1,88 +1,154 @@
-use crate::{Context, scanners::providers::Sources, tool};
-use std::{ffi::c_void, ptr::null_mut};
-type Raw = *mut c_void;
-unsafe extern "C" {
-    fn hs_deserialize_database(data: *const u8, len: usize, db: *mut Raw) -> i32;
-    fn hs_alloc_scratch(db: Raw, scratch: *mut Raw) -> i32;
-    fn hs_free_database(db: Raw) -> i32;
-    fn hs_free_scratch(scratch: Raw) -> i32;
-    fn hs_scan(
-        db: Raw,
-        data: *const u8,
-        size: u32,
-        flags: u32,
-        scratch: Raw,
-        hit: extern "C" fn(u32, u64, u64, u32, Raw) -> i32,
-        ctx: Raw,
-    ) -> i32;
-}
-struct Hit(usize, usize);
+use super::detect::{DETECTOR, Row};
+use crate::{Context, Reason, scanners::providers::Sources, tool};
+use anyhow::{Context as _, Result, ensure};
+
+pub(super) struct Hit(usize, usize);
 impl Hit {
     fn end(&self) -> usize {
         self.1
     }
 }
-pub(super) struct Scan {
-    db: Raw,
-    scratch: Raw,
-    hits: Vec<Hit>,
-}
-impl Drop for Scan {
-    fn drop(&mut self) {
-        unsafe {
-            hs_free_scratch(self.scratch);
-            hs_free_database(self.db);
-        }
+const HITS: usize = 16385;
+
+#[cfg(packaged_literals)]
+mod literals {
+    use super::{HITS, Hit};
+    use std::{ffi::c_void, ptr::null_mut};
+    type Raw = *mut c_void;
+    unsafe extern "C" {
+        fn hs_deserialize_database(data: *const u8, len: usize, db: *mut Raw) -> i32;
+        fn hs_alloc_scratch(db: Raw, scratch: *mut Raw) -> i32;
+        fn hs_free_database(db: Raw) -> i32;
+        fn hs_free_scratch(scratch: Raw) -> i32;
+        fn hs_scan(
+            db: Raw,
+            data: *const u8,
+            size: u32,
+            flags: u32,
+            scratch: Raw,
+            hit: extern "C" fn(u32, u64, u64, u32, Raw) -> i32,
+            ctx: Raw,
+        ) -> i32;
     }
-}
-impl Scan {
-    pub(super) fn new() -> Option<Self> {
-        let mut this = Self {
-            db: null_mut(),
-            scratch: null_mut(),
-            hits: Vec::with_capacity(256),
-        };
-        let src = include_bytes!("../../../../keywords.hs");
-        unsafe {
-            if hs_deserialize_database(src.as_ptr(), src.len(), &mut this.db) != 0
-                || hs_alloc_scratch(this.db, &mut this.scratch) != 0
-            {
-                return None;
+    pub struct Scan {
+        db: Raw,
+        scratch: Raw,
+        hits: Vec<Hit>,
+    }
+    impl Drop for Scan {
+        fn drop(&mut self) {
+            unsafe {
+                hs_free_scratch(self.scratch);
+                hs_free_database(self.db);
             }
         }
-        Some(this)
     }
-    fn hits(&mut self, src: &[u8]) -> Option<&[Hit]> {
-        extern "C" fn hit(id: u32, _: u64, end: u64, _: u32, ctx: Raw) -> i32 {
-            let ctx = unsafe { &mut *ctx.cast::<Vec<Hit>>() };
-            if ctx.len() >= 16385 {
-                return 1;
+    impl Scan {
+        pub fn new() -> Option<Self> {
+            let mut this = Self {
+                db: null_mut(),
+                scratch: null_mut(),
+                hits: Vec::with_capacity(256),
+            };
+            let src = include_bytes!("../../../../keywords.hs");
+            unsafe {
+                if hs_deserialize_database(src.as_ptr(), src.len(), &mut this.db) != 0
+                    || hs_alloc_scratch(this.db, &mut this.scratch) != 0
+                {
+                    return None;
+                }
             }
-            ctx.push(Hit(id as usize, end as usize));
-            0
+            Some(this)
         }
-        self.hits.clear();
-        let rc = unsafe {
-            hs_scan(
-                self.db,
-                src.as_ptr(),
-                src.len() as u32,
-                0,
-                self.scratch,
-                hit,
-                std::ptr::from_mut(&mut self.hits).cast(),
-            )
-        };
-        (rc == 0).then_some(&self.hits)
+        pub fn hits(&mut self, src: &[u8]) -> Option<&[Hit]> {
+            extern "C" fn hit(id: u32, _: u64, end: u64, _: u32, ctx: Raw) -> i32 {
+                let ctx = unsafe { &mut *ctx.cast::<Vec<Hit>>() };
+                if ctx.len() >= HITS {
+                    return 1;
+                }
+                ctx.push(Hit(id as usize, end as usize));
+                0
+            }
+            self.hits.clear();
+            let rc = unsafe {
+                hs_scan(
+                    self.db,
+                    src.as_ptr(),
+                    src.len() as u32,
+                    0,
+                    self.scratch,
+                    hit,
+                    std::ptr::from_mut(&mut self.hits).cast(),
+                )
+            };
+            (rc == 0).then_some(&self.hits)
+        }
     }
+}
+/// The same literals and hits as the image's database, for plain builds.
+#[cfg(not(packaged_literals))]
+mod literals {
+    use super::{Config, HITS, Hit, words};
+    use aho_corasick::AhoCorasick;
+    use std::sync::LazyLock;
+    static LITERALS: LazyLock<(AhoCorasick, Vec<(String, bool)>)> = LazyLock::new(|| {
+        let config: Config = serde_json::from_str(include_str!("default.json")).unwrap();
+        let words = words(&config);
+        let literals = AhoCorasick::builder()
+            .ascii_case_insensitive(true)
+            .build(words.iter().map(|w| &w.0))
+            .unwrap();
+        (literals, words)
+    });
+    #[derive(Default)]
+    pub struct Scan(Vec<Hit>);
+    impl Scan {
+        pub fn new() -> Option<Self> {
+            Some(Self::default())
+        }
+        pub fn hits(&mut self, src: &[u8]) -> Option<&[Hit]> {
+            let (literals, words) = &*LITERALS;
+            self.0.clear();
+            for m in literals.find_overlapping_iter(src) {
+                let (word, exact) = &words[m.pattern().as_usize()];
+                if *exact && src[m.range()] != *word.as_bytes() {
+                    continue;
+                }
+                if self.0.len() >= HITS {
+                    return None;
+                }
+                self.0.push(Hit(m.pattern().as_usize(), m.end()));
+            }
+            Some(&self.0)
+        }
+    }
+}
+pub(super) use literals::Scan;
+
+/// Every keyword in rule order, then the letters that fold to ASCII, and whether case matters.
+/// `scripts/secret-policy.py` compiles the same list.
+#[cfg(any(test, not(packaged_literals)))]
+fn words(config: &Config) -> Vec<(String, bool)> {
+    config
+        .rules
+        .iter()
+        .flat_map(|r| &r.keywords)
+        .map(|key| match key.as_str() {
+            "ey" => (".ey".to_owned(), true),
+            "sk" | "akia" | "a3t" | "asia" | "abia" | "acca" => (key.to_ascii_uppercase(), true),
+            "s." | "hvs." => (key.clone(), true),
+            _ => (key.clone(), false),
+        })
+        .chain(["\u{130}", "\u{212a}", "\u{17f}"].map(|s| (s.to_owned(), true)))
+        .collect()
 }
 
 use regex::bytes::{Regex, RegexBuilder};
-use sha2::{Digest, Sha256};
 use std::{
+    io::ErrorKind,
     path::{Path, PathBuf},
     sync::OnceLock,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 const RULES: usize = 217;
@@ -183,19 +249,12 @@ fn assignment(tail: &[u8]) -> bool {
 
 impl Matcher {
     pub(super) fn load() -> Option<Self> {
-        let data = include_bytes!("../../../../default.json");
+        let data = include_str!("default.json");
         let local = include_str!("../../../../gitleaks.toml");
-        if format!("{:x}", Sha256::digest(data))
-            != "7fa9399f425b8f56543f0dd147151a62b4cf8af23a005ace24dcbaaeb89e7cf6"
-            || format!("{:x}", Sha256::digest(local))
-                != "6a7dbc27aaf8f715639bc13724fb70fdbcd6820933045fed549af8026b4240f2"
-        {
-            return None;
-        }
         let Config {
             mut rules,
             allowlist,
-        } = serde_json::from_slice(data).ok()?;
+        } = serde_json::from_str(data).ok()?;
         let local: Config = toml::from_str(local).ok()?;
         let yaml = compile(&local.rules.first()?.regex)?;
         if rules.len() != RULES {
@@ -593,7 +652,7 @@ impl Matcher {
             return (ANY, 0);
         };
         // Without a keyword or marker no rule can apply: Go's lowercasing turns no other byte
-        // into an ASCII keyword. Otherwise defer to Gitleaks on VT and invalid UTF-8.
+        // into an ASCII keyword. Otherwise defer to the detector on VT and invalid UTF-8.
         if hits.is_empty() {
             return (0, 0);
         }
@@ -763,42 +822,38 @@ impl Matcher {
     }
 }
 
-fn targets(root: &Path, end: Instant) -> Option<Vec<PathBuf>> {
+fn targets(root: &Path, end: Instant) -> Result<Vec<PathBuf>> {
     let mut pending = vec![root.to_owned()];
     let mut files = Vec::new();
     let mut first = 0;
-    let mut entries = 0;
-    let mut remaining = 16usize << 20;
     while let Some(dir) = pending.pop() {
-        for entry in std::fs::read_dir(dir).ok()? {
-            entries += 1;
-            if entries > 200_000 || Instant::now() >= end {
-                return None;
-            }
-            let entry = entry.ok()?;
-            let ty = entry.file_type().ok()?;
-            if ty.is_symlink() {
-                continue;
-            }
+        let entries = match std::fs::read_dir(dir) {
+            // Like upstream, an unreadable directory is skipped.
+            Err(e) if e.kind() == ErrorKind::PermissionDenied => continue,
+            entries => entries?,
+        };
+        for entry in entries {
+            ensure!(Instant::now() < end, Reason::Timeout);
+            let entry = entry?;
+            let ty = entry.file_type()?;
             let path = entry.path();
-            remaining = remaining.checked_sub(path.as_os_str().len() + 1)?;
             if ty.is_dir() {
                 if !matches!(entry.file_name().to_str(), Some(".git" | "node_modules")) {
                     pending.push(path);
                 }
-            } else if !ty.is_file() {
-                return None;
-            } else if !matches!(
-                entry.file_name().to_str(),
-                Some(
-                    "package-lock.json"
-                        | "yarn.lock"
-                        | "pnpm-lock.yaml"
-                        | "npm-shrinkwrap.json"
-                        | "poetry.lock"
-                        | "Pipfile.lock"
+            } else if ty.is_file()
+                && !matches!(
+                    entry.file_name().to_str(),
+                    Some(
+                        "package-lock.json"
+                            | "yarn.lock"
+                            | "pnpm-lock.yaml"
+                            | "npm-shrinkwrap.json"
+                            | "poetry.lock"
+                            | "Pipfile.lock"
+                    )
                 )
-            ) {
+            {
                 if path.extension().and_then(|e| e.to_str()).is_some_and(|s| {
                     matches!(
                         s.to_ascii_lowercase().as_str(),
@@ -836,66 +891,56 @@ fn targets(root: &Path, end: Instant) -> Option<Vec<PathBuf>> {
             }
         }
     }
-    Some(files)
+    Ok(files)
 }
 
-pub(super) fn screen(
-    ctx: &Context,
-    sources: &Sources,
-    send: impl Fn(&Path) -> Option<()> + Sync,
-) -> Option<()> {
-    let end = Instant::now() + Duration::from_secs(ctx.cli.timeout);
-    let matcher = Matcher::load()?;
-    let paths = targets(Path::new(&ctx.input), end)?;
+pub(super) fn scan(ctx: &Context, sources: &Sources, end: Instant) -> Result<Vec<Row>> {
     use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
-    let consumed = AtomicUsize::new(0);
+    let matcher = Matcher::load().context("invalid policy")?;
+    let root = Path::new(&ctx.input);
+    let paths = targets(root, end)?;
     let next = AtomicUsize::new(0);
     let scan = || {
-        let mut vs = Scan::new()?;
+        let mut vs = Scan::new().context("invalid literals")?;
         let mut buf = Vec::new();
+        let mut rows = Vec::new();
         while let Some(path) = paths.get(next.fetch_add(1, Relaxed)) {
-            if Instant::now() >= end {
-                return None;
-            }
+            ensure!(Instant::now() < end, Reason::Timeout);
             let mut shared = None;
-            let src = sources.tree(path, MAX_BYTES, &mut buf, &mut shared);
-            let len = src.as_ref().map_or(MAX_BYTES as usize + 1, |b| b.len());
-            if consumed.fetch_add(len, Relaxed) + len > 128 << 20 {
-                return None;
-            }
-            if src.is_none_or(|b| matcher.candidate(&mut vs, path, b)) {
-                send(path)?;
+            match sources.tree(path, MAX_BYTES, &mut buf, &mut shared) {
+                Some(src) => {
+                    if matcher.candidate(&mut vs, path, src) {
+                        DETECTOR.file(root, path, src, end, &mut rows)?;
+                    }
+                }
+                None => match crate::regular_file(path) {
+                    Ok(file) => DETECTOR.file(root, path, file, end, &mut rows)?,
+                    // Like upstream, an unreadable file is skipped.
+                    Err(e)
+                        if e.downcast_ref::<std::io::Error>()
+                            .is_some_and(|e| e.kind() == ErrorKind::PermissionDenied) => {}
+                    Err(e) => return Err(e),
+                },
             }
         }
-        Some(())
+        Ok(rows)
     };
     if paths.len() < 256 || tool::parallelism() < 2 {
         return scan();
     }
     std::thread::scope(|s| {
-        let first = std::thread::Builder::new().spawn_scoped(s, scan).ok()?;
-        scan()?;
-        first.join().ok()?
+        let first = std::thread::Builder::new().spawn_scoped(s, scan)?;
+        let mut rows = scan()?;
+        rows.extend(first.join().unwrap()?);
+        Ok(rows)
     })
 }
 
 #[test]
 fn keyword_database_reports_overlapping_ids_and_falls_back_on_overflow() {
     let mut scan = Scan::new().unwrap();
-    let config: Config =
-        serde_json::from_slice(include_bytes!("../../../../default.json")).unwrap();
-    let keys: Vec<_> = config
-        .rules
-        .into_iter()
-        .flat_map(|r| r.keywords)
-        .map(|key| match key.as_str() {
-            "ey" => (".ey".to_owned(), true),
-            "sk" | "akia" | "a3t" | "asia" | "abia" | "acca" => (key.to_ascii_uppercase(), true),
-            "s." | "hvs." => (key, true),
-            _ => (key, false),
-        })
-        .chain(["İ", "K", "ſ"].map(|s| (s.to_owned(), true)))
-        .collect();
+    let config: Config = serde_json::from_str(include_str!("default.json")).unwrap();
+    let keys = words(&config);
     assert_eq!(keys.len(), 288);
     let mut data = String::new();
     for (i, (key, _)) in keys.iter().enumerate() {

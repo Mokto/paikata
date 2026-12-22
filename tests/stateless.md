@@ -1900,7 +1900,7 @@ Dockerfile uses `FROM --platform`, `RUN --mount` and the word `ignore`.
 
 ## Keyword and advisory matching
 
-Compared `e741174` with the same image build plus the [Gitleaks](../gitleaks.patch)
+Compared `e741174` with the same image build plus the Gitleaks
 and [Scalibr](../osv.patch) patches. Warm median job latency fell **6–9%**
 on the full synthetic history, **11–18%** on the Query snapshot and **68–69%**
 on its inventory. Tiny jobs got slower. No history was omitted, and the

@@ -1,10 +1,10 @@
-"""Compare native Git history secret screening with the full Gitleaks scan in a scanner image.
+"""Compare screened Git history secrets with the full history scan in a scanner image.
 
 Usage: python3 tests/secret_history.py IMAGE
 
 Builds an edge-case history and randomized histories with generated values. Each is scanned
-as a single pack, with an extra loose object to force the full history path, and with the
-test-only Git CLI generating the reference patch. A Gitleaks wrapper proves which path ran.
+as a single pack and with an extra loose object to force the full history path, each with
+patches from Rust and from the test-only Git CLI, whose arguments prove which path ran.
 History findings must be identical, record for record.
 """
 
@@ -279,21 +279,23 @@ cp -R /in /tmp/r
 cd /tmp/r
 /test-python/bin/git gc -q --prune=now
 test -z "$(find .git/objects -path '*/objects/??/*')"
-printf '#!/bin/sh\necho "${PAIKATA_HISTORY:-0} ${PAIKATA_SCREENED:-0} $1" >> /tmp/calls\nexec /usr/local/bin/gitleaks "$@"\n' > /tmp/gitleaks
-chmod +x /tmp/gitleaks
-export GITLEAKS_BIN=/tmp/gitleaks
-paikata scan --offline --out /tmp/native /tmp/r > /dev/null 2>&1 || true
-echo "native: $(grep ' git$' /tmp/calls)"
+printf '#!/bin/sh\necho "$*" >> /tmp/calls\nexec /test-python/bin/git "$@"\n' > /tmp/git
+chmod +x /tmp/git
+scan() {
+    paikata scan --offline --out "/tmp/$1" /tmp/r > /dev/null 2>&1 || true
+    : > /tmp/calls
+    GIT_BIN=/tmp/git paikata scan --offline --out "/tmp/$1-git" /tmp/r > /dev/null 2>&1 || true
+}
+scan screened
+grep -q -- ' --no-walk=unsorted ' /tmp/calls
+if grep -q -- ' --full-history ' /tmp/calls; then exit 1; fi
 echo loose | /test-python/bin/git hash-object -w --stdin > /dev/null
-: > /tmp/calls
-paikata scan --offline --out /tmp/full /tmp/r > /dev/null 2>&1 || true
-echo "full: $(grep ' git$' /tmp/calls)"
-: > /tmp/calls
-GIT_BIN=/test-python/bin/git paikata scan --offline --out /tmp/reference /tmp/r > /dev/null 2>&1 || true
-echo "reference: $(grep ' git$' /tmp/calls)"
+scan full
+grep -q -- ' --full-history ' /tmp/calls
+if grep -q -- ' --no-walk=unsorted ' /tmp/calls; then exit 1; fi
 /test-python/bin/python3 - <<'EOF'
 import json
-for name in ("native", "full", "reference"):
+for name in ("screened", "screened-git", "full", "full-git"):
     report = json.load(open(f"/tmp/{name}/findings.json"))
     assert not any(s.startswith("history") for s in report["failed_scopes"]), report["failed_scopes"]
     rows = sorted(json.dumps(f, sort_keys=True) for f in report["findings"] if f["scope"].startswith("history"))
@@ -316,17 +318,14 @@ def main():
             build(path)
             out = subprocess.run(["tests/docker-test.sh", "--network", "none", "-v", f"{path}:/in:ro",
                                   "--entrypoint", "sh", image, "-c", SCAN], capture_output=True, text=True)
-            lines = out.stdout.splitlines()
-            calls = dict(line.split(": ", 1) for line in lines if line.startswith(("native: ", "full: ", "reference: ")))
-            reports = {line.split(" ", 1)[0]: line.split(" ", 2) for line in lines
-                       if line.startswith(("native ", "full ", "reference "))}
-            ok = (out.returncode == 0 and calls == {"native": "1 1 git", "full": "1 0 git", "reference": "1 0 git"}
-                  and len(reports) == 3 and reports["native"][2] == reports["full"][2] == reports["reference"][2])
-            count = reports.get("full", ["", "?"])[1]
+            reports = {name: (count, rows) for name, count, rows in
+                       (line.split(" ", 2) for line in out.stdout.splitlines())}
+            ok = out.returncode == 0 and len(reports) == 4 and len({rows for _, rows in reports.values()}) == 1
+            count = reports.get("full", ("?",))[0]
             print(f"{name}: {count} history findings, {'identical' if ok else 'MISMATCH'}", flush=True)
             if not ok:
                 failed = True
-                print("Exit:", out.returncode, "calls:", calls, "record counts:", {k: v[1] for k, v in reports.items()})
+                print("Exit:", out.returncode, "record counts:", {k: v[0] for k, v in reports.items()})
     sys.exit(failed)
 
 

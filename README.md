@@ -544,10 +544,9 @@ inputs. Do not mount the Docker socket. For a local image, use an archive.
 For a native install on macOS or Linux, install a C compiler, Rust 1.100 or newer,
 `pkg-config` and OpenSSL development files (`libssl-dev` on Debian), then
 `cargo install --locked --path .`. This installs **only the CLI**. Install
-the external tools below for the checks you use. An unpatched upstream
-Gitleaks requires Git for history on a native install. The Docker image instead
-uses the paired Gitleaks build that accepts patches on stdin. Absolute paths
-in `TRIVY_BIN`, `GITLEAKS_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
+the external tools below for the checks you use. Secret and history checks
+need none: they run in Rust, and `GITLEAKS_BIN` no longer has any effect.
+Absolute paths in `TRIVY_BIN`, `OPENGREP_BIN`, `OSV_SCANNER_BIN`, `ZAP_BIN`
 (the ZAP `zap.sh` launcher), `GIT_BIN` (external checkout and history reference),
 `OPENSSL_BIN`, `PAIKATA_PSA_BIN`,
 `PAIKATA_TRIVY_BIN` and `PAIKATA_TYPESCRIPT_BIN` override PATH for
@@ -972,7 +971,7 @@ It doesn't include line text or severity. Repeated static or credential matches 
 order within a file and rule; inserting another match can change that order.
 Repeated Trivy configuration matches without distinct resource identifiers
 keep the first fingerprint and distinguish later occurrences in report order.
-History also uses the commit. Gitleaks runs redacted; raw matches, secret
+History also uses the commit. Raw matches, secret
 values, commit messages and source snippets aren't copied to reports. Scanner
 output is not echoed. Treat package inventories, paths and resource names as
 sensitive operational data.
@@ -1130,10 +1129,8 @@ matching finishes, without waiting for unrelated checks. Trivy commands
 that use vulnerability databases stay serialized. Report ordering doesn't
 depend on which scanner finishes first.
 Workers detect the available CPUs before sandboxing, when the Linux cgroup
-quota is still visible. Gitleaks and the worker's Go tools default to that
-count for `GOMAXPROCS`. For local full-history patches up to 64 KiB, the
-packaged scanner defaults to `GOMAXPROCS=1` for that Gitleaks process to
-[reduce peak memory across consecutive scans](tests/small-jobs.md#small-full-history-patches).
+quota is still visible. Full-history secret checks use up to that many
+threads, and the worker's Go tools default to it for `GOMAXPROCS`.
 An explicit `GOMAXPROCS` takes precedence. OpenGrep uses the detected count
 up to its usual 16 jobs. These are per-process limits, not a shared CPU budget.
 
@@ -2677,11 +2674,15 @@ update the archive SHA-256 in `Dockerfile` and the JSON digest in
 [`engine/src/scanners/osv/cpan.rs`](engine/src/scanners/osv/cpan.rs) together, then rerun the package
 manager controls. Scanning never downloads this database.
 
-The image builds Gitleaks from its pinned Go module with the upstream native
-RE2 option (`gore2regex,re2_cgo`). A [local patch](gitleaks.patch) collects
-keyword hits directly from the upstream trie, lowercases UTF-8 in one
-pass and reuses the regex match offsets. Directory scans reuse read
-buffers within a single traversal.
+Secret checks need no Gitleaks executable. [Rust code](engine/src/scanners/gitleaks/detect.rs)
+ports the detection of Gitleaks 8.28.0 with its default settings, which
+decode nothing and skip archives. It runs the unchanged
+[default policy](engine/src/scanners/gitleaks/default.json) (MIT,
+[licence](engine/src/scanners/gitleaks/LICENSE)) plus the
+[YAML check](gitleaks.toml), and keeps upstream's read boundaries, file-type
+exclusions, line numbers and rule precedence. As before, a `.gitleaksignore`
+file in the scanned repository excludes the fingerprints it lists. Findings
+still name `gitleaks` as their tool, so fingerprints don't change.
 
 History reads the checkout's single pack directly. It resolves each blob
 once along its delta chain, reusing a zlib-rs decoder per thread. Each
@@ -2692,30 +2693,26 @@ inherits its base's result and is screened only around bytes that
 changed, with four non-separator lines of context: no windowed rule's
 match spans more than three. A delta edited every few lines is screened
 whole. Rules whose match need not contain a keyword, or can span unlimited
-lines, recheck the whole blob once a keyword appears. Gitleaks then
-verifies zero-context patches for the candidate files on standard input.
+lines, recheck the whole blob once a keyword appears. The detector then
+reads zero-context patches of the candidate files.
 Rust generates these patches from Git objects, without passing commit messages
 or invoking configured diff drivers. A possible rename target keeps every
 added, deleted and type-changed path of its commit. An exact rename adds no
 lines. Loose objects, several packs, alternates, grafts, replacement refs,
 linked worktrees, `diff`, `log` or `color` Git configuration and full shallow
 scans take the full history path instead. That path streams patches for all
-commits in scope to the same verifier and checks object availability separately.
-Full history uses the same build-time JSON defaults and on-demand expression
-compilation as screened history. It still sends the entire patch stream to
-Gitleaks. Missing objects, incomplete history and timeouts are not clean results.
+commits in scope to the same detector and checks object availability separately.
+Missing objects, incomplete history and timeouts are not clean results.
 
-The image compiles the pinned defaults and a literal database at build time
+The image compiles the policy's keywords into a literal database at build time
 with [Vectorscan](https://github.com/VectorCamp/vectorscan) on arm64 or
 [Hyperscan](https://github.com/intel/hyperscan) on amd64 (BSD-3-Clause;
 notices in `/usr/share/doc/hs/copyright`). The Rust working-tree check reads
-original bytes, including text outside SAST, and streams candidate paths to
-the paired Gitleaks verifier. Only Gitleaks produces redacted secret findings.
-A file the filter cannot classify goes to Gitleaks. If the screen cannot
-finish, the scanner retries the directory within the remaining budget or
-reports incomplete coverage. A standalone Cargo build without these artifacts
-uses the full Gitleaks directory scan. The default rules and the YAML check
-are pinned together: review the screen before updating either.
+original bytes, including text outside SAST, and runs the detector on
+candidate files. A file the filter cannot classify is a candidate. A standalone
+Cargo build matches the same keywords with the `aho-corasick` crate. The default
+rules and the YAML check are pinned together: review the screen before updating
+either.
 
 The image builds one Trivy executable from the checksum-pinned Go module.
 `trivy` runs the upstream CLI entry point, including its SQLite driver,
@@ -2740,7 +2737,7 @@ The helpers disable Trivy's deferred log buffer before processing inputs.
 | Scope | Tool and licence | Coverage |
 | --- | --- | --- |
 | deps, license | [Native package checks](#native-package-checks), [roxmltree 0.20](https://crates.io/crates/roxmltree/0.20.0) · MIT or Apache-2.0, and [Trivy 0.77.0](https://github.com/aquasecurity/trivy) · Apache-2.0 | Filesystem vulnerabilities and detected licences, including development dependencies where supported. Licence coverage depends on manifest metadata. |
-| secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) · MIT | Directory and git modes, default rules plus an original YAML credential check. |
+| secrets, history | [Gitleaks 8.28.0](https://github.com/gitleaks/gitleaks) policy and detection, ported to Rust · MIT | Working tree and Git history, default rules plus an original YAML credential check. |
 | sast | [Opengrep 2.1.0](https://github.com/opengrep/opengrep) · LGPL-2.1 | [Original MIT rules](#static-policy-coverage) for application settings. GitHub Actions, Kubernetes, Terraform, shell, Dockerfile and npm policies run in Rust. |
 | provenance | Paikata, aws-lc-rs · ISC AND (Apache-2.0 OR ISC), and OpenSSL 3 · Apache-2.0 | [Detached statement signature, builder and artifact digest](#signed-build-provenance). |
 | cloud-… | Paikata · MIT | [AWS, Azure, Google Cloud and Hetzner Cloud snapshots](#cloud-export-review). |
