@@ -32,6 +32,12 @@ pub(crate) fn property(name: &str, value: &str) -> Value {
     json!({"name":format!("aquasecurity:trivy:{name}"), "value":value})
 }
 
+/// The root Trivy adds for a Cargo workspace without a package. Inventories leave it out: it has
+/// no name, and it loses the lockfile path on recheck.
+fn nameless(pkg: &Package) -> bool {
+    !pkg.metadata.contains_key("Name")
+}
+
 fn library(kind: &str, pkg: &Package, purl: &str, id: &str) -> Option<Value> {
     let data = &pkg.metadata;
     let name = data.get("Name")?.as_str()?;
@@ -82,6 +88,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
             name.into()
         }
         ("composer", None) => name.into(),
+        ("swift", None) if name.contains('/') && name.split('/').all(native::plain) => name.into(),
         ("gradle" | "pom", Some(group))
             if native::plain(group.as_str()?) && native::plain(name) =>
         {
@@ -94,7 +101,7 @@ fn read_library(c: &Value, kind: &str, target: &str) -> Option<Package> {
         }
         (
             "npm" | "yarn" | "pnpm" | "bun" | "pip" | "poetry" | "uv" | "cargo" | "nuget"
-            | "packages-props" | "bundler" | "pub",
+            | "packages-props" | "bundler" | "pub" | "hex",
             None,
         ) if native::plain(name) => name.into(),
         _ => return None,
@@ -226,6 +233,8 @@ fn manifest_kind(target: &str) -> Option<&'static str> {
         "poetry.lock" => "poetry",
         "composer.lock" => "composer",
         "uv.lock" => "uv",
+        "Package.resolved" => "swift",
+        "mix.lock" => "hex",
         _ => return None,
     })
 }
@@ -317,7 +326,13 @@ pub(crate) fn same_json_tokens(bom: &Value, input: &[u8]) -> bool {
 }
 
 impl Saved {
-    pub(crate) fn decode(bom: &Value, bytes: &[u8]) -> Option<Self> {
+    /// The error names the part of the inventory that needs Trivy, for the fallback metric.
+    pub(crate) fn decode(bom: &Value, bytes: &[u8]) -> Result<Self, &'static str> {
+        let mut part = "inventory";
+        Self::read(bom, bytes, &mut part).ok_or(part)
+    }
+
+    fn read(bom: &Value, bytes: &[u8], part: &mut &'static str) -> Option<Self> {
         if bom["specVersion"] != "1.7"
             || bom["version"] != 1
             || bom["bomFormat"] != "CycloneDX"
@@ -353,6 +368,7 @@ impl Saved {
         if components.len() + flat.len() > 50_512 || links.len() > components.len() + 1 {
             return None;
         }
+        *part = "supplemental";
         // Trivy skips a package without a version, and these carry no licence: unresolved ranges
         // and unpinned requirements that OSV's lookup reports as gaps.
         let (unversioned, flat): (Vec<_>, Vec<_>) =
@@ -378,6 +394,7 @@ impl Saved {
                 return None;
             }
         }
+        *part = "graph";
         let mut edges = BTreeMap::new();
         let mut budget = 100_000usize;
         for link in links {
@@ -420,7 +437,9 @@ impl Saved {
         for app in apps {
             let id = app.as_str()?;
             let c = remaining.remove(id)?;
+            *part = "manifest";
             let (target, kind) = manifest(c)?;
+            *part = "graph";
             let mut queue: Vec<_> = edges.remove(id)?.iter().collect();
             let mut seen = BTreeSet::new();
             let mut packages = BTreeMap::new();
@@ -431,7 +450,10 @@ impl Saved {
                 }
                 // A reference reached from two manifests has no unambiguous owner.
                 libraries = libraries.checked_sub(1)?;
-                let pkg = read_library(remaining.remove(key)?, kind, target)?;
+                let library = remaining.remove(key)?;
+                *part = "package";
+                let pkg = read_library(library, kind, target)?;
+                *part = "graph";
                 let coordinate = (
                     pkg.metadata.get("Name")?.as_str()?.to_owned(),
                     pkg.metadata
@@ -461,45 +483,32 @@ impl Saved {
             }
             rows.insert(target, row(target, kind, packages.into_values().collect()));
         }
-        if !flat.is_empty() && rows.contains_key("Cargo.lock") {
-            if rows.len() != 1 || flat.len() > libraries || flat.len() != properties.len() {
-                return None;
-            }
-            let mut ids: BTreeSet<_> = rows
-                .get("Cargo.lock")?
-                .packages
-                .as_ref()?
-                .iter()
-                .map(|p| p.id.clone())
-                .collect();
-            let mut packages = Vec::new();
-            for (c, prop) in flat.iter().zip(&properties) {
-                let name = c["name"].as_str()?;
-                let version = c["version"].as_str()?;
-                if name.len() > 128 || version.len() > 32 {
-                    return None;
-                }
-                let key = osv::Package::new("cargo", name, version)?;
-                let pkg = native::package("cargo", name, version, None, vec![])?;
-                if !ids.insert(pkg.id.clone())
-                    || **c
-                        != json!({"type":"library","name":name,"version":version,"purl":pkg.metadata["Identifier"]["PURL"]})
-                    || **prop
-                        != json!({"name":osv::EXTRA,"value":json!([key,"Cargo.lock"]).to_string()})
-                {
-                    return None;
-                }
-                packages.push(pkg);
-            }
-            // Trivy checks unreferenced crates as a separate flat result, without a manifest target.
-            rows.insert("", row("", "cargo", packages));
-        } else {
-            let mut deno = BTreeSet::new();
+        *part = "supplemental";
+        let mut flat_results = Vec::new();
+        let (crates, flat): (Vec<&Value>, Vec<&Value>) = flat.into_iter().partition(|c| {
+            c["purl"]
+                .as_str()
+                .is_some_and(|url| url.starts_with("pkg:cargo/"))
+        });
+        {
+            let mut unlisted = BTreeSet::new();
+            let mut extra = BTreeSet::new();
             for prop in properties {
                 libraries = libraries.checked_sub(1)?;
                 let (pkg, target) = osv::source_property(prop)?;
                 let owner = match pkg.ecosystem.as_str() {
-                    "npm" if target.rsplit('/').next()? == "deno.lock" => deno.insert(pkg),
+                    // A crate the lock lists but Trivy leaves out, such as a dev dependency.
+                    "crates.io" => {
+                        unlisted.insert(pkg);
+                        rows.get(target.as_str())?.package_type.as_deref()? == "cargo"
+                    }
+                    // Trivy groups these by language. OSV's lookup restores the file.
+                    "npm" | "Maven" | "PyPI" | "Packagist"
+                        if osv::unlisted(&target) && !rows.contains_key(target.as_str()) =>
+                    {
+                        extra.insert(pkg);
+                        true
+                    }
                     "Maven" => rows.get(target.as_str())?.package_type.as_deref()? == "pom",
                     // OSV's spelling of a name Trivy lowercases, or a platform package the lock
                     // lists but Trivy leaves out.
@@ -526,40 +535,71 @@ impl Saved {
                     return None;
                 }
             }
-            if deno.len() != flat.len() {
+            if extra.len() != flat.len() || unlisted.len() != crates.len() {
                 return None;
             }
-            if !flat.is_empty() {
-                // OSV owns the lock mapping. Trivy groups unreferenced npm packages under Node.js.
-                let mut packages = Vec::with_capacity(flat.len());
+            let shipped = |urls: &BTreeSet<&str>| {
+                components
+                    .iter()
+                    .any(|c| c["purl"].as_str().is_some_and(|url| urls.contains(url)))
+            };
+            if !crates.is_empty() {
+                let mut packages = Vec::with_capacity(crates.len());
                 let mut urls = BTreeSet::new();
-                for (key, c) in deno.into_iter().zip(flat) {
-                    if !super::node::valid_name(&key.name)
-                        || key.version.len() > 64
-                        || osv::component(&key).ok()? != *c
+                for (key, c) in unlisted.into_iter().zip(crates) {
+                    let pkg = native::package("cargo", &key.name, &key.version, None, vec![])?;
+                    if *c
+                        != json!({"type":"library","name":key.name,"version":key.version,"purl":pkg.metadata["Identifier"]["PURL"]})
                     {
-                        return None;
-                    }
-                    let pkg = native::package("npm", &key.name, &key.version, None, vec![])?;
-                    if pkg.metadata["Identifier"]["PURL"] != c["purl"] {
                         return None;
                     }
                     urls.insert(c["purl"].as_str()?);
                     packages.push(pkg);
                 }
-                if components
-                    .iter()
-                    .any(|c| c["purl"].as_str().is_some_and(|url| urls.contains(url)))
-                {
+                if shipped(&urls) {
                     return None;
                 }
-                rows.insert("Node.js", row("Node.js", "node-pkg", packages));
+                // Trivy checks unreferenced crates as a separate flat result, without a manifest target.
+                rows.insert("", row("", "cargo", packages));
+            }
+            if !flat.is_empty() {
+                let mut urls = BTreeSet::new();
+                for (key, c) in extra.iter().zip(&flat) {
+                    let mut expected = osv::component(key).ok()?;
+                    if c.get("properties").is_some() {
+                        expected["properties"] = json!([osv::declared()]);
+                    }
+                    if expected != **c {
+                        return None;
+                    }
+                    urls.insert(c["purl"].as_str()?);
+                }
+                if shipped(&urls) {
+                    return None;
+                }
+                let packages = extra
+                    .iter()
+                    .map(|key| (key.kind().unwrap_or_default(), &*key.name, &*key.version));
+                for row in super::flat_rows(packages)? {
+                    for pkg in row.packages.iter().flatten() {
+                        if !urls.contains(pkg.metadata["Identifier"]["PURL"].as_str()?) {
+                            return None;
+                        }
+                    }
+                    flat_results.push(row);
+                }
             }
         }
-        if !remaining.is_empty() || !edges.is_empty() || !exact_json(bom, bytes) {
+        *part = "graph";
+        if !remaining.is_empty() || !edges.is_empty() {
             return None;
         }
-        Some(Self(rows.into_values().collect()))
+        *part = "inventory";
+        if !exact_json(bom, bytes) {
+            return None;
+        }
+        flat_results.extend(rows.into_values());
+        Some(Self(flat_results))
     }
 
     pub(crate) fn bundler_without_license_evidence(&self) -> bool {
@@ -590,7 +630,16 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
     let name = data.get("Name")?.as_str()?;
     let version = match data.get("Version") {
         None if kind == "gomod" && pkg.relationship.as_deref() == Some("root") => "",
-        Some(Value::String(v)) if v.len() <= 64 && native::plain(v) => v.as_str(),
+        Some(Value::String(v))
+            if v.len() <= 64
+                && (native::plain(v)
+                    || matches!(kind, "cargo" | "pub")
+                        && v.split_once('+').is_some_and(|(v, build)| {
+                            native::plain(v) && native::plain(build)
+                        })) =>
+        {
+            v.as_str()
+        }
         _ => return None,
     };
     let identifier = data.get("Identifier")?.as_object()?;
@@ -610,6 +659,7 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
     let analyzer = match kind {
         "gradle" => "gradle-lockfile",
         "pub" => "pubspec-lock",
+        "hex" => "mix-lock",
         _ => kind,
     };
     if data.get("AnalyzedBy")?.as_str()? != analyzer
@@ -697,8 +747,12 @@ fn trivy_url<'a>(kind: &str, pkg: &'a Package) -> Option<&'a str> {
             if name.split_once('/').is_some_and(|(vendor, package)| {
                 native::plain(vendor) && native::plain(package)
             }) && id.rsplit_once('@')? == (name, version) => {}
-        "cargo" | "poetry" | "uv" | "nuget" | "packages-props" | "bundler" | "pub"
+        "cargo" | "poetry" | "uv" | "nuget" | "packages-props" | "bundler" | "pub" | "hex"
             if native::plain(name) && id.rsplit_once('@')? == (name, version) => {}
+        "swift"
+            if name.contains('/')
+                && name.split('/').all(native::plain)
+                && id.rsplit_once('@')? == (name, version) => {}
         _ => return None,
     }
     (url == native::package_url(eco, name, version)).then_some(url)
@@ -731,9 +785,19 @@ fn trivy_packages(rows: &[Row]) -> Option<()> {
         let mut uids = BTreeSet::new();
         let mut urls = BTreeSet::new();
         for pkg in packages {
-            let url = trivy_url(kind, pkg)?;
             // Trivy resolves edges by UID and package ID, not PURL. Peer sets can share one PURL.
             let uid = pkg.metadata["Identifier"]["UID"].as_str()?;
+            let url = if kind == "cargo" && nameless(pkg) {
+                if pkg.relationship.as_deref() != Some("root")
+                    || pkg.metadata.contains_key("Version")
+                    || pkg.metadata["Identifier"].as_object()?.len() != 1
+                {
+                    return None;
+                }
+                ""
+            } else {
+                trivy_url(kind, pkg)?
+            };
             if uid.is_empty() || !uids.insert(uid) || (kind != "pnpm" && !urls.insert(url)) {
                 return None;
             }
@@ -787,6 +851,7 @@ impl Source {
             .iter()
             .filter_map(|row| row.packages.as_ref())
             .flatten()
+            .filter(|pkg| !nameless(pkg))
         {
             *counts.entry(purl(pkg)?).or_insert(0) += 1;
         }
@@ -800,11 +865,12 @@ impl Source {
                 continue;
             };
             let kind = row.package_type.as_deref()?;
+            let packages: Vec<_> = packages.iter().filter(|pkg| !nameless(pkg)).collect();
             let app = uuid(&mut random)?;
             let mut ids = BTreeMap::new();
             let mut children = BTreeSet::new();
             let mut refs = Vec::with_capacity(packages.len());
-            for pkg in packages {
+            for pkg in &packages {
                 let url = purl(pkg)?;
                 let id = if counts[url] == 1 {
                     url.to_owned()
@@ -848,10 +914,9 @@ impl Source {
                     return None;
                 }
             }
-            let has_root = !self.native
-                && packages
-                    .iter()
-                    .any(|p| p.relationship.as_deref() == Some("root"));
+            let has_root = packages
+                .iter()
+                .any(|p| p.relationship.as_deref() == Some("root"));
             let mut top = Vec::new();
             for (pkg, id) in packages.iter().zip(refs) {
                 let direct = pkg.relationship.as_deref() == Some("direct");
@@ -863,6 +928,7 @@ impl Source {
                             kind,
                             "npm" | "pnpm" | "bun" | "poetry" | "composer" | "nuget" | "bundler"
                         ))
+                        || (direct && kind == "cargo" && !has_root)
                         || !pkg.id.as_deref().is_some_and(|k| children.contains(k))
                 };
                 if attached {
@@ -1029,13 +1095,47 @@ fn saved_inventory_requires_consistent_coordinates_and_one_owner_per_reference()
     };
     let mut bom = source.cyclonedx().unwrap();
     bom["metadata"]["tools"]["components"][0]["name"] = json!("another writer");
-    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).ok();
     assert_eq!(decode(&bom).unwrap().0.len(), 2);
+    let part = |edit: &dyn Fn(&mut Value)| {
+        let mut bom = bom.clone();
+        edit(&mut bom);
+        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap()).err()
+    };
+    let first = |kind: &str| {
+        let components = bom["components"].as_array().unwrap();
+        components.iter().position(|c| c["type"] == kind).unwrap()
+    };
+    let (lock, library) = (first("application"), first("library"));
+    assert_eq!(part(&|b| b["version"] = json!(2)), Some("inventory"));
+    assert_eq!(
+        part(&|b| b["components"][lock]["properties"] = json!([])),
+        Some("manifest")
+    );
+    assert_eq!(
+        part(&|b| b["components"][library]["version"] = json!("1.2.4")),
+        Some("package")
+    );
+    assert_eq!(
+        part(&|b| {
+            let id = b["components"][lock]["bom-ref"].clone();
+            let links = b["dependencies"].as_array_mut().unwrap();
+            links.retain(|link| link["ref"] != id);
+        }),
+        Some("graph")
+    );
+    assert_eq!(
+        part(&|b| {
+            let flat = json!({"type":"library","name":"a","version":"1","purl":"pkg:golang/a@1"});
+            b["components"].as_array_mut().unwrap().push(flat);
+        }),
+        Some("supplemental")
+    );
     let duplicate =
         serde_json::to_string_pretty(&bom)
             .unwrap()
             .replacen('{', "{\"components\":[],", 1);
-    assert!(Saved::decode(&bom, duplicate.as_bytes()).is_none());
+    assert!(Saved::decode(&bom, duplicate.as_bytes()).is_err());
     let index = bom["components"]
         .as_array()
         .unwrap()
@@ -1132,7 +1232,7 @@ fn dangling_dependency_keys_are_dropped_as_trivy_does() {
     );
     assert_eq!(edges["pkg:npm/wrap-ansi@7.0.0"], json!([]));
     assert!(!edges.contains_key("pkg:npm/only-alias@1.0.0"));
-    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).ok();
     let saved = decode(&bom).unwrap();
     let packages = saved.0[0].packages.as_ref().unwrap();
     assert_eq!(packages.len(), 3);
@@ -1183,7 +1283,9 @@ fn unversioned_components_and_manifest_gaps_are_left_to_osv() {
         },
     };
     let decode = |b: &Value| {
-        Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).map(|saved| saved.0.len())
+        Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap())
+            .ok()
+            .map(|saved| saved.0.len())
     };
     let gap = json!({"name":osv::GAP,"value":"unresolved_dependency"});
     let unversioned = [
@@ -1248,7 +1350,7 @@ fn saved_gem_prereleases_preserve_identity_without_becoming_stable_releases() {
 }
 
 #[test]
-fn flat_npm_components_require_a_unique_matching_deno_property() {
+fn flat_components_require_a_matching_file_trivy_does_not_read() {
     let mut bom = Source {
         native: true,
         labels: Default::default(),
@@ -1261,7 +1363,7 @@ fn flat_npm_components_require_a_unique_matching_deno_property() {
     }
     .cyclonedx()
     .unwrap();
-    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap());
+    let decode = |b: &Value| Saved::decode(b, &serde_json::to_vec_pretty(b).unwrap()).ok();
     let key = osv::Package::new("npm", "@demo/flat", "1.2.3").unwrap();
     let prop = |file: &str| json!({"name":osv::EXTRA,"value":json!([key,file]).to_string()});
     bom["components"] = json!([osv::component(&key).unwrap()]);
@@ -1275,16 +1377,40 @@ fn flat_npm_components_require_a_unique_matching_deno_property() {
         row.packages.as_ref().unwrap()[0].id.as_deref(),
         Some("@demo/flat@1.2.3")
     );
-    for path in ["../deno.lock", "deno.json", "bun.lock"] {
+    for path in [
+        "../deno.lock",
+        "/deno.lock",
+        "bun.lock",
+        "package-lock.json",
+    ] {
         let mut bad = bom.clone();
         bad["metadata"]["properties"][0] = prop(path);
-        assert!(decode(&bad).is_none());
+        assert!(decode(&bad).is_none(), "{path}");
     }
     let mut bad = bom.clone();
     bad["components"][0]["version"] = json!("1.2.4");
     assert!(decode(&bad).is_none());
+    // One flat component can come from several files.
     bom["metadata"]["properties"] = json!([prop("app/deno.lock"), prop("deno.lock")]);
+    assert_eq!(
+        decode(&bom).unwrap().0[0].packages.as_ref().unwrap().len(),
+        1
+    );
+    let java = osv::Package::new("maven", "org.demo:lib", "1.2.3").unwrap();
+    bom["components"]
+        .as_array_mut()
+        .unwrap()
+        .insert(0, osv::component(&java).unwrap());
     assert!(decode(&bom).is_none());
+    bom["metadata"]["properties"].as_array_mut().unwrap().push(
+        json!({"name":osv::EXTRA,"value":json!([java,"gradle/libs.versions.toml"]).to_string()}),
+    );
+    bom["components"][0]["properties"] = json!([{"name":"other","value":"true"}]);
+    assert!(decode(&bom).is_none());
+    bom["components"][0]["properties"] = json!([osv::declared()]);
+    let saved = decode(&bom).unwrap();
+    let targets: Vec<_> = saved.0.iter().map(|row| row.target.as_str()).collect();
+    assert_eq!(targets, ["Java", "Node.js"]);
 }
 
 #[test]
@@ -1315,7 +1441,7 @@ fn rechecks_keep_trivy_ids_for_uppercase_names_and_peer_sets() {
         }
         .cyclonedx()
         .unwrap();
-        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap())
+        Saved::decode(&bom, &serde_json::to_vec_pretty(&bom).unwrap()).ok()
     };
     let pkg = |name: &str, version: &str, id: &str| {
         let mut pkg = native::package("npm", name, version, Some("direct"), vec![]).unwrap();

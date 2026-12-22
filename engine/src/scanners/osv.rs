@@ -79,7 +79,7 @@ impl Package {
         )
     }
 
-    fn kind(&self) -> Option<&'static str> {
+    pub(crate) fn kind(&self) -> Option<&'static str> {
         TYPES.iter().find(|p| p.1 == self.ecosystem).map(|p| p.0)
     }
 
@@ -1293,7 +1293,7 @@ fn supplement(
             .get(pkg)
             .is_some_and(|paths| !paths.is_empty() && paths.iter().all(|p| manifests::declared(p)))
         {
-            component["properties"] = json!([{"name":"paikata:manifest:declared","value":"true"}]);
+            component["properties"] = json!([declared()]);
         }
         bom["components"]
             .as_array_mut()
@@ -1567,8 +1567,18 @@ fn mirrored(pkg: &Package, path: &str) -> bool {
     pkg.ecosystem == "Maven" && path.rsplit('/').next() == Some("pom.xml")
 }
 
+/// Marks a package that only manifests declare, without a lock.
+pub(crate) fn declared() -> Value {
+    json!({"name":"paikata:manifest:declared","value":"true"})
+}
+
+/// Whether Trivy doesn't read `path`, so a saved inventory lists its packages without a manifest.
+pub(crate) fn unlisted(path: &str) -> bool {
+    manifests::extra(path)
+}
+
 fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
-    let components = scan
+    let packages: Vec<_> = scan
         .supplemental
         .iter()
         .filter(|pkg| {
@@ -1576,24 +1586,21 @@ fn check_supplemental(ctx: &Context, scan: &Scan) -> Result<Vec<Finding>> {
                 .get(*pkg)
                 .is_some_and(|paths| paths.iter().any(|p| untracked(scan, pkg, p)))
         })
-        .map(manifests::component)
-        .collect::<Result<Vec<_>>>()?;
-    if components.is_empty() {
+        .collect();
+    if packages.is_empty() {
         return Ok(Vec::new());
     }
-    let flat: Option<Vec<_>> = scan
-        .supplemental
+    let flat = packages
         .iter()
-        .filter(|pkg| {
-            scan.files
-                .get(*pkg)
-                .is_some_and(|paths| paths.iter().any(|p| untracked(scan, pkg, p)))
-        })
-        .map(|pkg| (pkg.ecosystem == "npm").then_some((pkg.name.as_str(), pkg.version.as_str())))
-        .collect();
-    if let Some(findings) = flat.and_then(|packages| crate::deps::flat_npm(ctx, &packages)) {
+        .map(|pkg| (pkg.kind().unwrap_or_default(), &*pkg.name, &*pkg.version));
+    if let Some(findings) = crate::deps::flat(ctx, flat) {
         return Ok(findings);
     }
+    let components = packages
+        .into_iter()
+        .map(manifests::component)
+        .collect::<Result<Vec<_>>>()?;
+    ctx.cli.fallback("recheck", "supplemental");
     let input = tempfile::Builder::new().suffix(".cdx.json").tempfile()?;
     tool::write_input(
         &input,

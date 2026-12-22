@@ -640,166 +640,464 @@ fn run(c: &Cmd, flag: &mut impl FnMut(u16, Option<u64>)) -> Result<()> {
     Ok(())
 }
 
-/// The calls `sh.parse_commands` finds with mvdan.cc/sh, as printed words, for simple commands
-/// joined by `&&`, `||`, `;`, `|` or `&`. Anything with nested commands, compound statements or
-/// expansions beyond `$NAME` and `${NAME}` is an error, so the file stays with Trivy.
+/// The calls `sh.parse_commands` finds with mvdan.cc/sh in its Bash mode, outer calls before the
+/// ones nested in their words. Words are the source text, which the printer can reformat only
+/// inside an expansion. Arrays, functions, `[[`, process substitution and other syntax not
+/// reproduced here are errors, so the file stays with Trivy.
 fn shell(text: &str) -> Result<Vec<Vec<String>>> {
-    let b = text.as_bytes();
-    let mut calls = Vec::new();
-    let mut words: Vec<String> = Vec::new();
-    let mut assigning = true;
-    let mut assigned = false;
-    let mut redirect = false;
-    let mut need = false;
-    let mut i = 0;
-    let mut end =
-        |words: &mut Vec<String>, assigning: &mut bool, assigned: &mut bool| -> Result<()> {
-            // A declaration builtin is a DeclClause, not a call.
-            let declaration = matches!(
-                words.first().map(String::as_str),
-                Some("export" | "declare" | "local" | "readonly" | "typeset" | "nameref")
-            );
-            ensure!(!(declaration && *assigned));
-            if !declaration && !words.is_empty() {
-                calls.push(std::mem::take(words));
+    ensure!(text.is_ascii() && !text.contains(['\0', '\n', '\r']));
+    let mut shell = Shell {
+        text,
+        i: 0,
+        depth: 0,
+        calls: Vec::new(),
+    };
+    shell.list(&[])?;
+    ensure!(shell.i == text.len());
+    Ok(shell.calls)
+}
+
+struct Shell<'a> {
+    text: &'a str,
+    i: usize,
+    depth: usize,
+    calls: Vec<Vec<String>>,
+}
+
+impl<'a> Shell<'a> {
+    fn peek(&self, n: usize) -> u8 {
+        self.text.as_bytes().get(self.i + n).copied().unwrap_or(0)
+    }
+
+    fn space(&mut self) {
+        while matches!(self.peek(0), b' ' | b'\t') {
+            self.i += 1;
+        }
+        if self.peek(0) == b'#' {
+            self.i = self.text.len();
+        }
+    }
+
+    /// The word here if it has no quotes or expansions, as reserved words must.
+    fn literal(&self) -> &'a str {
+        let rest = &self.text[self.i..];
+        let end = rest
+            .find([
+                ' ', '\t', ';', '&', '|', '<', '>', '(', ')', '\'', '"', '$', '`',
+            ])
+            .unwrap_or(rest.len());
+        match rest.as_bytes().get(end) {
+            Some(b'\'' | b'"' | b'$' | b'`') => "",
+            _ => &rest[..end],
+        }
+    }
+
+    fn reserved(&mut self, word: &str) -> Result<()> {
+        self.space();
+        ensure!(self.literal() == word);
+        self.i += word.len();
+        Ok(())
+    }
+
+    fn token(&mut self, c: u8) -> Result<()> {
+        self.space();
+        ensure!(self.peek(0) == c);
+        self.i += 1;
+        Ok(())
+    }
+
+    /// Whether any statement came before the end, a `)`, a `;;` or a word in `stops`.
+    fn list(&mut self, stops: &[&str]) -> Result<bool> {
+        self.depth += 1;
+        ensure!(self.depth <= 64);
+        let (mut any, mut separated) = (false, true);
+        loop {
+            self.space();
+            if matches!(self.peek(0), 0 | b')')
+                || self.text[self.i..].starts_with(";;")
+                || stops.contains(&self.literal())
+            {
+                self.depth -= 1;
+                return Ok(any);
             }
-            words.clear();
-            *assigning = true;
-            *assigned = false;
-            Ok(())
+            ensure!(separated);
+            self.statement()?;
+            any = true;
+            self.space();
+            separated = match (self.peek(0), self.peek(1)) {
+                (b';', b'&' | b'|') => bail!("case operator"),
+                (b';', next) => next != b';',
+                (b'&', _) => true,
+                _ => false,
+            };
+            self.i += usize::from(separated);
+        }
+    }
+
+    fn body(&mut self, stops: &[&str]) -> Result<()> {
+        ensure!(self.list(stops)?);
+        Ok(())
+    }
+
+    fn statement(&mut self) -> Result<()> {
+        loop {
+            self.space();
+            if self.literal() == "!" {
+                self.i += 1;
+                // `!(` starts a pattern.
+                ensure!(self.peek(0) != b'(');
+            }
+            self.command()?;
+            self.space();
+            while self.peek(0) == b'|' && self.peek(1) != b'|' {
+                self.i += if self.peek(1) == b'&' { 2 } else { 1 };
+                self.command()?;
+                self.space();
+            }
+            if !["&&", "||"]
+                .iter()
+                .any(|op| self.text[self.i..].starts_with(op))
+            {
+                return Ok(());
+            }
+            self.i += 2;
+        }
+    }
+
+    fn command(&mut self) -> Result<()> {
+        // A redirect's nested calls come after the command's own.
+        let mut redirects = Vec::new();
+        self.space();
+        let start = self.i;
+        while self.redirect(&mut redirects)? {
+            self.space();
+        }
+        let word = self.literal();
+        let simple = match word {
+            "{" | "if" | "while" | "until" | "for" | "case" | "declare" | "local" | "export"
+            | "readonly" | "typeset" | "nameref" => false,
+            "then" | "elif" | "fi" | "do" | "done" | "esac" | "}" | "!" | "[[" | "]]" | "let"
+            | "function" | "time" | "coproc" | "select" => bail!("unsupported command"),
+            _ => self.peek(0) != b'(',
         };
-    let mut operands = 0;
-    while i < b.len() {
-        match b[i] {
-            b' ' | b'\t' => i += 1,
-            b'&' | b'|' | b';' => {
-                ensure!(!redirect);
-                let op = if b.get(i + 1) == Some(&b[i]) { 2 } else { 1 };
-                ensure!(b[i] != b';' || op == 1);
-                ensure!(!matches!(b.get(i + op), Some(b'&' | b'|' | b'>')));
-                // An empty command is a parse error.
-                ensure!(!words.is_empty() || operands > 0);
-                end(&mut words, &mut assigning, &mut assigned)?;
-                operands = 0;
-                // `&&`, `||` and `|` need a command after them.
-                need = op == 2 || b[i] == b'|';
-                i += op;
+        if simple {
+            self.simple(&mut redirects)?;
+            ensure!(self.i > start);
+        } else {
+            ensure!(self.i == start);
+            self.i += word.len();
+            self.compound(word)?;
+            self.space();
+            while self.redirect(&mut redirects)? {
+                self.space();
             }
-            b'<' | b'>' => {
-                ensure!(!redirect && b.get(i + 1) != Some(&b'<') && b.get(i + 1) != Some(&b'('));
-                i += 1;
-                if matches!(b.get(i), Some(b'>' | b'&' | b'|')) {
-                    i += 1;
+        }
+        self.calls.append(&mut redirects);
+        Ok(())
+    }
+
+    fn compound(&mut self, word: &str) -> Result<()> {
+        match word {
+            "" => {
+                self.token(b'(')?;
+                ensure!(self.peek(0) != b'(');
+                self.body(&[])?;
+                self.token(b')')
+            }
+            "{" => {
+                self.body(&["}"])?;
+                self.reserved("}")
+            }
+            "if" => {
+                loop {
+                    self.body(&["then"])?;
+                    self.reserved("then")?;
+                    self.body(&["elif", "else", "fi"])?;
+                    if self.literal() != "elif" {
+                        break;
+                    }
+                    self.i += 4;
                 }
-                redirect = true;
-                need = false;
-                operands += 1;
+                if self.literal() == "else" {
+                    self.i += 4;
+                    self.body(&["fi"])?;
+                }
+                self.reserved("fi")
             }
-            _ => {
-                let start = i;
-                let mut quote = None;
-                while i < b.len() {
-                    let c = b[i];
-                    match quote {
-                        Some(b'\'') if c == b'\'' => quote = None,
-                        Some(b'\'') => {}
-                        Some(_) if c == b'"' => quote = None,
-                        None if matches!(c, b' ' | b'\t' | b'&' | b'|' | b';' | b'<' | b'>') => {
+            "while" | "until" => {
+                self.body(&["do"])?;
+                self.reserved("do")?;
+                self.body(&["done"])?;
+                self.reserved("done")
+            }
+            "for" => {
+                self.space();
+                let variable = self.literal();
+                ensure!(name(variable.as_bytes()));
+                self.i += variable.len();
+                self.space();
+                if self.literal() == "in" {
+                    self.i += 2;
+                    self.space();
+                    while !matches!(self.peek(0), 0 | b';' | b'&' | b'|' | b')') {
+                        self.word()?;
+                        self.space();
+                    }
+                }
+                if self.peek(0) == b';' {
+                    self.i += 1;
+                }
+                self.reserved("do")?;
+                self.body(&["done"])?;
+                self.reserved("done")
+            }
+            "case" => {
+                self.space();
+                self.word()?;
+                self.reserved("in")?;
+                loop {
+                    self.space();
+                    if self.literal() == "esac" {
+                        break;
+                    }
+                    if self.peek(0) == b'(' {
+                        self.i += 1;
+                    }
+                    loop {
+                        self.space();
+                        self.word()?;
+                        self.space();
+                        if self.peek(0) != b'|' {
                             break;
                         }
-                        None if matches!(c, b'(' | b')' | b'`' | b'#' | b'!' | b'{' | b'}') => {
-                            // A brace inside a word is literal; `#` starts a comment only at a word start.
-                            ensure!(
-                                matches!(c, b'{' | b'}' | b'#' | b'!')
-                                    && i > start
-                                    && !matches!(b[i - 1], b'$')
-                            );
-                        }
-                        None | Some(_) if c == b'\\' => {
-                            ensure!(i + 1 < b.len());
-                            i += 1;
-                        }
-                        None if c == b'\'' || c == b'"' => quote = Some(c),
-                        _ if c == b'`' => bail!("command substitution"),
-                        _ => {}
+                        self.i += 1;
                     }
-                    if c == b'$' && quote != Some(b'\'') {
-                        let rest = &b[i + 1..];
-                        let n = if rest.first() == Some(&b'{') {
-                            let close = rest.iter().position(|&x| x == b'}');
-                            let close = close.ok_or_else(|| anyhow::anyhow!("parameter"))?;
-                            ensure!(close > 1 && name(&rest[1..close]));
-                            close + 1
-                        } else {
-                            let n = rest
-                                .iter()
-                                .take_while(|x| x.is_ascii_alphanumeric() || **x == b'_')
-                                .count();
-                            ensure!(n > 0 && !rest[0].is_ascii_digit());
-                            n
-                        };
-                        i += n;
+                    self.token(b')')?;
+                    self.list(&["esac"])?;
+                    if !self.text[self.i..].starts_with(";;") {
+                        break;
                     }
-                    i += 1;
+                    ensure!(self.peek(2) != b'&');
+                    self.i += 2;
                 }
-                ensure!(quote.is_none());
-                let word = &text[start..i];
-                need = false;
-                if redirect {
-                    redirect = false;
-                    continue;
-                }
-                // A descriptor number written directly before `<` or `>` belongs to the redirect.
-                if matches!(b.get(i), Some(b'<' | b'>')) && word.bytes().all(|x| x.is_ascii_digit())
-                {
-                    continue;
-                }
-                if assigning && let Some((key, _)) = word.split_once('=') {
-                    // An indexed assignment is an array element.
-                    ensure!(!key.contains('['));
-                    if name(key.strip_suffix('+').unwrap_or(key).as_bytes()) {
-                        assigned = true;
-                        operands += 1;
-                        continue;
+                self.reserved("esac")
+            }
+            // A declaration builtin is a DeclClause, not a call.
+            _ => {
+                self.space();
+                while !matches!(self.peek(0), 0 | b';' | b'&' | b'|' | b')') && !self.redirects() {
+                    let word = self.word()?;
+                    if let Some(key) = assignment(word)? {
+                        ensure!(key || word.starts_with('=') || word.contains('{'));
                     }
+                    self.space();
                 }
-                if words.is_empty() {
-                    ensure!(
-                        !matches!(
-                            word,
-                            "if" | "then"
-                                | "else"
-                                | "elif"
-                                | "fi"
-                                | "do"
-                                | "done"
-                                | "case"
-                                | "esac"
-                                | "while"
-                                | "until"
-                                | "for"
-                                | "select"
-                                | "function"
-                                | "in"
-                                | "[["
-                                | "]]"
-                                | "time"
-                                | "coproc"
-                                | "let"
-                                | "{"
-                                | "}"
-                        ) && !word.starts_with('#')
-                    );
-                }
-                assigning = false;
-                words.push(word.to_owned());
-                operands += 1;
+                Ok(())
             }
         }
     }
-    ensure!(!redirect && !need);
-    end(&mut words, &mut assigning, &mut assigned)?;
-    Ok(calls)
+
+    fn simple(&mut self, redirects: &mut Vec<Vec<String>>) -> Result<()> {
+        let at = self.calls.len();
+        let mut words = Vec::new();
+        loop {
+            self.space();
+            if self.redirect(redirects)? {
+                continue;
+            }
+            if matches!(self.peek(0), 0 | b';' | b'&' | b'|' | b')') {
+                break;
+            }
+            let word = self.word()?;
+            if !words.is_empty() || assignment(word)? != Some(true) {
+                words.push(word.to_owned());
+            }
+        }
+        if !words.is_empty() {
+            self.calls.insert(at, words);
+        }
+        Ok(())
+    }
+
+    fn redirects(&self) -> bool {
+        let rest = self.text[self.i..].trim_start_matches(|c: char| c.is_ascii_digit());
+        rest.starts_with(['<', '>']) || self.text[self.i..].starts_with("&>")
+    }
+
+    fn redirect(&mut self, nested: &mut Vec<Vec<String>>) -> Result<bool> {
+        if !self.redirects() {
+            return Ok(false);
+        }
+        while self.peek(0).is_ascii_digit() {
+            self.i += 1;
+        }
+        self.i += match (self.peek(0), self.peek(1), self.peek(2)) {
+            (b'<', b'<', _) | (b'<' | b'>', b'(', _) | (_, b'>', b'|' | b'!') | (b'>', b'!', _) => {
+                bail!("redirect")
+            }
+            (b'&', _, b'>') => {
+                ensure!(!matches!(self.peek(3), b'|' | b'!'));
+                3
+            }
+            (b'&', ..) | (b'>', b'>' | b'|' | b'&', _) | (b'<', b'&' | b'>', _) => 2,
+            _ => 1,
+        };
+        self.space();
+        let calls = std::mem::take(&mut self.calls);
+        self.word()?;
+        nested.append(&mut std::mem::replace(&mut self.calls, calls));
+        Ok(true)
+    }
+
+    fn word(&mut self) -> Result<&'a str> {
+        let start = self.i;
+        loop {
+            match self.peek(0) {
+                0 | b' ' | b'\t' | b';' | b'&' | b'|' | b')' => break,
+                // `{name}` or a number before a redirect belongs to it.
+                b'<' | b'>' => {
+                    ensure!(self.text.as_bytes()[start] != b'{');
+                    break;
+                }
+                b'(' => bail!("function, array or pattern"),
+                c => {
+                    self.part(false)?;
+                    // In a nested command, `#` right after a quote or expansion is a comment.
+                    ensure!(self.depth == 1 || self.peek(0) != b'#' || !b"'\"$`".contains(&c));
+                }
+            }
+        }
+        ensure!(self.i > start);
+        Ok(&self.text[start..self.i])
+    }
+
+    fn part(&mut self, quoted: bool) -> Result<()> {
+        match self.peek(0) {
+            0 => bail!("unexpected end"),
+            b'\\' => {
+                ensure!(self.peek(1) != 0);
+                self.i += 2;
+            }
+            b'\'' if !quoted => {
+                let end = self.text[self.i + 1..].find('\'');
+                self.i += end.ok_or_else(|| anyhow::anyhow!("quote"))? + 2;
+            }
+            b'"' => {
+                self.i += 1;
+                while self.peek(0) != b'"' {
+                    self.part(true)?;
+                }
+                self.i += 1;
+            }
+            b'$' => self.dollar(quoted)?,
+            b'`' => {
+                let rest = &self.text[self.i + 1..];
+                let end = rest.find('`').ok_or_else(|| anyhow::anyhow!("backquote"))?;
+                // Backslashes are unescaped before the nested command is read.
+                ensure!(!rest[..end].contains('\\'));
+                let mut inner = Shell {
+                    text: &rest[..end],
+                    i: 0,
+                    depth: self.depth,
+                    calls: std::mem::take(&mut self.calls),
+                };
+                inner.list(&[])?;
+                ensure!(inner.i == end);
+                self.calls = inner.calls;
+                self.i += end + 2;
+            }
+            _ => self.i += 1,
+        }
+        Ok(())
+    }
+
+    fn variable(&mut self) -> &'a str {
+        let rest = &self.text[self.i..];
+        let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_');
+        let found = &rest[..end.unwrap_or(rest.len())];
+        self.i += found.len();
+        found
+    }
+
+    fn dollar(&mut self, quoted: bool) -> Result<()> {
+        self.i += 1;
+        match self.peek(0) {
+            b'(' if self.peek(1) == b'(' => {
+                static SUM: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                    let value = r"[ \t]*(?:[0-9]+|\$?[A-Za-z_][A-Za-z0-9_]*)[ \t]*";
+                    regex::Regex::new(&format!(r"^\(\({value}(?:[-+*/%]{value})*\)\)")).unwrap()
+                });
+                let sum = SUM.find(&self.text[self.i..]);
+                self.i += sum.ok_or_else(|| anyhow::anyhow!("arithmetic"))?.len();
+            }
+            b'(' => {
+                self.i += 1;
+                self.list(&[])?;
+                self.token(b')')?;
+            }
+            b'{' => {
+                self.i += 1;
+                self.parameter()?;
+            }
+            b'[' => bail!("arithmetic"),
+            b'\'' | b'"' if !quoted => bail!("quote"),
+            c if c.is_ascii_alphabetic() || c == b'_' => {
+                self.variable();
+            }
+            c if c.is_ascii_digit() || b"@*#$?!-".contains(&c) => self.i += 1,
+            // A lone `$` is literal.
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn parameter(&mut self) -> Result<()> {
+        let length = self.peek(0) == b'#';
+        self.i += usize::from(length);
+        let variable = self.variable().as_bytes();
+        ensure!(name(variable) || !variable.is_empty() && variable.iter().all(u8::is_ascii_digit));
+        ensure!(!length || self.peek(0) == b'}');
+        let (operator, next) = (self.peek(0), self.peek(1));
+        self.i += 1;
+        match operator {
+            b'}' => return Ok(()),
+            b':' if b"-=?+".contains(&next) => self.i += 1,
+            b':' => {
+                let slice = regex!(r"^[0-9]+(?::[0-9]+)?\}").find(&self.text.as_bytes()[self.i..]);
+                self.i += slice.ok_or_else(|| anyhow::anyhow!("slice"))?.len();
+                return Ok(());
+            }
+            b'-' | b'=' | b'?' | b'+' => {}
+            b'#' | b'%' | b'^' | b',' => self.i += usize::from(next == operator),
+            b'/' => {
+                self.i += usize::from(next == b'/');
+                while !matches!(self.peek(0), b'/' | b'}') {
+                    self.part(false)?;
+                }
+                self.i += usize::from(self.peek(0) == b'/');
+            }
+            _ => bail!("parameter"),
+        }
+        while self.peek(0) != b'}' {
+            self.part(false)?;
+        }
+        self.i += 1;
+        Ok(())
+    }
+}
+
+/// Whether a word starts with a valid `NAME=` or `NAME+=`; `None` without a literal `=`. Array
+/// elements are errors.
+fn assignment(word: &str) -> Result<Option<bool>> {
+    let literal = &word[..word.find(['\'', '"', '$', '`']).unwrap_or(word.len())];
+    let Some((key, _)) = literal.split_once('=') else {
+        let element = literal.split_once('[');
+        ensure!(!element.is_some_and(|(key, _)| name(key.as_bytes())));
+        return Ok(None);
+    };
+    let valid = name(key.strip_suffix('+').unwrap_or(key).as_bytes());
+    ensure!(valid || !literal.contains('['));
+    Ok(Some(valid))
 }
 
 fn name(s: &[u8]) -> bool {
@@ -1061,16 +1359,9 @@ fn instruction(line: &str, start: usize, original: Option<&str>) -> Option<Value
         "env" => values = values.into_iter().step_by(3).collect(),
         "from" => {
             // Trivy names the stage after the original line, flags included.
-            let joined = flags
-                .iter()
-                .copied()
-                .chain(values.iter().map(String::as_str))
-                .collect::<Vec<_>>()
-                .join(" ");
-            if original != Some(&format!("FROM {joined}")) {
-                return None;
-            }
-            name = Some(joined);
+            let original = original?;
+            let named = original.strip_prefix("FROM ").unwrap_or(original).trim();
+            name = Some(named.to_owned());
         }
         "arg" | "user" | "workdir" | "expose" | "copy" | "add" | "run" => {}
         _ => values.clear(),
@@ -1372,7 +1663,6 @@ fn dockerfile_lines_flags_and_fallback() {
         ("Dockerfile", "FROM a b\n"),
         ("Dockerfile", "FROM scratch\nSHELL /bin/sh -c\n"),
         ("Dockerfile", "FROM scratch\nRUN [\"a\", 1]\n"),
-        ("Dockerfile", "FROM  scratch\n"),
         ("Dockerfile", "FROM scratch \\\n  AS base\n"),
         ("Dockerfile", "FROM scratch\nCOPY one\n"),
         ("Dockerfile", "FROM scratch\nONBUILD RUN id\n"),
@@ -1390,6 +1680,18 @@ fn dockerfile_lines_flags_and_fallback() {
     let env = parse("Dockerfile", "FROM scratch\nENV A=1 B=\"2 3\"\nARG A=b=c\n").unwrap();
     assert_eq!(env[1]["args"], serde_json::json!(["A", "B"]));
     assert_eq!(env[2]["args"], serde_json::json!(["A=b=c"]));
+    for (line, name) in [
+        ("FROM $IMAGE ", "$IMAGE"),
+        ("FROM  a   AS  b", "a   AS  b"),
+        ("from a as b", "from a as b"),
+        (
+            "FROM --platform=linux/amd64\ta",
+            "--platform=linux/amd64\ta",
+        ),
+    ] {
+        let from = parse("Dockerfile", &format!("ARG IMAGE\n{line}\n")).unwrap();
+        assert_eq!(from[1]["name"], name);
+    }
     let shell = parse(
         "Containerfile",
         "FROM scratch\nRUN [\"sh\", \"-c\", \"id\"]\nCMD id\nRUN not [json\n",
@@ -1468,4 +1770,72 @@ fn healthcheck_flags_follow_buildkit() {
     assert!(!parsed("HEALTHCHECK --unknown=1 CMD true"));
     assert!(!parsed("HEALTHCHECK --interval=1s NONE"));
     assert!(parsed("HEALTHCHECK NONE"));
+}
+
+#[test]
+fn shell_calls_follow_trivy() {
+    let calls = |text: &str| {
+        shell(text).map(|calls| {
+            let calls: Vec<_> = calls.iter().map(|words| words.join(" ")).collect();
+            calls.join(" ; ")
+        })
+    };
+    for (text, want) in [
+        (
+            "A=$(b $(c)) d \"$(e)\" > $(f) `g`",
+            "d \"$(e)\" `g` ; b $(c) ; c ; e ; g ; f",
+        ),
+        (
+            "if ! a; then b; elif c; then d; else e; fi && f",
+            "a ; b ; c ; d ; e ; f",
+        ),
+        ("for x in $(a) b; do c $x; done | d", "a ; c $x ; d"),
+        ("while a; do b; done; until c; do d; done", "a ; b ; c ; d"),
+        ("case $x in a|b) c ;; (*) d; esac", "c ; d"),
+        ("(a; { b; }) 2>&1 | c &>/dev/null", "a ; b ; c"),
+        (
+            "export A=$(b) && find . -exec rm {} \\;",
+            "b ; find . -exec rm {} \\;",
+        ),
+        ("[ ! -f a ] || b # c; d", "[ ! -f a ] ; b"),
+        (
+            "a ${b:-$(c)} ${d%.*} ${e//./_} $((f + 1)) g$",
+            "a ${b:-$(c)} ${d%.*} ${e//./_} $((f + 1)) g$ ; c",
+        ),
+        ("A=1", ""),
+        (">a", ""),
+        ("sed s#\"$a\"#b#", "sed s#\"$a\"#b#"),
+        (">$(a) b", "b ; a"),
+    ] {
+        assert_eq!(calls(text).unwrap(), want, "{text}");
+    }
+    for text in [
+        "a &&",
+        "a ;; b",
+        "(a",
+        "$(a",
+        "a)",
+        "if a; fi",
+        "for x in a; b",
+        "then",
+        "a() { b; }",
+        "a=(b)",
+        "[[ a ]]",
+        "a <(b)",
+        "a <<b",
+        "!(a)",
+        "a @(b|c)",
+        "{ a; } b",
+        "a[1]=b",
+        ">a if b; then c; fi",
+        ">a (b)",
+        "$(a \"b\"#c)",
+        ">a export b",
+        "\"a",
+        "`a \\`b\\``",
+        "\u{e9}",
+    ] {
+        assert!(calls(text).is_err(), "{text}");
+    }
+    assert!(shell(&"(".repeat(100_000)).is_err());
 }

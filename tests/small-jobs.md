@@ -790,6 +790,50 @@ The gem `scan` was slower in four of seven pairs, by up to 29 ms. Peak
 memory in the `library` scan is set by another process and didn't change.
 Hono and Brakeman are excluded because their coverage is incomplete.
 
+### Lock reader timings
+
+Compared with `0302935` on Linux arm64 with two CPUs, 3 GiB and no network, in
+fresh processes. The inputs are three pinned repositories from the
+[guiding panel](stateless.md#fallbacks-on-unseen-repositories) that stopped
+needing Trivy: `openai/symphony` (`mix.lock`), `jordanbaird/Ice`
+(`Package.resolved`) and `TauricResearch/TradingAgents` (a licence ID). Pairs
+alternate after one discarded pair. Every job was complete, and JSON, SARIF and
+normalized inventories matched.
+
+| Input and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Ice, `scan` | −131.0 | −184.6 | −54.5 | −9.9 | 7 of 7 |
+| Ice, saved recheck | −57.1 | −105.5 | −53.9 | −21.0 | 7 of 7 |
+| TradingAgents, `scan` | −16.0 | −95.0 | −7.9 | −6.9 | 5 of 7 |
+| TradingAgents, saved recheck | −48.5 | −51.5 | −86.4 | −28.7 | 7 of 7 |
+| symphony, `scan` | +2.1 | −94.7 | −30.7 | −24.9 | 10 of 20 |
+| symphony, saved recheck | −5.8 | −79.6 | −43.8 | −22.6 | 15 of 20 |
+
+Other work ran on the host. A first run of seven symphony pairs measured
++22.9 ms and +23.5 ms of wall time, with single jobs from 109 to 564 ms, so it
+was repeated with 20. The symphony scan is no faster: Trivy overlapped other
+work there. These repositories were picked because they changed, so the savings
+don't apply to scans that still fall back.
+
+### Configuration fallback timings
+
+Compared with `7fa8398` in the same setup. The inputs are three pinned
+repositories from the [guiding panels](stateless.md#configuration-files-on-unseen-repositories)
+whose configuration files stopped needing Trivy: `matteocrippa/awesome-swift`
+(JSON), `phoenixframework/phoenix` (a Dockerfile) and `wagoodman/dive`
+(`.tar` archives). Every scan was complete, and JSON, SARIF and normalized
+inventories matched.
+
+| `scan` | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| awesome-swift | −375.5 | −495.5 | −176.1 | −133.0 | 7 of 7 |
+| phoenix | −109.0 | −440.0 | −109.1 | −98.5 | 7 of 7 |
+| dive | −181.5 | −440.7 | −11.5 | −104.5 | 7 of 7 |
+
+`dive` still runs Trivy for its packages, so its largest process barely
+changes. Other work ran on the host. These repositories were picked because
+they changed; scans that never needed Trivy for configuration save nothing.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

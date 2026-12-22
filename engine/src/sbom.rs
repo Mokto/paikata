@@ -183,7 +183,7 @@ fn parse_saved(bytes: &[u8], mode: Read<'_>) -> Result<Value> {
 fn read_saved(
     ctx: &Context,
     links: &mut Vec<dependency::Link>,
-) -> Result<(Value, Recheck, Option<deps::Saved>)> {
+) -> Result<(Value, Recheck, Result<deps::Saved, &'static str>)> {
     let path = path(ctx);
     let deployed = matches!(ctx.cli.command, Mode::Deployed { .. });
     let cached = ctx.cli.cached_databases()
@@ -225,12 +225,14 @@ fn read_saved(
     };
     if deployed || matches!(Recheck::from_bom(&bom), Recheck::Image(_)) {
         let licenses = bytes.and_then(|b| crate::image::saved_licenses(&bom, &b));
-        Ok((bom, Recheck::Image(licenses), None))
+        Ok((bom, Recheck::Image(licenses), Err("inventory")))
     } else {
-        let native = bytes.and_then(|b| ctx.cli.timed("deps", || deps::Saved::decode(&bom, &b)));
+        let native = bytes
+            .ok_or("inventory")
+            .and_then(|b| ctx.cli.timed("deps", || deps::Saved::decode(&bom, &b)));
         let licenses = native
             .as_ref()
-            .is_some_and(deps::Saved::bundler_without_license_evidence)
+            .is_ok_and(deps::Saved::bundler_without_license_evidence)
             .then(crate::image::SavedLicenses::default);
         Ok((bom, Recheck::Source(licenses), native))
     }
@@ -270,10 +272,10 @@ pub fn packages(
             match read_saved(ctx, &mut links) {
                 Ok((bom, recheck, native)) => (Some(bom), recheck, native),
                 Err(_) if saved => anyhow::bail!("invalid CycloneDX input"),
-                Err(_) => (None, Recheck::Image(None), None),
+                Err(_) => (None, Recheck::Image(None), Err("inventory")),
             }
         } else {
-            (generated.bom, Recheck::Image(None), None)
+            (generated.bom, Recheck::Image(None), Err("inventory"))
         };
     let verified = if let Some(scan) = source {
         let scan = ctx.cli.timed("osv_inventory", || {
@@ -290,14 +292,14 @@ pub fn packages(
                     return;
                 }
                 let reason = match native.map(|input| ctx.cli.timed("deps", || input.check(ctx))) {
-                    Some(Some((findings, rows))) => {
+                    Ok(Some((findings, rows))) => {
                         report.findings.extend(findings);
                         snapshot = Some(rows);
                         return;
                     }
-                    Some(None) => "advisories",
-                    None if !ctx.cli.cached_databases() => "online",
-                    None => "inventory",
+                    Ok(None) => "advisories",
+                    Err(_) if !ctx.cli.cached_databases() => "online",
+                    Err(part) => part,
                 };
                 if saved && matches!(recheck, Recheck::Source(_)) {
                     ctx.cli.fallback("recheck", reason);

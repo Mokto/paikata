@@ -1,6 +1,7 @@
-//! Trivy 0.77.0 matches installed npm prereleases with go-npm-version (prereleases included) and
-//! RubyGems prereleases with go-gem-version, both built on go-version's parts (all Apache-2.0,
-//! see engine/src/image/trivy.LICENSE).
+//! Trivy 0.77.0 matches installed npm prereleases with go-npm-version (prereleases included),
+//! RubyGems prereleases with go-gem-version, and Cargo, Pub, Hex and Swift versions with
+//! go-version, whose parts the other two share (all Apache-2.0, see
+//! engine/src/image/trivy.LICENSE).
 //! These are ports of that behaviour. Input outside the grammar both accept returns None, so the
 //! package stays on Trivy.
 
@@ -505,7 +506,208 @@ fn gem(installed: &str, constraint: &str) -> Option<bool> {
     Some(matched)
 }
 
-/// Trivy's `IsVulnerable` for an installed npm or RubyGems version, or None to leave it to Trivy.
+#[derive(Clone, Debug)]
+struct Generic {
+    segments: Vec<u64>,
+    pre: Parts,
+}
+
+fn generic_version(s: &str) -> usize {
+    let digit = |b: u8| b.is_ascii_digit();
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+    let mut at = usize::from(s.starts_with('v'));
+    if run(&s[at..], digit) == 0 {
+        return 0;
+    }
+    at += run(&s[at..], digit);
+    while s[at..].starts_with('.') && run(&s[at + 1..], digit) > 0 {
+        at += 1 + run(&s[at + 1..], digit);
+    }
+    let dash = usize::from(s[at..].starts_with('-'));
+    let next = s[at + dash..].bytes().next();
+    if next.is_some_and(|b| b.is_ascii_alphabetic() || dash == 1 && b.is_ascii_digit()) {
+        at += dash + run(&s[at + dash..], ident);
+        while s[at..].starts_with('.') && run(&s[at + 1..], ident) > 0 {
+            at += 1 + run(&s[at + 1..], ident);
+        }
+    } else if dash == 1 {
+        return 0;
+    }
+    if s[at..].starts_with('+') && run(&s[at + 1..], ident) > 0 {
+        at += 1 + run(&s[at + 1..], ident);
+        while s[at..].starts_with('.') && run(&s[at + 1..], ident) > 0 {
+            at += 1 + run(&s[at + 1..], ident);
+        }
+    }
+    // go-version also accepts `~` inside these identifiers.
+    if s[at..].starts_with('~') { 0 } else { at }
+}
+
+impl Generic {
+    fn new(s: &str) -> Option<Self> {
+        if s.is_empty() || generic_version(s) != s.len() {
+            return None;
+        }
+        let s = s.strip_prefix('v').unwrap_or(s);
+        let s = s.split_once('+').map_or(s, |(version, _)| version);
+        let end = s
+            .find(|c: char| !c.is_ascii_digit() && c != '.')
+            .unwrap_or(s.len());
+        let pre = &s[end..];
+        let pre = pre.strip_prefix('-').unwrap_or(pre);
+        let items = if pre.is_empty() {
+            Vec::new()
+        } else {
+            pre.split('.').map(Part::new).collect::<Option<Vec<_>>>()?
+        };
+        if items.iter().any(Part::any) {
+            return None;
+        }
+        Some(Self {
+            segments: s[..end].split('.').map(digits).collect::<Option<_>>()?,
+            pre: Parts {
+                nil: items.is_empty(),
+                items,
+            },
+        })
+    }
+
+    fn cmp(&self, other: &Self) -> Ordering {
+        for i in 0..self.segments.len().max(other.segments.len()) {
+            let part = |v: &Self| v.segments.get(i).copied().unwrap_or(0);
+            let order = part(self).cmp(&part(other));
+            if order != Equal {
+                return order;
+            }
+        }
+        prerelease(&self.pre, &other.pre)
+    }
+
+    fn bump(&self, at: usize, keep: bool) -> Option<Self> {
+        let mut v = self.clone();
+        v.segments[at] = v.segments[at].checked_add(1)?;
+        v.segments[at + 1..].fill(0);
+        if !keep {
+            v.pre = Parts {
+                items: Vec::new(),
+                nil: false,
+            };
+        }
+        Some(v)
+    }
+
+    fn pessimistic(&self) -> Option<Self> {
+        match self.segments.len() {
+            // go-version keeps the prerelease when it bumps the last segment here.
+            1 => self.bump(0, true),
+            n => self.bump(n - 2, false),
+        }
+    }
+
+    fn tilde(&self) -> Option<Self> {
+        match self.segments.len() {
+            2 => self.bump(1, true),
+            _ => self.pessimistic(),
+        }
+    }
+
+    fn caret(&self) -> Option<Self> {
+        let last = self.segments.len() - 1;
+        self.bump(
+            self.segments.iter().position(|&n| n != 0).unwrap_or(last),
+            false,
+        )
+    }
+}
+
+fn generic(installed: &str, constraint: &str) -> Option<bool> {
+    let v = Generic::new(installed)?;
+    let mut groups = Vec::new();
+    for group in constraint.split("||") {
+        if group.contains('|') {
+            return None;
+        }
+        let ops = [
+            ">=", "=>", "<=", "=<", "==", "!=", "~>", ">", "<", "=", "~", "^",
+        ];
+        let mut parsed = Vec::new();
+        for (op, raw) in comparators(group, &ops, generic_version)? {
+            parsed.push((op, Generic::new(raw)?));
+        }
+        groups.push(parsed);
+    }
+    let mut matched = false;
+    for group in groups {
+        let mut all = true;
+        for (op, c) in group {
+            let order = v.cmp(&c);
+            all &= match op {
+                "" | "=" | "==" => order == Equal,
+                "!=" => order != Equal,
+                ">" => order == Greater,
+                "<" => order == Less,
+                ">=" | "=>" => order != Less,
+                "<=" | "=<" => order != Greater,
+                "~>" => order != Less && v.cmp(&c.pessimistic()?) == Less,
+                "~" => order != Less && v.cmp(&c.tilde()?) == Less,
+                "^" => order != Less && v.cmp(&c.caret()?) == Less,
+                _ => return None,
+            };
+        }
+        matched |= all;
+    }
+    Some(matched)
+}
+
+/// Trivy's match of a locked crate against a `Cargo.toml` requirement, with go-version's semver
+/// package. Unlike the npm comparer it leaves out prereleases the requirement doesn't name.
+pub(crate) fn cargo(installed: &str, constraint: &str) -> Option<bool> {
+    let v = installed_npm(installed)?;
+    let bare;
+    let constraint = if Generic::new(constraint).is_some() {
+        bare = format!("^{constraint}");
+        &bare
+    } else if constraint.starts_with('~') || constraint.contains(['=', '<', '>', '^', '*', ',']) {
+        constraint
+    } else {
+        return None;
+    };
+    if constraint.contains('|') {
+        return None;
+    }
+    let ops = [">=", "=>", "<=", "=<", "==", ">", "<", "=", "~", "^"];
+    let mut all = true;
+    for (op, raw) in comparators(constraint, &ops, npm_version)? {
+        let (op, c) = npm_constraint(op, raw)?;
+        let any = c.core.iter().any(Part::any);
+        if (v.is_pre() && !c.is_pre()) || (c.is_pre() && any) {
+            all = false;
+            continue;
+        }
+        let order = v.cmp(&c);
+        all &= match op {
+            "=" => order == Equal,
+            ">" => order == Greater,
+            "<" => {
+                let mut min = c.clone();
+                for part in &mut min.core {
+                    if part.any() {
+                        *part = Part::Num(0);
+                    }
+                }
+                v.cmp(&min) == Less
+            }
+            ">=" => order != Less,
+            "<=" => order != Greater,
+            "~" => order != Less && v.cmp(&c.tilde()?) == Less,
+            "^" => order != Less && v.cmp(&c.caret()?) == Less,
+            _ => return None,
+        };
+    }
+    Some(all)
+}
+
+/// Trivy's `IsVulnerable` for an installed version, or None to leave it to Trivy.
 pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool> {
     let check = |ranges: &[&String]| {
         let joined = ranges
@@ -516,6 +718,7 @@ pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool
         match eco {
             "npm" => npm(installed, &joined),
             "gem" => gem(installed, &joined),
+            "cargo" | "pub" | "hex" | "swift" => generic(installed, &joined),
             _ => None,
         }
     };
@@ -537,7 +740,8 @@ pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool
     Some(!check(&secure)?)
 }
 
-/// Whether Trivy reads `version` as a prerelease these ports handle, outside its supplier buckets.
+/// Whether these ports match `version`: npm, RubyGems and Pub prereleases outside Trivy's supplier
+/// buckets, Cargo versions with a prerelease or build, and every Hex or Swift version they parse.
 pub(in crate::upgrade) fn handled(eco: &str, version: &str) -> bool {
     match eco {
         // Seal Security publishes npm builds as `-spN` and RubyGems builds as `.0.1.spN`.
@@ -551,6 +755,9 @@ pub(in crate::upgrade) fn handled(eco: &str, version: &str) -> bool {
         "gem" => {
             Gem::new(version).is_some_and(|v| !v.strings.is_empty()) && !version.contains(".sp")
         }
+        "cargo" => version.contains(['-', '+']) && Generic::new(version).is_some(),
+        "pub" => Generic::new(version).is_some_and(|v| !v.pre.null()),
+        "hex" | "swift" => Generic::new(version).is_some(),
         _ => false,
     }
 }
@@ -603,6 +810,32 @@ mod tests {
                 "{installed} {constraint}"
             );
         }
+        for (installed, constraint, expected) in [
+            ("1.1.3+spec-1.1.0", "<1.1.3", Some(false)),
+            ("1.1.3+spec-1.1.0", "=1.1.3", Some(true)),
+            ("0.1.0-rc.1", ">= 0.1.0", Some(false)),
+            ("0.1.0-rc.1", "< 0.1.0", Some(true)),
+            ("1.0.0-beta.3", "<1.0.0-beta.10", Some(true)),
+            ("2.0.0-beta", "^1.2.3", Some(true)),
+            ("2.0.0", "^1.2.3", Some(false)),
+            ("0.0.4", "^0.0.3", Some(false)),
+            ("1.2.9", "~> 1.2.3", Some(true)),
+            ("1.9", "~> 1.2", Some(true)),
+            ("1.3.0", "~ 1.2", Some(false)),
+            ("5.0", ">= 4.9, < 5.0.0", Some(false)),
+            ("1.0.0", ">= 0.9.0 < 0.9.5 || = v1.0", Some(true)),
+            ("1.0.0", "< 2.0~a", None),
+            ("1.0.0", "< 1.0.x", None),
+            ("1.0.0", "< 1.0.0--a", None),
+            ("1.0.0-x", "< 1.0.0", None),
+        ] {
+            assert_eq!(
+                generic(installed, constraint),
+                expected,
+                "{installed} {constraint}"
+            );
+        }
+        assert!(handled("cargo", "0.3.0+sdk-1.3.268.0") && !handled("cargo", "1.0.0"));
         assert!(handled("npm", "2.0.0-beta11") && !handled("npm", "2.0.0"));
         assert!(!handled("npm", "1.2.3-sp1") && !handled("npm", "1.2.3-sp2p1"));
         assert!(handled("npm", "1.2.3-spx"));

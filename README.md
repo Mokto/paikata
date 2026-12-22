@@ -308,7 +308,7 @@ configuration helper, with fixed reason names:
 | `check` | `reason` |
 | --- | --- |
 | `packages` | `online`, `settings` (custom advisory settings), `limit`, `unreadable`, `link`, `installed` (`node_modules`, `vendor` and similar), `unsupported_file`, `unpaired_manifest`, `conflicting_locks`, `local_cache`, `reader_<ecosystem>` (the reader declined a lock), `license` (an unsupported licence name or expression), `advisories` (native matching failed) |
-| `recheck` | `online`, `inventory` (the saved inventory isn't a supported native shape), `advisories` |
+| `recheck` | `online`, `advisories`, `supplemental` (packages only OSV-Scanner found, with an ecosystem or version native matching doesn't cover); for a saved inventory also `inventory` (another generator's or an edited file), `manifest` (a lock type native matching doesn't read), `package` (a version, licence or property it doesn't cover) and `graph` (missing or shared references) |
 | `image` | `online`, `settings`, `archive` (not a supported single-image Docker or OCI tar), `limit` (the deadline or more than 2 GiB of expanded layers), `inventory` (another OS, or a file another Trivy analyzer reads), `license`, `advisories` |
 | `config` | `plan`, `dockerfile`, `helper`, `ansible`, `mixed`, `unhandled`, `review` |
 
@@ -1231,11 +1231,13 @@ accepts on `FROM`, `COPY`, `ADD`, `RUN` and `HEALTHCHECK CMD` and their parse-ti
 from `ARG` defaults before the first `FROM`, stage aliases, users, ports,
 working directories, copies, instruction counts, package-manager commands
 and credential names and commands. Policies that read shell words use a
-tokenizer that matches mvdan.cc/sh, Trivy's parser, for simple commands
-joined by `&&`, `||`, `;`, `|` or `&`, with quotes, redirects, assignments,
-`export` and `$NAME` or `${NAME}`. Nested commands, subshells, compound
-statements, comments and other expansions use Trivy, but only when the text
-names a package manager, because otherwise no such policy can match.
+reader that finds the same commands as mvdan.cc/sh, Trivy's parser. It covers
+lists, pipelines, subshells, `if`, `for`, `while` and `case`, nested commands
+in `$( )` or backquotes, redirects, assignments, `export`, comments and the
+common `${ }` forms. Functions, arrays, `[[ ]]`, extended patterns, process
+substitution and array or indirect expansions use Trivy, but only when the text
+names a package manager, because otherwise no such policy can match. See the
+[parser comparison](tests/stateless.md#configuration-files-on-unseen-repositories).
 Heredocs, a custom `escape` directive, `ONBUILD`, quoted flags,
 `HEALTHCHECK` durations other than plain `ns` to `h` terms, inline ignore
 rules (any text with `trivy:` or `tfsec:`; Trivy matches those prefixes
@@ -1346,7 +1348,8 @@ original tree excluding only those files. If any document or instruction
 needs Trivy, the entire file goes to Trivy. Helm charts and detected Ansible
 projects stay together. The native path is bounded to 8,192 YAML documents,
 Dockerfile instructions and Terraform resources combined, 1 MiB per file,
-8 MiB total and 64 containers per Pod. Unsafe exclusions, oversized
+8 MiB total and 64 containers per Pod. JSON up to 16 MiB per file and 64 MiB
+total can still be shown inert. Unsafe exclusions, oversized
 skip lists and cached policy bundles can send the whole tree to Trivy.
 
 Trivy's built-in checks cover only Kubernetes, Dockerfile and cloud inputs,
@@ -1357,9 +1360,12 @@ Terraform plan document. The detectors need keys such as `apiVersion`, `kind`
 and `metadata`, or `Resources`. In YAML, Rust looks for them in every scalar
 of the whole stream, so a key Trivy finds in a `---`-separated part, behind
 an escape or through a merge can't be missed, while comments don't count;
-tags or YAML Rust can't parse fall back to the raw text, where a key
-must appear literally unless a line other than a comment holds an escape or
-a tag, such as `!!binary`. ERB templates are typical. JSON is parsed and
+tags, invalid UTF-8 or YAML Rust can't parse fall back to the raw text, where a
+key must appear literally unless a line other than a comment holds a numeric
+escape, an escaped line break or a tag that could mean `!!binary`. ERB
+templates and custom tags such as `!ENV` are typical. A JSON file is inert when
+its text holds none of the detectors' keys in quotes, nor an escape that could
+spell one, whether or not it is valid. Otherwise it is parsed and
 matched the way Go's `encoding/json` does, including case-insensitive
 struct fields. An ARM parameters file or template without resources is inert
 too: the Azure checks evaluate resources only. JSON with comments is invalid
@@ -1371,7 +1377,10 @@ by name or BuildKit rejects an unknown instruction, such as a template's
 See [classifying declined files](tests/small-jobs.md#declined-files-without-the-go-decoder).
 A tree of inert and native files needs no `trivy config` run. Extensionless and `.ini` files feed only
 Ansible, and Helm templates, `NOTES.txt` and `.helmignore` only charts, so
-they are inert without an Ansible project marker or a `Chart.yaml`.
+they are inert without an Ansible project marker or a `Chart.yaml`. Trivy
+looks for charts in `.tgz` and `.tar.gz` archives; Rust unpacks up to 32 MiB of
+them per scan and leaves the tree to Trivy only if one contains the name
+`Chart.yaml` or can't be read. Trivy ignores plain `.tar` files.
 A YAML file whose first document is a list containing a `hosts` key, a merge
 key or an alias could be a playbook that pulls neighbouring files into a
 project. Rust rules this out only when the first document starts with
@@ -1430,7 +1439,7 @@ and `buildscript-gradle.lockfile` entries, NuGet locks and package
 declarations, simple `go.mod` requirements (Go 1.17 or newer), npm v1–v3
 `package-lock.json`, pnpm v9
 `pnpm-lock.yaml`, Yarn Classic and Berry `yarn.lock`, Bun v1 text
-`bun.lock` files, or a supported Cargo workspace.
+`bun.lock`, `Cargo.lock`, `Package.resolved` and `mix.lock` files.
 It preserves manifest paths, package IDs, recorded relationships and
 matching module checksums from `go.sum`. Go modules can have no requirements,
 pseudo-versions or versioned `gopkg.in` paths.
@@ -1656,7 +1665,7 @@ manifests](tests/stateless.md#unpaired-source-manifests).
 
 Shared OSV extraction supports a mix of these Python inputs, Composer and
 Gradle locks, Maven POMs, NuGet inputs, Bundler, Pub, Go modules, npm, pnpm and
-Yarn locks, or the Cargo layout below. The entire tree must qualify. Python package names
+Yarn locks, and Cargo locks whose crates are local or from crates.io. The entire tree must qualify. Python package names
 must start and end with a letter or digit
 and have no adjacent separators (`.`, `_`, `-`). Gradle and Maven group IDs must
 have no uppercase letters; artifact IDs can use mixed case. These limits
@@ -1671,15 +1680,28 @@ A single other resolution, including Git, local and private registry sources,
 leaves OSV extraction for the whole tree to OSV-Scanner. An installed npm
 version alone does not establish where the package came from.
 
-The [Cargo reader](engine/src/deps/cargo.rs) supports a single root v3 or v4
-`Cargo.lock` with stable releases. Without a manifest, all entries have
-unknown directness. With a matching package manifest, it follows production
-dependencies from the root and explicit workspace members. It resolves
-version-qualified edges and checks simple registry requirements. OSV still
-checks the entire lock, including development dependencies. Only crates.io
+The [Cargo reader](engine/src/deps/cargo.rs) supports v3 and v4 `Cargo.lock`
+files in any directory. Without a `Cargo.toml` beside the lock, all entries
+have unknown directness. With one, it follows Trivy's rules: normal and
+`target.*` dependencies of the root and its workspace members, member globs
+using `*`, inherited versions and dependencies, renamed crates, and Git or path
+dependencies resolved through the lock. Development and build dependencies are
+left out of the inventory, but OSV still checks the entire lock. Only crates.io
 registry entries qualify for [supplemental components](#dependency-ecosystem-coverage).
-Virtual workspaces, member globs, overrides, Git and private registries,
-ambiguous edges and unsupported requirements use the reference tools.
+A Git or private registry source, or a `Cargo.toml` outside every lock's
+workspace, leaves OSV extraction for the tree to OSV-Scanner. Ambiguous edges,
+`[patch.unused]` entries and requirements that differ between platforms use
+the reference tools. Trivy identifies a workspace root without a package by a
+hash of its manifest; Paikata computes the same ID with a port of
+hashstructure v2 ([MIT](engine/src/deps/hashstructure.LICENSE)) for the
+relationship labels and leaves the nameless entry out of the inventory.
+
+The [Swift](engine/src/deps/swift.rs) and [Elixir](engine/src/deps/mix.rs)
+readers keep Trivy's package names and line ranges, without edges. A Swift pin
+to a branch stays on Trivy. Trivy reads the commit of a Git dependency with
+several options in `mix.lock` as its version; the reader does the same. Pub
+locks can include Git dependencies. OSV-Scanner always extracts these trees
+itself.
 
 The [native encoder](engine/src/deps/cyclonedx.rs) emits CycloneDX 1.7
 with Paikata in `metadata.tools`. It preserves Trivy-compatible package
@@ -1708,8 +1730,12 @@ packages under `Node.js`; OSV keeps the lock path. Neither adds a dependency
 path. See [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories).
 Binary `bun.lockb` files are not parsed.
 
+The same applies to npm, Maven, PyPI and Composer packages from any file
+Trivy doesn't read, such as `libs.versions.toml`, `build.gradle` or
+`requirements-dev.txt`.
+
 Flat Cargo additions must likewise pair with matching OSV package properties
-for that lock. Trivy skips packages without a version, so flat npm and PyPI
+for their lock. Trivy skips packages without a version, so flat npm and PyPI
 components for unresolved `package.json` ranges and unpinned requirements
 add no Trivy package. Trivy also ignores `paikata:manifest:incomplete`
 properties. OSV's lookup still reports both as incomplete coverage. OSV package
@@ -1739,11 +1765,11 @@ Unsupported Trivy inputs, local caches that may supply licences or edges,
 installed modules, links and ambiguous syntax leave the tree to Trivy.
 The [file rule](engine/src/scanners/providers.rs) is a superset of the
 pinned `trivy fs --scanners vuln,license` analyzers'
-`Required` checks and the `osv-scanner scan source --offline` extractors'
-`FileRequired` checks: other lock files, SBOMs, other .NET inputs such as
-`*.deps.json` and `Directory.Build.props`, `*requirements*.txt`,
-OS package databases under `etc/`, `usr/`, `var/` and `root/`, Yarn caches and
-egg metadata. Any other file, including executables, is inert for both: Trivy
+`Required` checks: other lock files, SBOMs, other .NET inputs such as
+`*.deps.json`, OS package databases under `etc/`, `usr/`, `var/` and `root/`, Yarn caches and
+egg metadata. Files only OSV-Scanner reads, such as `*requirements*.txt`,
+`Directory.Build.props`, `npm-shrinkwrap.json` and `gems.locked`, don't need
+Trivy, but OSV-Scanner then extracts the tree itself. Any other file, including executables, is inert for both: Trivy
 disables binary analysis for `fs`, and OSV-Scanner's source presets read none.
 A `node_modules` or `vendor` tree containing only `.keep`, `.gitkeep`,
 `README` or `.js` files can pass if no path is a reference input and no
@@ -1773,7 +1799,9 @@ including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity
 prereleases, such as `2.0.0-beta11` and `5.2.0.beta2`, use
 [ports](engine/src/upgrade/advisories/exact.rs) of the comparers Trivy 0.77.0
 applies to them: go-npm-version with prereleases included, and go-gem-version.
-Both rest on go-version's parts (all [Apache-2.0](engine/src/image/trivy.LICENSE),
+Cargo versions with a prerelease or build such as `1.1.3+spec-1.1.0`, Pub
+prereleases, and all Swift and Elixir versions use a port of go-version.
+All rest on go-version's parts (all [Apache-2.0](engine/src/image/trivy.LICENSE),
 the same text as Trivy's). The ports keep the
 libraries' quirks. For example, `^1.2.3` admits `2.0.0-beta` because the
 bump becomes `2.0.0` rather than node-semver's `2.0.0-0`. RubyGems splits
@@ -1782,9 +1810,13 @@ libraries reject is read by Trivy as not vulnerable; the ports decline it
 instead, as they do Seal Security version suffixes and `seal-` gems, so
 those stay on Trivy. See the [differential comparison](tests/stateless.md#installed-prerelease-advisories).
 
-Flat npm packages that OSV finds in files Trivy doesn't read, such as
-`deno.lock`, are checked in Rust as Trivy checks them: unreferenced
-components under `Node.js`. Other ecosystems still go to `trivy sbom`.
+Flat npm, Maven, PyPI and Composer packages that OSV finds in files Trivy
+doesn't read, such as `deno.lock` and Gradle version catalogs, are checked in
+Rust as Trivy checks them: unreferenced components grouped by language. If one
+of them has another ecosystem or a version the matcher declines, all of them go
+to `trivy sbom`. An ecosystem without a known advisory bucket always falls back;
+it is never read as having no advisories. See the
+[fallback panels](tests/stateless.md#fallbacks-on-unseen-repositories).
 
 ### Native image checks
 

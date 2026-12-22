@@ -2077,13 +2077,119 @@ licence evidence still runs `trivy sbom`. So do Seal Security builds,
 constraints outside the grammar and supplemental packages from ecosystems
 other than npm. See the [timings](small-jobs.md#installed-prerelease-timings).
 
+## Fallbacks on unseen repositories
+
+The 35 development snapshots ran without Trivy, but they had shaped every
+reader. A first panel of 42 public repositories used a fixed rule: for 14
+languages, the three most-starred active projects under 40 MB with a
+dependency file, excluding any named in this repository. On `a946d35`, only 6
+of 42 scans ran without Trivy. Reports still matched forced Trivy in all 126
+pairs.
+
+That panel guided the Cargo, Swift, Elixir, Pub, licence and flat-package
+changes. A second panel, chosen by the same rule with no overlap, was first run
+on the finished code and guided none of it. Jobs without a Trivy command:
+
+| Mode | Guiding panel | Unseen panel |
+| --- | ---: | ---: |
+| `sbom` | 13 → 22 | 13 → 18 |
+| `scan` | 6 → 16 | 5 → 10 |
+| Saved recheck | 17 → 30 | 13 → 19 |
+
+The unseen column is the better estimate for new repositories, and neither is
+a production rate. On both panels all 252 jobs, ordinary and forced, matched
+the earlier build on exit status, incomplete scopes, library counts, JSON and
+SARIF. Complete scans stayed at 17 and 18 of 42. Symlinks were not copied. The
+saved rechecks read the inventory of the forced scan.
+
+After merging `bab5715`, three jobs on the unseen panel differed: both `jadx`
+scans and one Seal scan. On a busy host, Opengrep reached its time limit on
+`SmaliTokenMaker.java` or `PreferenceUtil.kt` and the report recorded
+`source_analysis_limit_reached`. With less CPU, `bab5715` alone produced the
+same two reports byte for byte. Findings didn't change. The other 711 of 714
+jobs on the three panels matched, and complete scans were 19 of 42 on both.
+
+The first build of the Swift and Elixir readers returned no Trivy advisories:
+the database lookup skipped bucket names it didn't know. OSV reported the same
+vulnerabilities, so counts matched and only the report hashes differed. An
+unknown bucket now fails the lookup, and
+[check_native_locks](ecosystems.py) requires the native matcher itself to
+report each ecosystem.
+
+Go programs using Trivy's own packages served as oracles:
+
+| Rule | Agreed | Declined | Differed |
+| --- | ---: | ---: | ---: |
+| Cargo, Pub, Hex and Swift advisory ranges | 75,400 | 38,098 | 0 |
+| `Cargo.toml` requirements | 66,027 | 32,679 | 0 |
+
+The ranges cover 1,169 distinct advisories with derived versions, plus 60,000
+generated pairs. The 78 added licence IDs are those Trivy keeps unchanged as
+SPDX IDs, with its category and severity.
+
+The most common remaining causes on the unseen panel are packages only OSV
+finds with an ecosystem or version the matcher doesn't cover (9 scans),
+configuration files the native checks decline (9) and lock features across
+eleven formats.
+See the [timings](small-jobs.md#lock-reader-timings).
+
+## Configuration files on unseen repositories
+
+On `7fa8398`, configuration files sent 21 of the 84 scans above to Trivy. Four
+causes covered most of them: shell syntax in `RUN`, JSON that was large or
+invalid, YAML with custom tags, templates or invalid UTF-8, and `.tar` or
+`.tar.gz` files that might hold a Helm chart. Both panels guided the changes. A new panel
+of 42, chosen by the same rule with no overlap, was first run on the finished
+code and guided none of it.
+
+| Jobs | Two guiding panels (84) | Unseen panel (42) |
+| --- | ---: | ---: |
+| Scans needing Trivy for configuration | 21 → 6 | 12 → 5 |
+| Scans without a Trivy command | 26 → 30 | 19 → 20 |
+
+Most of these scans still need Trivy for their packages, so few become free of
+it. Complete scans didn't change: 38 of 84 and 17 of 42.
+
+Four of the 756 jobs differed from `7fa8398`. One forced `jadx` scan on the
+baseline differed from the other three `jadx` scan reports. The other three
+jobs are the forced scan of `tashfeenahmed/freellmapi` and the two rechecks of
+its inventory. Its npm lock has
+[duplicate installations](#duplicate-npm-installations): ten forced scans on
+`7fa8398` alone gave the same two reports five times each, differing in
+dependency paths. For either inventory, both builds return the same recheck
+report, but only one can be read without Trivy, so that count went from 28 to
+27 of 42.
+
+The shell reader was compared with Trivy's own `sh.parse_commands`:
+
+| Commands | Agreed | Declined | Rejected by both | Differed |
+| --- | ---: | ---: | ---: | ---: |
+| Public `RUN` lines | 1,004 | 2 | 46 | 0 |
+| Mutations of them | 26,338 | 147 | 15,140 | 0 |
+| Generated | 29,127 | 27,796 | 87,303 | 0 |
+
+The earlier tokenizer accepted 881 of the 1,006 public commands Trivy can
+parse. An earlier run found two errors, now covered by
+`shell_calls_follow_trivy`: `!(` starts an extended pattern, and inside
+`$( )` a `#` right after a closing quote starts a comment.
+
+Each of 422 distinct Dockerfiles and 738 YAML or JSON files was also scanned
+alone. JSON and SARIF matched forced Trivy for all 1,160. Trivy still read 69
+Dockerfiles, 44 of them with heredocs, mostly from BuildKit's tests, and one
+Kubernetes file with octal modes such as `0440`.
+
+Saved rechecks now name the part of the inventory that needs Trivy. Of the 34
+on the guiding panels, 16 stop at a package's version, licence or property, 15
+at packages only OSV found and 3 at a lock type.
+See the [timings](small-jobs.md#configuration-fallback-timings).
+
 ## Native Dockerfile policies
 
 The Rust evaluator ports each default Dockerfile policy in the pinned
 `trivy-checks` from its Rego source. Regular expressions run with ASCII
 classes as in Go; inputs with a vertical tab, the one class difference, use
-Trivy. Policies that read shell words use a tokenizer for the mvdan.cc/sh
-subset described in the [README](../README.md#incomplete-coverage).
+Trivy. Policies that read shell words use a reader for the mvdan.cc/sh
+constructs described in the [README](../README.md#incomplete-coverage).
 
 Trivy evaluates every Dockerfile in a scan as one batch. `applyRule` stops at
 the first input whose query fails and drops that policy's results for all of

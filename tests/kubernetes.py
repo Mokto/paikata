@@ -571,13 +571,13 @@ for group in ("fail", "pass"):
                     ("other.Dockerfile", "DS-0025"), ("arg.Dockerfile", "DS-0031")} <= found
             assert ("other.Dockerfile", "DS-0009") not in found
             # A Dockerfile left for Trivy joins its batch, so every Dockerfile goes with it.
-            (repo / "subshell.Dockerfile").write_text("FROM scratch\nRUN (apk add curl)\n")
+            (repo / "function.Dockerfile").write_text("FROM scratch\nRUN f() { apk add curl; }; f\n")
             compare_iac(root, repo, partial=[])
             compare_iac(root, repo, mixed=True)
             assert "--skip-files" not in (root / "config-args").read_text().splitlines()
             forced(root, repo, "out")
             # Conflicting global ARG defaults make Trivy's DS001 fail for every Dockerfile.
-            (repo / "subshell.Dockerfile").write_text("ARG A=1\nARG A=2\nFROM alpine\n")
+            (repo / "function.Dockerfile").write_text("ARG A=1\nARG A=2\nFROM alpine\n")
             conflict, _ = compare_iac(root, repo, mixed=True)
             assert not any(r["rule_id"] == "DS-0001" for r in conflict["findings"])
             forced(root, repo, "out")
