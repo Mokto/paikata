@@ -6968,3 +6968,41 @@ policies, and whole scans of them and of 2,767 OWASP Benchmark files return
 the same findings in the same order. Two Android Studio templates that
 aren't valid Kotlin are newly incomplete. Of 11,000 generated programs,
 10,993 match; the other seven each have one extra finding.
+
+## Java and Kotlin taint policies in Rust
+
+The 12 Java and Kotlin policies that follow untrusted data now run in Rust
+too, so these files no longer start Opengrep. It stays in the image for the
+remaining fallbacks. The stripped arm64 executable grew by 655,472 bytes
+(68,984,264 to 69,639,736) and the compressed image layers by 265,776 bytes.
+
+Nine alternating pairs of fresh containers per row, Linux arm64, two CPUs,
+2 GiB, no network, compared with `70451c5`. Medians, before → after. Worker
+rows run ten jobs per container. CPU includes children, RSS is the largest
+process peak and cgroup peak includes the harness and file cache. JSON and
+SARIF were byte-identical in every pair. Other work was running on the
+machine.
+
+| Command | Repository | Wall ms | CPU ms | Max RSS MiB | Cgroup peak MiB |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `scan` | README only | 4.3 → 4.5 | 6.5 → 7.5 | 18.6 → 20.5 | 12.0 → 12.2 |
+| `scan` | One Java file | 92.6 → 38.5 | 99.2 → 41.3 | 98.8 → 29.0 | 49.6 → 16.8 |
+| `scan` | Java and Kotlin fixtures | 453.4 → 112.1 | 536.4 → 131.3 | 188.3 → 41.9 | 136.8 → 26.7 |
+| `run` | Java and Kotlin fixtures | 471.5 → 121.8 | 605.5 → 142.1 | 188.1 → 41.7 | 137.5 → 25.9 |
+| `worker` | One Java file | 87.4 → 38.2 | 93.8 → 40.6 | 98.8 → 29.6 | 51.9 → 19.7 |
+| `worker` | Java and Kotlin fixtures | 356.7 → 85.4 | 385.3 → 100.2 | 189.2 → 42.6 | 139.8 → 29.6 |
+| `scan` | 531 public files | 5,518 → 976 | 10,054 → 1,900 | 253.8 → 71.7 | 240.5 → 67.9 |
+
+A scan without these files gained nothing: its peak RSS rose by 1.9 MiB and
+CPU by 1.0 ms. Private memory of the idle worker rose by 1.1 MiB.
+
+Whole scans of 6,304 Java and 6,408 Kotlin files from 26 public projects and
+of 2,767 OWASP Benchmark files return the same findings in the same order. No
+file is newly incomplete, and 123 files that were incomplete are now read.
+Checked separately on 35,193 public files, the 12 policies give 1,928 of
+Opengrep's 1,929 findings and two others, in two files.
+
+Of 6,000 generated programs, 331 differ. They are denser in recursion than
+real code, and about nine in ten of the differing ones have functions that
+call themselves or each other. 2,000 of them hadn't been used while writing
+the port; 114 of those differ, against 113 and 104 of the others.

@@ -2880,8 +2880,7 @@ also update the [provider](engine/src/scanners/opengrep/javascript.rs)
 and its Opengrep parity tests. See [the JS/TS parity and timing results](tests/small-jobs.md#all-36-javascript-and-typescript-policies).
 
 All 51 Terraform, YAML, Bash, Dockerfile and JSON policies, the 12 for C and
-C++ and 19 of the 31 for Java and Kotlin also run in Rust. The other 12, which
-follow untrusted data, still run in Opengrep.
+C++ and the 31 for Java and Kotlin also run in Rust.
 Instead of a provider per policy, a [matcher](engine/src/scanners/opengrep/formats/matcher.rs)
 reads their patterns from rules.yaml, so changing one needs no Rust change
 beyond the pinned digest. YAML uses the existing granit parser, Dockerfiles
@@ -2901,6 +2900,13 @@ files Opengrep rejects or misreads, such as Cyrillic text in YAML, YAML with a
 byte order mark and `LABEL a=` in a Dockerfile. A C or C++ file that a macro
 keeps from parsing is only a gap if a function that a policy names
 [wasn't read](docs/sast-coverage.md).
+
+Twelve of the Java and Kotlin policies follow untrusted data. The matcher finds
+their sources, sanitizers and sinks, and one
+[engine](engine/src/scanners/opengrep/formats/taint.rs) follows values between
+them within a file, through calls, fields, collections and lambdas. It repeats
+Opengrep's choices, with [known differences](docs/sast-coverage.md) mostly in
+functions that call each other in a circle.
 
 The [Go provider](engine/src/scanners/opengrep/go.rs) evaluates all 21 Go
 policies in Rust. It parses each selected file with Tree-sitter, without

@@ -442,15 +442,14 @@ validation or framework route discovery for other languages.
   in that file still marks `sast` incomplete.
 - Opengrep ignores files over 1,000,000 bytes and its built-in paths (`tests/`,
   `vendor/`, `node_modules/`, minified bundles) without reporting them.
-- The 19 Java and Kotlin policies that match a code pattern run in Rust. The
-  12 taint policies still run in Opengrep, so a file is complete only if both
-  read it. Opengrep's Kotlin parser rejects some valid Kotlin: star-projected callable
-  references (`AbstractHttpConfigurer<*, *>::disable`), the `..<` range
-  operator, function types with a receiver (`Config.() -> Unit`) and calls
-  named like soft keywords (`annotation(...)` in Gradle scripts). Such files
-  mark `sast` incomplete rather than clean; matches elsewhere in them are
-  kept. In spring-petclinic-kotlin and ktor-samples this affected 5 of 247
-  Kotlin files, both before and after the Kotlin policies were added.
+- The Java and Kotlin taint policies follow values as Opengrep does within a
+  file, so they share its gaps. They look into a constructor only for
+  `T x = new T(...)`, and don't follow values through superclasses,
+  `static { }` blocks, Kotlin extension functions or the result of
+  `fun f() = y`. Two differences remain. For functions that call each other in
+  a circle, either version can miss a value the other follows. And the Rust
+  version keeps a value added with `a += b` at the end of a Kotlin lambda,
+  which Opengrep loses after another call.
 - Opengrep's Go taint analysis does not follow calls in `defer` statements
   or values stored in package-level variables, so `defer db.Exec(query)` is
   missed.
@@ -1054,8 +1053,7 @@ measurement where a labelled corpus exists, and an update to this file.
    (`is_numeric`, `typeof` on request fields), destructured request sources,
    Razor views and WebForms controls, shell in Dockerfile `RUN` steps,
    C network sources (`recv`, CGI variables) for taint policies,
-   and template engine sinks. Evaluate a tree-sitter-kotlin
-   fallback for files Opengrep's Kotlin parser rejects.
+   and template engine sinks.
 
 ## Measured fixture coverage
 

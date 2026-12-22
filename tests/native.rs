@@ -9,9 +9,14 @@ use std::{
 };
 
 fn javascript() -> Vec<&'static str> {
+    policies(&["javascript, typescript"])
+}
+
+fn policies(languages: &[&str]) -> Vec<&'static str> {
+    let of = |rule: &str, l: &str| rule.contains(&format!("\n    languages: [{l}]\n"));
     include_str!("../rules.yaml")
         .split("\n  - id: ")
-        .filter(|rule| rule.contains("\n    languages: [javascript, typescript]\n"))
+        .filter(|rule| languages.iter().any(|l| of(rule, l)))
         .filter_map(|rule| rule.lines().next())
         .collect()
 }
@@ -36,6 +41,14 @@ fn row(path: &Path, rule: &str, line: u64, start: u64, end: u64) -> Value {
 }
 
 /// The stub reports every file as scanned except `omitted.py` on fallback.
+/// Opengrep picks the files itself for scripts without an extension.
+const SCRIPT: &str = "#!/usr/bin/env python3\n";
+
+/// Opengrep picks the Python files itself when one is too large; the others stay native.
+fn large() -> String {
+    "#".repeat(1_000_001)
+}
+
 fn scan(
     files: &[(&str, &str)],
     main: impl Fn(&Path) -> Vec<Value>,
@@ -46,6 +59,9 @@ fn scan(
     for (path, src) in files {
         fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
         fs::write(root.join(path), src).unwrap();
+        if src.starts_with("#!") {
+            fs::set_permissions(root.join(path), fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
     let root = fs::canonicalize(root).unwrap();
     let scanned: Vec<PathBuf> = files
@@ -77,7 +93,7 @@ cp "$3" "{calls}/$n/config"
 printf '%s\n' "$@" > "{calls}/$n/args"
 for arg do case "$arg" in */failed.py|*/failed.php|*/failed.rb) exit 2 ;; esac; done
 if [ -d "$arg" ]; then
-    test ! -f "$arg/main-error.java" || exit 2
+    test ! -f "$arg/main-error.py" || exit 2
     cat "{dir}/main.json"
 else
     cat "{dir}/fallback.json"
@@ -677,32 +693,49 @@ fn csharp_only_gaps_do_not_look_partially_complete() {
 
 #[test]
 fn broad_language_selection_does_not_invalidate_csharp_discovery() {
-    for (name, body) in [
-        ("report", "#!/usr/bin/env python3\n"),
-        ("Main.java", "class Main {}"),
-    ] {
-        let run = scan(
-            &[("Good.cs", "class Good {}"), (name, body)],
-            |root| {
-                if name == "report" {
-                    fs::set_permissions(root.join(name), fs::Permissions::from_mode(0o755))
-                        .unwrap();
-                }
-                vec![]
-            },
-            |_| vec![],
-        );
-        let [(config, _)] = run.calls.as_slice() else {
-            panic!("expected one external run for the non-C# file")
-        };
-        assert!(!config.contains("languages: [csharp]"));
-        assert!(
-            !run.report["failed_scopes"]
-                .as_array()
-                .unwrap()
-                .contains(&"sast:test".into())
-        );
-    }
+    let run = scan(
+        &[("Good.cs", "class Good {}"), ("report", SCRIPT)],
+        |_| vec![],
+        |_| vec![],
+    );
+    let [(config, _)] = run.calls.as_slice() else {
+        panic!("expected one external run for the non-C# file")
+    };
+    assert!(!config.contains("languages: [csharp]"));
+    assert!(
+        !run.report["failed_scopes"]
+            .as_array()
+            .unwrap()
+            .contains(&"sast:test".into())
+    );
+}
+
+#[test]
+fn java_and_kotlin_never_start_opengrep() {
+    let java =
+        "class A { void f(HttpServletRequest request) { r.exec(request.getHeader(\"a\")); } }";
+    let kotlin = "fun f(request: HttpServletRequest) { rt.exec(request.getHeader(\"a\")) }";
+    let run = scan(
+        &[
+            ("A.java", java),
+            ("b.kt", kotlin),
+            ("Broken.java", "class {"),
+        ],
+        |_| vec![],
+        |_| vec![],
+    );
+    assert!(run.calls.is_empty());
+    assert_eq!(
+        sast(&run.report),
+        [
+            ("java-command-injection".into(), "A.java".into(), 1),
+            ("kotlin-command-injection".into(), "b.kt".into(), 1),
+        ]
+    );
+    assert_eq!(
+        run.report["configuration_issues"],
+        serde_json::json!([{"file": "Broken.java", "code": "unparsed_source_file", "line": 1}])
+    );
 }
 
 #[test]
@@ -763,7 +796,7 @@ fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
         let run = scan(
             &[
                 ("Only.cs", "class C { void M( }"),
-                ("Main.java", "class Main {}"),
+                ("report", SCRIPT),
                 extra,
             ],
             |_| vec![],
@@ -789,7 +822,7 @@ fn mixed_scans_never_send_csharp_rules_or_fallback_targets() {
 #[test]
 fn a_failed_non_javascript_scan_keeps_native_findings() {
     let run = scan(
-        &[("app.js", ROUTE), ("main-error.java", "class Main {}\n")],
+        &[("app.js", ROUTE), ("main-error.py", &large())],
         |_| vec![],
         |_| vec![],
     );
@@ -814,7 +847,7 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
         &[
             ("app.js", ROUTE),
             ("src/broken.ts", broken),
-            ("tool.java", "class Tool {}\n"),
+            ("tool.py", &large()),
         ],
         // The main run never has native policies; were it to return one, it would be kept.
         |_| vec![],
@@ -831,8 +864,11 @@ fn unparsed_files_get_the_native_policies_from_opengrep() {
     };
     assert!(javascript().iter().all(|id| !ids(main).contains(id)));
     assert_eq!(main_targets, &[""]);
-    assert_eq!(ids(fallback), javascript());
-    assert_eq!(targets, &["/src/broken.ts"]);
+    assert_eq!(
+        ids(fallback),
+        policies(&["javascript, typescript", "python"])
+    );
+    assert_eq!(targets, &["/src/broken.ts", "/tool.py"]);
     assert_eq!(
         sast(&run.report),
         [

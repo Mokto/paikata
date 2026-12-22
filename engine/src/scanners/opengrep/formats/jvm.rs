@@ -1,16 +1,18 @@
 //! Lowers Java and Kotlin to one tree, so a policy for both languages is a single pattern.
-use super::matcher::{Kind, Language, Node, far};
+use super::matcher::{Kind, Language, Node, SEGMENT, Text, far};
+use program::{Build, Program};
 use regex::Regex;
 use std::{
     collections::{HashMap, HashSet},
-    rc::Rc,
     sync::LazyLock,
     time::Instant,
 };
 use tree_sitter as ts;
 
-/// Longer strings match only `"..."`. Every use of a variable repeats the string it holds.
-const MAX_STRING: usize = 100;
+pub(super) mod program;
+
+/// Longer strings match only `"..."`.
+const MAX_STRING: usize = 4096;
 /// Loops nested deeper than this are read once, so that nesting can't multiply the work.
 const MAX_LOOPS: usize = 4;
 
@@ -35,7 +37,11 @@ fn grammar(lang: Language) -> ts::Language {
 }
 
 /// The source's tree and the position of its first syntax error.
-pub(super) fn parse(src: &str, lang: Language, deadline: Instant) -> Option<(Node, Option<usize>)> {
+pub(super) fn parse(
+    src: &str,
+    lang: Language,
+    deadline: Instant,
+) -> Option<(Node, Option<usize>, Program)> {
     let tree = super::tree(src, &grammar(lang), deadline)?;
     let error = super::error(&tree);
     if error.is_some()
@@ -43,10 +49,12 @@ pub(super) fn parse(src: &str, lang: Language, deadline: Instant) -> Option<(Nod
     {
         let tree = super::tree(&fixed, &grammar(lang), deadline)?;
         if !tree.root_node().has_error() {
-            return Some((lower(&fixed, &tree, lang, false, deadline)?, None));
+            let (node, program) = lower(&fixed, &tree, lang, false, deadline)?;
+            return Some((node, None, program));
         }
     }
-    Some((lower(src, &tree, lang, false, deadline)?, error))
+    let (node, program) = lower(src, &tree, lang, false, deadline)?;
+    Some((node, error, program))
 }
 
 /// Valid syntax that the grammars reject, rewritten without moving anything.
@@ -73,6 +81,10 @@ fn repair(src: &str, lang: Language) -> Option<String> {
 pub(super) fn pattern(text: &str, lang: Language) -> Option<Node> {
     let text = text.trim();
     let java = lang == Language::Java;
+    let name = |c: char| c.is_ascii_uppercase() || c == '_';
+    if text.strip_prefix('$').is_some_and(|t| t.chars().all(name)) {
+        return Some(Node::new(Kind::Meta, text, 0, 0));
+    }
     let method = text.contains(" checkServerTrusted(");
     let annotation = text.starts_with('@');
     let lines = text.lines().map(|l| match l.trim() {
@@ -81,7 +93,19 @@ pub(super) fn pattern(text: &str, lang: Language) -> Option<Node> {
         _ => l,
     });
     let mut code = lines.collect::<Vec<_>>().join("\n");
-    code = code.replace("\"...\"", "\"ANY__\"").replace('$', "META__");
+    // A parameter list needs a type for each `...` in it.
+    let params = text.starts_with("$RET $M(") || text.starts_with("fun $M(");
+    if params {
+        let any = if java { "Object DOTS__" } else { "DOTS__: Any" };
+        code = code.replacen("(..., ", &format!("({any}, "), 1);
+        code = code.replacen(", ...)", &format!(", {any})"), 1);
+    }
+    if java {
+        code = code.replace("{ ... }", "{ ...; }");
+        code = code.replace("$...THEN }", "$...THEN; }");
+    }
+    code = code.replace("\"...\"", "\"ANY__\"").replace("${", "\0{");
+    code = code.replace('$', "META__").replace("\0{", "${");
     code = code.replace(
         "...",
         match (method, annotation) {
@@ -94,7 +118,7 @@ pub(super) fn pattern(text: &str, lang: Language) -> Option<Node> {
     let statement = text.ends_with([';', '}']) || text.contains('\n');
     let src = match (method, annotation) {
         _ if !java => code,
-        (true, _) => format!("class A {{ {code} }}"),
+        _ if method || params => format!("class A {{ {code} }}"),
         (_, true) => format!("{code} class A {{}}"),
         _ if statement => format!("class A {{ void f() {{ {code} }} }}"),
         _ => format!("class A {{ Object f = {code}; }}"),
@@ -103,7 +127,7 @@ pub(super) fn pattern(text: &str, lang: Language) -> Option<Node> {
     if tree.root_node().has_error() {
         return None;
     }
-    let mut root = lower(&src, &tree, lang, true, far())?;
+    let mut root = lower(&src, &tree, lang, true, far())?.0;
     if !java {
         if root.kids.len() > 1 {
             root.text = "run".into();
@@ -125,7 +149,7 @@ pub(super) fn pattern(text: &str, lang: Language) -> Option<Node> {
         return find("annotations")?.kids.pop();
     }
     let mut member = find("block")?.kids.pop()?;
-    if method {
+    if method || params {
         return Some(member);
     }
     if !statement {
@@ -146,7 +170,7 @@ fn lower(
     lang: Language,
     pattern: bool,
     deadline: Instant,
-) -> Option<Node> {
+) -> Option<(Node, Program)> {
     let root = tree.root_node();
     let mut names = Names {
         src,
@@ -199,6 +223,10 @@ fn lower(
         }
         imports.read(src, root);
     }
+    let program = match pattern {
+        true => Program::default(),
+        false => Build::run(&names, lang == Language::Java, root),
+    };
     let lower = Lower {
         src,
         java: lang == Language::Java,
@@ -207,16 +235,17 @@ fn lower(
         imports,
     };
     let out = lower.block(root, "block");
-    (Instant::now() < deadline).then_some(out)
+    (Instant::now() < deadline).then_some((out, program))
 }
 
 #[derive(Clone, Debug, PartialEq)]
 enum Const {
-    Text(Rc<str>),
+    Text(Text),
     /// Some string.
     Some,
     Bool(bool),
     Int(i64),
+    Null,
 }
 
 type State = HashMap<usize, Const>;
@@ -283,6 +312,11 @@ fn child<'t>(n: ts::Node<'t>, kind: &str) -> Option<ts::Node<'t>> {
 }
 
 /// The node after an anonymous token, such as the value after `=`.
+fn child_token<'t>(n: ts::Node<'t>, kind: &str) -> Option<ts::Node<'t>> {
+    let mut c = n.walk();
+    n.children(&mut c).find(|k| k.kind() == kind)
+}
+
 fn after<'t>(n: ts::Node<'t>, token: &str) -> Option<ts::Node<'t>> {
     let mut c = n.walk();
     let mut kids = n.children(&mut c);
@@ -443,7 +477,10 @@ impl<'s> Names<'s> {
                 if some { Some(Const::Some) } else { text(out) }
             }
             "interpolated_expression" => self.value(n.named_child(0)?, stored),
-            "decimal_integer_literal" => self.text(n).parse().ok().map(Const::Int),
+            "decimal_integer_literal" | "integer_literal" => {
+                self.text(n).parse().ok().map(Const::Int)
+            }
+            "null_literal" | "null" => Some(Const::Null),
             "true" => Some(Const::Bool(true)),
             "false" => Some(Const::Bool(false)),
             "boolean_literal" => Some(Const::Bool(self.text(n) == "true")),
@@ -453,6 +490,12 @@ impl<'s> Names<'s> {
             | "field_access"
             | "navigation_expression" => self.values.get(&key(n)).cloned(),
             "parenthesized_expression" => self.value(kids(n).first().copied()?, stored),
+            "unary_expression" | "prefix_expression" if self.text(n).starts_with('-') => {
+                match self.value(kids(n).pop()?, stored)? {
+                    Const::Int(i) => i.checked_neg().map(Const::Int),
+                    _ => None,
+                }
+            }
             "unary_expression" | "prefix_expression" if self.text(n).starts_with('!') => {
                 Some(Const::Bool(!bool(kids(n).pop()?)?))
             }
@@ -516,7 +559,7 @@ impl<'s> Names<'s> {
         };
         match (op, a, b) {
             ("+", Const::Text(a), Const::Text(b)) if a.len() + b.len() <= MAX_STRING => {
-                Some(Const::Text(format!("{a}{b}").into()))
+                Some(Const::Text([&*a, &*b].concat().into()))
             }
             ("+", Const::Text(_) | Const::Some, Const::Text(_) | Const::Some) => Some(Const::Some),
             _ => None,
@@ -672,7 +715,12 @@ impl<'s> Names<'s> {
                 if let Some(id) = kids(n).first().and_then(|k| self.variable(*k, false))
                     && set
                 {
-                    self.set(id, None)
+                    let step = if self.text(n).contains("++") { 1 } else { -1 };
+                    let value = match self.state.get(&id) {
+                        Some(Const::Int(i)) => i.checked_add(step).map(Const::Int),
+                        _ => None,
+                    };
+                    self.set(id, value)
                 }
             }
             "expression_statement" => {
@@ -1186,6 +1234,9 @@ impl<'s> Lower<'s> {
             if t == "DOTS__" {
                 return node(Kind::Dots, "");
             }
+            if let Some(m) = t.strip_prefix("META__DOTS__") {
+                return node(Kind::Dots, &format!("$...{m}"));
+            }
             if let Some(m) = t.strip_prefix("META__") {
                 return node(Kind::Meta, &format!("${m}"));
             }
@@ -1210,6 +1261,32 @@ impl<'s> Lower<'s> {
 
     /// The statements in a body, which may be a single one without braces.
     fn block(&self, n: ts::Node, text: &str) -> Node {
+        let mut out = self.body(n, text);
+        // `if (a) $B` stands for any body.
+        if self.pattern
+            && text == "block"
+            && !self.text(n).starts_with('{')
+            && let [only] = &out.kids[..]
+            && only.text == "expr"
+            && only.kids[0].kind == Kind::Meta
+        {
+            return only.kids[0].clone();
+        }
+        // In Kotlin, `{ ... x }` may go on after `x`.
+        let skips = |k: &Node| k.text == "expr" && k.kids[0].kind == Kind::Dots;
+        if self.pattern
+            && !self.java
+            && text == "block"
+            && out.kids.iter().any(skips)
+            && !out.kids.last().is_some_and(skips)
+            && self.text(n).starts_with('{')
+        {
+            out.kids.push(Node::new(Kind::Dots, "", 0, 0))
+        }
+        out
+    }
+
+    fn body(&self, n: ts::Node, text: &str) -> Node {
         let mut out = self.list(text, n, Vec::new());
         let whole = matches!(
             n.kind(),
@@ -1370,19 +1447,37 @@ impl<'s> Lower<'s> {
         let list = n
             .child_by_field_name("parameters")
             .or_else(|| child(n, "function_value_parameters"));
+        let method = name.is_some_and(|n| self.text(n) == "checkServerTrusted");
         let ty = n
             .child_by_field_name("type")
             .map_or(Node::new(Kind::Null, "", 0, 0), |t| self.word(t));
         let mut params = self.list("params", list.unwrap_or(n), Vec::new());
+        let mut before = Vec::new();
         for p in list.into_iter().flat_map(kids) {
+            if p.kind() == "parameter_modifiers" {
+                before = self.notes(p);
+                continue;
+            }
             let name = p
                 .child_by_field_name("name")
-                .or_else(|| child(p, "simple_identifier"))
-                .filter(|_| p.kind() != "parameter_modifiers");
-            match name {
-                Some(name) if self.pattern => params.kids.push(self.word(name)),
-                _ => params.kids.push(self.lower(p)),
+                .or_else(|| child(p, "simple_identifier"));
+            let ty = p.child_by_field_name("type").or_else(|| {
+                let mut all = kids(p).into_iter();
+                all.find(|k| k.kind().ends_with("_type") && p.kind() == "parameter")
+            });
+            let (Some(name), Some(ty)) = (name, ty) else {
+                params.kids.push(self.lower(p));
+                continue;
+            };
+            let word = self.name(name);
+            if self.pattern && (word.kind == Kind::Dots || method) {
+                params.kids.push(word);
+                continue;
             }
+            let mut kids = vec![self.word(ty), word];
+            kids.append(&mut before);
+            kids.extend(self.modifiers(p).1.into_iter().flat_map(|m| m.kids));
+            params.kids.push(self.node("param", p, kids))
         }
         let body = n
             .child_by_field_name("body")
@@ -1424,7 +1519,8 @@ impl<'s> Lower<'s> {
                 Some(p) => kids(p),
                 None => Vec::new(),
             };
-            start = given.first().map_or(n.start_byte(), |p| p.start_byte());
+            let arrow = child_token(n, "->").unwrap_or(n);
+            start = given.first().unwrap_or(&arrow).start_byte();
             for p in given {
                 let name = p.child_by_field_name("name").unwrap_or(p);
                 params.kids.push(self.name(name));
@@ -1465,6 +1561,24 @@ impl<'s> Lower<'s> {
     /// An unknown construct, with its parts.
     fn other(&self, n: ts::Node) -> Node {
         let mut out = self.node(n.kind(), n, Vec::new());
+        if matches!(
+            n.kind(),
+            "binary_expression"
+                | "unary_expression"
+                | "prefix_expression"
+                | "additive_expression"
+                | "multiplicative_expression"
+                | "conjunction_expression"
+                | "disjunction_expression"
+                | "check_expression"
+                | "comparison_expression"
+                | "equality_expression"
+        ) {
+            let mut c = n.walk();
+            let signs = n.children(&mut c).filter(|k| !k.is_named());
+            let signs: String = signs.map(|k| k.kind()).collect();
+            out.text = format!("{}{signs}", n.kind()).into()
+        }
         let labels = matches!(n.kind(), "labeled_statement");
         for k in kids(n).into_iter().skip(usize::from(labels)) {
             match k.kind() {
@@ -1531,26 +1645,53 @@ impl<'s> Lower<'s> {
         if self.pattern {
             return out;
         }
-        // The whole of a long concatenation has a value, not each part of it.
+        // The longest constant start of a concatenation has a value, not each part of it.
         let part = n.parent().is_some_and(|p| {
-            p.kind() == n.kind() && matches!(n.kind(), "binary_expression" | "additive_expression")
+            p.kind() == n.kind()
+                && matches!(n.kind(), "binary_expression" | "additive_expression")
+                && p.named_child(1)
+                    .is_none_or(|right| self.names.eval(right).is_some())
         });
         if part {
             return out;
         }
         let value = match self.names.eval(n) {
             Some(Const::Text(t)) => {
-                let mut lit = Node::new(Kind::Lit, &*t, 0, 0);
-                lit.kids.push(Node::new(Kind::Str, &*t, 0, 0));
+                let mut lit = Node::new(Kind::Lit, "", 0, 0);
+                let mut text = Node::new(Kind::Str, "", 0, 0);
+                (lit.text, text.text) = (t.clone(), t);
+                lit.kids.push(text);
                 lit
             }
             Some(Const::Some) => Node::new(Kind::Lit, "\0some", 0, 0),
             Some(Const::Bool(b)) => Node::new(Kind::Bool(b), "", 0, 0),
-            Some(Const::Int(_)) | None => return out,
+            Some(Const::Int(_) | Const::Null) | None => return out,
         };
         let mut node = Node::new(Kind::Value, "", out.start, out.end);
         node.kids = vec![value, out];
         node
+    }
+
+    /// A string template's values and the text between them.
+    fn parts(&self, n: ts::Node) -> Vec<Node> {
+        let mut out: Vec<Node> = Vec::new();
+        for k in kids(n) {
+            if k.kind().starts_with("interpolated") {
+                out.push(self.lower(k))
+            } else if k.kind().starts_with("interpolation") {
+                continue;
+            } else if self.pattern && self.text(k) == "DOTS__" {
+                out.push(self.word(k))
+            } else if let Some(last) = out.last_mut().filter(|l| l.kind == Kind::Lit) {
+                last.end = k.end_byte();
+                last.text = format!("{SEGMENT}{}", &self.src[last.start..last.end]).into();
+            } else {
+                let mut text = self.node(&format!("{SEGMENT}{}", self.text(k)), k, Vec::new());
+                text.kind = Kind::Lit;
+                out.push(text)
+            }
+        }
+        out
     }
 
     fn call(&self, n: ts::Node, target: Node, args: ts::Node) -> Node {
@@ -1588,14 +1729,9 @@ impl<'s> Lower<'s> {
             "string_literal" => {
                 let text = self.text(n);
                 let mut c = n.walk();
-                let parts = || {
-                    kids(n)
-                        .into_iter()
-                        .filter(|k| k.kind().starts_with("interpolated"))
-                };
-                if !self.java && parts().next().is_some() {
-                    let kids = parts().map(|k| self.lower(k)).collect();
-                    return self.valued(n, self.node("template", n, kids));
+                let value = |k: &ts::Node| k.kind().starts_with("interpolated");
+                if !self.java && kids(n).iter().any(value) {
+                    return self.valued(n, self.node("template", n, self.parts(n)));
                 }
                 let (text, at) = inner(text);
                 if !self.java && text.is_empty() && n.children(&mut c).all(|k| !k.is_named()) {
@@ -1609,7 +1745,7 @@ impl<'s> Lower<'s> {
                 if self.pattern {
                     out.text = match text {
                         "ANY__" => "...".into(),
-                        t => t.replace("META__", "$"),
+                        t => t.replace("META__", "$").into(),
                     };
                 }
                 out
@@ -1624,9 +1760,35 @@ impl<'s> Lower<'s> {
             | "interpolated_expression"
                 if kids(n).len() == 1 || n.kind() == "annotated_lambda" =>
             {
-                kids(n)
+                let mut out = kids(n)
                     .pop()
-                    .map_or_else(|| self.other(n), |k| self.lower(k))
+                    .map_or_else(|| self.other(n), |k| self.lower(k));
+                // The ones around a condition belong to its statement.
+                let head = n.parent().is_some_and(|p| {
+                    p.child_by_field_name("condition") == Some(n)
+                        && p.kind() != "ternary_expression"
+                        || p.kind() == "synchronized_statement"
+                });
+                let mut inner = n;
+                while inner.kind() == "parenthesized_expression"
+                    && let Some(k) = kids(inner).pop()
+                {
+                    inner = k
+                }
+                let name = matches!(inner.kind(), "identifier" | "simple_identifier");
+                if n.kind() == "parenthesized_expression"
+                    && !head
+                    && !name
+                    && !self.pattern
+                    && out.start < out.end
+                {
+                    let mut inner = Some(&mut out);
+                    while let Some(node) = inner {
+                        (node.start, node.end) = (n.start_byte(), n.end_byte());
+                        inner = node.kids.get_mut(1).filter(|_| node.kind == Kind::Value);
+                    }
+                }
+                out
             }
             "prefix_expression" if child(n, "label").is_some() => kids(n)
                 .pop()
@@ -1655,6 +1817,9 @@ impl<'s> Lower<'s> {
                     (Some(name), Some(args)) => {
                         let args = self.arguments(args);
                         self.node("annotation", n, vec![self.word(name), args])
+                    }
+                    (Some(name), None) if !self.java => {
+                        self.node("annotation", n, vec![self.word(name)])
                     }
                     _ => self.other(n),
                 }
