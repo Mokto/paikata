@@ -1,6 +1,6 @@
 //! Matches `rules.yaml` patterns: a small tree per format, patterns lowered to the same tree, and
 //! the rule operators over the matched ranges.
-use super::taint::Marks;
+use super::taint::{Marks, Mask};
 use fancy_regex::Regex;
 use granit_parser::{Event, Parser, ScalarStyle, Span};
 use std::{
@@ -18,6 +18,8 @@ pub(super) enum Kind {
     Dots,
     /// `<... x ...>`
     Deep,
+    /// A string literal whose contents fit an expression.
+    Like(Like),
     /// A string literal, by its contents.
     Lit,
     /// Unordered fields: a YAML mapping or a Terraform body.
@@ -40,6 +42,28 @@ pub(super) enum Kind {
     Value,
     /// A value no pattern spells out.
     Other,
+}
+
+/// Only patterns have these, so they live as long as the process.
+#[derive(Clone, Copy)]
+pub(super) struct Like(&'static Regex);
+
+impl PartialEq for Like {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
+impl std::fmt::Debug for Like {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        self.0.as_str().fmt(f)
+    }
+}
+
+/// The kind of a pattern such as `"=~/a+/"`.
+pub(super) fn like(re: &str) -> Kind {
+    let re = Regex::new(re).expect("embedded expressions compile");
+    Kind::Like(Like(Box::leak(Box::new(re))))
 }
 
 /// Text that nodes share.
@@ -120,6 +144,9 @@ impl Node {
 /// Starts the text between the values of a Kotlin string template.
 pub(super) const SEGMENT: char = '\u{1}';
 
+/// The type that a name was declared with, which belongs to no expression.
+pub(super) const TYPE: &str = "\0type";
+
 type Env<'t> = Vec<(String, &'t Node)>;
 
 fn bind<'t>(env: &mut Env<'t>, name: &str, node: &'t Node) -> bool {
@@ -135,8 +162,8 @@ pub(super) struct Budget(Cell<u64>);
 
 impl Budget {
     fn new(lang: Language) -> Self {
-        // Java and Kotlin try far more patterns on each node.
-        let jvm = matches!(lang, Language::Java | Language::Kotlin);
+        // These try far more patterns on each node.
+        let jvm = matches!(lang, Language::Go | Language::Java | Language::Kotlin);
         Budget(Cell::new(if jvm { 250_000_000 } else { 50_000_000 }))
     }
     fn spend(&self) -> bool {
@@ -162,14 +189,62 @@ fn matches<'t>(
     let mark = env.len();
     match (p.kind, n.kind) {
         (Kind::Deep, _) => deep(left, &p.kids[0], n, env, then),
-        (Kind::Lit | Kind::Bool(_), Kind::Value) => matches(left, p, &n.kids[0], env, then),
+        (Kind::Lit | Kind::Like(_) | Kind::Bool(_), Kind::Value) => {
+            matches(left, p, &n.kids[0], env, then)
+        }
+        (Kind::Like(re), Kind::Lit) => {
+            if !n.text.starts_with('\0') && re.0.is_match(&n.text).unwrap_or(false) {
+                then(env)
+            }
+        }
+        (Kind::Other, _) if p.text == "typed" => {
+            let name = match n.kind {
+                Kind::Other if n.text == "dot" => n.kids.last(),
+                _ => Some(n),
+            };
+            let known = name.and_then(|n| n.kids.iter().find(|k| k.text == TYPE));
+            if let Some(ty) = known {
+                matches(left, &p.kids[1], &ty.kids[0], env, &mut |env| {
+                    matches(left, &p.kids[0], n, env, then)
+                })
+            }
+        }
+        // A field's name with its type.
+        (Kind::Str, Kind::Str)
+            if p.text == n.text && matches!(&n.kids[..], [only] if only.text == TYPE) =>
+        {
+            then(env)
+        }
+        // A name stands for its value as well.
+        (Kind::Meta, Kind::Value) => {
+            if bind(env, &p.text, n) {
+                then(env)
+            }
+            if n.kids[1].text == "cast"
+                && let Some(value) = n.kids[1].kids.first()
+            {
+                env.truncate(mark);
+                matches(left, p, value, env, then)
+            }
+        }
         (_, Kind::Value) => matches(left, p, &n.kids[1], env, then),
         (Kind::Lit | Kind::Bool(_) | Kind::Str | Kind::Other, Kind::Other)
-            if n.text == "cast" && !n.kids.is_empty() =>
+            if n.text == "cast" && !n.kids.is_empty() && p.text != "cast" =>
         {
             matches(left, p, &n.kids[0], env, then)
         }
-        (Kind::Str, Kind::Name(_)) if p.text == n.text => then(env),
+        (Kind::Other, Kind::Other) if p.text == "cast" && n.text == "cast" => {
+            let count = p.kids.len().min(n.kids.len());
+            sequence(left, &p.kids, &n.kids[..count], env, then)
+        }
+        (Kind::Str, Kind::Name(_))
+            if p.text == n.text
+                || n.kids
+                    .iter()
+                    .any(|k| k.kind == Kind::Lit && k.text == p.text) =>
+        {
+            then(env)
+        }
         (Kind::Other, Kind::Name(_)) if p.text == "dot" && !n.kids.is_empty() => {
             if let Some(full) = dotted(p)
                 && n.kids.iter().any(|k| k.text == full[..])
@@ -590,6 +665,9 @@ fn deep<'t>(
     then: &mut dyn FnMut(&mut Env<'t>),
 ) {
     matches(left, p, n, env, then);
+    if n.text == "func_literal" {
+        return;
+    }
     for k in &n.kids {
         deep(left, p, k, env, then)
     }
@@ -663,6 +741,7 @@ pub(super) enum Language {
     Bash,
     C,
     Docker,
+    Go,
     Java,
     Json,
     Kotlin,
@@ -780,9 +859,14 @@ pub(super) struct Flows {
 #[derive(Debug)]
 pub(super) struct Flow {
     pub(super) id: String,
-    sources: Vec<usize>,
+    /// The policy's bits: one per label if a sink takes only some, or a single one.
+    pub(super) mask: Mask,
+    /// Whether a source changes the place it names.
+    sources: Vec<(usize, Mask, bool)>,
     sanitizers: Vec<usize>,
-    sinks: Vec<usize>,
+    /// What each passes on, and where to.
+    passes: Vec<[usize; 2]>,
+    sinks: Vec<(usize, Mask)>,
 }
 
 fn follows(r: &Node) -> bool {
@@ -793,27 +877,82 @@ pub(super) fn flows(text: &str, lang: Language) -> Option<Flows> {
     let docs = yaml(text, false).ok()?;
     let mut parts: Vec<(String, Formula)> = Vec::new();
     let mut list = Vec::new();
+    let mut bits = 0;
     for r in &docs.first()?.get("rules")?.kids {
         if !follows(r) {
             continue;
         }
-        let mut part = |name| {
-            let all = r.get(name)?.kids.iter().map(|k| {
-                let part = formula(k, lang)?;
-                let text = format!("{part:?}");
-                Some(parts.iter().position(|p| p.0 == text).unwrap_or_else(|| {
-                    parts.push((text, part));
-                    parts.len() - 1
-                }))
-            });
-            all.collect::<Option<Vec<_>>>()
+        let mut part = |k: &Node, focus: Option<&Node>| {
+            let mut part = formula(k, lang)?;
+            if let Some(name) = focus {
+                part = Formula::And {
+                    all: vec![part],
+                    not: vec![],
+                    outside: vec![],
+                    of: vec![],
+                    tests: vec![],
+                    focus: Some(name.text.to_string()),
+                }
+            }
+            let text = format!("{part:?}");
+            Some(parts.iter().position(|p| p.0 == text).unwrap_or_else(|| {
+                parts.push((text, part));
+                parts.len() - 1
+            }))
         };
+        let all = |name| r.get(name).map_or(&[][..], |n| &n.kids[..]);
+        let (sources, sinks) = (all("pattern-sources"), all("pattern-sinks"));
+        let mut labels: Vec<&str> = Vec::new();
+        let label = |k: &'_ Node| k.get("label").map_or(String::new(), |l| l.text.to_string());
+        let names: Vec<_> = sources.iter().map(label).collect();
+        let takes = |k: &Node, label: &str| {
+            let of = k.get("requires");
+            of.is_none_or(|t| t.text.split(" or ").any(|t| t == label))
+        };
+        let some = sinks.iter().any(|s| names.iter().any(|l| !takes(s, l)));
+        if some {
+            for name in &names {
+                if !labels.contains(&&name[..]) {
+                    labels.push(name)
+                }
+            }
+        } else {
+            labels.push("")
+        }
+        let bit = |name: &str| {
+            let at = labels.iter().position(|l| *l == name || !some);
+            (1 << at.unwrap_or(0)) << bits
+        };
+        let mask = labels.iter().fold(0, |m, l| m | bit(l));
+        let on = |k: &Node, name| k.get(name).is_some_and(|v| v.kind == Kind::Bool(true));
         list.push(Flow {
             id: r.get("id")?.text.to_string(),
-            sources: part("pattern-sources")?,
-            sanitizers: part("pattern-sanitizers")?,
-            sinks: part("pattern-sinks")?,
-        })
+            mask,
+            sources: {
+                let all = sources.iter().zip(&names);
+                all.map(|(k, l)| Some((part(k, None)?, bit(l), on(k, "by-side-effect"))))
+                    .collect::<Option<_>>()?
+            },
+            sanitizers: {
+                let all = all("pattern-sanitizers").iter();
+                all.map(|k| part(k, None)).collect::<Option<_>>()?
+            },
+            passes: {
+                let all = all("pattern-propagators").iter();
+                all.map(|k| Some([part(k, k.get("from"))?, part(k, k.get("to"))?]))
+                    .collect::<Option<_>>()?
+            },
+            sinks: {
+                let taken = |k| {
+                    let labels = labels.iter().filter(|l| !some || takes(k, l));
+                    labels.fold(0, |m, l| m | bit(l))
+                };
+                let all = sinks.iter();
+                all.map(|k| Some((part(k, None)?, taken(k))))
+                    .collect::<Option<_>>()?
+            },
+        });
+        bits += labels.len();
     }
     let parts = parts.into_iter().map(|p| p.1).collect();
     Some(Flows { parts, list })
@@ -826,44 +965,62 @@ pub(super) fn marks(flows: &Flows, lang: Language, src: &str, root: &Node) -> Op
     let mut out = Marks::default();
     let roots = std::slice::from_ref(root);
     let mut known: Vec<Option<Vec<(usize, usize)>>> = vec![None; flows.parts.len()];
-    let mut find = |parts: &[usize]| {
-        let mut all = Vec::new();
-        for &i in parts {
-            all.extend_from_slice(known[i].get_or_insert_with(|| {
-                let found = eval(&left, &flows.parts[i], roots, src, lang);
-                found.iter().map(|r| (r.start, r.end)).collect()
-            }))
-        }
-        all
+    let mut find = |part: usize| {
+        let found = known[part].get_or_insert_with(|| {
+            let found = eval(&left, &flows.parts[part], roots, src, lang);
+            found.iter().map(|r| (r.start, r.end)).collect()
+        });
+        found.clone()
     };
-    for (i, flow) in flows.list.iter().enumerate() {
-        let bit = 1 << i;
-        let mut sinks = find(&flow.sinks);
+    for flow in &flows.list {
+        if flow.mask.count_ones() > 1 {
+            out.labels.push(flow.mask)
+        }
+        let mut sinks = Vec::new();
+        for (part, mask) in &flow.sinks {
+            sinks.extend(find(*part).into_iter().map(|at| (at, *mask)))
+        }
         if sinks.is_empty() {
             continue;
         }
-        let sources = find(&flow.sources);
-        if sources.is_empty() {
+        let (mut sources, mut filled) = (Vec::new(), Vec::new());
+        for (part, mask, fills) in &flow.sources {
+            let to = if *fills { &mut filled } else { &mut sources };
+            to.extend(find(*part).into_iter().map(|(a, b)| (a, b, *mask)))
+        }
+        if sources.is_empty() && filled.is_empty() {
             continue;
         }
         // A sink inside another one doesn't count.
-        sinks.sort_unstable_by_key(|(start, end)| (*start, std::cmp::Reverse(*end)));
-        sinks.dedup();
+        sinks.sort_unstable_by_key(|((start, end), _)| (*start, std::cmp::Reverse(*end)));
         let mut outer = (0, 0);
-        for sink in sinks {
-            if sink.1 > outer.1 {
+        for (sink, mask) in sinks {
+            if sink.1 > outer.1 || sink == outer {
                 outer = sink;
-                *out.sinks.entry(sink).or_default() |= bit
+                *out.sinks.entry(sink).or_default() |= mask
             } else {
-                out.inner.entry(sink).or_insert((0, outer)).0 |= bit
+                out.inner.entry(sink).or_insert((0, outer)).0 |= mask
             }
         }
-        let sanitizers = find(&flow.sanitizers);
-        for (list, found) in [
-            (&mut out.sources, sources),
-            (&mut out.sanitizers, sanitizers),
-        ] {
-            list.extend(found.into_iter().map(|(start, end)| (start, end, bit)))
+        out.sources.extend(sources);
+        for (start, end, mask) in filled {
+            *out.filled.entry((start, end)).or_default() |= mask
+        }
+        for part in &flow.sanitizers {
+            let found = find(*part).into_iter();
+            out.sanitizers.extend(found.map(|(a, b)| (a, b, flow.mask)))
+        }
+        for [from, to] in &flow.passes {
+            // Both come from the same matches, in the same order.
+            for (from, to) in find(*from).into_iter().zip(find(*to)) {
+                match out.passed.iter().position(|p| *p == [from, to]) {
+                    Some(i) => out.passes[i] |= flow.mask,
+                    None => {
+                        out.passed.push([from, to]);
+                        out.passes.push(flow.mask)
+                    }
+                }
+            }
         }
     }
     for list in [&mut out.sources, &mut out.sanitizers] {
@@ -925,6 +1082,7 @@ fn pattern(text: &str, lang: Language) -> Option<Node> {
             (n.kids.len() == 1).then(|| n.kids.pop())?
         }
         Language::C => super::c::pattern(text),
+        Language::Go => super::go::pattern(text),
         Language::Java | Language::Kotlin => super::jvm::pattern(text, lang),
     }
 }
@@ -1122,7 +1280,12 @@ fn size(n: &Node) -> usize {
 fn visit<'t>(n: &'t Node, f: &mut dyn FnMut(&'t Node)) {
     match n.kind {
         Kind::Value => return visit(&n.kids[1], f),
-        Kind::Other if n.text == "cast" => return n.kids.iter().for_each(|k| visit(k, f)),
+        Kind::Other if n.text == TYPE => return,
+        Kind::Other if n.text == "cast" => {
+            // Three are the value inside, the type and the value on its own.
+            let kids = &n.kids[usize::from(n.kids.len() == 3)..];
+            return kids.iter().for_each(|k| visit(k, f));
+        }
         _ => {}
     }
     f(n);
@@ -1153,6 +1316,15 @@ fn eval<'t>(
         Formula::Pattern(p) => {
             let mut out = Vec::new();
             for root in roots {
+                if root.kind == Kind::Value {
+                    matches(left, p, root, &mut Vec::new(), &mut |env| {
+                        out.push(Range {
+                            start: root.start,
+                            end: root.end,
+                            env: env.clone(),
+                        })
+                    })
+                }
                 visit(root, &mut |n| {
                     // A pattern of some stages matches the first ones.
                     if p.kind == Kind::Pipe && n.kind == Kind::Pipe {
@@ -1169,7 +1341,7 @@ fn eval<'t>(
                     }
                     if p.kind == Kind::List
                         && p.text == "run"
-                        && matches!(lang, Language::Java | Language::Kotlin)
+                        && matches!(lang, Language::Go | Language::Java | Language::Kotlin)
                     {
                         if n.kind == Kind::List && n.text == "block" {
                             let list: Vec<_> = n.kids.iter().map(|k| (k, k.end)).collect();
@@ -1248,7 +1420,15 @@ fn eval<'t>(
             let mut parts = all
                 .iter()
                 .map(|f| (inside(f), eval(left, f, roots, src, lang)));
-            let mut out = parts.next().unwrap_or_default().1;
+            let whole = || {
+                let all = roots.iter().map(|r| Range {
+                    start: r.start,
+                    end: r.end,
+                    env: vec![],
+                });
+                all.collect()
+            };
+            let mut out = parts.next().map_or_else(whole, |p| p.1);
             for (within, next) in parts {
                 let mut both = Vec::new();
                 for a in &out {

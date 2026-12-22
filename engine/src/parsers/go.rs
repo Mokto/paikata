@@ -5,6 +5,6 @@ pub(super) fn language() -> tree_sitter::Language {
     tree_sitter_go::LANGUAGE.into()
 }
 
-pub(super) fn repair(src: &str, deadline: Instant) -> Result<String> {
+pub(crate) fn repair(src: &str, deadline: Instant) -> Result<String> {
     super::syntax::go_new(src, deadline)
 }

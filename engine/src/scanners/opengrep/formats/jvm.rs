@@ -1,6 +1,7 @@
 //! Lowers Java and Kotlin to one tree, so a policy for both languages is a single pattern.
 use super::matcher::{Kind, Language, Node, SEGMENT, Text, far};
-use program::{Build, Program};
+use super::program::Program;
+use program::Build;
 use regex::Regex;
 use std::{
     collections::{HashMap, HashSet},
@@ -224,7 +225,7 @@ fn lower(
         imports.read(src, root);
     }
     let program = match pattern {
-        true => Program::default(),
+        true => Program::new(lang),
         false => Build::run(&names, lang == Language::Java, root),
     };
     let lower = Lower {
@@ -239,7 +240,7 @@ fn lower(
 }
 
 #[derive(Clone, Debug, PartialEq)]
-enum Const {
+pub(super) enum Const {
     Text(Text),
     /// Some string.
     Some,
@@ -248,7 +249,7 @@ enum Const {
     Null,
 }
 
-type State = HashMap<usize, Const>;
+pub(super) type State = HashMap<usize, Const>;
 
 fn either(a: &Const, b: &Const) -> Option<Const> {
     let string = |c: &Const| matches!(c, Const::Text(_) | Const::Some);
@@ -260,7 +261,7 @@ fn either(a: &Const, b: &Const) -> Option<Const> {
 }
 
 /// What holds after either of two paths.
-fn join(a: &State, b: &State) -> State {
+pub(super) fn join(a: &State, b: &State) -> State {
     a.iter()
         .filter_map(|(id, x)| Some((*id, either(x, b.get(id)?)?)))
         .collect()
