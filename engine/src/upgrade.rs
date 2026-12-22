@@ -126,25 +126,33 @@ pub(crate) struct Release {
 }
 
 impl Release {
+    /// A release in an inventory. Versions that can't be upgrade candidates keep only their text.
     pub(crate) fn installed(eco: &'static str, name: &str, version: &str) -> Option<Self> {
-        Self::parse(eco, name, version, true)
+        Self::new(eco, name, version).or_else(|| {
+            (Self::named(eco, name) && advisories::exact::handled(eco, version)).then(|| Self {
+                eco,
+                name: name.into(),
+                version: [0; 4],
+                suffix: "",
+                text: version.into(),
+            })
+        })
+    }
+
+    fn named(eco: &str, name: &str) -> bool {
+        eco != "cpan"
+            && !name.is_empty()
+            && name.len() <= 512
+            && !name.starts_with('/')
+            && !name.contains("//")
+            && !name.trim_start_matches('@').contains('@')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"@./_:-".contains(&b))
     }
 
     fn new(eco: &'static str, name: &str, version: &str) -> Option<Self> {
-        Self::parse(eco, name, version, false)
-    }
-
-    fn parse(eco: &'static str, name: &str, version: &str, installed: bool) -> Option<Self> {
-        if eco == "cpan"
-            || name.is_empty()
-            || name.len() > 512
-            || name.starts_with('/')
-            || name.contains("//")
-            || name.trim_start_matches('@').contains('@')
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"@./_:-".contains(&b))
-        {
+        if !Self::named(eco, name) {
             return None;
         }
         let raw = if matches!(eco, "golang" | "composer") {
@@ -154,7 +162,6 @@ impl Release {
         };
         // Maven treats these qualifiers as the release itself; the artifact name keeps them.
         let suffix = match eco {
-            "maven" if installed && raw.ends_with("-SNAPSHOT") => "-SNAPSHOT",
             "maven" => [".Final", ".RELEASE"]
                 .into_iter()
                 .find(|s| raw.ends_with(s))
@@ -164,62 +171,12 @@ impl Release {
         // PEP 440, RubyGems and Maven pad missing release parts with zeros.
         let parts = match eco {
             "pypi" | "gem" | "maven" => 1..=4,
-            "nuget" | "hex" | "swift" if installed => 1..=4,
             _ => 3..=3,
-        };
-        let mut number = &raw[..raw.len() - suffix.len()];
-        if installed
-            && eco == "pub"
-            && let Some((base, build)) = raw.split_once('+')
-        {
-            if raw.len() > 64 || build.is_empty() || semver::BuildMetadata::new(build).is_err() {
-                return None;
-            }
-            number = base;
-        }
-        if installed
-            && matches!(eco, "golang" | "npm")
-            && let Some((base, pre)) = raw.split_once('-')
-        {
-            if raw.len() > 64 || pre.is_empty() || semver::Prerelease::new(pre).is_err() {
-                return None;
-            }
-            number = base;
-        }
-        // An installed RubyGems prerelease keeps its release for the package key; Trivy's
-        // comparison of the full version is ported in `advisories::exact`.
-        if installed && eco == "gem" && raw.bytes().any(|b| b.is_ascii_alphabetic()) {
-            if raw.len() > 64 || !advisories::exact::handled(eco, raw) {
-                return None;
-            }
-            number = raw
-                .split(|c: char| c.is_ascii_alphabetic())
-                .next()?
-                .trim_end_matches('.');
-        }
-        // The same applies to Cargo, Pub, Hex and Swift prereleases and builds.
-        if installed
-            && matches!(eco, "cargo" | "pub" | "hex" | "swift")
-            && advisories::exact::handled(eco, raw)
-        {
-            if raw.len() > 64 {
-                return None;
-            }
-            number = raw
-                .split(|c: char| !c.is_ascii_digit() && c != '.')
-                .next()?;
-        }
-        // Preserve padded versions in inventories, never synthesize them for upgrades.
-        let version = if installed && matches!(eco, "maven" | "hex" | "swift") && number.len() <= 40
-        {
-            Self::numeric_parts(number, parts)?
-        } else {
-            Self::parts(number, parts)?
         };
         Some(Self {
             eco,
             name: name.into(),
-            version,
+            version: Self::parts(&raw[..raw.len() - suffix.len()], parts)?,
             suffix,
             text: raw.into(),
         })

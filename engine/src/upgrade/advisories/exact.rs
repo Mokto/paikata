@@ -1,12 +1,15 @@
-//! Trivy 0.77.0 matches installed npm prereleases with go-npm-version (prereleases included),
-//! RubyGems prereleases with go-gem-version, and Cargo, Pub, Hex and Swift versions with
-//! go-version, whose parts the other two share (all Apache-2.0, see
-//! engine/src/image/trivy.LICENSE).
-//! These are ports of that behaviour. Input outside the grammar both accept returns None, so the
+//! Trivy 0.77.0 matches installed versions with go-npm-version (prereleases included),
+//! go-gem-version, go-pep440-version, go-mvn-version and, for every other ecosystem, go-version,
+//! whose parts the first three share (all Apache-2.0, see engine/src/image/trivy.LICENSE).
+//! These are ports of that behaviour. Input outside the ported grammar returns None, so the
 //! package stays on Trivy.
 
 use super::Advisory;
-use std::cmp::Ordering::{self, Equal, Greater, Less};
+use regex::Regex;
+use std::{
+    cmp::Ordering::{self, Equal, Greater, Less},
+    sync::LazyLock,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Part {
@@ -254,11 +257,45 @@ fn run(s: &str, allowed: fn(u8) -> bool) -> usize {
     s.bytes().take_while(|&b| allowed(b)).count()
 }
 
+/// Whether every comparator of some `||` alternative passes `test`.
+fn check(
+    constraint: &str,
+    ops: &[&str],
+    version: fn(&str) -> usize,
+    test: impl Fn(&str, &str) -> Option<bool>,
+) -> Option<bool> {
+    let mut matched = false;
+    for group in constraint.split("||") {
+        if group.contains('|') {
+            return None;
+        }
+        let mut all = true;
+        for (op, raw) in comparators(group, ops, version)? {
+            all &= test(op, raw)?;
+        }
+        matched |= all;
+    }
+    Some(matched)
+}
+
+fn holds(op: &str, order: Ordering) -> Option<bool> {
+    Some(match op {
+        "" | "=" | "==" => order == Equal,
+        "!=" => order != Equal,
+        ">" => order == Greater,
+        "<" => order == Less,
+        ">=" | "=>" => order != Less,
+        "<=" | "=<" => order != Greater,
+        _ => return None,
+    })
+}
+
 fn npm_version(s: &str) -> usize {
     let number = |b: u8| b.is_ascii_digit() || b"xX*|".contains(&b);
     let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
-    let mut at = run(s, number);
-    if at == 0 {
+    let prefix = usize::from(s.starts_with('v'));
+    let mut at = prefix + run(&s[prefix..], number);
+    if at == prefix {
         return 0;
     }
     for _ in 0..2 {
@@ -288,6 +325,7 @@ fn npm_constraint(op: &str, raw: &str) -> Option<(&'static str, Semver)> {
         "^" => "^",
         _ => return None,
     };
+    let raw = raw.strip_prefix('v').unwrap_or(raw);
     let raw = raw.split_once('+').map_or(raw, |(v, _)| v);
     let (core, pre) = match raw.split_once('-') {
         Some((core, pre)) => (core, Some(pre)),
@@ -319,42 +357,20 @@ fn npm_constraint(op: &str, raw: &str) -> Option<(&'static str, Semver)> {
 
 fn npm(installed: &str, constraint: &str) -> Option<bool> {
     let v = installed_npm(installed)?;
-    let mut groups = Vec::new();
-    for group in constraint.split("||") {
-        if group.contains('|') {
-            return None;
+    let ops = [">=", "=>", "<=", "=<", "==", ">", "<", "=", "~", "^"];
+    check(constraint, &ops, npm_version, |op, raw| {
+        let (op, c) = npm_constraint(op, raw)?;
+        // go-npm-version's preCheck, with prereleases included.
+        if c.is_pre() && c.core.iter().any(Part::any) {
+            return Some(false);
         }
-        let ops = [">=", "=>", "<=", "=<", "==", ">", "<", "=", "~", "^"];
-        let mut parsed = Vec::new();
-        for (op, raw) in comparators(group, &ops, npm_version)? {
-            parsed.push(npm_constraint(op, raw)?);
+        let order = v.cmp(&c);
+        match op {
+            "~" => Some(order != Less && v.cmp(&c.tilde()?) == Less),
+            "^" => Some(order != Less && v.cmp(&c.caret()?) == Less),
+            _ => holds(op, order),
         }
-        groups.push(parsed);
-    }
-    let mut matched = false;
-    for group in groups {
-        let mut all = true;
-        for (op, c) in group {
-            // go-npm-version's preCheck, with prereleases included.
-            if c.is_pre() && c.core.iter().any(Part::any) {
-                all = false;
-                continue;
-            }
-            let order = v.cmp(&c);
-            all &= match op {
-                "=" => order == Equal,
-                ">" => order == Greater,
-                "<" => order == Less,
-                ">=" => order != Less,
-                "<=" => order != Greater,
-                "~" => order != Less && v.cmp(&c.tilde()?) == Less,
-                "^" => order != Less && v.cmp(&c.caret()?) == Less,
-                _ => return None,
-            };
-        }
-        matched |= all;
-    }
-    Some(matched)
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -372,6 +388,13 @@ fn gem_version(s: &str) -> usize {
     while s[at..].starts_with('.') && run(&s[at + 1..], |b| b.is_ascii_alphanumeric()) > 0 {
         at += 1 + run(&s[at + 1..], |b| b.is_ascii_alphanumeric());
     }
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'-';
+    if s[at..].starts_with('-') && run(&s[at + 1..], ident) > 0 {
+        at += 1 + run(&s[at + 1..], ident);
+        while s[at..].starts_with('.') && run(&s[at + 1..], ident) > 0 {
+            at += 1 + run(&s[at + 1..], ident);
+        }
+    }
     at
 }
 
@@ -380,6 +403,7 @@ impl Gem {
         if s.is_empty() || gem_version(s) != s.len() {
             return None;
         }
+        let s = &*s.replace('-', ".pre.");
         let mut numeric = Vec::new();
         let mut strings = Vec::new();
         let bytes = s.as_bytes();
@@ -473,37 +497,15 @@ impl Gem {
 
 fn gem(installed: &str, constraint: &str) -> Option<bool> {
     let v = Gem::new(installed)?;
-    let mut groups = Vec::new();
-    for group in constraint.split("||") {
-        if group.contains(['|', '-']) {
-            return None;
+    let ops = [">=", "=>", "<=", "=<", "==", "!=", "~>", ">", "<", "="];
+    check(constraint, &ops, gem_version, |op, raw| {
+        let c = Gem::new(raw)?;
+        let order = v.cmp(&c);
+        match op {
+            "~>" => Some(order != Less && v.release().cmp(&c.bump()?) == Less),
+            _ => holds(op, order),
         }
-        let ops = [">=", "=>", "<=", "=<", "==", "!=", "~>", ">", "<", "="];
-        let mut parsed = Vec::new();
-        for (op, raw) in comparators(group, &ops, gem_version)? {
-            parsed.push((op, Gem::new(raw)?));
-        }
-        groups.push(parsed);
-    }
-    let mut matched = false;
-    for group in groups {
-        let mut all = true;
-        for (op, c) in group {
-            let order = v.cmp(&c);
-            all &= match op {
-                "" | "=" | "==" => order == Equal,
-                "!=" => order != Equal,
-                ">" => order == Greater,
-                "<" => order == Less,
-                ">=" | "=>" => order != Less,
-                "<=" | "=<" => order != Greater,
-                "~>" => order != Less && v.release().cmp(&c.bump()?) == Less,
-                _ => return None,
-            };
-        }
-        matched |= all;
-    }
-    Some(matched)
+    })
 }
 
 #[derive(Clone, Debug)]
@@ -525,7 +527,7 @@ fn generic_version(s: &str) -> usize {
     }
     let dash = usize::from(s[at..].starts_with('-'));
     let next = s[at + dash..].bytes().next();
-    if next.is_some_and(|b| b.is_ascii_alphabetic() || dash == 1 && b.is_ascii_digit()) {
+    if next.is_some_and(|b| b.is_ascii_alphabetic() || dash == 1 && ident(b)) {
         at += dash + run(&s[at + dash..], ident);
         while s[at..].starts_with('.') && run(&s[at + 1..], ident) > 0 {
             at += 1 + run(&s[at + 1..], ident);
@@ -622,37 +624,284 @@ impl Generic {
 
 fn generic(installed: &str, constraint: &str) -> Option<bool> {
     let v = Generic::new(installed)?;
-    let mut groups = Vec::new();
-    for group in constraint.split("||") {
-        if group.contains('|') {
-            return None;
+    let ops = [
+        ">=", "=>", "<=", "=<", "==", "!=", "~>", ">", "<", "=", "~", "^",
+    ];
+    check(constraint, &ops, generic_version, |op, raw| {
+        let c = Generic::new(raw)?;
+        let order = v.cmp(&c);
+        let upper = match op {
+            "~>" => c.pessimistic()?,
+            "~" => c.tilde()?,
+            "^" => c.caret()?,
+            _ => return holds(op, order),
+        };
+        Some(order != Less && v.cmp(&upper) == Less)
+    })
+}
+
+/// Whether go-version can't parse an installed version, such as a branch name. Trivy then reports
+/// no advisory for it.
+fn malformed(version: &str) -> bool {
+    static VERSION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(concat!(
+            r"^v?([0-9]+(\.[0-9]+)*)",
+            r"(-([0-9]+[0-9A-Za-z\-~]*(\.[0-9A-Za-z\-~]+)*)|(-?([A-Za-z\-~]+[0-9A-Za-z\-~]*(\.[0-9A-Za-z\-~]+)*)))?",
+            r"(\+([0-9A-Za-z\-~]+(\.[0-9A-Za-z\-~]+)*))?$",
+        ))
+        .unwrap()
+    });
+    !VERSION.is_match(version)
+}
+
+/// One item of a Maven version. A hyphen, or a change between letters and digits, nests the rest.
+#[derive(Clone, Debug)]
+enum Item {
+    Num(u64),
+    Str(String),
+    List(Vec<Item>),
+}
+
+impl Item {
+    fn new(text: &str, numeric: bool) -> Self {
+        if numeric {
+            // Go's Atoi returns the largest int for a longer run, and go-mvn-version keeps it.
+            let max = i64::MAX as u64;
+            return Item::Num(text.parse().unwrap_or(max).min(max));
         }
-        let ops = [
-            ">=", "=>", "<=", "=<", "==", "!=", "~>", ">", "<", "=", "~", "^",
-        ];
-        let mut parsed = Vec::new();
-        for (op, raw) in comparators(group, &ops, generic_version)? {
-            parsed.push((op, Generic::new(raw)?));
+        Item::Str(
+            match text {
+                "ga" | "final" | "release" => "",
+                "cr" => "rc",
+                _ => text,
+            }
+            .into(),
+        )
+    }
+
+    fn null(&self) -> bool {
+        match self {
+            Item::Num(n) => *n == 0,
+            Item::Str(s) => s.is_empty(),
+            Item::List(items) => items.is_empty(),
         }
-        groups.push(parsed);
+    }
+
+    /// go-mvn-version orders qualifiers by these keys as strings.
+    fn qualifier(s: &str) -> String {
+        ["alpha", "beta", "milestone", "rc", "snapshot", "", "sp"]
+            .iter()
+            .position(|q| *q == s)
+            .map_or_else(|| format!("7-{s}"), |i| i.to_string())
+    }
+
+    fn cmp_absent(&self) -> Ordering {
+        match self {
+            Item::Num(n) => n.cmp(&0),
+            Item::Str(s) => Self::qualifier(s).cmp(&Self::qualifier("")),
+            Item::List(items) => items
+                .iter()
+                .map(Self::cmp_absent)
+                .find(|order| *order != Equal)
+                .unwrap_or(Equal),
+        }
+    }
+
+    fn cmp(&self, other: &Self) -> Ordering {
+        use Item::*;
+        match (self, other) {
+            (Num(a), Num(b)) => a.cmp(b),
+            (Str(a), Str(b)) => Self::qualifier(a).cmp(&Self::qualifier(b)),
+            (List(a), List(b)) => (0..a.len().max(b.len()))
+                .map(|i| match (a.get(i), b.get(i)) {
+                    (Some(a), Some(b)) => a.cmp(b),
+                    (Some(a), None) => a.cmp_absent(),
+                    (None, Some(b)) => b.cmp_absent().reverse(),
+                    (None, None) => Equal,
+                })
+                .find(|order| *order != Equal)
+                .unwrap_or(Equal),
+            (Num(_), _) | (List(_), Str(_)) => Greater,
+            (_, Num(_)) | (Str(_), List(_)) => Less,
+        }
+    }
+}
+
+fn maven_version(s: &str) -> usize {
+    run(s, |b| b.is_ascii_alphanumeric() || b"-~_.+".contains(&b))
+}
+
+fn maven_items(version: &str) -> Option<Item> {
+    if version.len() > 256 || maven_version(version) != version.len() {
+        return None;
+    }
+    let text = version.to_ascii_lowercase();
+    let mut lists = vec![Vec::new()];
+    let (mut numeric, mut start) = (false, 0);
+    for (i, c) in text.bytes().enumerate() {
+        let digit = c.is_ascii_digit();
+        if c == b'.' || c == b'-' {
+            lists.last_mut()?.push(if i == start {
+                Item::Num(0)
+            } else {
+                Item::new(&text[start..i], numeric)
+            });
+            start = i + 1;
+            if c == b'-' {
+                lists.push(Vec::new());
+            }
+            continue;
+        }
+        if digit != numeric && i > start {
+            let word = &text[start..i];
+            let word = match word {
+                "a" if digit => "alpha",
+                "b" if digit => "beta",
+                "m" if digit => "milestone",
+                _ => word,
+            };
+            lists.last_mut()?.push(Item::new(word, numeric));
+            lists.push(Vec::new());
+            start = i;
+        }
+        numeric = digit;
+    }
+    if start < text.len() {
+        lists.last_mut()?.push(Item::new(&text[start..], numeric));
+    } else if lists.len() > 1 {
+        // go-mvn-version drops the last list when a separator ends the version.
+        lists.pop();
+    }
+    let mut nested = None;
+    for mut list in lists.into_iter().rev() {
+        while list.last().is_some_and(Item::null) {
+            list.pop();
+        }
+        list.extend(nested);
+        nested = Some(Item::List(list));
+    }
+    nested
+}
+
+fn maven(installed: &str, constraint: &str) -> Option<bool> {
+    let v = maven_items(installed)?;
+    let ops = [">=", "=>", "<=", "=<", "==", "!=", ">", "<", "="];
+    check(constraint, &ops, maven_version, |op, raw| {
+        holds(op, v.cmp(&maven_items(raw)?))
+    })
+}
+
+const PEP440: &str = concat!(
+    r"v?(?:(?:(?P<epoch>[0-9]+)!)?(?P<release>[0-9]+(?:\.[0-9]+)*)",
+    r"(?P<pre>[-_\.]?(?P<pre_l>(a|b|c|rc|alpha|beta|pre|preview))[-_\.]?(?P<pre_n>[0-9]+)?)?",
+    r"(?P<post>(?:-(?P<post_n1>[0-9]+))|(?:[-_\.]?(?P<post_l>post|rev|r)[-_\.]?(?P<post_n2>[0-9]+)?))?",
+    r"(?P<dev>[-_\.]?(?P<dev_l>dev)[-_\.]?(?P<dev_n>[0-9]+)?)?)",
+    r"(?:\+(?P<local>[a-z0-9]+(?:[-_\.][a-z0-9]+)*))?",
+);
+
+/// Fields in comparison order. A missing pre-release sorts last, unless only a dev part follows.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Pep440 {
+    epoch: u64,
+    release: Vec<u64>,
+    pre: (u8, &'static str, u64),
+    post: Option<u64>,
+    dev: (bool, u64),
+    local: bool,
+}
+
+impl Pep440 {
+    /// None for a version go-pep440-version rejects.
+    fn new(s: &str) -> Option<Self> {
+        static VERSION: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(&format!(r"(?i)^{PEP440}$")).unwrap());
+        let found = VERSION.captures(s)?;
+        let number = |name| {
+            found
+                .name(name)
+                .map_or(Some(0), |m| m.as_str().parse().ok())
+        };
+        let mut release = Vec::new();
+        for part in found["release"].split('.') {
+            release.push(part.parse().ok()?);
+        }
+        while release.last() == Some(&0) {
+            release.pop();
+        }
+        let post = found.name("post").is_some();
+        let dev = found.name("dev").is_some();
+        let letter = found
+            .name("pre_l")
+            .map(|m| match m.as_str().to_ascii_lowercase().as_str() {
+                "a" | "alpha" => "a",
+                "b" | "beta" => "b",
+                _ => "rc",
+            });
+        Some(Self {
+            epoch: number("epoch")?,
+            release,
+            pre: match letter {
+                Some(letter) => (1, letter, number("pre_n")?),
+                None => (if dev && !post { 0 } else { 2 }, "", 0),
+            },
+            post: match post {
+                true => Some(number("post_n1")?.max(number("post_n2")?)),
+                false => None,
+            },
+            dev: (!dev, number("dev_n")?),
+            local: found.name("local").is_some(),
+        })
+    }
+}
+
+fn python(installed: &str, constraint: &str) -> Option<bool> {
+    // Go tries `a` before `alpha`, so its search splits some versions its validation accepts.
+    static TERM: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&format!(
+            r"(?i)(?P<op>[<>]=?|!=|={{0,2}})[\t\n\f\r ]*(?P<version>{PEP440})"
+        ))
+        .unwrap()
+    });
+    static VALID: LazyLock<Regex> = LazyLock::new(|| {
+        let space = r"[\t\n\f\r ]*";
+        Regex::new(&format!(
+            "^({space}([<>]=?|!=|={{0,2}}){space}({}){space},?)*{space}$",
+            PEP440
+        ))
+        .unwrap()
+    });
+    let v = Pep440::new(installed)?;
+    // Wildcards, `~=` and `===` aren't ported.
+    if v.local
+        || !constraint.is_ascii()
+        || constraint.contains(['*', '~'])
+        || constraint.contains("===")
+    {
+        return None;
     }
     let mut matched = false;
-    for group in groups {
+    for group in constraint.split("||") {
+        if group.trim().is_empty() {
+            return None;
+        }
+        if !VALID.is_match(group) {
+            return Some(false);
+        }
         let mut all = true;
-        for (op, c) in group {
-            let order = v.cmp(&c);
-            all &= match op {
-                "" | "=" | "==" => order == Equal,
-                "!=" => order != Equal,
-                ">" => order == Greater,
-                "<" => order == Less,
-                ">=" | "=>" => order != Less,
-                "<=" | "=<" => order != Greater,
-                "~>" => order != Less && v.cmp(&c.pessimistic()?) == Less,
-                "~" => order != Less && v.cmp(&c.tilde()?) == Less,
-                "^" => order != Less && v.cmp(&c.caret()?) == Less,
-                _ => return None,
+        for term in TERM.captures_iter(group) {
+            let op = &term["op"];
+            let Some(c) = Pep440::new(&term["version"]) else {
+                return Some(false);
             };
+            if c.local && !matches!(op, "" | "=" | "==" | "!=") {
+                return Some(false);
+            }
+            let order = v.cmp(&c);
+            all &= holds(op, order)?
+                && !(op == ">"
+                    && c.post.is_none()
+                    && v.post.is_some()
+                    && (v.epoch, &v.release) == (c.epoch, &c.release));
         }
         matched |= all;
     }
@@ -709,6 +958,9 @@ pub(crate) fn cargo(installed: &str, constraint: &str) -> Option<bool> {
 
 /// Trivy's `IsVulnerable` for an installed version, or None to leave it to Trivy.
 pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool> {
+    if supplied(eco, installed) {
+        return None;
+    }
     let check = |ranges: &[&String]| {
         let joined = ranges
             .iter()
@@ -718,10 +970,19 @@ pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool
         match eco {
             "npm" => npm(installed, &joined),
             "gem" => gem(installed, &joined),
-            "cargo" | "pub" | "hex" | "swift" => generic(installed, &joined),
-            _ => None,
+            "maven" => maven(installed, &joined),
+            "pypi" => python(installed, &joined),
+            _ => generic(installed, &joined),
         }
     };
+    let secure: Vec<_> = adv
+        .patched_versions
+        .iter()
+        .chain(&adv.unaffected_versions)
+        .collect();
+    if matches!(eco, "composer" | "swift") && malformed(installed) {
+        return Some(false);
+    }
     let mut matched = false;
     if !adv.vulnerable_versions.is_empty() {
         matched = check(&adv.vulnerable_versions.iter().collect::<Vec<_>>())?;
@@ -729,35 +990,54 @@ pub(super) fn affects(eco: &str, installed: &str, adv: &Advisory) -> Option<bool
             return Some(false);
         }
     }
-    let secure: Vec<_> = adv
-        .patched_versions
-        .iter()
-        .chain(&adv.unaffected_versions)
-        .collect();
     if secure.is_empty() {
         return Some(matched);
     }
     Some(!check(&secure)?)
 }
 
-/// Whether these ports match `version`: npm, RubyGems and Pub prereleases outside Trivy's supplier
-/// buckets, Cargo versions with a prerelease or build, and every Hex or Swift version they parse.
-pub(in crate::upgrade) fn handled(eco: &str, version: &str) -> bool {
+/// Whether Trivy could read a version's advisories from a supplier's bucket: Seal Security marks
+/// its builds `-spN`, `+spN` or `.0.1.spN`, and Echo `+echo.N`.
+fn supplied(eco: &str, version: &str) -> bool {
     match eco {
-        // Seal Security publishes npm builds as `-spN` and RubyGems builds as `.0.1.spN`.
-        "npm" => {
-            installed_npm(version).is_some_and(|v| v.is_pre())
-                && !version.rsplit_once("-sp").is_some_and(|(_, n)| {
-                    n.split('p')
-                        .all(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
-                })
+        "npm" | "golang" => {
+            version.contains("+echo")
+                || version
+                    .trim_end_matches("+incompatible")
+                    .rsplit_once("-sp")
+                    .is_some_and(|(_, n)| {
+                        n.split('p')
+                            .all(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+                    })
         }
-        "gem" => {
-            Gem::new(version).is_some_and(|v| !v.strings.is_empty()) && !version.contains(".sp")
+        "gem" => version.contains(".sp"),
+        "maven" | "pypi" | "nuget" => version.contains('+'),
+        _ => false,
+    }
+}
+
+/// Whether an installed version has a form these ports read, beyond plain releases.
+pub(in crate::upgrade) fn handled(eco: &str, version: &str) -> bool {
+    let plain = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    };
+    if version.is_empty() || version.len() > 64 {
+        return false;
+    }
+    match eco {
+        "npm" => plain(version) && installed_npm(version).is_some(),
+        "gem" => !version.contains('-') && Gem::new(version).is_some() && !supplied(eco, version),
+        "maven" => plain(version),
+        "pypi" => plain(version) && Pep440::new(version).is_some(),
+        "golang" => {
+            plain(version.trim_end_matches("+incompatible")) && Generic::new(version).is_some()
         }
-        "cargo" => version.contains(['-', '+']) && Generic::new(version).is_some(),
-        "pub" => Generic::new(version).is_some_and(|v| !v.pre.null()),
-        "hex" | "swift" => Generic::new(version).is_some(),
+        "composer" | "swift" => {
+            Generic::new(version).is_some() || plain(version) && malformed(version)
+        }
+        "nuget" => plain(version) && Generic::new(version).is_some(),
+        "cargo" | "pub" | "hex" => Generic::new(version).is_some(),
         _ => false,
     }
 }
@@ -782,7 +1062,7 @@ mod tests {
             ("1.2.3-beta", "~>1.2", None),
             ("1.2.3-beta", "1.2.3 - 2.0.0", None),
             ("1.2.3-beta", "<1.2.3.4", None),
-            ("1.2.3-beta", "<v1.2.4", None),
+            ("1.2.3-beta", "<v1.2.4", Some(true)),
             ("01.2.3-beta", "<2", None),
         ] {
             assert_eq!(
@@ -801,7 +1081,7 @@ mod tests {
             ("1.0.beta10", "< 1.0.beta2", Some(false)),
             ("1.0.0.a", "= 1.0.a", Some(true)),
             ("4.2.0.rc1", "!= 4.2.0.rc1", Some(false)),
-            ("4.2.0.rc1", "> 4.2.0-1", None),
+            ("4.2.0.rc1", "> 4.2.0-1", Some(true)),
             ("4.2.0.rc1", "< 4.2.", None),
         ] {
             assert_eq!(
@@ -826,7 +1106,7 @@ mod tests {
             ("1.0.0", ">= 0.9.0 < 0.9.5 || = v1.0", Some(true)),
             ("1.0.0", "< 2.0~a", None),
             ("1.0.0", "< 1.0.x", None),
-            ("1.0.0", "< 1.0.0--a", None),
+            ("1.0.0", "< 1.0.0--a", Some(false)),
             ("1.0.0-x", "< 1.0.0", None),
         ] {
             assert_eq!(
@@ -835,11 +1115,72 @@ mod tests {
                 "{installed} {constraint}"
             );
         }
-        assert!(handled("cargo", "0.3.0+sdk-1.3.268.0") && !handled("cargo", "1.0.0"));
-        assert!(handled("npm", "2.0.0-beta11") && !handled("npm", "2.0.0"));
-        assert!(!handled("npm", "1.2.3-sp1") && !handled("npm", "1.2.3-sp2p1"));
-        assert!(handled("npm", "1.2.3-spx"));
-        assert!(handled("gem", "5.2.0.beta2") && !handled("gem", "5.2.0"));
-        assert!(!handled("gem", "1.2.0.0.1.sp1"));
+        for (eco, version, expected) in [
+            ("cargo", "0.3.0+sdk-1.3.268.0", true),
+            ("golang", "v29.3.0+incompatible", true),
+            ("golang", "v1.2.3+echo.1", false),
+            ("maven", "33.7.2-jre", true),
+            ("maven", "9.4.48+sp1", false),
+            ("pypi", "2.9.0.post0", true),
+            ("pypi", "2.9.0+local", false),
+            ("composer", "dev-latest", true),
+            ("nuget", "dev-latest", false),
+            ("gem", "1.2.0.0.1.sp1", false),
+            ("gem", "1.2.0-java", false),
+        ] {
+            assert_eq!(handled(eco, version), expected, "{eco} {version}");
+        }
+        assert!(supplied("npm", "1.2.3-sp1") && supplied("npm", "1.2.3-sp2p1"));
+        assert!(supplied("golang", "v2.0.0-sp1p1+incompatible") && !supplied("npm", "1.2.3-spx"));
+    }
+
+    // Verdicts printed by Trivy's own comparers.
+    #[test]
+    fn maven_and_python_follow_the_go_comparers() {
+        for (installed, constraint, expected) in [
+            ("33.7.2-jre", "<33.7.2", Some(false)),
+            ("33.7.2-jre", "<33.7.3", Some(true)),
+            ("1.0.0-beta01", "<1.0.0", Some(true)),
+            ("1.0.0-beta01", "<1.0.0-alpha14", Some(false)),
+            ("1.0.0-b2", "=1.0-beta-2", Some(true)),
+            ("5.13.3.202401111512-r", ">=5.13.3", Some(true)),
+            ("2.5.0.Final", "=2.5", Some(true)),
+            ("4.6-14", ">=4.6, <4.7", Some(true)),
+            ("1.0-SNAPSHOT", ">=1.0-rc1, <1.0", Some(true)),
+            ("4.8.7.B", ">4.8.7", Some(true)),
+            ("2.5", "[2.0,3.0)", None),
+        ] {
+            assert_eq!(
+                maven(installed, constraint),
+                expected,
+                "{installed} {constraint}"
+            );
+        }
+        for (installed, constraint, expected) in [
+            ("2.9.0.post0", ">2.9.0", Some(false)),
+            ("2.9.0.post0", "<=2.9.0", Some(false)),
+            ("2.9.0.post0", ">=2.9, <2.9.1", Some(true)),
+            ("1.0rc1", "<1.0", Some(true)),
+            ("1.0.dev3", "<1.0a1", Some(true)),
+            ("1.0rc1.dev2", ">=1.0rc1", Some(false)),
+            ("1.0", "==1.0+local", Some(false)),
+            // Go rejects both constraints, and Trivy then reports nothing.
+            ("1.0", "<3.13.0RC1", Some(false)),
+            ("1.0", "<2.0+local", Some(false)),
+            // Its search reads this as `<2.0.0a` and `=0`.
+            ("1.2", "<2.0.0alpha0", Some(false)),
+            ("1.0", "==1.*", None),
+            ("1.0", "~=1.0", None),
+        ] {
+            assert_eq!(
+                python(installed, constraint),
+                expected,
+                "{installed} {constraint}"
+            );
+        }
+        for version in ["dev-latest", "main", "3.x-dev"] {
+            assert!(malformed(version), "{version}");
+        }
+        assert!(!malformed("1.2.3-dev") && !malformed("v2.0"));
     }
 }

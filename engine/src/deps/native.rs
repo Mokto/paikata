@@ -413,7 +413,7 @@ pub(super) fn package_url(eco: &str, name: &str, version: &str) -> String {
     );
     if !version.is_empty() {
         purl.push('@');
-        if matches!(eco, "cargo" | "pub" | "swift" | "hex") && version.contains('+') {
+        if matches!(eco, "cargo" | "pub" | "swift" | "hex" | "golang") && version.contains('+') {
             purl.push_str(&version.replace('+', "%2B"));
         } else {
             purl.push_str(version);
@@ -755,6 +755,8 @@ fn modules(text: &str, limit: usize) -> Option<Vec<Package>> {
         let relation = if indirect { "indirect" } else { "direct" };
         let (name, version) = line.split_once(' ')?;
         let major = version.strip_prefix('v')?.split_once('.')?.0;
+        // Go marks a module past v1 without a `/vN` path this way.
+        let incompatible = version.ends_with("+incompatible");
         let suffix = name
             .rsplit('/')
             .next()?
@@ -764,11 +766,11 @@ fn modules(text: &str, limit: usize) -> Option<Vec<Package>> {
             || !module_name(name)
             || !seen.insert(name)
             || if name.starts_with("gopkg.in/") {
-                name.rsplit_once(".v")?.1 != major
+                incompatible || name.rsplit_once(".v")?.1 != major
             } else {
                 match suffix {
-                    Some(n) => n != major || matches!(n, "0" | "1"),
-                    None => !matches!(major, "0" | "1"),
+                    Some(n) => n != major || matches!(n, "0" | "1") || incompatible,
+                    None => matches!(major, "0" | "1") == incompatible,
                 }
             }
         {
@@ -1202,6 +1204,12 @@ fn matches(
     Some(found)
 }
 
+/// Trivy looks up advisories only for packages with a version.
+fn checked(eco: &str, pkg: &Package) -> bool {
+    pkg.metadata.contains_key("Version")
+        && (pkg.relationship.as_deref() != Some("root") || eco != "golang")
+}
+
 fn coordinate(eco: &'static str, pkg: &Package) -> Option<Release> {
     Release::installed(
         eco,
@@ -1247,9 +1255,7 @@ pub(super) fn detect(
         }
         let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
         for pkg in row.packages.as_ref()? {
-            if pkg.metadata.contains_key("Name")
-                && (pkg.relationship.as_deref() != Some("root") || eco != "golang")
-            {
+            if checked(eco, pkg) {
                 *requested.entry(coordinate(eco, pkg)?).or_insert(0usize) += 1;
             }
         }
@@ -1288,9 +1294,7 @@ pub(super) fn detect(
         let eco = upgrade::ecosystem(row.package_type.as_deref()?)?;
         let found = row.vulnerabilities.get_or_insert_default();
         for pkg in row.packages.as_ref()? {
-            if !pkg.metadata.contains_key("Name")
-                || (pkg.relationship.as_deref() == Some("root") && eco == "golang")
-            {
+            if !checked(eco, pkg) {
                 continue;
             }
             let vulns = results.get(&coordinate(eco, pkg)?)?;
@@ -1350,6 +1354,30 @@ mod tests {
         assert_eq!(packages[0].metadata["Locations"][0]["StartLine"], 2);
         for extra in ["[]", "[one,]", "[one][two]", "[one--two]", "[one"] {
             assert!(parse("requirements.txt", &format!("demo{extra}==1.0"), 2).is_none());
+        }
+    }
+
+    #[test]
+    fn incompatible_modules_have_no_version_suffix() {
+        let read = |line: &str| {
+            modules(
+                &format!("module example.org/a\ngo 1.22\nrequire {line}\n"),
+                9,
+            )
+        };
+        let packages = read("github.com/docker/cli v29.3.0+incompatible").unwrap();
+        assert_eq!(packages[0].metadata["Version"], "v29.3.0+incompatible");
+        assert_eq!(
+            packages[0].metadata["Identifier"]["PURL"],
+            "pkg:golang/github.com/docker/cli@v29.3.0%2Bincompatible"
+        );
+        for line in [
+            "github.com/docker/cli v29.3.0",
+            "github.com/docker/cli v1.3.0+incompatible",
+            "github.com/docker/cli/v29 v29.3.0+incompatible",
+            "gopkg.in/yaml.v3 v3.0.0+incompatible",
+        ] {
+            assert!(read(line).is_none(), "{line}");
         }
     }
 

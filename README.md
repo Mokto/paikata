@@ -1442,7 +1442,7 @@ declarations, simple `go.mod` requirements (Go 1.17 or newer), npm v1–v3
 `bun.lock`, `Cargo.lock`, `Package.resolved` and `mix.lock` files.
 It preserves manifest paths, package IDs, recorded relationships and
 matching module checksums from `go.sum`. Go modules can have no requirements,
-pseudo-versions or versioned `gopkg.in` paths.
+pseudo-versions, `+incompatible` versions or versioned `gopkg.in` paths.
 
 When the full tree walk finds no package inputs, Paikata writes an empty
 CycloneDX inventory without running `trivy fs` or `trivy convert`. A Go
@@ -1498,6 +1498,8 @@ or `Business Source License 1.1` declaration, the source report keeps the
 spaces. CycloneDX and saved rechecks use the hyphenated name, for example
 `Business-Source-License-1.1`, not the SPDX ID `BUSL-1.1`. Both spellings
 have unknown risk. See [the comparison with Trivy](tests/stateless.md#business-source-licence-names).
+npm's `SEE LICENSE IN <file>` also has unknown risk and is written with hyphens
+in CycloneDX. Rust never opens the file.
 The reader bounds each declaration at 16 KiB, each expression at 256 bytes
 and parsing at 16 recursive steps.
 Other names, unsupported syntax such as `WITH`, and lists combining
@@ -1603,8 +1605,8 @@ licences. Non-optional compile and runtime dependencies form the Trivy
 graph. OSV also checks test, provided, system and optional dependencies.
 Those extra coordinates stay in the inventory as OSV properties, not
 production edges. Numeric `-SNAPSHOT` versions retain their suffix and
-are never proposed as upgrades. Snapshot comparisons use the reference
-matchers rather than treating a snapshot as the corresponding release.
+are never proposed as upgrades. A snapshot sorts before its release, as in
+[Trivy's comparer](#installed-prerelease-advisories).
 
 Each POM is limited to 1 MiB and 100,000 XML nodes. The reader rejects DTDs
 and does not resolve external entities. Parents, modules, imported BOMs,
@@ -1724,27 +1726,27 @@ See [rechecks with omitted dependency rows](tests/stateless.md#rechecks-with-omi
 A saved `bun.lock` application keeps its Bun package IDs and npm package
 URLs. It needs a complete graph, including a row for each library. A
 `deno.lock` can instead supply flat npm packages, even without an application
-in the graph. Each versioned addition must match one OSV package property
-for that lock and must not duplicate a graph package. Trivy groups those
+in the graph. A flat package must not duplicate a graph package. Trivy groups those
 packages under `Node.js`; OSV keeps the lock path. Neither adds a dependency
 path. See [Bun and Deno rechecks](tests/stateless.md#saved-bun-and-deno-inventories).
 Binary `bun.lockb` files are not parsed.
 
-The same applies to npm, Maven, PyPI and Composer packages from any file
-Trivy doesn't read, such as `libs.versions.toml`, `build.gradle` or
-`requirements-dev.txt`.
+The same applies to the [other ecosystems matched in
+Rust](#installed-prerelease-advisories) and any file Trivy doesn't read, such as
+`libs.versions.toml`, `build.gradle`, `.csproj` or `requirements-dev.txt`.
 
-Flat Cargo additions must likewise pair with matching OSV package properties
-for their lock. Trivy skips packages without a version, so flat npm and PyPI
-components for unresolved `package.json` ranges and unpinned requirements
-add no Trivy package. Trivy also ignores `paikata:manifest:incomplete`
-properties. OSV's lookup still reports both as incomplete coverage. OSV package
-properties for an npm, Yarn or pnpm lock in the inventory, such as platform
-binaries Trivy leaves out, are OSV's alone too. A pnpm package installed with
-several peer sets is checked once per set, as Trivy checks each ID; a peer
-can be a workspace package written as its path, such as `vue@packages+vue`. The reader never trusts a generator
-name, reads source paths or imports a vulnerability verdict. The two feeds
-are checked again, without source reachability evidence.
+Flat packages, those OSV-Scanner found outside Trivy's graph, are read from
+their own component. Trivy ignores the inventory's OSV properties, which OSV's
+lookup uses to restore each file. Trivy skips packages without a version, so flat npm and PyPI components for
+unresolved `package.json` ranges and unpinned requirements add no Trivy
+package. Trivy also ignores `paikata:manifest:incomplete` properties. OSV's
+lookup still reports both as incomplete coverage. A workspace member without a
+version keeps its licence and gets no advisory check. A pnpm package installed
+with several peer sets, or a Yarn package with aliases, is checked once per ID,
+as in Trivy; a pnpm peer can be a workspace package written as its path, such
+as `vue@packages+vue`. The reader never trusts a generator name, reads source
+paths or imports a vulnerability verdict. The two feeds are checked again,
+without source reachability evidence.
 
 Image inventories, reformatted JSON, extra evidence, ambiguous graphs and
 unsupported package shapes use the existing Trivy recheck. The exact JSON
@@ -1795,27 +1797,28 @@ OSV still runs independently. See the [differential checks](tests/ecosystems.py)
 and [measurements](tests/stateless.md#native-inventory-and-range-coverage),
 including [Cargo parity](tests/stateless.md#cargo-workspace-and-inventory-parity).
 
-<a id="installed-prerelease-advisories"></a>Installed npm and RubyGems
-prereleases, such as `2.0.0-beta11` and `5.2.0.beta2`, use
+<a id="installed-prerelease-advisories"></a>Rust matches versions with
 [ports](engine/src/upgrade/advisories/exact.rs) of the comparers Trivy 0.77.0
-applies to them: go-npm-version with prereleases included, and go-gem-version.
-Cargo versions with a prerelease or build such as `1.1.3+spec-1.1.0`, Pub
-prereleases, and all Swift and Elixir versions use a port of go-version.
-All rest on go-version's parts (all [Apache-2.0](engine/src/image/trivy.LICENSE),
-the same text as Trivy's). The ports keep the
-libraries' quirks. For example, `^1.2.3` admits `2.0.0-beta` because the
-bump becomes `2.0.0` rather than node-semver's `2.0.0-0`. RubyGems splits
-`beta10` into `beta` and `10`, so it sorts after `beta2`. A constraint the Go
-libraries reject is read by Trivy as not vulnerable; the ports decline it
-instead, as they do Seal Security version suffixes and `seal-` gems, so
-those stay on Trivy. See the [differential comparison](tests/stateless.md#installed-prerelease-advisories).
+uses: go-npm-version with prereleases included, go-gem-version,
+go-pep440-version, go-mvn-version, and go-version for the other ecosystems (all
+[Apache-2.0](engine/src/image/trivy.LICENSE), the same text as Trivy's). This
+covers forms such as `33.7.2-jre`, `2.9.0.post0`, `v29.3.0+incompatible` and
+`3.x-dev`. The ports keep the libraries' quirks. For example, `^1.2.3` admits
+`2.0.0-beta` because the bump becomes `2.0.0` rather than node-semver's
+`2.0.0-0`, and RubyGems splits `beta10` into `beta` and `10`, so it sorts after
+`beta2`. Trivy reports nothing for a version or range its library rejects, such
+as the branch name `dev-main`. The Composer, Swift and Python ports reproduce
+that; elsewhere such input stays on Trivy. So do versions that select another
+advisory bucket: Seal Security's `-spN` and `+spN`, and Echo's `+echo.N`. See the
+[differential comparison](tests/stateless.md#exact-version-matching).
 
-Flat npm, Maven, PyPI and Composer packages that OSV finds in files Trivy
-doesn't read, such as `deno.lock` and Gradle version catalogs, are checked in
-Rust as Trivy checks them: unreferenced components grouped by language. If one
-of them has another ecosystem or a version the matcher declines, all of them go
-to `trivy sbom`. An ecosystem without a known advisory bucket always falls back;
-it is never read as having no advisories. See the
+Packages that OSV finds in files Trivy doesn't read, such as `deno.lock`,
+Gradle version catalogs and `.csproj` files, are checked in Rust as Trivy checks
+them: unreferenced components grouped by ecosystem. This covers npm, Maven,
+PyPI, RubyGems, Cargo, Composer, Hex, NuGet and Pub. If one package has another
+ecosystem or a version the matcher declines, all of them go to `trivy sbom`. An
+ecosystem without a known advisory bucket always falls back; it is never read as
+having no advisories. See the
 [fallback panels](tests/stateless.md#fallbacks-on-unseen-repositories).
 
 ### Native image checks

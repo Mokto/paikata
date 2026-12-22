@@ -232,6 +232,20 @@ pub(crate) fn component(pkg: &Package) -> Result<Value> {
     Ok(library)
 }
 
+/// The package a versioned `component` was written from.
+pub(crate) fn flat_package(c: &Value) -> Option<Package> {
+    let kind = c["purl"].as_str()?.strip_prefix("pkg:")?.split_once('/')?.0;
+    let name = c["name"].as_str()?;
+    let name = match c.get("group") {
+        Some(group) => {
+            let separator = if kind == "maven" { ':' } else { '/' };
+            format!("{}{separator}{name}", group.as_str()?)
+        }
+        None => name.into(),
+    };
+    Package::new(kind, &name, c["version"].as_str()?)
+}
+
 pub(super) fn collect(ctx: &Context, scan: &mut Scan) {
     if let Err(e) = discover(ctx, scan) {
         scan.unnamed(Reason::classify(&e));

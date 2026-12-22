@@ -834,6 +834,34 @@ inventories matched.
 changes. Other work ran on the host. These repositories were picked because
 they changed; scans that never needed Trivy for configuration save nothing.
 
+### Exact version timings
+
+Compared with `70451c5` in the same setup. `wagoodman/dive` and
+`docusealco/docuseal` are from the [guiding
+panels](stateless.md#exact-version-matching), `charmbracelet/bubbletea` is from
+the unseen one. All three stopped needing Trivy in the mode shown. Every job was
+complete, and JSON, SARIF and normalized inventories matched.
+
+| Input and command | Paired wall ms | CPU ms | RSS MiB | Cgroup peak MiB | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| dive, saved recheck | −34.2 | −42.0 | −87.3 | −30.7 | 7 of 7 |
+| docuseal, saved recheck | −42.5 | −66.0 | −1.2 | −1.3 | 7 of 7 |
+| bubbletea, saved recheck | −34.0 | −36.2 | +0.2 | +2.7 | 7 of 7 |
+| dive, `scan` | −37.9 | −157.3 | +0.1 | −1.7 | 18 of 20 |
+
+The dive scan no longer runs `trivy fs` because Rust now reads its Go
+`+incompatible` version. The rechecks no longer run `trivy sbom`.
+
+The memory columns include the step that writes the inventory before a recheck.
+For docuseal and bubbletea that step runs `trivy fs` on both builds, which hides
+any memory saved by the recheck. For dive only the baseline runs it, so its
+saving isn't the recheck's alone. The dive scan's largest process is another tool.
+
+Other work ran on the host. A first run of seven dive scans was faster in only
+four pairs, so it was repeated with 20. The other scans freed of Trivy have
+incomplete coverage and weren't timed. These repositories were picked because
+they changed, so the savings don't apply to jobs whose Trivy calls are the same.
+
 ## Streaming worker inventories and archive layers
 
 Compared with `4b5a198` on Linux arm64 with two CPUs, 2 GiB and no network.

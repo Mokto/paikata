@@ -21,10 +21,7 @@ pub(crate) fn size(records: &Records) -> usize {
 
 pub(crate) fn key(release: &Release) -> Option<String> {
     let name = &release.name;
-    if name.len() > 512
-        || release.version.iter().any(|&v| v > i32::MAX as u64)
-        || name.split('/').any(|s| matches!(s, "" | "." | ".."))
-    {
+    if name.len() > 512 || name.split('/').any(|s| matches!(s, "" | "." | "..")) {
         return None;
     }
     let lower = name.to_ascii_lowercase();
@@ -406,180 +403,6 @@ pub(crate) struct Advisory {
     arches: Option<Vec<String>>,
 }
 
-fn compare(release: &Release, raw: &str) -> Option<std::cmp::Ordering> {
-    use std::{
-        cmp::Ordering::{Equal, Greater, Less},
-        sync::LazyLock,
-    };
-    static GEM_PRE: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"^[.-][a-zA-Z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9]+)*$").unwrap()
-    });
-    static PYTHON: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r"^(?:[.-]?(?:a|b|c|rc)(?:[.-]?[0-9]{1,9})?(?:\.dev[0-9]{1,9})?|\.dev[0-9]{1,9})$",
-        )
-        .unwrap()
-    });
-    static MAVEN_PRE: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(
-            r"(?i)^[.-]?(?:[abm][0-9]+|(?:milestone|rc|cr|alpha|beta|snapshot)(?:[.-]?[0-9]+)?)$",
-        )
-        .unwrap()
-    });
-    // A letter abbreviation is a Maven prerelease only immediately before digits.
-    // For example, 1-m1 sorts below 1 but 1-m-1 sorts above it.
-    static MAVEN_AFTER: LazyLock<regex::Regex> = LazyLock::new(|| {
-        regex::Regex::new(r"(?i)^(?:\.v[a-f0-9_]+|[.-](?:sr|sec|jre|java|sp)[0-9]+|-ga[1-9][0-9]*|-incubating|[ab]|pre[0-9]+|-m-[0-9]+)$").unwrap()
-    });
-    let (version, tie) = match release.eco {
-        "npm" | "golang" | "cargo" | "composer" | "nuget" | "pub" => {
-            let raw = raw.strip_prefix('v').unwrap_or(raw);
-            let raw = if release.eco == "pub"
-                && let Some((version, build)) = raw.split_once('+')
-            {
-                if build.is_empty() || semver::BuildMetadata::new(build).is_err() {
-                    return None;
-                }
-                version
-            } else {
-                raw
-            };
-            let (number, pre) = raw
-                .split_once('-')
-                .map_or((raw, None), |(n, p)| (n, Some(p)));
-            // npm compares the specified prefix; Trivy's generic comparator pads with zeros.
-            if release.eco == "npm" && pre.is_none() {
-                let prefix = number.strip_suffix(".x").unwrap_or(number);
-                let width = prefix.split('.').count();
-                if width < 3 {
-                    let parts = Release::numeric_parts(prefix, 1..=2)?;
-                    return Some(release.version[..width].cmp(&parts[..width]));
-                }
-            }
-            let width = if release.eco == "nuget" { 4 } else { 3 };
-            let parts = Release::numeric_parts(number, 1..=width)?;
-            let tie = match pre {
-                None => Equal,
-                Some(p)
-                    if number.matches('.').count() == 2
-                        && semver::Prerelease::new(p).is_ok()
-                        && !p.is_empty() =>
-                {
-                    Greater
-                }
-                _ => return None,
-            };
-            if release.eco == "golang"
-                && let Some((_, installed)) = release.text.split_once('-')
-                && parts == release.version
-            {
-                return match pre {
-                    None => Some(Less),
-                    Some(s) if s == installed => Some(Equal),
-                    _ => None,
-                };
-            }
-            (parts, tie)
-        }
-        "pypi" | "maven" | "gem" => {
-            let at = raw
-                .find(|c: char| !c.is_ascii_digit() && c != '.')
-                .unwrap_or(raw.len());
-            let number = raw[..at].strip_suffix('.').unwrap_or(&raw[..at]);
-            let tie = match (release.eco, &raw[number.len()..]) {
-                (_, "") | ("maven", ".Final" | ".RELEASE" | ".GA") => Equal,
-                ("gem", s) if GEM_PRE.is_match(s) => Greater,
-                ("pypi", s) if PYTHON.is_match(s) => Greater,
-                ("pypi", s)
-                    if s.strip_prefix(".post")
-                        .or_else(|| s.strip_prefix('-'))
-                        .is_some_and(|n| n.parse::<u32>().is_ok() && !n.starts_with('+')) =>
-                {
-                    Less
-                }
-                ("maven", s) if MAVEN_PRE.is_match(s) => Greater,
-                ("maven", s) if MAVEN_AFTER.is_match(s) => Less,
-                _ => return None,
-            };
-            (Release::numeric_parts(number, 1..=4)?, tie)
-        }
-        _ => return None,
-    };
-    if version.iter().any(|&v| v > i32::MAX as u64) {
-        return None;
-    }
-    Some(release.version.cmp(&version).then(tie))
-}
-
-fn matches(release: &Release, range: &str) -> Option<bool> {
-    let npm;
-    let range = if release.eco == "npm"
-        && range.starts_with('>')
-        && !range.contains(',')
-        && range.contains(" <")
-    {
-        npm = range.replace(" <", ",<");
-        &npm
-    } else {
-        range
-    };
-    let mut matched = true;
-    for term in range.split(',') {
-        if !term.is_ascii() || term.len() > 256 {
-            return None;
-        }
-        let term = term.trim();
-        let op = [">=", "<=", "==", "!=", "=", ">", "<"]
-            .into_iter()
-            .find(|op| term.starts_with(op))
-            .unwrap_or("");
-        let raw = term[op.len()..].trim_start();
-        if release.eco == "npm"
-            && let Some(bound) = raw.strip_prefix(['^', '~'])
-            && op.is_empty()
-        {
-            let v = semver::Version::parse(bound).ok()?;
-            if !v.build.is_empty() {
-                return None;
-            }
-            let [major, minor, patch, _] = release.version;
-            matched &= major == v.major
-                && (minor, patch) >= (v.minor, v.patch)
-                && if raw.starts_with('~') {
-                    minor == v.minor
-                } else {
-                    major != 0 || (minor == v.minor && (minor != 0 || patch == v.patch))
-                };
-            continue;
-        }
-        if release.eco == "gem"
-            && op.is_empty()
-            && let Some(bound) = raw.strip_prefix("~>")
-        {
-            let bound = bound.trim_start();
-            compare(release, bound)?;
-            // For a stable installation, ~> 3.1.0.rc6 has the same bounds as ~> 3.1.0.
-            let number = bound
-                .split(|c: char| !c.is_ascii_digit() && c != '.')
-                .next()?
-                .trim_end_matches('.');
-            matched &= super::gem::accepts(&format!("~> {number}"), &release.version)?;
-            continue;
-        }
-        let order = compare(release, raw)?;
-        matched &= match op {
-            "" | "=" | "==" => order.is_eq(),
-            "!=" if release.eco != "npm" => order.is_ne(),
-            "<" => order.is_lt(),
-            ">" => order.is_gt(),
-            "<=" => order.is_le(),
-            ">=" => order.is_ge(),
-            _ => return None,
-        };
-    }
-    Some(matched)
-}
-
 impl Advisory {
     pub(crate) fn fixed_version(&self) -> Option<String> {
         let mut versions: Vec<&str> = if self.patched_versions.is_empty() {
@@ -601,13 +424,7 @@ impl Advisory {
 
     pub(crate) fn affects(&self, release: &Release) -> Option<bool> {
         // Trivy's Go module detector checks the full advisory, not the scanner host's OS or architecture.
-        if (release.eco != "golang" && (self.oses.is_some() || self.arches.is_some()))
-            || release.suffix == "-SNAPSHOT"
-        {
-            return None;
-        }
-        let exact = exact::handled(release.eco, &release.text);
-        if release.eco == "npm" && release.text.contains('-') && !exact {
+        if release.eco != "golang" && (self.oses.is_some() || self.arches.is_some()) {
             return None;
         }
         let vulnerable = &self.vulnerable_versions;
@@ -618,17 +435,7 @@ impl Advisory {
         if vulnerable.is_empty() && patched.is_empty() && self.unaffected_versions.is_empty() {
             return None;
         }
-        if exact {
-            return exact::affects(release.eco, &release.text, self);
-        }
-        let mut affected = vulnerable.is_empty();
-        for range in vulnerable {
-            affected |= matches(release, range)?;
-        }
-        for range in patched.iter().chain(&self.unaffected_versions) {
-            affected &= !matches(release, range)?;
-        }
-        Some(affected)
+        exact::affects(release.eco, &release.text, self)
     }
 }
 
@@ -667,6 +474,13 @@ pub(super) fn verify(rows: &Snapshot, requested: &BTreeSet<Release>) -> BTreeMap
 mod tests {
     use super::*;
 
+    fn affected(release: &Release, range: &str) -> Option<bool> {
+        let advisory = serde_json::json!({"VulnerableVersions":[range]});
+        serde_json::from_value::<Advisory>(advisory)
+            .unwrap()
+            .affects(release)
+    }
+
     #[test]
     fn bounds_use_the_ecosystem_and_ambiguous_ranges_go_to_trivy() {
         for (eco, version, range, expected) in [
@@ -691,12 +505,10 @@ mod tests {
             ("composer", "4.4.0", ">=4.4, <4.4.1", Some(true)),
             ("golang", "v17.6.0", ">17.06.0-ce", Some(true)),
             ("pypi", "2.6.11", "<2.6.11-1", Some(true)),
-            ("pypi", "2.6.11", "<2.6.11-1.1", None),
+            ("pypi", "2.6.11", "<2.6.11-1.1", Some(false)),
             ("pypi", "1.2", ">1.2rc1, <1.2.post1", Some(true)),
             ("pypi", "1.2.0.1", "<=1.2", Some(false)),
-            ("pypi", "1.2", "<2.0.0alpha0", None),
-            ("pypi", "4.38", "<=5.0.0-beta.2", None),
-            ("pypi", "3.13", "<3.13.0RC1", None),
+            ("pypi", "4.38", "<=5.0.0-beta.2", Some(false)),
             ("pypi", "1.2", ">1.2-rc", Some(true)),
             ("npm", "1.6.8", "~1.6.5", Some(true)),
             ("npm", "1.7.0", "~1.6.5", Some(false)),
@@ -710,11 +522,11 @@ mod tests {
             ("maven", "2.5", "<2.5.0.v20260419", Some(true)),
             ("maven", "2.5.1", "<2.5.0.SR023", Some(false)),
             ("maven", "2.5", "<2.5-ga1", Some(true)),
-            ("maven", "2.5", "<2.5-ga0", None),
+            ("maven", "2.5", "<2.5-ga0", Some(false)),
             ("maven", "2.5", "[2.0,3.0)", None),
         ] {
             let release = Release::new(eco, "fixture", version).unwrap();
-            assert_eq!(matches(&release, range), expected, "{eco} {range}");
+            assert_eq!(affected(&release, range), expected, "{eco} {range}");
         }
     }
 
@@ -722,7 +534,7 @@ mod tests {
     fn installed_prereleases_are_not_stable_upgrades() {
         let version = "1.2.3-0.20240101010101-012345abcdef";
         let build = Release::installed("pub", "archive", "3.3.7+1").unwrap();
-        assert_eq!(matches(&build, "<3.3.8"), Some(true));
+        assert_eq!(affected(&build, "<3.3.8"), Some(true));
         assert!(Release::new("pub", "archive", "3.3.7+1").is_none());
         let go = Release::installed("golang", "example.org/lib", version).unwrap();
         assert!(Release::new("golang", "example.org/lib", version).is_none());
@@ -731,8 +543,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(adv.affects(&go), Some(true));
-        assert_eq!(matches(&go, ">=1.2.3-rc.1"), None);
-        assert_eq!(matches(&go, version), Some(true));
+        assert_eq!(affected(&go, ">=1.2.3-rc.1"), Some(false));
+        assert_eq!(affected(&go, version), Some(true));
         let npm = Release::installed("npm", "demo", "1.2.3-rc.1").unwrap();
         let adv: Advisory = serde_json::from_str(r#"{"VulnerableVersions":["<1.2.3"]}"#).unwrap();
         assert_eq!(adv.affects(&npm), Some(true));
@@ -747,7 +559,7 @@ mod tests {
         let snapshot = Release::installed("maven", "org.example:app", "1.2.3-SNAPSHOT").unwrap();
         assert_eq!(snapshot.number(), "1.2.3-SNAPSHOT");
         assert!(Release::new("maven", "org.example:app", "1.2.3-SNAPSHOT").is_none());
-        assert_eq!(adv.affects(&snapshot), None);
+        assert_eq!(adv.affects(&snapshot), Some(true));
     }
 
     #[test]
